@@ -5,7 +5,8 @@
 # base: it holds the reproducing test and any new signature or test seam the
 # test needs, but not the fix. A test counts as changed when its test file
 # changed in the red commit itself, against its parent; the head is covered
-# by the normal test jobs.
+# by the normal test jobs. A changed scripts/test-* self-test runs at the red
+# commit too, using bash so its executable bit is not part of the contract.
 #
 # Usage: scripts/bug-red BASE [HEAD]
 #        scripts/bug-red --report BASE HEAD
@@ -20,13 +21,27 @@
 # until #3899 step 6, so a plain nextest filter would match none of them.
 # Each leg drops the planned tests its platform does not compile and names
 # them. A plan left empty on both legs fails with the no-match status.
-# --report writes nextest's status class, or `docs` or `journey` for the
-# docs-only and journey-only cases, to GITHUB_OUTPUT and lets the collector
+# --report writes nextest's status class, `script-failed`, `script-passed`,
+# or `docs`, `journey` or `main-only`
+# for the corresponding proof paths, to GITHUB_OUTPUT and lets the collector
 # decide whether this leg passed. --collect accepts a test failure on either
 # platform, but requires a build on both.
 set -euo pipefail
 
 journey_only="the red commit's only touched tests are journey tests, which pull-request CI does not run until #3899 step 6"
+
+agree_or_disagree() {
+  local status=$1 message=$2 label=${1%-*}
+  if [ "$status" = live-sweep ]; then
+    label=$status
+  fi
+  if [ "$linux_status" = "$status" ] && [ "$macos_status" = "$status" ]; then
+    echo "bug-red: both legs confirm $message"
+    exit 0
+  fi
+  echo "bug-red: $label result disagrees between legs (linux=$linux_status, macos=$macos_status)"
+  exit 1
+}
 
 if [ "${1-}" = --collect ]; then
   [ "$#" -eq 3 ] || { echo "usage: scripts/bug-red --collect LINUX_STATUS MACOS_STATUS" >&2; exit 2; }
@@ -50,21 +65,28 @@ if [ "${1-}" = --collect ]; then
   if [ "$empty_leg" = true ]; then
     exit 1
   fi
-  if [ "$linux_status" = docs ] || [ "$macos_status" = docs ]; then
-    if [ "$linux_status" = docs ] && [ "$macos_status" = docs ]; then
-      echo "bug-red: both legs confirm the pull request changes only docs"
-      exit 0
-    fi
-    echo "bug-red: docs-only result disagrees between legs (linux=$linux_status, macos=$macos_status)"
+  if [ "$linux_status" = script-failed ] || [ "$macos_status" = script-failed ]; then
+    agree_or_disagree script-failed "red-commit script self-test fails"
+  fi
+  if [ "$linux_status" = script-passed ] && [ "$macos_status" = script-passed ]; then
+    echo "bug-red: every red-commit script self-test passes, so none shows the bug"
     exit 1
   fi
-  if [ "$linux_status" = journey ] || [ "$macos_status" = journey ]; then
-    if [ "$linux_status" = journey ] && [ "$macos_status" = journey ]; then
-      echo "bug-red: both legs confirm $journey_only"
-      exit 0
-    fi
-    echo "bug-red: journey-only result disagrees between legs (linux=$linux_status, macos=$macos_status)"
+  if [ "$linux_status" = script-passed ] || [ "$macos_status" = script-passed ]; then
+    echo "bug-red: script self-test result disagrees between legs (linux=$linux_status, macos=$macos_status)"
     exit 1
+  fi
+  if [ "$linux_status" = main-only ] || [ "$macos_status" = main-only ]; then
+    agree_or_disagree main-only "a well-formed main-only marker; the reviewer checks the failed base run and head comment"
+  fi
+  if [ "$linux_status" = live-sweep ] || [ "$macos_status" = live-sweep ]; then
+    agree_or_disagree live-sweep "a well-formed live-sweep marker; the reviewer checks the comments"
+  fi
+  if [ "$linux_status" = docs ] || [ "$macos_status" = docs ]; then
+    agree_or_disagree docs "pull request changes only docs"
+  fi
+  if [ "$linux_status" = journey ] || [ "$macos_status" = journey ]; then
+    agree_or_disagree journey "$journey_only"
   fi
   for status in "$linux_status" "$macos_status"; do
     case "$status" in
@@ -141,6 +163,29 @@ if [ "$docs_only_status" -eq 0 ]; then
 elif [ "$docs_only_status" -ne 1 ]; then
   exit "$docs_only_status"
 fi
+main_only=false
+body=${GITHUB_EVENT_PATH:+$(jq -r '.pull_request.body // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)}
+if [ -n "$body" ]; then
+  section=$(printf '%s\n' "$body" | grep -E '^<!-- fiber-main-only-job: job="[A-Za-z0-9 ._()/:-]+" base-run=[0-9]+ head-comment=[0-9]+ -->$' || true)
+  if [ -n "$section" ]; then
+    main_only=true
+    job=$(printf '%s\n' "$section" | sed -E 's/^<!-- fiber-main-only-job: job="([A-Za-z0-9 ._()/:-]+)" base-run=([0-9]+) head-comment=([0-9]+) -->$/\1/')
+    base_run=$(printf '%s\n' "$section" | sed -E 's/^.* base-run=([0-9]+) head-comment=.*$/\1/')
+    head_comment=$(printf '%s\n' "$section" | sed -E 's/^.* head-comment=([0-9]+) -->$/\1/')
+    echo "bug-red: ok, main-only job $job; base run $base_run; head comment $head_comment"
+    report_status main-only
+    exit 0
+  fi
+  section=$(printf '%s\n' "$body" | grep -E '^<!-- fiber-live-sweep: model="[A-Za-z0-9._/-]+" base-comment=[0-9]+ head-comment=[0-9]+ -->$' || true)
+  if [ -n "$section" ]; then
+    model=$(printf '%s\n' "$section" | sed -E 's/^<!-- fiber-live-sweep: model="([A-Za-z0-9._/-]+)" base-comment=([0-9]+) head-comment=([0-9]+) -->$/\1/')
+    base_comment=$(printf '%s\n' "$section" | sed -E 's/^.* base-comment=([0-9]+) head-comment=.*$/\1/')
+    head_comment=$(printf '%s\n' "$section" | sed -E 's/^.* head-comment=([0-9]+) -->$/\1/')
+    echo "bug-red: ok, live sweep model=$model; base comment $base_comment; head comment $head_comment"
+    report_status live-sweep
+    exit 0
+  fi
+fi
 red=$(git rev-list --reverse --topo-order --no-merges "$merge_base..$prhead" | sed -n '1p')
 if [ -z "$red" ] || [ "$red" = "$prhead" ]; then
   echo "bug-red: the pull request has one commit; push the reproducing test and the fix as separate commits, the test first"
@@ -150,6 +195,30 @@ tree=$(mktemp -d)
 list=$(mktemp)
 git worktree add --quiet --detach "$tree" "$red"
 trap 'git worktree remove --force "$tree"; rm -f "$list"' EXIT
+
+# Run self-tests changed in the red commit from its tree. Only added and
+# modified paths count; deleted tests cannot be run. Preserve path boundaries.
+script_tests=()
+while IFS= read -r -d '' f; do
+  case "$f" in
+    scripts/test-*) script_tests+=("$f") ;;
+  esac
+done < <(git diff --name-only --diff-filter=AM -z "$red^" "$red" -- 'scripts/test-*')
+if [ "${#script_tests[@]}" -gt 0 ]; then
+  script_status=0
+  for test_script in "${script_tests[@]}"; do
+    echo "bug-red: running script self-test $test_script at $red"
+    (cd "$tree" && bash "$test_script") || script_status=1
+  done
+  if [ "$script_status" -eq 1 ]; then
+    echo "bug-red: ok, a red-commit script self-test fails at the red commit"
+    report_status script-failed
+    exit 0
+  fi
+  echo "bug-red: every red-commit script self-test passes at the red commit"
+  # A passing self-test does not prove the bug; continue to nextest so a
+  # changed Rust regression test can still establish the red commit.
+fi
 
 # Build the red commit into the checkout's persistent target/bug-red dir:
 # reusing one target keeps the compiled dependencies across runs while
@@ -179,7 +248,11 @@ if [ -z "$filter" ] && [ -n "$(sed -n 's/^unrun\t//p' <<<"$plan")" ]; then
   exit 0
 fi
 if [ -z "$filter" ]; then
-  echo "bug-red: the red commit changes no test file, so no test shows the bug"
+  if [ "$main_only" = false ] && [ -n "$body" ]; then
+    echo "bug-red: no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model=\"<id>\" base-comment=<id> head-comment=<id>)"
+  else
+    echo "bug-red: the red commit changes no test file, so no test shows the bug"
+  fi
   exit 1
 fi
 

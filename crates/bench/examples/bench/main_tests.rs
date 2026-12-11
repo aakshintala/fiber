@@ -70,7 +70,10 @@ fn a_usage_error_names_what_is_wrong() {
         ("--fiber f --out o --runs", "--runs needs a value"),
         ("--fiber f --out o --runs 0", "positive whole number"),
         ("--fiber f --out o --idle-secs ten", "positive whole number"),
-        ("--fiber f --out o --only some", "all, timing or wheel"),
+        (
+            "--fiber f --out o --only some",
+            "all, timing, wheel or stream",
+        ),
         ("--fiber f --out o --fast 1", "unknown argument"),
         ("--fiber f --out o --paging", "--paging needs a value"),
         (
@@ -170,6 +173,7 @@ fn a_pull_request_runs_timing_workloads_three_times_and_the_rest_five() {
             ("sessions list", (1, 3)),
             ("terminal attach", (1, 5)),
             ("terminal wheel", (1, 3)),
+            ("terminal stream", (5, 5)),
             ("sandbox setup", (3, 3)),
         ])
     );
@@ -269,6 +273,28 @@ fn only_wheel_parses_and_runs_just_the_wheel_workload() {
         .map(|(_, repeats, runs)| (*repeats, *runs))
         .collect();
     assert_eq!(runs, [(1, 3)]);
+}
+
+#[test]
+fn only_stream_parses_and_runs_just_the_streaming_workload() {
+    assert_eq!(
+        args("--fiber f --out o --only stream").unwrap().only,
+        Only::Stream
+    );
+    assert_eq!(
+        names("--fiber f --out o --only stream"),
+        ["terminal stream"]
+    );
+    let timing = names("--fiber f --out o --only timing");
+    assert!(!timing.contains(&"terminal stream"), "{timing:?}");
+    let all = names("--fiber f --out o");
+    assert!(all.contains(&"terminal stream"), "{all:?}");
+    let runs: Vec<(u32, u32)> = selected(&args("--fiber f --out o --runs 3").unwrap())
+        .iter()
+        .filter(|(workload, _, _)| workload.name == "terminal stream")
+        .map(|(_, repeats, runs)| (*repeats, *runs))
+        .collect();
+    assert_eq!(runs, [(3, 3)]);
 }
 
 #[test]
@@ -984,7 +1010,8 @@ fn skip_rows_leaves_exactly_the_named_timing_workloads_out() {
         .collect();
     assert!(!kept.contains(&"session start"), "{kept:?}");
     assert!(!kept.contains(&"sessions list"), "{kept:?}");
-    assert_eq!(kept.len(), 15, "{kept:?}");
+    // Fifteen rows plus the streaming replay, which no timing skip names.
+    assert_eq!(kept.len(), 16, "{kept:?}");
     assert_eq!(kept.len() + 2, all.len());
 }
 

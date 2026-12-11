@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::app::items::Spot;
-use crate::home::Launch;
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
@@ -25,18 +24,25 @@ const DELEGATE: &str = "s_dddddddddddddddd";
 /// An app on home at `width` by `height`, drawing the default cards.
 fn home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -54,29 +60,31 @@ fn hello() -> Line {
 
 /// One envelope of the attached session at `ts`.
 fn session_line(kind: &str, ts: u64, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// One envelope of the delegate at `ts`.
 fn delegate_line(kind: &str, ts: u64, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(DELEGATE.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(DELEGATE.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -93,15 +101,16 @@ fn live(session: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -119,15 +128,16 @@ fn delegate_status(state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -186,27 +196,29 @@ fn opened(app: &mut App) {
     // ack would drop the session's later lines.
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(raise_id(app)));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 
@@ -306,15 +318,16 @@ fn open_item(app: &mut App) {
                         .unwrap_or_else(|| panic!("a session"));
                     let mut payload = serde_json::Map::new();
                     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
-                    app.on_line(Line::Session(contract::Envelope {
-                        kind: EventKind::CommandAccepted,
-                        session_id: SessionId(session.to_owned()),
-                        ts: 0,
-                        schema_version: contract::SCHEMA_VERSION,
-                        turn_id: None,
-                        action_id: None,
-                        seq: None,
-                        payload,
+                    app.on_line(Line::Session({
+                        crate::app::testkit::envelope_with_metadata(
+                            EventKind::CommandAccepted,
+                            SessionId(session.to_owned()),
+                            0,
+                            None,
+                            None,
+                            None,
+                            payload,
+                        )
                     }));
                 }
             }
@@ -397,7 +410,8 @@ fn running_delegate_header_with_held_status() {
     open_item(&mut app);
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows[0].contains("Delegate  ◆ review the parser"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc returns"));
+    assert!(rows.iter().any(|row| row.contains("Esc close")));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
     assert!(rows[2].contains("harness fiber"));
@@ -577,34 +591,44 @@ fn breadcrumb_names_the_session() {
 }
 
 #[test]
-fn a_click_anywhere_on_the_top_row_closes_the_view() {
-    let mut app = home(80, 24);
+fn only_a_click_on_the_drawn_footer_closes_the_view() {
+    let mut app = home(160, 48);
     opened(&mut app);
     start_delegate(&mut app, 0);
     open_item(&mut app);
-    let area = Rect::new(3, 2, 80, 5);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    super::draw_header(&app, area, &mut buf, &mut targets);
-    let close: Vec<_> = targets
+    let (rows, targets) = rendered(&app, 160, 48);
+    let buf = rendered_buf(&app, 160, 48);
+    let title_y = row_with(&buf, "Delegate");
+    assert!(!rows[usize::from(title_y)].contains("Esc returns"));
+    assert!(!rows[usize::from(title_y)].contains('✕'));
+
+    let close = targets
         .iter()
-        .filter(|target| target.id == TargetId::Item(Spot::Close))
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(3, 2, 80, 1));
-    assert!(
-        !crate::view::text(&buf)
-            .lines()
-            .next()
-            .unwrap()
-            .contains('✕')
-    );
-    for x in area.left()..area.right() {
+        .find(|target| target.id == TargetId::Item(Spot::Close))
+        .map(|target| target.rect);
+    assert!(close.is_some(), "no footer close target in {targets:?}");
+    let Some(close) = close else { return };
+    let footer_y = row_with(&buf, "Esc close");
+    assert_eq!(close.y, footer_y);
+    assert_eq!(usize::from(close.width), crate::format::width("Esc close"));
+    for (dx, ch) in "Esc close".chars().enumerate() {
+        let x = close.x + u16::try_from(dx).unwrap_or(u16::MAX);
+        assert_eq!(buf[(x, footer_y)].symbol(), ch.to_string());
         assert_eq!(
-            crate::mouse::hit(&targets, x, area.y),
+            crate::mouse::hit(&targets, x, footer_y),
             Some(TargetId::Item(Spot::Close))
         );
     }
+    for x in 0..160 {
+        assert_ne!(
+            crate::mouse::hit(&targets, x, title_y),
+            Some(TargetId::Item(Spot::Close)),
+            "the title has no close target at {x}"
+        );
+    }
+
+    // The stop target still wins on its status-card row, independent of
+    // the close target now drawn at the footer.
     let stop = targets
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
@@ -613,8 +637,25 @@ fn a_click_anywhere_on_the_top_row_closes_the_view() {
         crate::mouse::hit(&targets, stop.rect.x, stop.rect.y),
         Some(TargetId::Item(Spot::Stop))
     );
+    let mut pointer = crate::mouse::Pointer::default();
+    let clock = fakes::clock::FakeClock::new();
+    let now = clock.now();
+    app.set_now(now, wall_ms(&clock));
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col: close.x,
+        row: close.y,
+    };
+    let release = Mouse {
+        kind: MouseKind::Release,
+        ..press
+    };
     assert_eq!(
-        app.on_click(TargetId::Item(Spot::Close)),
+        app.on_mouse_inner(&press, &targets, &mut pointer, false, now),
+        crate::app::Effect::None
+    );
+    assert_eq!(
+        app.on_mouse_inner(&release, &targets, &mut pointer, false, now),
         crate::app::Effect::None
     );
     assert!(!app.item_open());
@@ -857,14 +898,14 @@ fn a_drag_selection_starts_at_the_transcript_first_row() {
     let drag = Mouse {
         kind: MouseKind::Drag(Button::Left),
         col: area.x.saturating_add(10),
-        row: area.y.saturating_add(2),
+        row: area.y,
     };
     assert_eq!(app.on_select(&drag, &targets), crate::app::Effect::None);
     match app.on_select(
         &Mouse {
             kind: MouseKind::Release,
             col: area.x.saturating_add(10),
-            row: area.y.saturating_add(2),
+            row: area.y,
         },
         &targets,
     ) {
@@ -1006,8 +1047,8 @@ fn header_draws_each_row_only_with_room_for_it() {
                 .iter()
                 .filter(|target| target.id == TargetId::Item(Spot::Close))
                 .count(),
-            1,
-            "height {height}"
+            0,
+            "header height {height}"
         );
     }
 }
@@ -1109,7 +1150,7 @@ fn body_guard_rejects_a_zero_height_area() {
         0,
         json!({"job_id": "j_1",
             "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
     ));
     let serial = app
         .serial_of_job(&contract::JobId("j_1".to_owned()))
@@ -1155,31 +1196,111 @@ fn control_f_opens_no_search_in_an_item_view() {
 }
 
 #[test]
-fn another_harness_body_shows_the_output_path() {
-    let mut app = home(80, 24);
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        0,
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        0,
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&contract::JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    app.on_click(TargetId::Panel(crate::app::panel::Spot::Delegate(serial)));
-    let (rows, _) = rendered(&app, 80, 24);
-    assert!(
-        rows.iter()
-            .any(|row| row.contains("Output since this terminal attached · /tmp/other.out"))
-    );
-    insta::assert_snapshot!("another_harness_body", rows.join("\n"));
+fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
+    // Row order and the single command copy are promised by `docs/tui.md`,
+    // "Swapped views".
+
+    for width in [80, 120] {
+        for (finished, outcome) in [(false, "running"), (true, "completed")] {
+            let clock = fakes::clock::FakeClock::new();
+            let mut app = home(width, 24);
+            opened(&mut app);
+            app.set_now(clock.now(), wall_ms(&clock));
+            app.on_line(session_line(
+                "job_started",
+                wall_ms(&clock).saturating_sub(11_000),
+                json!({"job_id": "j_5191", "description": "build the workspace",
+                    "output_path": "/tmp/job-5191.out"}),
+            ));
+            job_text(&mut app, "j_5191", "result line\n");
+            open_job(&mut app, "j_5191");
+            if finished {
+                app.on_line(session_line(
+                    "job_completed",
+                    wall_ms(&clock),
+                    json!({"job_id": "j_5191", "status": outcome}),
+                ));
+            }
+            let (rows, targets) = rendered(&app, width, 24);
+            let screen = rows.join("\n");
+            assert!(rows[0].contains("Job  /jobs"), "{screen}");
+            assert!(
+                !rows[0].contains("build the workspace"),
+                "the top row leaves the command for the breadcrumb:\n{screen}"
+            );
+            assert!(rows[1].contains("› ▸ build the workspace"), "{screen}");
+            assert_eq!(
+                rows[1].matches("build the workspace").count(),
+                1,
+                "{screen}"
+            );
+            assert!(rows[2].contains("job j_5191"), "{screen}");
+            assert!(
+                !rows[2].contains("build the workspace"),
+                "the card does not repeat the command:\n{screen}"
+            );
+            assert!(rows[3].contains(outcome), "{screen}");
+            assert!(
+                !rows[3].contains("j_5191"),
+                "the status row does not repeat the id:\n{screen}"
+            );
+            assert!(
+                rows[4].trim().is_empty(),
+                "card is followed by a blank row:\n{screen}"
+            );
+            assert!(
+                rows.iter()
+                    .any(|row| row
+                        .contains("Output since this terminal attached · /tmp/job-5191.out")),
+                "{screen}"
+            );
+            assert!(
+                rows.iter().any(|row| row.contains("result line")),
+                "{screen}"
+            );
+            let buf = rendered_buf(&app, width, 24);
+            let status_y = row_with(&buf, outcome);
+            let stop_x = (0..width)
+                .find(|x| buf[(*x, status_y)].symbol() == "■")
+                .unwrap_or(width);
+            for x in 0..stop_x {
+                let cell = &buf[(x, status_y)];
+                if cell.symbol() != " " {
+                    assert_eq!(
+                        cell.fg,
+                        crate::theme::Role::Muted.color(),
+                        "dim status {x},{status_y}: {screen}"
+                    );
+                }
+            }
+            let has_stop = targets
+                .iter()
+                .any(|target| target.id == TargetId::Item(Spot::Stop));
+            assert_eq!(has_stop, !finished, "stop target state:\n{screen}");
+            if finished {
+                assert!(rows[3].contains("completed"), "{screen}");
+                assert!(!rows[3].contains("■ stop"), "{screen}");
+            } else {
+                assert!(rows[3].contains("running 11s"), "{screen}");
+                assert!(rows[3].contains("■ stop"), "{screen}");
+                let status_y = row_with(&buf, "■ stop");
+                let stop_x = (0..width)
+                    .find(|x| buf[(*x, status_y)].symbol() == "■")
+                    .expect("stop glyph");
+                assert_eq!(
+                    buf[(stop_x, status_y)].fg,
+                    crate::theme::Role::Error.color()
+                );
+            }
+            insta::assert_snapshot!(
+                format!(
+                    "job_view_{width}_{}",
+                    if finished { "finished" } else { "running" }
+                ),
+                screen
+            );
+        }
+    }
 }
 
 #[test]
@@ -1202,13 +1323,16 @@ fn job_header_draws_the_status_and_live_screen_line() {
     ));
     open_job(&mut app, "j_2");
     let (rows, targets) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Job  ◆ build the workspace"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(rows[0].contains("Job  /jobs"));
+    assert!(!rows[0].contains("Esc returns"));
     assert!(!rows[0].contains('✕'));
+    assert!(rows.iter().any(|row| row.contains("Esc close")));
     assert!(rows[1].contains("fix the parser › ▸ build the workspace"));
-    assert!(rows[2].contains("job j_2 · build the workspace · running 11s"));
-    assert!(rows[2].contains("■ stop j_2"));
-    assert!(rows[3].contains("live screen · 80 columns × 24 rows from attach"));
+    assert!(rows[2].contains("job j_2"));
+    assert!(rows[3].contains("running 11s"));
+    assert!(!rows[3].contains("j_2"));
+    assert!(rows[3].contains("■ stop"));
+    assert!(rows[4].contains("live screen · 80 columns × 24 rows from attach"));
     assert!(
         targets
             .iter()
@@ -1216,8 +1340,9 @@ fn job_header_draws_the_status_and_live_screen_line() {
     );
     let buf = rendered_buf(&app, 80, 24);
     // The top row and the job rows sit on the `surface` tint; the
-    // breadcrumb is bold on the default ground.
-    for y in [0u16, 2, 3] {
+    // breadcrumb is bold on the default ground. The job title is bold and
+    // its `/jobs` command is dim.
+    for y in [0u16, 2, 3, 4] {
         let first = (0..80)
             .find(|x| buf[(*x, y)].symbol() != " ")
             .unwrap_or_else(|| panic!("header row {y}"));
@@ -1229,6 +1354,18 @@ fn job_header_draws_the_status_and_live_screen_line() {
             assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "job tint {x},{y}");
         }
     }
+    let text = crate::view::text(&buf);
+    let top = text.lines().next().unwrap_or_default();
+    let job_title = top.find("Job").unwrap_or_else(|| panic!("job title"));
+    for x in job_title..job_title + "Job".len() {
+        let x = u16::try_from(x).expect("title position fits in the terminal row");
+        assert!(buf[(x, 0)].modifier.contains(Modifier::BOLD));
+    }
+    let jobs_command = top.find("/jobs").unwrap_or_else(|| panic!("jobs command"));
+    for x in jobs_command..jobs_command + "/jobs".len() {
+        let x = u16::try_from(x).expect("command position fits in the terminal row");
+        assert!(buf[(x, 0)].modifier.contains(Modifier::DIM));
+    }
     let crumb = row_with(&buf, "› ▸ build the workspace");
     for x in 0..80 {
         let cell = &buf[(x, crumb)];
@@ -1237,7 +1374,7 @@ fn job_header_draws_the_status_and_live_screen_line() {
         }
     }
     // The separator is dim and the stop target is in `error`.
-    let status = row_with(&buf, "■ stop j_2");
+    let status = row_with(&buf, "■ stop");
     let stop_at = (0..80)
         .find(|x| buf[(*x, status)].symbol() == "■")
         .unwrap_or_else(|| panic!("the stop label"));
@@ -1278,9 +1415,11 @@ fn plain_job_header_has_no_live_screen_line() {
     ));
     open_job(&mut app, "j_2");
     let (rows, _) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Job  ◆ build the workspace"));
-    assert!(rows[2].contains("job j_2 · build the workspace · running 11s"));
-    assert!(rows[2].contains("■ stop j_2"));
+    assert!(rows[0].contains("Job  /jobs"));
+    assert!(rows[2].contains("job j_2"));
+    assert!(rows[3].contains("running 11s"));
+    assert!(!rows[3].contains("j_2"));
+    assert!(rows[3].contains("■ stop"));
     // The live-screen line is pty-only (`docs/tui.md`, "Swapped
     // views"): a plain job must not claim to have one.
     assert!(
@@ -1290,7 +1429,7 @@ fn plain_job_header_has_no_live_screen_line() {
 }
 
 #[test]
-fn a_job_status_cut_leaves_six_cells_for_the_stop() {
+fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home(40, 24);
     opened(&mut app);
@@ -1303,19 +1442,16 @@ fn a_job_status_cut_leaves_six_cells_for_the_stop() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // At 40 columns the 43-cell status keeps 27 cells: the cut is the
-    // row minus the 10-cell stop and its 3-cell separator. Six cells of
-    // slack would keep 33 cells and push the stop off the row, so the
-    // full stop below pins the cut width.
+    // The short status and stop label fit at 40 columns.
     let area = Rect::new(0, 0, 40, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     super::draw_header(&app, area, &mut buf, &mut targets);
     let text = crate::view::text(&buf);
-    let status_row = text.lines().nth(2).unwrap_or_default();
+    let status_row = text.lines().nth(3).unwrap_or_default();
     assert!(
-        status_row.contains("job j_2 · build the workspa · ■ stop j_2"),
-        "the 27-cell cut:\n{status_row}"
+        status_row.contains("running 11s · ■ stop"),
+        "the status and stop fit:\n{status_row}"
     );
     assert!(
         !status_row.contains("workspace · r"),
@@ -1325,8 +1461,45 @@ fn a_job_status_cut_leaves_six_cells_for_the_stop() {
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
         .unwrap_or_else(|| panic!("stop target"));
-    assert_eq!(stop.rect.x, 30);
-    assert_eq!(stop.rect.width, 10);
+    assert_eq!(stop.rect.x, 14);
+    assert_eq!(stop.rect.width, 6);
+    assert_eq!(
+        buf.cell((stop.rect.x, stop.rect.y))
+            .map(|cell| cell.symbol()),
+        Some("■")
+    );
+}
+
+#[test]
+fn a_job_stop_target_tracks_the_cut_status_at_eighteen_columns() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = home(18, 5);
+    opened(&mut app);
+    app.set_now(clock.now(), wall_ms(&clock));
+    mark_tty(&mut app);
+    app.on_line(session_line(
+        "job_started",
+        wall_ms(&clock).saturating_sub(11_000),
+        json!({"job_id": "j_2", "description": "build the workspace",
+            "output_path": "/tmp/out"}),
+    ));
+    open_job(&mut app, "j_2");
+    let area = Rect::new(0, 0, 18, 5);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::draw_header(&app, area, &mut buf, &mut targets);
+    let status_row = crate::view::text(&buf)
+        .lines()
+        .nth(3)
+        .unwrap_or_default()
+        .to_owned();
+    assert!(status_row.contains("running"), "cut status: {status_row}");
+    let stop = targets
+        .iter()
+        .find(|target| target.id == TargetId::Item(Spot::Stop))
+        .unwrap_or_else(|| panic!("stop target"));
+    assert_eq!(stop.rect.x, 12);
+    assert_eq!(stop.rect.width, 6);
     assert_eq!(
         buf.cell((stop.rect.x, stop.rect.y))
             .map(|cell| cell.symbol()),
@@ -1348,9 +1521,7 @@ fn a_job_stop_target_starts_on_the_drawn_stop_label() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // The 43-cell status draws whole at 80 columns, so the stop starts
-    // after it and its separator: three cells of slack would start it
-    // early, and a scaled start would leave the row.
+    // The stop follows the short status and separator.
     let area = Rect::new(0, 0, 80, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
@@ -1359,29 +1530,18 @@ fn a_job_stop_target_starts_on_the_drawn_stop_label() {
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
         .unwrap_or_else(|| panic!("stop target"));
-    assert_eq!(stop.rect.x, 46);
-    assert_eq!(stop.rect.width, 10);
-    assert_eq!(stop.rect.y, 2);
+    assert_eq!(stop.rect.x, 14);
+    assert_eq!(stop.rect.width, 6);
+    assert_eq!(stop.rect.y, 3);
     assert_eq!(
         buf.cell((stop.rect.x, stop.rect.y))
             .map(|cell| cell.symbol()),
         Some("■")
     );
-    assert_eq!(
-        buf.cell((
-            stop.rect
-                .x
-                .saturating_add(stop.rect.width)
-                .saturating_sub(1),
-            stop.rect.y
-        ))
-        .map(|cell| cell.symbol()),
-        Some("2")
-    );
 }
 
 #[test]
-fn a_tty_job_draws_its_live_screen_line_only_from_four_rows() {
+fn a_tty_job_draws_its_live_screen_line_only_from_five_rows() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home(80, 24);
     opened(&mut app);
@@ -1394,29 +1554,28 @@ fn a_tty_job_draws_its_live_screen_line_only_from_four_rows() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // Four rows fit the top, the breadcrumb, the status and the live
-    // line; three rows stop after the status. Either boundary flip
-    // would move that edge.
+    // Five rows fit the top, breadcrumb, card, status and live line; four
+    // rows stop after the status. Either boundary flip would move that edge.
+    let area = Rect::new(0, 0, 80, 5);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::draw_header(&app, area, &mut buf, &mut targets);
+    let five = crate::view::text(&buf);
+    assert!(
+        five.lines()
+            .nth(4)
+            .unwrap_or_default()
+            .contains("live screen · 80 columns × 24 rows from attach"),
+        "the live line draws at five rows:\n{five}"
+    );
     let area = Rect::new(0, 0, 80, 4);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     super::draw_header(&app, area, &mut buf, &mut targets);
     let four = crate::view::text(&buf);
     assert!(
-        four.lines()
-            .nth(3)
-            .unwrap_or_default()
-            .contains("live screen · 80 columns × 24 rows from attach"),
-        "the live line draws at four rows:\n{four}"
-    );
-    let area = Rect::new(0, 0, 80, 3);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    super::draw_header(&app, area, &mut buf, &mut targets);
-    let three = crate::view::text(&buf);
-    assert!(
-        !three.lines().any(|row| row.contains("live screen")),
-        "no live line at three rows:\n{three}"
+        !four.lines().any(|row| row.contains("live screen")),
+        "no live line at four rows:\n{four}"
     );
 }
 
@@ -1438,19 +1597,25 @@ fn tty_body_sits_on_a_turn_slab_eighty_columns_wide() {
         !text.lines().any(|row| row.contains("Output since")),
         "a tty job draws no output-since line"
     );
+    // The screen slab starts one row below the body: row zero separates it
+    // from the status and live-screen lines.
+    assert!(text.lines().next().unwrap_or_default().trim().is_empty());
     let screen = text
         .lines()
         .find(|row| row.contains("$ edit file.txt"))
         .unwrap_or_else(|| panic!("the screen row"));
     assert!(screen.contains("$ edit file.txt"));
     // The slab keeps its own 80 columns: tinted within, default past.
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..80 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }
         for x in 80..100 {
             assert_ne!(buf[(x, y)].bg, Role::Turn.color(), "past the slab {x},{y}");
         }
+    }
+    for x in 0..100 {
+        assert_ne!(buf[(x, 0)].bg, Role::Turn.color(), "blank gap {x}");
     }
 }
 
@@ -1478,10 +1643,13 @@ fn tty_body_clips_below_eighty_columns_without_reflow() {
         text.lines().any(|row| row.contains("$ edit file.txt")),
         "the clipped screen keeps its rows"
     );
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..70 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }
+    }
+    for x in 0..70 {
+        assert_ne!(buf[(x, 0)].bg, Role::Turn.color(), "blank gap {x}");
     }
 }
 
@@ -1501,7 +1669,7 @@ fn plain_job_body_keeps_the_output_since_line() {
     assert!(
         text.lines()
             .any(|row| row.contains("Output since this terminal attached · /tmp/out")),
-        "a plain job keeps its path line"
+        "a plain job keeps its output heading and path"
     );
     assert!(
         text.lines().any(|row| row.contains("done")),
@@ -1590,11 +1758,16 @@ fn a_finished_tty_job_keeps_its_slab_after_its_output_clears() {
     let mut buf = Buffer::empty(area);
     super::draw_body(&app, area, &mut buf);
     let text = crate::view::text(&buf);
+    assert_eq!(
+        text.lines().next(),
+        Some(""),
+        "the first body row is blank:\n{text}"
+    );
     assert!(
         !text.lines().any(|row| row.contains("Output since")),
         "a finished tty job draws no output-since line"
     );
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..80 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }
@@ -1602,25 +1775,15 @@ fn a_finished_tty_job_keeps_its_slab_after_its_output_clears() {
 }
 
 #[test]
-fn no_selection_starts_in_a_view_without_a_transcript() {
+fn no_selection_starts_in_a_job_view_without_a_transcript() {
     let mut app = home(80, 24);
     opened(&mut app);
     app.on_line(session_line(
         "job_started",
         0,
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
+        json!({"job_id": "j_1", "description": "task", "output_path": "/tmp/out"}),
     ));
-    app.on_line(session_line(
-        "delegate_started",
-        0,
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&contract::JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    app.on_click(TargetId::Panel(crate::app::panel::Spot::Delegate(serial)));
+    let _ = app.open_item(&contract::JobId("j_1".to_owned()));
     let (_, targets) = rendered(&app, 80, 24);
     assert!(app.conversation_covered());
     // The conversation is covered: a press starts no selection.
@@ -1697,15 +1860,16 @@ fn refuse(app: &mut App, id: String) {
         "message".to_owned(),
         Value::String("already full".to_owned()),
     );
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 
@@ -1907,6 +2071,8 @@ fn an_item_views_transcript_draws_no_pin() {
             | crate::mouse::TargetId::Item(_)
             | crate::mouse::TargetId::Rail(_)
             | crate::mouse::TargetId::Form(_)
+            | crate::mouse::TargetId::Approval(_)
+            | crate::mouse::TargetId::KeymapTab(_)
             | crate::mouse::TargetId::Turn(_)
             | crate::mouse::TargetId::Link { .. }
             | crate::mouse::TargetId::FindCount

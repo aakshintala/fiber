@@ -30,6 +30,17 @@ fn first_line_errors_display_a_readable_reason() {
 }
 
 #[test]
+fn project_of_reads_the_sessions_layout_and_defaults_without_a_grandparent() {
+    assert_eq!(
+        project_of(std::path::Path::new(
+            "/h/projects/-a-b/sessions/s_0123456789abcdef",
+        )),
+        "-a-b"
+    );
+    assert_eq!(project_of(std::path::Path::new("/s_0123456789abcdef")), "");
+}
+
+#[test]
 fn sessions_dir_for_key_resolves_a_plain_key_under_projects() {
     let home = fakes::TempDir::new("log-sessions-dir-key");
     assert_eq!(
@@ -47,7 +58,7 @@ fn sessions_dir_for_key_resolves_a_plain_key_under_projects() {
 fn sessions_dir_for_key_matches_sessions_dir_for_a_real_project_key() {
     let home = fakes::TempDir::new("log-sessions-dir-key-match");
     let workspace = home.path().join("somewhere/repo");
-    let key = project_key(&workspace);
+    let key = support::project_key::project_key(&workspace);
     assert_eq!(
         sessions_dir_for_key(home.path(), &key),
         Some(sessions_dir(home.path(), &workspace))
@@ -60,7 +71,10 @@ fn project_key_keeps_colliding_paths_in_distinct_session_dirs() {
     let hyphen = std::path::Path::new("/a-b");
     let slash = std::path::Path::new("/a/b");
 
-    assert_ne!(project_key(hyphen), project_key(slash));
+    assert_ne!(
+        support::project_key::project_key(hyphen),
+        support::project_key::project_key(slash)
+    );
     assert_ne!(
         sessions_dir(home.path(), hyphen),
         sessions_dir(home.path(), slash)
@@ -99,7 +113,7 @@ fn sessions_dir_for_key_refuses_a_key_that_leaves_projects() {
 }
 
 fn id() -> SessionId {
-    SessionId("s_1".to_owned())
+    SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID")
 }
 
 fn not_found(error: &Error, dir: &std::path::Path) -> bool {
@@ -115,7 +129,7 @@ fn new_names_the_plain_session_directory_join() {
     let home = fakes::TempDir::new("log-session-dir-join");
     let sessions = sessions_in(home.path());
     let dir = SessionDir::new(&sessions, &id());
-    assert_eq!(dir.path(), sessions.join("s_1"));
+    assert_eq!(dir.path(), sessions.join(id().as_str()));
 }
 
 #[test]
@@ -123,8 +137,14 @@ fn events_and_artifacts_name_the_log_and_the_tree() {
     let home = fakes::TempDir::new("log-session-dir-values");
     let sessions = sessions_in(home.path());
     let dir = SessionDir::new(&sessions, &id());
-    assert_eq!(dir.events(), sessions.join("s_1").join("events.jsonl"));
-    assert_eq!(dir.artifacts(), sessions.join("s_1").join("artifacts"));
+    assert_eq!(
+        dir.events(),
+        sessions.join(id().as_str()).join("events.jsonl")
+    );
+    assert_eq!(
+        dir.artifacts(),
+        sessions.join(id().as_str()).join("artifacts")
+    );
 }
 
 #[test]
@@ -145,7 +165,7 @@ fn require_dir_on_a_missing_directory_is_not_found_naming_it() {
     let dir = SessionDir::new(&sessions, &id());
     let error = dir.require_dir().unwrap_err();
     assert!(
-        not_found(&error, &sessions.join("s_1")),
+        not_found(&error, &sessions.join(id().as_str())),
         "a missing directory is NotFound: {error:?}"
     );
     assert_eq!(error.code(), contract::ErrorCode::SessionNotFound);
@@ -156,11 +176,11 @@ fn require_dir_on_a_file_as_session_is_not_found_naming_it() {
     let home = fakes::TempDir::new("log-session-dir-file");
     let sessions = sessions_in(home.path());
     fs::create_dir_all(&sessions).unwrap();
-    fs::write(sessions.join("s_1"), b"bytes").unwrap();
+    fs::write(sessions.join(id().as_str()), b"bytes").unwrap();
     let dir = SessionDir::new(&sessions, &id());
     let error = dir.require_dir().unwrap_err();
     assert!(
-        not_found(&error, &sessions.join("s_1")),
+        not_found(&error, &sessions.join(id().as_str())),
         "a file as the session is NotFound: {error:?}"
     );
     assert_eq!(error.code(), contract::ErrorCode::SessionNotFound);
@@ -174,11 +194,10 @@ fn require_dir_follows_a_link_to_a_directory() {
     fs::create_dir_all(&sessions).unwrap();
     let dir = SessionDir::new(&sessions, &id());
     fs::create_dir(dir.path()).unwrap();
-    let link = sessions.join("s_link");
+    let link_id = SessionId::parse("s_c9147619b2149518").expect("canonical session ID");
+    let link = sessions.join(link_id.as_str());
     std::os::unix::fs::symlink(dir.path(), &link).unwrap();
-    SessionDir::new(&sessions, &SessionId("s_link".to_owned()))
-        .require_dir()
-        .unwrap();
+    SessionDir::new(&sessions, &link_id).require_dir().unwrap();
 }
 
 #[cfg(unix)]
@@ -188,7 +207,10 @@ fn require_dir_on_a_dangling_link_is_not_found_naming_it() {
     let sessions = sessions_in(home.path());
     fs::create_dir_all(&sessions).unwrap();
     let missing = sessions.join("gone");
-    let link = SessionDir::new(&sessions, &SessionId("s_link".to_owned()));
+    let link = SessionDir::new(
+        &sessions,
+        &SessionId::parse("s_c9147619b2149518").expect("canonical session ID"),
+    );
     std::os::unix::fs::symlink(&missing, link.path()).unwrap();
     let error = link.require_dir().unwrap_err();
     assert!(
@@ -216,7 +238,10 @@ fn dir_is_at_refuses_a_different_directory() {
     fs::create_dir_all(&sessions).unwrap();
     let dir = SessionDir::new(&sessions, &id());
     fs::create_dir(dir.path()).unwrap();
-    let other = SessionDir::new(&sessions, &SessionId("s_2".to_owned()));
+    let other = SessionDir::new(
+        &sessions,
+        &SessionId::parse("s_549ae8b0f114acc4").expect("canonical session ID"),
+    );
     fs::create_dir(other.path()).unwrap();
     let dir_expected = fs::canonicalize(dir.path()).unwrap();
     let other_expected = fs::canonicalize(other.path()).unwrap();
@@ -230,7 +255,7 @@ fn dir_is_at_refuses_a_missing_directory() {
     let sessions = sessions_in(home.path());
     fs::create_dir_all(&sessions).unwrap();
     let dir = SessionDir::new(&sessions, &id());
-    let expected = fs::canonicalize(&sessions).unwrap().join("s_1");
+    let expected = fs::canonicalize(&sessions).unwrap().join(id().as_str());
     assert!(!dir_is_at(dir.path(), &expected));
 }
 
@@ -242,7 +267,10 @@ fn dir_is_at_compares_the_link_target_with_the_expected_place() {
     fs::create_dir_all(&sessions).unwrap();
     let dir = SessionDir::new(&sessions, &id());
     fs::create_dir(dir.path()).unwrap();
-    let other = SessionDir::new(&sessions, &SessionId("s_2".to_owned()));
+    let other = SessionDir::new(
+        &sessions,
+        &SessionId::parse("s_549ae8b0f114acc4").expect("canonical session ID"),
+    );
     fs::create_dir(other.path()).unwrap();
     let expected = fs::canonicalize(dir.path()).unwrap();
     let other_expected = fs::canonicalize(other.path()).unwrap();
@@ -260,7 +288,7 @@ fn require_dir_with_a_file_as_parent_is_io_naming_the_directory() {
     let dir = SessionDir::new(&sessions, &id());
     let error = dir.require_dir().unwrap_err();
     assert!(
-        io_at(&error, &sessions.join("s_1")),
+        io_at(&error, &sessions.join(id().as_str())),
         "a file as the sessions parent is Io: {error:?}"
     );
     assert_eq!(error.code(), contract::ErrorCode::IoFailed);

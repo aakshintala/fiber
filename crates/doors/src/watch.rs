@@ -49,7 +49,7 @@ pub fn watch_after(
     after: Option<u64>,
     on_line: &mut dyn FnMut(&Envelope),
 ) -> std::io::Result<Watched> {
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let (mut reader, _) = match subscribe_full(&socket, id) {
         Ok(pair) => pair,
         Err(Unsubscribed::Connect(error) | Unsubscribed::Clone(error)) => return Err(error),
@@ -104,5 +104,5 @@ fn failed(error: SessionError) -> std::io::Error {
 /// The session ended before answering: its connection closed before the
 /// subscription was acknowledged.
 fn closed(id: &SessionId) -> std::io::Error {
-    std::io::Error::other(format!("session {} ended before subscribing", id.0))
+    std::io::Error::other(format!("session {} ended before subscribing", id.as_str()))
 }

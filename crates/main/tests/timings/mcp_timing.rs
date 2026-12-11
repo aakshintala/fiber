@@ -17,6 +17,8 @@
 use crate::support;
 
 use std::fs;
+use std::io::Write;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -24,14 +26,16 @@ use std::thread;
 
 use fakes::ProviderServer;
 use serde_json::{Value, json};
-use support::{KillGroup, Run, Setup, function_call, hello, is_status, spawn_watched, stream};
+use support::{
+    KillGroup, Run, Setup, Socket, function_call, hello, is_status, spawn_watched, stream,
+};
 
 impl Setup {
     /// Runs `fiber` with `args` in `dir` under `home` to exit under the
     /// test's deadline, asserting nothing it started is left behind.
     #[track_caller]
     fn run_as(&self, home: &Path, dir: &Path, args: &[&str]) -> Run {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(dir)
@@ -211,6 +215,57 @@ fn connects(lines: &[Value]) -> Vec<&Value> {
         .into_iter()
         .filter(|data| data["op"] == "mcp.connect")
         .collect()
+}
+
+/// Connects while the listener comes up, keeping the successful stream
+/// instead of treating the socket path's existence as readiness.
+fn connect_when_listening(
+    deadline: support::Deadline,
+    path: &Path,
+    on_refused: impl Fn() + Send + 'static,
+) -> Socket {
+    let target = path.to_owned();
+    let (connected, stream) = mpsc::channel();
+    fakes::wait_until(
+        "the session socket to accept a connection",
+        deadline,
+        move || match UnixStream::connect(&target) {
+            Ok(stream) => connected.send(stream).is_ok(),
+            Err(_) => {
+                on_refused();
+                false
+            }
+        },
+    );
+    let stream = deadline.recv_or_fail(&stream, "the session socket connection");
+    Socket::from(deadline, stream)
+}
+
+#[test]
+fn socket_path_existing_before_listener_retries_connect() {
+    let root = fakes::TempDir::new("mcp-socket-retry");
+    let path = root.path().join("session");
+    fs::write(&path, b"bound").unwrap();
+    let deadline = support::Deadline::start();
+    let (refused, refusals) = mpsc::channel();
+    let (connected, stream) = mpsc::channel();
+    let target = path.clone();
+    let worker = thread::spawn(move || {
+        let client = connect_when_listening(deadline, &target, move || {
+            refused
+                .send(())
+                .expect("the test waits for a refused connection");
+        });
+        connected
+            .send(client)
+            .expect("the test waits for a successful connection");
+    });
+
+    deadline.recv_or_fail(&refusals, "the first refused socket connection");
+    fs::remove_file(&path).unwrap();
+    let _listener = UnixListener::bind(&path).unwrap();
+    let _client = deadline.recv_or_fail(&stream, "the listener to accept a connection");
+    worker.join().unwrap();
 }
 
 /// Every `op_timing` line carries only `op`, `ms` and `tool`, with `ms` a
@@ -537,36 +592,135 @@ fn install_provider(home: &Path, root: &Path, server: &ProviderServer, wait: sup
 }
 
 #[test]
-fn required_failure_writes_connect_before_attach() {
+fn required_failure_writes_socket_and_connect_timings() {
     let setup = Setup::new_with_mcp_fixture();
     let provider = ProviderServer::start([hello()]).unwrap();
     setup.provider(&provider);
     let dir = setup.root.path().join("fx");
     fs::create_dir_all(&dir).unwrap();
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    let launchers = setup.root.path().join("launchers");
+    fs::create_dir_all(&launchers).unwrap();
+    let wrapper = fakes::script(
+        &launchers,
+        "required-failure",
+        "dir=\"$1\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexit 1\n",
+    );
+    let hold = fakes::Hold::on(&release, &dir.display().to_string());
     configure(
         &setup,
-        json!({"fx": stdio_server(&dir, json!({"required": true}))}),
+        json!({
+            "fx": stdio_server(&dir, json!({
+                "required": true,
+                "command": wrapper.display().to_string(),
+                "args": [dir.display().to_string()],
+            }))
+        }),
         true,
     );
-    // Nothing spawns: the command does not exist.
-    let mut config: Value =
-        serde_json::from_str(&fs::read_to_string(setup.home().join("config.json")).unwrap())
-            .unwrap();
-    config["mcp"]["servers"]["fx"]["command"] = json!("/nonexistent-fiber-server");
-    config["mcp"]["servers"]["fx"]["args"] = json!([]);
-    support::write_json(&setup.home().join("config.json"), &config);
-    let run = setup.mcp_timing_run(&["ask", "hi"]);
-    assert_ne!(run.code, Some(0), "the required failure fails");
-    // Every file is read: the session never attaches, so the line sits in
-    // the pre-attach file with no session id.
+
+    let id = "s_0123456789abcdef";
+    let workspace = setup.workspace();
+    let mut command = setup.fiber(&[
+        "session",
+        "--id",
+        id,
+        "--workspace",
+        workspace.to_str().unwrap(),
+    ]);
+    command.current_dir(&workspace);
+    let (child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+
+    let held = dir.join("held");
+    fakes::wait_until(
+        "the required server to reach its hold",
+        setup.deadline,
+        move || held.is_file(),
+    );
+    let socket_path = setup.session_socket(id);
+    let client = connect_when_listening(setup.deadline, &socket_path, || {});
+    client.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#);
+    let subscribed = support::recv_answer(&client, "c_sub", "the full subscription");
+    assert_eq!(subscribed["kind"], "command_accepted", "{subscribed:?}");
+    client.send(r#"{"id":"c_servers","command":"mcp_servers"}"#);
+    let answer = support::recv_answer(&client, "c_servers", "the early MCP server query");
+    assert_eq!(answer["kind"], "command_accepted", "{answer:?}");
+    let rows = answer["payload"]["result"]["servers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no server rows in {answer:?}"));
+    assert_eq!(
+        rows.iter().find(|row| row["name"] == "fx").unwrap()["state"],
+        "starting",
+        "the socket serves the starting row while the required server is held: {rows:?}"
+    );
+    client.send(
+        r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,
+    );
+    // Its acknowledgement follows startup join. This required failure
+    // closes the provisional session before the queued prompt can run.
+    let mut hold = hold;
+    hold.release().write_all(b"go\n").unwrap();
+    hold.stand_down(setup.deadline.cleanup_phase());
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(
+            setup.deadline,
+            group,
+            &finished,
+            "the required startup failure",
+        ),
+    };
+    assert!(!fakes::group_alive(group), "`fiber` left a process behind");
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "the required failure exits 1"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("MCP server `fx`"), "{stderr}");
+    assert!(provider.requests().is_empty(), "no model request is sent");
+
+    // `startup.socket` belongs to this session's diagnostic; `mcp.connect`
+    // may finish on either side of attach, so look for it across all files.
     let lines = log_lines(&setup.home());
-    let connects = connects(&lines);
-    assert_eq!(connects.len(), 1, "the failed attempt is timed: {lines:?}");
+    let session_log = setup.home().join("logs").join(format!("session-{id}.log"));
+    let session_diagnostics = fs::read_to_string(session_log).unwrap();
+    let session_lines: Vec<Value> = session_diagnostics
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let socket_timings = timings(&session_lines);
+    assert!(
+        socket_timings
+            .iter()
+            .any(|data| data["op"] == "startup.socket"),
+        "the bound socket is timed in the session diagnostic: {session_diagnostics}"
+    );
+    let op_timings = timings(&lines);
+    assert!(
+        op_timings.iter().any(|data| data["op"] == "mcp.connect"),
+        "the failed connection is timed: {lines:?}"
+    );
     assert_timing_shape(&lines);
-    for line in lines.iter().filter(|line| line["code"] == "op_timing") {
+    // `docs/state.md`, "What each part holds": only these startup timers
+    // are promised to be written before attach without a session id.
+    for line in lines.iter().filter(|line| {
+        line["code"] == "op_timing"
+            && matches!(
+                line["data"]["op"].as_str(),
+                Some("startup.config" | "startup.extensions" | "startup.routing")
+            )
+    }) {
         assert!(
             line.get("session_id").is_none(),
-            "nothing is attached yet: {line}"
+            "documented pre-attach timing has no session id: {line}"
         );
     }
 }

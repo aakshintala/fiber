@@ -104,13 +104,13 @@ fn extension(name: &str, description: &str, tag: &str) -> CommandInfo {
 #[test]
 fn a_commands_refresh_uses_the_exact_check_snapshot() {
     let tree = Tree::new();
-    let old = skill(&tree.top().join(".fiber/skills"), "old", "old", "Old.");
+    let old = skill(&tree.top().join(".agents/skills"), "old", "old", "Old.");
     let inputs = tree.inputs();
     let set = SkillSet::new(inputs.clone(), &tree.top());
     let checked = set.check();
 
     std::fs::remove_file(old).unwrap();
-    skill(&tree.top().join(".fiber/skills"), "new", "new", "New.");
+    skill(&tree.top().join(".agents/skills"), "new", "new", "New.");
     let refreshed = commands_from_found(&checked.inputs, &checked.found, &[], &[]);
 
     assert!(refreshed.rows.iter().any(|row| row.name == "old"));
@@ -160,7 +160,7 @@ fn a_template_added_before_the_opening_rebuilds_the_initial_answer() {
 fn the_first_opening_refreshes_rows_when_only_a_description_changed() {
     let tree = Tree::new();
     let skill_file = skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "review",
         "review",
         "Before.",
@@ -198,7 +198,7 @@ fn the_first_opening_refreshes_rows_when_only_a_description_changed() {
 fn refreshing_rows_forwards_the_same_snapshot_shadow_notices() {
     let tree = Tree::new();
     skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "clash",
         "clash",
         "Skill.",
@@ -208,7 +208,14 @@ fn refreshing_rows_forwards_the_same_snapshot_shadow_notices() {
     let commands = Arc::new(Mutex::new(Vec::new()));
     let stored = Arc::clone(&commands);
     let clock = Arc::clone(&inputs.clock);
-    let log = Arc::new(Log::create(&tree.root, SessionId("s_test".into()), clock).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &tree.root,
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            clock,
+        )
+        .unwrap(),
+    );
     let (_inbox, receiver) = mpsc::channel();
     let provider: Arc<dyn contract::provider::Provider> =
         Arc::new(fakes::ScriptedProvider::new(Vec::new()));
@@ -251,7 +258,12 @@ fn refreshing_rows_forwards_the_same_snapshot_shadow_notices() {
 #[test]
 fn prompt_rows_follow_the_skills() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "review", "Reviews.");
+    skill(
+        &tree.top().join(".agents/skills"),
+        "a",
+        "review",
+        "Reviews.",
+    );
     let listed = commands(
         &tree.inputs(),
         &tree.top(),
@@ -272,7 +284,7 @@ fn prompt_rows_follow_the_skills() {
 fn a_skill_shadows_a_prompt_with_a_notice() {
     let tree = Tree::new();
     let path = skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "a",
         "greet",
         "Greets in-house.",
@@ -343,7 +355,12 @@ fn a_disabled_name_drops_the_prompt_without_a_notice() {
 #[test]
 fn no_prompts_gives_the_skill_rows_unchanged() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "review", "Reviews.");
+    skill(
+        &tree.top().join(".agents/skills"),
+        "a",
+        "review",
+        "Reviews.",
+    );
     let listed = commands(&tree.inputs(), &tree.top(), &[], &[]);
     assert_eq!(listed.rows, [row("review", "Reviews.", None, "skill")]);
     assert!(listed.notices.is_empty());
@@ -353,7 +370,7 @@ fn no_prompts_gives_the_skill_rows_unchanged() {
 fn a_skill_shadows_an_extension_command_with_a_notice() {
     let tree = Tree::new();
     let path = skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "a",
         "deploy",
         "Deploys in-house.",
@@ -413,7 +430,12 @@ fn a_template_shadows_an_extension_command() {
 #[test]
 fn an_unshadowed_extension_command_lists_last_with_no_notice() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "review", "Reviews.");
+    skill(
+        &tree.top().join(".agents/skills"),
+        "a",
+        "review",
+        "Reviews.",
+    );
     let listed = commands(
         &tree.inputs(),
         &tree.top(),
@@ -458,7 +480,7 @@ fn an_extension_command_shadows_a_prompt_with_a_notice() {
 fn a_skill_and_a_prompt_and_an_extension_give_two_notices() {
     let tree = Tree::new();
     skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "a",
         "greet",
         "Greets in-house.",
@@ -507,7 +529,12 @@ fn a_disabled_name_keeps_the_extension_command() {
 fn started(tree: &Tree) -> (Loop, Arc<Log>) {
     let inputs = tree.inputs();
     let log = Arc::new(
-        Log::create(&tree.root, SessionId("s_test".into()), inputs.clock.clone()).unwrap(),
+        Log::create(
+            &tree.root,
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            inputs.clock.clone(),
+        )
+        .unwrap(),
     );
     let (_inbox, receiver) = mpsc::channel();
     let looped = Loop::start(
@@ -556,7 +583,7 @@ fn answered(rx: &mpsc::Receiver<Answer>) -> Answer {
 
 /// Every `directory_added` payload the loop's log holds, in order.
 fn added(tree: &Tree) -> Vec<String> {
-    log::read(&tree.root.join("s_test"))
+    log::read(&tree.root.join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::DirectoryAdded)
@@ -807,7 +834,7 @@ fn a_fork_root_missing_from_its_prefix_keeps_the_normal_add_message() {
     looped
         .seed_inherited(vec![shared], false)
         .expect("the fork records its post-point root");
-    let lines = log::read(&tree.root.join("s_test")).unwrap();
+    let lines = log::read(&tree.root.join("s_05c85dd431fb8428")).unwrap();
     let added = lines
         .iter()
         .find(|line| line.kind() == EventKind::DirectoryAdded)

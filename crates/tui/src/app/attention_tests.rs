@@ -8,29 +8,35 @@ use contract::{HubEventKind, events::EventKind};
 
 use super::super::App;
 use crate::Attention;
-use crate::home::Launch;
 use crate::link::Line;
 
 /// An app with home state at 80x24, holding `attention`.
 fn home(attention: Attention) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        attention,
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.attention = attention;
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -122,15 +128,16 @@ fn live(session: &str, state: serde_json::Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

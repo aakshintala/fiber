@@ -19,6 +19,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
+use contract::SessionId;
 use serde_json::{Map, Value};
 
 use crate::connection::{Hub, lock};
@@ -59,7 +60,9 @@ impl Mark {
     /// "Writing"), so the resumed `fiber_started` can land at that
     /// line's start. File IO: never under the relays lock.
     pub(crate) fn now(home: &Path, session: &str) -> Mark {
-        let found = crate::recent::lookup_logged(home, &contract::SessionId(session.to_owned()));
+        let found = SessionId::parse(session)
+            .ok()
+            .and_then(|session| crate::recent::lookup_logged(home, &session));
         let read = found
             .as_ref()
             .map_or(0, |(_, dir)| log::complete_len_of(dir));
@@ -77,7 +80,8 @@ impl Mark {
 /// Never `Mark::now`: that would place the offset after the start the
 /// resumed run already wrote. File IO: never under the relays lock.
 fn discovered(home: &Path, session: &str, epoch: u64) -> Option<Mark> {
-    let (_, dir) = crate::recent::lookup_logged(home, &contract::SessionId(session.to_owned()))?;
+    let session_id = SessionId::parse(session).ok()?;
+    let (_, dir) = crate::recent::lookup_logged(home, &session_id)?;
     Some(Mark {
         log: Some(dir),
         read: 0,
@@ -394,8 +398,10 @@ fn rejoin_pass(hub: &Arc<Hub>, candidates: Vec<Candidate>) {
         if kept_for_candidate(&lock(&relays), &session, candidate_epoch).is_none() {
             continue;
         }
-        let Ok(stream) = crate::resume::connect_live(hub, &contract::SessionId(session.to_owned()))
-        else {
+        let Ok(session_id) = SessionId::parse(&session) else {
+            continue;
+        };
+        let Ok(stream) = crate::resume::connect_live(hub, &session_id) else {
             continue;
         };
         crate::relay::attach_rejoin(&session, stream, hub, &writer, &relays, candidate_epoch);

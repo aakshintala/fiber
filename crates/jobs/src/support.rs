@@ -95,7 +95,8 @@ pub(crate) fn delegate_finished(id: &str, text: &str) -> contract::events::Deleg
 pub(crate) fn delegate_started(job_id: &str) -> DelegateStarted {
     DelegateStarted {
         job_id: contract::JobId(job_id.into()),
-        delegate_session_id: contract::SessionId("s_d000000000000001".into()),
+        delegate_session_id: contract::SessionId::parse("s_d000000000000001")
+            .expect("canonical delegate session id fixture"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),

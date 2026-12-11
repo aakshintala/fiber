@@ -496,7 +496,7 @@ fn target_names_what_the_id_names() {
     let Target::Live(session, 1) = registry.target(&id.0) else {
         panic!("a running delegate is live");
     };
-    assert_eq!(session.0, "s_d000000000000001");
+    assert_eq!(session.as_str(), "s_d000000000000001");
     end_run(finish, &id, "Done.");
     assert!(matches!(registry.target(&id.0), Target::Ended));
 }
@@ -1442,25 +1442,6 @@ fn finish_run_names_the_final_file_and_writes_none() {
     );
     // Naming the file writes nothing: the delivery writes it.
     assert!(!session.path().join("artifacts").exists());
-}
-
-#[test]
-fn another_harnesss_finish_names_no_file() {
-    let (_dir, registry) = world();
-    let session = TempDir::new("fiber-final-file");
-    let (tx, rx) = mpsc::channel();
-    registry.deliver_to(tx);
-    let (id, finish) = open_delegate_on(&registry, &session.path().join("out.jsonl"), "other");
-    end_run(finish, &id, "Done.");
-    let sent = take_notice(&rx).delegate.expect("a delegate's notice");
-    assert_eq!(sent.artifact, None);
-    assert_eq!(sent.artifact_absolute, None);
-    let answer = registry.wait(&id.0, 0, &CancelToken::new()).unwrap();
-    assert!(
-        !answer.text.contains("Full final message"),
-        "{}",
-        answer.text
-    );
 }
 
 #[test]

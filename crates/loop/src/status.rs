@@ -6,10 +6,13 @@
 //! from every site, once, in order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak, mpsc};
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
+use std::time::Duration;
 
+use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::events::{
     CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, PreambleReason,
@@ -28,9 +31,19 @@ use crate::usage::Ledger;
 /// without emitting.
 const LIVE: &str = "status_live";
 
-/// The control line that ends the thread. Both control lines are internal:
-/// they go to this watcher alone, never to a client or the log.
+/// The control lines are internal: they go to this watcher alone, never to a client or the log.
 const STOP: &str = "status_stop";
+
+/// The control line that wakes the observer when a branch read finishes.
+const GIT: &str = "status_git";
+
+/// The maximum time the workspace branch probe gets to exit.
+const GIT_BRANCH_BOUND: Duration = Duration::from_secs(2);
+
+#[cfg(test)]
+fn status_git_fixture_dir() -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git")
+}
 
 /// A classified subject, kept only on this watcher's queue.
 const SUBJECT: &str = "status_subject";
@@ -53,7 +66,63 @@ type Key = (&'static str, Option<String>);
 pub(crate) type Running = Box<dyn Fn() -> Vec<JobId> + Send>;
 
 /// Reads the workspace's branch: `None` outside a git repository.
-type Branch = Box<dyn Fn() -> Option<Git> + Send>;
+type Branch = Box<dyn Fn() -> Option<Git> + Send + Sync>;
+
+/// Prevents branch probes from starting after shutdown and discards results
+/// from probes that finish after shutdown.
+#[derive(Default)]
+struct GitChild {
+    state: Mutex<GitChildState>,
+}
+
+#[derive(Default)]
+struct GitChildState {
+    stopped: bool,
+}
+
+struct GitOutput {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+}
+
+impl GitChild {
+    fn output(
+        &self,
+        command: &mut Command,
+        bound: Duration,
+        clock: &dyn Clock,
+    ) -> Option<GitOutput> {
+        {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.stopped {
+                return None;
+            }
+        }
+        let output = support::git::output_bounded(command, bound, clock).ok()?;
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.stopped {
+            return None;
+        }
+        Some(GitOutput {
+            status: output.status,
+            stdout: output.stdout,
+        })
+    }
+
+    fn stop(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.stopped = true;
+    }
+}
 
 /// Reads the `full` connections attached now.
 pub(crate) type Count = Box<dyn Fn() -> u32 + Send>;
@@ -99,6 +168,7 @@ pub(crate) struct Fold {
     /// The jobs running at the latest read.
     running: Vec<JobId>,
     git: Option<Git>,
+    git_child: Arc<GitChild>,
     clients: u32,
     /// The status as last computed: `observe` builds it once per folded
     /// line instead of twice.
@@ -123,10 +193,11 @@ pub(crate) struct Fold {
     step: Option<String>,
     latest: Option<(String, serde_json::Map<String, serde_json::Value>)>,
     pending_subject: Option<(serde_json::Value, Option<String>)>,
-    /// Whether history is folded: from then on `running` and `git` are read.
+    /// Whether history is folded: from then on `running` and clients are read.
     live: bool,
     read_running: Running,
-    read_git: Branch,
+    /// The branch reader moves to its worker when the observer starts.
+    read_git: Option<Branch>,
     read_clients: Count,
 }
 
@@ -166,6 +237,7 @@ impl Fold {
             delegates: BTreeSet::new(),
             running: Vec::new(),
             git: None,
+            git_child: Arc::new(GitChild::default()),
             clients: 0,
             last: SessionStatus {
                 name: String::new(),
@@ -219,7 +291,7 @@ impl Fold {
             pending_subject: None,
             live: false,
             read_running,
-            read_git,
+            read_git: Some(read_git),
             read_clients,
         };
         fold.last = fold.status();
@@ -237,14 +309,23 @@ impl Fold {
         true
     }
 
-    /// History is folded: reads the jobs and the branch now, and from here
-    /// at the lines that change them.
+    /// History is folded: reads the jobs and clients now; live branch
+    /// refreshes are requested here and at each turn start.
     pub(crate) fn go_live(&mut self) {
         self.live = true;
         self.running = (self.read_running)();
-        self.git = (self.read_git)();
         self.clients = (self.read_clients)();
         self.last = self.status();
+    }
+
+    /// Folds a branch-read result. Equal values leave the status untouched.
+    fn git(&mut self, git: Option<Git>) -> bool {
+        if self.git == git {
+            return false;
+        }
+        self.git = git;
+        self.last = self.status();
+        true
     }
 
     /// Folds `line`. True when a field of the status changed.
@@ -363,9 +444,6 @@ impl Fold {
                 // A new turn is a new request: no output yet.
                 self.output_at = None;
                 self.refresh_running();
-                if self.live {
-                    self.git = (self.read_git)();
-                }
             }
             Event::TurnCompleted(_) => {
                 self.turn_running = false;
@@ -551,6 +629,7 @@ impl Fold {
                 self.tool_output_at = None;
                 self.retrying = false;
             }
+            Event::WorkspaceIdentified(_) => {}
             Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -887,7 +966,9 @@ impl Tap {
 pub(crate) struct Status {
     injector: Injector,
     closing: mpsc::Sender<Published>,
+    git_child: Arc<GitChild>,
     thread: JoinHandle<()>,
+    git_spawn_error_rx: mpsc::Receiver<std::io::Error>,
 }
 
 impl Status {
@@ -903,9 +984,9 @@ impl Status {
 
     /// Ends the thread after every line already written, and waits for it:
     /// no `session_status` follows this call.
-    pub(crate) fn stop(self) {
+    pub(crate) fn stop(self) -> Result<(), crate::Error> {
         self.signal();
-        self.join();
+        self.join()
     }
 
     /// Queues the stop line, after every line already written.
@@ -914,18 +995,27 @@ impl Status {
     }
 
     /// Waits for the thread to end.
-    fn join(self) {
+    fn join(self) -> Result<(), crate::Error> {
+        self.git_child.stop();
         // A thread that panicked has nothing left to write.
         match self.thread.join() {
             Ok(()) | Err(_) => {}
         }
+        match self.git_spawn_error_rx.try_recv() {
+            Ok(error) => Err(crate::Error::StatusGitSpawn(error.to_string())),
+            Err(mpsc::TryRecvError::Empty | mpsc::TryRecvError::Disconnected) => Ok(()),
+        }
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "the watcher control event uses a canonical constant session ID"
+)]
 fn control(kind: &str) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId(String::new()),
+        session_id: SessionId::parse("s_0000000000000000").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -945,44 +1035,64 @@ fn control(kind: &str) -> Envelope {
 pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
     let jobs = looped.ending.jobs.clone();
     let workspace = looped.workspace.clone();
-    let project = project_of(looped.log.dir());
+    let project = log::project_of(looped.log.dir());
+    let git_child = Arc::new(GitChild::default());
+    let reader_git_child = Arc::clone(&git_child);
+    let clock = support::clock::System;
     let weak = Arc::downgrade(&looped.log);
-    let fold = Fold::new(
+    let mut fold = Fold::new(
         project,
         looped.workspace_label.clone(),
         looped.model.reference.clone(),
         Some(looped.prompt.context_window),
         Box::new(move || jobs.as_ref().map(|jobs| jobs.running()).unwrap_or_default()),
-        Box::new(move || branch(&workspace)),
+        Box::new(move || branch(&workspace, &reader_git_child, &clock)),
         Box::new(move || clients_of(&weak)),
     );
+    fold.git_child = git_child;
     start(&looped.log, fold)
 }
 
 /// Registers the watcher and starts the thread that folds it with `fold`.
-fn start(log: &Arc<Log>, fold: Fold) -> Option<Status> {
+fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
+    let read_git = fold.read_git.take()?;
+    let git_child = Arc::clone(&fold.git_child);
     let weak = Arc::downgrade(log);
     let mut watcher = log.watch_all();
     let injector = watcher.injector();
     injector.push_kept(control(LIVE));
+    let git_injector = injector.clone();
+    let (git_result_tx, git_results) = mpsc::channel::<Option<Git>>();
+    let (git_spawn_error_tx, git_spawn_error_rx) = mpsc::channel();
     let (closing, requests) = mpsc::channel::<Published>();
-    let thread = Builder::new()
-        .name("status".to_owned())
-        .spawn(move || {
-            let mut observer = Observer {
-                fold,
-                log: weak,
-                live: false,
-                last: None,
-                requests,
-            };
-            follow(&mut watcher, &mut observer);
-        })
-        .ok()?;
+    let thread = match Builder::new().name("status".to_owned()).spawn(move || {
+        let mut observer = Observer {
+            fold,
+            log: weak,
+            live: false,
+            last: None,
+            requests,
+            git_results,
+            git_result_tx,
+            git_injector,
+            git_spawn_error_tx,
+            read_git: Arc::from(read_git),
+            git_read: GitRead::Idle,
+        };
+        follow(&mut watcher, &mut observer);
+    }) {
+        Ok(thread) => thread,
+        Err(_) => {
+            git_child.stop();
+            return None;
+        }
+    };
     Some(Status {
         injector,
         closing,
+        git_child,
         thread,
+        git_spawn_error_rx,
     })
 }
 
@@ -1017,6 +1127,14 @@ enum Flow {
     Gone,
 }
 
+enum GitRead {
+    Idle,
+    Reading {
+        handle: JoinHandle<()>,
+        refresh_pending: bool,
+    },
+}
+
 /// The thread's state: the fold and what was last emitted.
 struct Observer {
     fold: Fold,
@@ -1024,12 +1142,20 @@ struct Observer {
     live: bool,
     last: Option<SessionStatus>,
     requests: mpsc::Receiver<Published>,
+    git_results: mpsc::Receiver<Option<Git>>,
+    git_result_tx: mpsc::Sender<Option<Git>>,
+    git_injector: Injector,
+    git_spawn_error_tx: mpsc::Sender<std::io::Error>,
+    read_git: Arc<dyn Fn() -> Option<Git> + Send + Sync>,
+    git_read: GitRead,
 }
 
 impl Observer {
     fn line(&mut self, line: &Envelope) -> Flow {
+        let refresh_git = self.live && line.kind() == EventKind::TurnStarted;
         let changed = match line.kind() {
             EventKind::Unknown(name) if name == STOP => return Flow::Stop,
+            EventKind::Unknown(name) if name == GIT => self.git_result(),
             EventKind::Unknown(name) if name == SUBJECT => self.fold.subject(line),
             EventKind::Unknown(name) if name == CLOSING => {
                 let changed = self.fold.close();
@@ -1046,11 +1172,13 @@ impl Observer {
             EventKind::Unknown(name) if name == LIVE => {
                 self.live = true;
                 self.fold.go_live();
+                self.request_git();
                 true
             }
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted
+            | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved
             | EventKind::TurnStarted
@@ -1126,10 +1254,72 @@ impl Observer {
             | EventKind::CommandRejected
             | EventKind::Unknown(_) => self.fold.observe(line),
         };
+        if refresh_git {
+            self.request_git();
+        }
         if self.live && changed && !self.emit() {
             return Flow::Gone;
         }
         Flow::Go
+    }
+
+    fn request_git(&mut self) {
+        if let GitRead::Reading {
+            refresh_pending, ..
+        } = &mut self.git_read
+        {
+            *refresh_pending = true;
+            return;
+        }
+        let read_git = Arc::clone(&self.read_git);
+        let result_tx = self.git_result_tx.clone();
+        let injector = self.git_injector.clone();
+        let result = Builder::new().name("status-git".to_owned()).spawn(move || {
+            let result = read_git();
+            if result_tx.send(result).is_ok() {
+                injector.push_kept(control(GIT));
+            }
+        });
+        self.git_read = match result {
+            Ok(handle) => GitRead::Reading {
+                handle,
+                refresh_pending: false,
+            },
+            Err(error) => {
+                match self.git_spawn_error_tx.send(error) {
+                    Ok(()) | Err(_) => {}
+                }
+                GitRead::Idle
+            }
+        };
+    }
+
+    fn reap_reader(&mut self) -> bool {
+        match std::mem::replace(&mut self.git_read, GitRead::Idle) {
+            GitRead::Reading {
+                handle,
+                refresh_pending,
+            } => {
+                match handle.join() {
+                    Ok(()) | Err(_) => {}
+                }
+                refresh_pending
+            }
+            GitRead::Idle => false,
+        }
+    }
+
+    /// Folds one branch-read result and reaps its transient worker.
+    fn git_result(&mut self) -> bool {
+        let Ok(git) = self.git_results.try_recv() else {
+            return false;
+        };
+        let refresh_pending = self.reap_reader();
+        let changed = self.fold.git(git);
+        if refresh_pending {
+            self.request_git();
+        }
+        changed
     }
 
     /// Emits the fold's status when it differs from the last one emitted.
@@ -1149,14 +1339,11 @@ impl Observer {
     }
 }
 
-/// The project key a session directory sits under: the name of its
-/// grandparent (`projects/<key>/sessions/<id>`); `""` when it has none.
-fn project_of(dir: &Path) -> String {
-    dir.parent()
-        .and_then(|sessions| sessions.parent())
-        .and_then(|project| project.file_name())
-        .map(|key| key.to_string_lossy().into_owned())
-        .unwrap_or_default()
+impl Drop for Observer {
+    fn drop(&mut self) {
+        self.fold.git_child.stop();
+        self.reap_reader();
+    }
 }
 
 /// What an offer of `items` items says while it waits.
@@ -1185,19 +1372,107 @@ pub(crate) fn clients_of(log: &Weak<Log>) -> u32 {
 
 /// The workspace's branch: `HEAD` is a detached head, and a failed or
 /// absent `git`, or a directory outside a repository, is no repository.
-fn branch(workspace: &PathBuf) -> Option<Git> {
-    let out = support::git::command("git")
+fn branch(workspace: &PathBuf, git_child: &GitChild, clock: &dyn Clock) -> Option<Git> {
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .output()
-        .ok()?;
+        .args(["rev-parse", "--abbrev-ref", "HEAD"]);
+    let out = git_child.output(&mut command, GIT_BRANCH_BOUND, clock)?;
     if !out.status.success() {
         return None;
     }
     let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     Some(Git {
         branch: (name != "HEAD").then_some(name),
+    })
+}
+
+/// Captures reviewer-consent Git facts only for messages from the driver.
+pub(crate) fn driver_git(
+    sender: &contract::shapes::Sender,
+    workspace: &std::path::Path,
+    clock: &dyn Clock,
+) -> Option<contract::events::PersonGit> {
+    if sender.origin == Origin::Driver {
+        person_git(workspace, clock)
+    } else {
+        None
+    }
+}
+
+/// Captures the reviewer-consent Git facts for a person message. Every probe
+/// is bounded; failures omit the unavailable fact and never invent a branch.
+pub(crate) fn person_git(
+    workspace: &std::path::Path,
+    clock: &dyn Clock,
+) -> Option<contract::events::PersonGit> {
+    if !workspace
+        .ancestors()
+        .any(|ancestor| ancestor.join(".git").exists())
+    {
+        return None;
+    }
+    let child = GitChild::default();
+    let read = |args: &[&str]| -> Option<String> {
+        let mut command = support::git::command("git");
+        command.arg("-C").arg(workspace).args(args);
+        let out = child.output(&mut command, GIT_BRANCH_BOUND, clock)?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let refs = read(&[
+        "for-each-ref",
+        "--format=%(HEAD)|%(refname)|%(upstream:remotename)|%(symref)",
+        "refs/heads",
+        "refs/remotes/origin",
+    ])?;
+    let mut branch = None;
+    let mut upstream = None;
+    let mut origin_head = None;
+    let mut local_defaults = Vec::new();
+    for line in refs.lines() {
+        let mut fields = line.split('|');
+        let head = fields.next().unwrap_or_default();
+        let reference = fields.next().unwrap_or_default();
+        let remote = fields.next().unwrap_or_default();
+        let symref = fields.next().unwrap_or_default();
+        if head == "*" {
+            branch = reference.strip_prefix("refs/heads/").map(str::to_owned);
+            upstream = (!remote.is_empty()).then(|| remote.to_owned());
+        }
+        if reference == "refs/remotes/origin/HEAD" {
+            origin_head = Some(symref.to_owned());
+        }
+        if let Some(name) = reference.strip_prefix("refs/heads/")
+            && matches!(name, "main" | "master")
+        {
+            local_defaults.push(name.to_owned());
+        }
+    }
+    let branch = branch?;
+    if upstream.is_none() {
+        let remotes = read(&["remote"])?;
+        if remotes.lines().any(|remote| remote == "origin") {
+            upstream = Some("origin".to_owned());
+        }
+    }
+    let origin_head = origin_head.filter(|target| {
+        refs.lines()
+            .any(|line| line.split('|').nth(1) == Some(target.as_str()))
+    });
+    Some(contract::events::PersonGit {
+        branch: Some(branch),
+        upstream,
+        default: origin_head.map_or(local_defaults, |target| {
+            vec![
+                target
+                    .strip_prefix("refs/remotes/origin/")
+                    .unwrap_or(&target)
+                    .to_owned(),
+            ]
+        }),
     })
 }
 

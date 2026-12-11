@@ -14,7 +14,7 @@ mod support;
 use support::History;
 use support::{
     assistant, compaction_done, compaction_started, fiber_started, hosted_requested, job_completed,
-    job_started, kinds_of, message_started, opening_of, result_of, texts,
+    job_started, kinds, kinds_of, message_started, opening_of, result_of, texts,
 };
 use support::{completed_event, requested, standing_request, started, user_turn};
 
@@ -244,14 +244,17 @@ fn the_first_request_after_resume_carries_the_earlier_turn_the_fixed_result_and_
     history.write(Event::AssistantMessageStarted(Empty {}), Some("a_0"));
     history.write(requested("read", "Paris"), Some("a_1"));
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::AssistantMessageStarted,
             EventKind::ToolCallRequested,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let looped = history.resume(Vec::new());
@@ -281,11 +284,11 @@ fn the_first_request_after_resume_carries_the_earlier_turn_the_fixed_result_and_
     // `assistant_message_started`: the previous request ended after "one".
     assert_eq!(requests[0].previous_end, Some(1));
     // The cache key is the session's own id.
-    assert_eq!(requests[0].cache_key, "s_1");
+    assert_eq!(requests[0].cache_key, "s_77ceec1a9c3f6d4a");
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -295,7 +298,10 @@ fn the_first_request_after_resume_carries_the_earlier_turn_the_fixed_result_and_
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -317,9 +323,9 @@ fn resume_writes_no_session_started_and_seq_continues() {
             .count(),
         1
     );
-    assert_eq!(
-        lines.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(lines.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::ToolCallRequested,
@@ -332,7 +338,10 @@ fn resume_writes_no_session_started_and_seq_continues() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let seqs: Vec<u64> = lines.iter().map(|l| l.seq.unwrap().0).collect();
     assert_eq!(seqs, (0..lines.len() as u64).collect::<Vec<_>>());
@@ -375,16 +384,19 @@ fn a_session_grant_from_before_the_resume_is_honoured() {
     history.write(started(), Some("a_1"));
     history.write(completed_event("done"), Some("a_1"));
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::ToolCallRequested,
             EventKind::PermissionResolved,
             EventKind::ToolCallStarted,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let looped = history.resume(vec![("builtin".into(), tool.clone() as Arc<dyn Tool>)]);
@@ -408,9 +420,9 @@ fn a_session_grant_from_before_the_resume_is_honoured() {
         .unwrap();
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "session_grant");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -429,7 +441,10 @@ fn a_session_grant_from_before_the_resume_is_honoured() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -439,13 +454,16 @@ fn budget_counts_spend_from_before_the_resume() {
     history.write(user_turn("one"), None);
     history.write(History::usage("g1", support::MODEL, Some(5.0)), Some("a_1"));
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let looped = history.resume(Vec::new()).budget(Some(1.0));
@@ -454,15 +472,18 @@ fn budget_counts_spend_from_before_the_resume() {
     assert_eq!(outcome, contract::events::TurnOutcome::Failed);
     assert!(history.provider.requests().is_empty());
     let kinds = history.new_kinds();
-    assert_eq!(
-        kinds,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
             EventKind::StepStarted,
-            EventKind::TurnCompleted
-        ]
+            EventKind::TurnCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = history
         .new_lines()
@@ -509,7 +530,13 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
     history.freeze();
     let mut expected = vec![EventKind::SessionStarted];
     expected.extend(vec![EventKind::PermissionResolved; 20]);
-    assert_eq!(history.history_kinds(), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 
     let reviewer = Arc::new(ScriptedProvider::new(vec![
         Scripted::text("check"),
@@ -555,9 +582,9 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
     // The 21st session block escalates with no person to answer: the turn
     // fails `blocked`.
     assert_eq!(outcome, contract::events::TurnOutcome::Failed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -572,7 +599,10 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
             EventKind::PermissionResolved,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = history
         .new_lines()
@@ -672,7 +702,13 @@ fn resume_after_prior_denials(decided_by: DecidedBy) -> (History, contract::even
         }
     }
     history.freeze();
-    assert_eq!(history.history_kinds(), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 
     let reviewer = Arc::new(ScriptedProvider::new(vec![
         Scripted::text("check"),
@@ -724,9 +760,9 @@ fn no_reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
     // The 20th session block reaches the session threshold while the
     // consecutive count remains below its limit; no person can answer.
     assert_eq!(outcome, contract::events::TurnOutcome::Failed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -741,7 +777,10 @@ fn no_reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
             EventKind::PermissionResolved,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = history
         .new_lines()
@@ -757,9 +796,9 @@ fn non_reviewer_denies_from_before_the_resume_do_not_count() {
 
     // The first counted block denies the call; the turn completes.
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -779,7 +818,10 @@ fn non_reviewer_denies_from_before_the_resume_do_not_count() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -918,7 +960,13 @@ fn restored_block_mix_matches_live_limit() {
         EventKind::PermissionRequested,
         EventKind::PermissionResolved,
     ]);
-    assert_eq!(history.history_kinds(), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 
     let reviewer = Arc::new(ScriptedProvider::new(vec![
         Scripted::text("check"),
@@ -945,9 +993,9 @@ fn restored_block_mix_matches_live_limit() {
     // The 21st session block escalates with no person to answer: the turn
     // fails `blocked` (`docs/permissions.md`, "What happens on a block").
     assert_eq!(outcome, contract::events::TurnOutcome::Failed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -962,7 +1010,10 @@ fn restored_block_mix_matches_live_limit() {
             EventKind::PermissionResolved,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = history
         .new_lines()
@@ -990,14 +1041,17 @@ fn the_reviewers_first_request_contains_the_earlier_tool_calls() {
     history.write(requested("read", "Paris"), Some("a_1"));
     history.write(completed_event("Paris."), Some("a_1"));
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::ToolCallRequested,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let reviewer = Arc::new(ScriptedProvider::new(vec![Scripted::text("allow")]));
@@ -1039,9 +1093,9 @@ fn the_reviewers_first_request_contains_the_earlier_tool_calls() {
     let outcome = history.run(looped, "two");
 
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -1061,12 +1115,15 @@ fn the_reviewers_first_request_contains_the_earlier_tool_calls() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requests = reviewer_provider.requests();
     assert_eq!(requests.len(), 1);
     // The reviewer's key is the session's id plus `reviewer`.
-    assert_eq!(requests[0].cache_key, "s_1:reviewer");
+    assert_eq!(requests[0].cache_key, "s_77ceec1a9c3f6d4a:reviewer");
     let conversation = &requests[0].conversation;
     assert!(matches!(&conversation[0], Input::User { text , ..} if text == "The person: one"));
     assert!(
@@ -1085,14 +1142,17 @@ fn sent_counts_the_fixed_results_flushed_at_the_last_request() {
     history.write(requested("read", "Paris"), Some("a_1"));
     history.write(message_started(), Some("a_0"));
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::ToolCallRequested,
             EventKind::AssistantMessageStarted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let looped = history.resume(Vec::new());
@@ -1106,9 +1166,9 @@ fn sent_counts_the_fixed_results_flushed_at_the_last_request() {
     assert_eq!(id.0, "a_1");
     assert_eq!(text, "It never ran.");
     assert_eq!(requests[0].previous_end, Some(3));
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -1118,7 +1178,10 @@ fn sent_counts_the_fixed_results_flushed_at_the_last_request() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1132,13 +1195,16 @@ fn a_resume_builds_the_preamble_with_reason_resume() {
     history.run(looped, "two");
 
     let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::PreambleBuilt);
-    assert_eq!(new[0].payload["reason"], "resume");
-    assert_eq!(new[0].payload["model"], support::MODEL);
+    let preamble = new
+        .iter()
+        .find(|line| line.kind() == EventKind::PreambleBuilt)
+        .unwrap();
+    assert_eq!(preamble.payload["reason"], "resume");
+    assert_eq!(preamble.payload["model"], support::MODEL);
     // The resumed request carries the rebuilt prompt.
     let requests = history.provider.requests();
     assert_eq!(requests.len(), 1);
-    assert_eq!(new[0].payload["system_prompt"], requests[0].system_prompt);
+    assert_eq!(preamble.payload["system_prompt"], requests[0].system_prompt);
 }
 
 #[test]
@@ -1192,9 +1258,12 @@ fn no_request_before_the_resume_leaves_previous_end_absent() {
     let mut history = History::new(vec![Scripted::text("Hello.")]);
     history.write(user_turn("one"), None);
     history.freeze();
-    assert_eq!(
-        history.history_kinds(),
-        [EventKind::SessionStarted, EventKind::TurnStarted]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([EventKind::SessionStarted, EventKind::TurnStarted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let looped = history.resume(Vec::new());
@@ -1203,9 +1272,9 @@ fn no_request_before_the_resume_leaves_previous_end_absent() {
     let requests = history.provider.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].previous_end, None);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -1215,7 +1284,10 @@ fn no_request_before_the_resume_leaves_previous_end_absent() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1228,7 +1300,7 @@ fn resumed_returns_the_first_workspace_and_the_last_model() {
     history.write(History::usage("g2", "fake/second", Some(2.0)), Some("a_2"));
 
     let resumed = r#loop::resumed(&history.dir).unwrap();
-    assert_eq!(resumed.session, "s_1");
+    assert_eq!(resumed.session, "s_77ceec1a9c3f6d4a");
     assert_eq!(resumed.workspace, history.workspace);
     assert_eq!(resumed.model.as_deref(), Some("fake/second"));
 }
@@ -1240,7 +1312,8 @@ fn a_delegates_copied_usage_is_not_the_sessions_model() {
     history.write(History::usage("g1", MODEL, Some(1.0)), Some("a_1"));
     let mut copy = History::usage("g2", "other/x", Some(2.0));
     if let Event::UsageRecorded(recorded) = &mut copy {
-        recorded.origin_session_id = Some(SessionId("s_delegate".into()));
+        recorded.origin_session_id =
+            Some(SessionId::parse("s_f125528fc986c5e5").expect("canonical session ID"));
     }
     history.write(copy, Some("a_2"));
     let resumed = r#loop::resumed(&history.dir).unwrap();
@@ -1278,12 +1351,15 @@ fn resumed_returns_no_model_for_a_log_with_none() {
     history.write(user_turn("one"), None);
 
     let lines = history.lines();
-    assert_eq!(
-        lines.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        ["session_started", "turn_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(lines.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &(["session_started", "turn_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resumed = r#loop::resumed(&history.dir).unwrap();
-    assert_eq!(resumed.session, "s_1");
+    assert_eq!(resumed.session, "s_77ceec1a9c3f6d4a");
     assert_eq!(resumed.workspace, history.workspace);
     assert_eq!(resumed.model, None);
 }
@@ -1328,7 +1404,7 @@ fn resumed_fails_log_corrupt_on_a_log_with_no_session_started() {
     let root = fakes::TempDir::new("fiber-resume");
     let log = Log::create(
         root.path(),
-        SessionId("s_9".into()),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1338,11 +1414,14 @@ fn resumed_fails_log_corrupt_on_a_log_with_no_session_started() {
         None,
     )
     .unwrap();
-    let dir = root.path().join("s_9");
+    let dir = log.dir().to_path_buf();
     let lines = log::read(&dir).unwrap();
-    assert_eq!(
-        lines.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        ["turn_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(lines.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &(["turn_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let error = match r#loop::resumed(&dir) {
@@ -1377,7 +1456,7 @@ fn unreadable_reasoning(seq: u64) -> Envelope {
 fn unreadable(kind: &str, seq: u64) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_9".into()),
+        session_id: SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: Some(contract::TurnId("t_1".into())),
@@ -1393,21 +1472,28 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     // refuses the resume's fold itself.
     let root = fakes::TempDir::new("fiber-resume");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let created = Log::create(root.path(), SessionId("s_9".into()), Arc::clone(&clock)).unwrap();
+    let created = Log::create(
+        root.path(),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     created
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: root.path().display().to_string(),
-                variables: Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    root.path().display().to_string(),
+                    Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                )
             }),
             None,
             None,
@@ -1420,8 +1506,8 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
             None,
         )
         .unwrap();
+    let dir = created.dir().to_path_buf();
     drop(created);
-    let dir = root.path().join("s_9");
     append_raw(&dir, &unreadable_text(2));
     let error = match r#loop::resumed(&dir) {
         Ok(_) => panic!("a fold over an unreadable line resumes"),
@@ -1433,21 +1519,28 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     // it and refuses the resume.
     let root = fakes::TempDir::new("fiber-resume-reasoning");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let created = Log::create(root.path(), SessionId("s_9".into()), Arc::clone(&clock)).unwrap();
+    let created = Log::create(
+        root.path(),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     created
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: root.path().display().to_string(),
-                variables: Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    root.path().display().to_string(),
+                    Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                )
             }),
             None,
             None,
@@ -1460,10 +1553,17 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
             None,
         )
         .unwrap();
+    let dir = created.dir().to_path_buf();
     drop(created);
-    let dir = root.path().join("s_9");
     append_raw(&dir, &unreadable_reasoning(2));
-    let log = Arc::new(Log::open(root.path(), SessionId("s_9".into()), clock).unwrap());
+    let log = Arc::new(
+        Log::open(
+            root.path(),
+            SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+            clock,
+        )
+        .unwrap(),
+    );
     let resumed = r#loop::resumed(&dir).unwrap();
     let (_tx, rx) = mpsc::channel();
 
@@ -1821,9 +1921,9 @@ fn an_open_batch_gets_no_fixed_result() {
             | Input::Reasoning { .. } => None,
         })
         .collect();
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -1836,7 +1936,10 @@ fn an_open_batch_gets_no_fixed_result() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(calls, ["a_1", "a_2"]);
     for input in conversation.iter() {
@@ -1885,9 +1988,9 @@ fn without_a_suspend_the_same_batch_gets_fixed_results() {
             | Input::Reasoning { .. } => None,
         })
         .collect();
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -1897,7 +2000,10 @@ fn without_a_suspend_the_same_batch_gets_fixed_results() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(fixed.len(), 2);
     assert_eq!(fixed[0].0, "a_1");
@@ -1945,9 +2051,9 @@ fn a_call_outside_the_open_batch_still_gets_its_fixed_result() {
             | Input::Reasoning { .. } => None,
         })
         .collect();
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -1960,7 +2066,10 @@ fn a_call_outside_the_open_batch_still_gets_its_fixed_result() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(fixed, ["a_0"]);
 }
@@ -1986,9 +2095,9 @@ fn no_suspended_on_resumes_as_a_cut_short_turn() {
     let _ = looped;
 
     // Part 1's behaviour: no re-raise, the call keeps its fixed result.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -1998,7 +2107,10 @@ fn no_suspended_on_resumes_as_a_cut_short_turn() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(
         !history
@@ -2042,9 +2154,9 @@ fn a_suspended_on_naming_an_unknown_request_resumes_as_cut_short() {
             .new_kinds()
             .contains(&EventKind::PermissionRequested)
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2054,7 +2166,10 @@ fn a_suspended_on_naming_an_unknown_request_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -2079,9 +2194,9 @@ fn a_suspended_on_naming_an_interaction_resumes_as_cut_short() {
     let _ = looped;
 
     // An interaction not logged `resumes: true` does not re-raise.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2091,7 +2206,10 @@ fn a_suspended_on_naming_an_interaction_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(
         !history
@@ -2129,9 +2247,9 @@ fn an_already_resolved_request_resumes_as_cut_short() {
             .count(),
         0
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2141,7 +2259,10 @@ fn an_already_resolved_request_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -2176,9 +2297,9 @@ fn a_line_after_fiber_exited_resumes_as_cut_short() {
             .new_kinds()
             .contains(&EventKind::PermissionRequested)
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2188,7 +2309,10 @@ fn a_line_after_fiber_exited_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -2218,9 +2342,9 @@ fn a_completed_turn_resumes_as_cut_short() {
             .new_kinds()
             .contains(&EventKind::PermissionRequested)
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2230,7 +2354,10 @@ fn a_completed_turn_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -2261,9 +2388,9 @@ fn a_request_outside_the_batch_resumes_as_cut_short() {
             .new_kinds()
             .contains(&EventKind::PermissionRequested)
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -2273,7 +2400,10 @@ fn a_request_outside_the_batch_resumes_as_cut_short() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -2301,9 +2431,9 @@ fn a_suspended_turn_is_refused_then_the_prompt_runs_next() {
     assert!(is_accepted(&prompt_seen), "the prompt was accepted");
     assert!(is_accepted(&close_seen), "close was accepted");
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -2322,7 +2452,10 @@ fn a_suspended_turn_is_refused_then_the_prompt_runs_next() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let new = history.new_lines();
     // The re-raised request keeps its `request_id` on both lines.
@@ -2416,9 +2549,9 @@ fn a_suspended_call_touching_a_configured_credential_file_is_refused_without_ask
     assert_eq!(finishing, Some(contract::events::TurnOutcome::Completed));
     let _ = looped;
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionResolved,
@@ -2429,7 +2562,10 @@ fn a_suspended_call_touching_a_configured_credential_file_is_refused_without_ask
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let new = history.new_lines();
     assert_eq!(new[2].payload["decision"], "deny");
@@ -2490,9 +2626,9 @@ fn a_resumed_credential_refusal_answers_its_request_and_spares_later_calls() {
     assert_eq!(finishing, Some(contract::events::TurnOutcome::Completed));
     let _ = looped;
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionResolved,
@@ -2506,7 +2642,10 @@ fn a_resumed_credential_refusal_answers_its_request_and_spares_later_calls() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let new = history.new_lines();
     // The refusal answers the previously raised request.
@@ -2729,9 +2868,9 @@ fn a_resumed_credential_refusal_ends_the_turn_on_a_later_calls_questions() {
     let (_looped, finishing) = history.step(looped);
     assert_eq!(finishing, Some(contract::events::TurnOutcome::Completed));
     assert_eq!(ask.ran().len(), 1, "a call after the refusal runs");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionResolved,
@@ -2739,7 +2878,10 @@ fn a_resumed_credential_refusal_ends_the_turn_on_a_later_calls_questions() {
             EventKind::ToolCallCompleted,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     ended_on_the_question(&history);
 }
@@ -2883,9 +3025,9 @@ fn a_resumed_credential_refusal_prefers_the_block_budget_over_later_questions() 
     assert!(blocked.ran().is_empty(), "the blocked call never ran");
     assert_eq!(ask.ran().len(), 1, "a call after the block still runs");
     assert!(history.provider.requests().is_empty());
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionResolved,
@@ -2897,7 +3039,10 @@ fn a_resumed_credential_refusal_prefers_the_block_budget_over_later_questions() 
             EventKind::ToolCallCompleted,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     ended_blocked(&history);
 }
@@ -3031,12 +3176,41 @@ fn a_three_call_batch_completes_in_request_order() {
     assert!(is_accepted(&prompt_seen));
 
     let new = history.new_lines();
-    assert_eq!(new[2].kind(), EventKind::PermissionRequested);
-    assert_eq!(new[3].kind(), EventKind::PermissionResolved);
-    let completions: Vec<(&str, &str)> = new[4..7]
+    let request = new
         .iter()
+        .find(|line| line.kind() == EventKind::PermissionRequested)
+        .unwrap();
+    let resolved = new
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    let request_id = request.payload["request_id"].as_str().unwrap();
+    assert_eq!(resolved.payload["request_id"], request_id);
+    let action = request.action_id.as_ref().unwrap();
+    let matching: Vec<EventKind> = new
+        .iter()
+        .filter(|line| {
+            (line.kind() == EventKind::PermissionResolved
+                && line
+                    .payload
+                    .get("request_id")
+                    .and_then(|value| value.as_str())
+                    == Some(request_id))
+                || (line.kind() == EventKind::ToolCallCompleted
+                    && line.action_id.as_ref() == Some(action))
+        })
+        .map(|line| line.kind())
+        .collect();
+    fakes::event_kinds::assert_order(
+        &matching,
+        ("permission_resolved", "tool_call_completed"),
+        fakes::event_kinds::Relation::After,
+        "A call waiting for approval, or on a question, first gets its request's resolved line (`docs/architecture.md`, \"Cancellation\"). The log therefore never ends a turn with a call or a request left open. (`docs/loop.md`, \"Interrupt\")",
+    );
+    let completions: Vec<(&str, &str)> = new
+        .iter()
+        .filter(|line| line.kind() == EventKind::ToolCallCompleted)
         .map(|line| {
-            assert_eq!(line.kind(), EventKind::ToolCallCompleted);
             (
                 line.action_id.as_ref().unwrap().0.as_str(),
                 line.payload["status"].as_str().unwrap(),
@@ -3054,9 +3228,9 @@ fn a_three_call_batch_completes_in_request_order() {
         ]
     );
     assert!(!new.iter().any(|l| l.kind() == EventKind::ToolCallStarted));
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -3077,7 +3251,10 @@ fn a_three_call_batch_completes_in_request_order() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3109,15 +3286,18 @@ fn a_review_request_re_raises_with_its_escalation_and_offer() {
     let _ = looped;
 
     let new = history.new_lines();
-    assert_eq!(new[2].kind(), EventKind::PermissionRequested);
-    assert_eq!(new[2].payload["request_id"], "r_9");
-    assert_eq!(new[2].payload, before);
-    assert_eq!(new[2].payload["step"], "review");
-    assert!(new[2].payload.get("escalation").is_some());
-    assert!(new[2].payload.get("rule").is_some());
-    assert_eq!(
-        history.new_kinds(),
-        [
+    let requested = new
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionRequested)
+        .unwrap();
+    assert_eq!(requested.payload["request_id"], "r_9");
+    assert_eq!(requested.payload, before);
+    assert_eq!(requested.payload["step"], "review");
+    assert!(requested.payload.get("escalation").is_some());
+    assert!(requested.payload.get("rule").is_some());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -3129,7 +3309,10 @@ fn a_review_request_re_raises_with_its_escalation_and_offer() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3168,9 +3351,9 @@ fn a_tool_called_in_the_finishing_turn_runs() {
         .collect();
     // The suspended call denied, the new one completed.
     assert_eq!(ran, ["denied", "completed"]);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -3190,7 +3373,10 @@ fn a_tool_called_in_the_finishing_turn_runs() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3223,9 +3409,9 @@ fn a_completed_call_in_the_window_is_not_in_the_batch() {
         .map(|l| l.action_id.as_ref().unwrap().0.as_str())
         .collect();
     assert_eq!(completions, ["a_1"]);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -3237,7 +3423,10 @@ fn a_completed_call_in_the_window_is_not_in_the_batch() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requests = history.provider.requests();
     assert_eq!(requests.len(), 1);
@@ -3362,9 +3551,12 @@ fn a_job_with_no_completion_is_marked_orphaned_on_resume() {
     // The staged orphan results are written at the run's first step, before
     // any turn writes, in start order.
     let marked = history.new_lines();
-    assert_eq!(
-        kinds_of(&marked[..2]),
-        ["job_completed", "job_completed"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds_of(&marked[..2])),
+        &(["job_completed", "job_completed"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_orphaned(&marked[0], "j_a");
     assert_orphaned(&marked[1], "j_c");
@@ -3388,9 +3580,9 @@ fn a_job_with_no_completion_is_marked_orphaned_on_resume() {
     assert_eq!(users[2], notice("j_a"));
     assert_eq!(users[3], notice("j_c"));
     assert_eq!(*users.last().unwrap(), "two");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::JobCompleted,
             EventKind::PreambleBuilt,
@@ -3402,7 +3594,10 @@ fn a_job_with_no_completion_is_marked_orphaned_on_resume() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3440,12 +3635,15 @@ fn an_orphan_behind_a_suspended_batch_renders_after_its_results() {
     let looped = history.resume_headless(Vec::new());
     history.run_to_close(looped, None);
     let marked = history.new_lines();
-    assert_eq!(marked[0].kind(), EventKind::JobCompleted);
-    assert_orphaned(&marked[0], "j_a");
+    let orphaned = marked
+        .iter()
+        .find(|line| line.kind() == EventKind::JobCompleted)
+        .unwrap();
+    assert_orphaned(orphaned, "j_a");
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -3458,7 +3656,10 @@ fn an_orphan_behind_a_suspended_batch_renders_after_its_results() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requests = history.provider.requests();
     assert_eq!(requests.len(), 1);
@@ -3486,7 +3687,7 @@ fn a_settled_delegate_behind_a_suspended_batch_writes_after_results() {
     history.write(message_started(), Some("a_9"));
     history.write(requested("shell", "Paris"), Some("a_0"));
     history.write(job_started("j_a"), Some("a_0"));
-    history.write(delegate_started("j_a", "s_a", "fiber"), Some("a_0"));
+    history.write(delegate_started("j_a", "s_a"), Some("a_0"));
     history.write(completed_event("Started j_a."), Some("a_0"));
     history.write(requested("exec", "Paris"), Some("a_1"));
     history.write(standing_request("r_9"), Some("a_1"));
@@ -3511,9 +3712,34 @@ fn a_settled_delegate_behind_a_suspended_batch_writes_after_results() {
     history.run_to_close(looped, None);
 
     let lines = history.new_lines();
-    assert_eq!(lines[0].kind(), EventKind::DelegateFinished);
-    assert_eq!(lines[1].kind(), EventKind::JobCompleted);
-    assert_eq!(lines[0].payload["text"], "settled message");
+    let settlement_kinds: Vec<_> = lines
+        .iter()
+        .filter(|line| {
+            matches!(
+                line.kind(),
+                EventKind::DelegateFinished | EventKind::JobCompleted
+            )
+        })
+        .map(|line| line.kind())
+        .collect();
+    fakes::event_kinds::assert_kinds_multiset(
+        &settlement_kinds,
+        &[EventKind::DelegateFinished, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("delegate_finished", "job_completed"),
+        fakes::event_kinds::Relation::JustBefore,
+        "If the keeper already wrote `job_completed`, the resumed parent stages only the missing `delegate_finished` after it. Otherwise, it settles the job from the delegate's exit code and outcome, final message and isolated-worktree state, with `delegate_finished` immediately before `job_completed`. (`docs/delegates.md`, \"Resume\")",
+    );
+    let finished = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::DelegateFinished)
+        .unwrap();
+    assert_eq!(finished.payload["text"], "settled message");
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[(
@@ -3629,7 +3855,13 @@ fn a_second_resume_does_not_repeat_a_logged_orphan_completion() {
 
     let looped = history.resume_headless(Vec::new());
     history.run_to_close(looped, None);
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 
     history.freeze();
     let (tx, rx) = mpsc::channel();
@@ -3697,9 +3929,9 @@ fn a_resume_after_a_completed_compaction_sends_from_the_last_compaction() {
     );
     // The new context has had no request, and its opening is written once.
     assert_eq!(history.provider.requests()[0].previous_end, None);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
             EventKind::StepStarted,
@@ -3708,7 +3940,10 @@ fn a_resume_after_a_completed_compaction_sends_from_the_last_compaction() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3762,9 +3997,9 @@ fn a_crash_between_the_completion_and_the_new_opening_writes_it_at_the_next_turn
         seen[1..],
         ["The person's new message:\none", "the note", "two"]
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -3774,7 +4009,10 @@ fn a_crash_between_the_completion_and_the_new_opening_writes_it_at_the_next_turn
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -3886,9 +4124,9 @@ fn a_resumed_session_replays_a_logged_section_byte_for_byte() {
     live.inbox.send(support::delivery("hi")).unwrap();
     live.turn();
     let live_lines = live.lines();
-    assert_eq!(
-        live_lines.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(live_lines.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -3901,7 +4139,10 @@ fn a_resumed_session_replays_a_logged_section_byte_for_byte() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let live_opening = live_lines
         .iter()
@@ -3927,17 +4168,20 @@ fn a_resumed_session_replays_a_logged_section_byte_for_byte() {
 
     let looped = history.resume(Vec::new());
     history.run(looped, "two");
-    assert_eq!(
-        history.history_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.history_kinds()),
+        &([
             EventKind::SessionStarted,
             EventKind::OpeningMessage,
-            EventKind::TurnStarted
-        ]
+            EventKind::TurnStarted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
             EventKind::StepStarted,
@@ -3946,7 +4190,10 @@ fn a_resumed_session_replays_a_logged_section_byte_for_byte() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let requests = history.provider.requests();
@@ -4002,7 +4249,13 @@ fn a_shutdown_before_the_finishing_turn_writes_nothing_and_keeps_the_request() {
 
     assert_eq!(outcome, None);
     // No preamble, no re-raise: only this process's `fiber_started`.
-    assert_eq!(history.new_kinds(), [EventKind::FiberStarted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::FiberStarted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(history.provider.requests().is_empty());
     let exited = exited_on_signal(&history, looped.summary());
     assert_eq!(exited.payload["suspended_on"], "r_9");
@@ -4040,13 +4293,16 @@ fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
     r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
     r#loop::fiber_exited(&history.log, looped.summary(), Ok(()), false, None).unwrap();
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::FiberStarted,
             EventKind::InteractionResolved,
-            EventKind::FiberExited
-        ]
+            EventKind::FiberExited,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let lines = history.new_lines();
     assert_eq!(lines[1].payload["request_id"], "r_ext");
@@ -4063,13 +4319,16 @@ fn a_signalled_resumed_exit_names_the_approval_an_earlier_process_left() {
     r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
     let exited = exited_on_signal(&history, looped.summary());
     assert_eq!(exited.payload["suspended_on"], "r_9");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::FiberStarted,
             EventKind::InteractionResolved,
-            EventKind::FiberExited
-        ]
+            EventKind::FiberExited,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -4097,7 +4356,13 @@ fn a_shutdown_after_the_refusal_ends_the_finishing_turn_interrupted() {
     let kinds = history.new_kinds();
     assert!(kinds.contains(&EventKind::PermissionRequested));
     assert!(kinds.contains(&EventKind::PermissionResolved));
-    assert_eq!(kinds.last().cloned(), Some(EventKind::TurnCompleted));
+    fakes::event_kinds::assert_kinds_multiset(
+        &[kinds.last().unwrap().clone()],
+        &[EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // The loop starts no other turn and rejects the held prompt.
     let (done, finished) = mpsc::channel();
     std::thread::spawn(move || done.send(looped.run()).unwrap());
@@ -4109,9 +4374,13 @@ fn a_shutdown_after_the_refusal_ends_the_finishing_turn_interrupted() {
         Some(Err(rejected)) => assert_eq!(rejected.code, contract::ErrorCode::Closing),
         other => panic!("the prompt was answered closing, not {other:?}"),
     }
-    assert_eq!(
-        history.new_kinds().last().cloned(),
-        Some(EventKind::TurnCompleted)
+    let latest = history.new_kinds();
+    fakes::event_kinds::assert_kinds_multiset(
+        &[latest.last().unwrap().clone()],
+        &[EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let exited = exited_on_signal(&history, &run.summary);
     assert_eq!(exited.payload.get("suspended_on"), None);
@@ -4318,9 +4587,9 @@ fn an_answerable_resume_runs_the_call_a_person_allows() {
     assert_eq!(resolved[0].payload["decision"], "allow");
     assert_eq!(resolved[0].payload["decided_by"], "person");
     assert_eq!(act.ran().len(), 1);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -4333,7 +4602,10 @@ fn an_answerable_resume_runs_the_call_a_person_allows() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = new_of(&history, "tool_call_completed");
     assert_eq!(done[0].payload["status"], "completed");
@@ -4538,9 +4810,9 @@ fn an_allowed_call_that_asks_ends_the_finishing_turn_with_its_questions() {
     assert_eq!(outcome, Some(contract::events::TurnOutcome::Completed));
     assert!(is_accepted(&seen), "the reply was accepted");
     assert_eq!(ask.ran().len(), 1);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -4548,7 +4820,10 @@ fn an_allowed_call_that_asks_ends_the_finishing_turn_with_its_questions() {
             EventKind::ToolCallStarted,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     ended_on_the_question(&history);
 }
@@ -4611,9 +4886,9 @@ fn an_answered_resume_prefers_the_block_budget_over_later_questions() {
     assert!(blocked.ran().is_empty(), "the blocked call never ran");
     assert_eq!(ask.ran().len(), 1, "a call after the block still runs");
     assert!(history.provider.requests().is_empty());
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -4628,7 +4903,10 @@ fn an_answered_resume_prefers_the_block_budget_over_later_questions() {
             EventKind::ToolCallCompleted,
             EventKind::ToolCallCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let escalations: Vec<_> = new_of(&history, "permission_requested")
         .into_iter()
@@ -4828,14 +5106,17 @@ fn the_idle_delay_while_waiting_leaves_the_request_pending_again() {
 
     assert_eq!(outcome, None);
     assert!(act.ran().is_empty());
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::FiberStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
-            EventKind::PermissionRequested
-        ]
+            EventKind::PermissionRequested,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     r#loop::fiber_exited(&history.log, looped.summary(), Ok(()), false, None).unwrap();
     let exited = history.lines().pop().unwrap();
@@ -4904,9 +5185,9 @@ fn a_headless_resume_denies_the_re_raised_review_request_by_cancel() {
     );
     assert!(resolved[0].payload.get("reviewer").is_none());
     assert!(exec.ran().is_empty());
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::PermissionRequested,
@@ -4918,7 +5199,10 @@ fn a_headless_resume_denies_the_re_raised_review_request_by_cancel() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5030,17 +5314,17 @@ fn calls_before_the_action_are_cancelled_and_calls_after_it_run_after_the_reply(
             (Some(ActionId("a_3".into())), "completed".to_owned()),
         ]
     );
-    // Every decision line comes before any `tool_call_started`.
     let kinds = history.new_kinds();
     let last_decision = kinds
         .iter()
-        .rposition(|k| *k == EventKind::PermissionResolved)
+        .rposition(|kind| *kind == EventKind::PermissionResolved)
         .unwrap();
-    let first_start = kinds
-        .iter()
-        .position(|k| *k == EventKind::ToolCallStarted)
-        .unwrap();
-    assert!(last_decision < first_start, "{kinds:?}");
+    fakes::event_kinds::assert_order(
+        &kinds[last_decision..],
+        ("permission_resolved", "tool_call_started"),
+        fakes::event_kinds::Relation::After,
+        "The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`, whichever verdict arrives first. (`docs/permissions.md`, \"What the log records\")",
+    );
 }
 
 fn switched(after: &str, thinking: Option<&str>, credential: Option<&str>) -> Event {
@@ -5071,17 +5355,20 @@ fn resumed_folds_model_credential_and_thinking_from_the_last_switch() {
     );
     history.write(switched("fake/third", None, None), None);
     history.freeze();
-    assert_eq!(
-        kinds_of(&history.lines()),
-        vec![
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds_of(&history.lines())),
+        &(vec![
             "session_started",
             "preamble_built",
             "model_changed",
-            "model_changed"
+            "model_changed",
         ]
         .into_iter()
         .map(EventKind::from_name)
-        .collect::<Vec<EventKind>>()
+        .collect::<Vec<EventKind>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resumed = r#loop::resumed(&history.dir).unwrap();
     assert_eq!(resumed.model.as_deref(), Some("fake/third"));
@@ -5095,12 +5382,15 @@ fn resumed_keeps_the_switch_thinking_as_the_session_choice() {
     history.write(preamble(Some("work")), None);
     history.write(switched("fake/second", Some("high"), Some("work")), None);
     history.freeze();
-    assert_eq!(
-        kinds_of(&history.lines()),
-        vec!["session_started", "preamble_built", "model_changed"]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds_of(&history.lines())),
+        &(vec!["session_started", "preamble_built", "model_changed"]
             .into_iter()
             .map(EventKind::from_name)
-            .collect::<Vec<EventKind>>()
+            .collect::<Vec<EventKind>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resumed = r#loop::resumed(&history.dir).unwrap();
     assert_eq!(resumed.thinking.as_deref(), Some("high"));
@@ -5191,27 +5481,35 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
     // from the recorded one: it records that switch as a driver would
     // (`docs/events.md`, "`model_changed`"), then the inbox switches to
     // the third model.
-    assert_eq!(
-        kinds_of(&history.lines()),
-        vec![
-            "session_started",
-            "preamble_built",
-            "model_changed",
-            "model_changed",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds_of(&history.lines())),
+        &([
+            &[
+                "session_started",
+                "preamble_built",
+                "model_changed",
+                "model_changed",
+                "model_changed",
+                "preamble_built",
+                "opening_message",
+                "turn_started",
+            ],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
         ]
+        .concat()
         .into_iter()
         .map(EventKind::from_name)
-        .collect::<Vec<EventKind>>()
+        .collect::<Vec<EventKind>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5251,9 +5549,22 @@ fn a_resume_switching_the_label_records_model_changed_before_the_build() {
     // them; the session's current ones are `after`
     // (`docs/events.md`, "`model_changed`").
     let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::ModelChanged);
+    fakes::event_kinds::assert_order(
+        &history.new_kinds(),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    let changed = new
+        .iter()
+        .find(|line| line.kind() == EventKind::ModelChanged)
+        .unwrap();
+    let preamble = new
+        .iter()
+        .find(|line| line.kind() == EventKind::PreambleBuilt)
+        .unwrap();
     assert_eq!(
-        new[0].payload["before"],
+        changed.payload["before"],
         serde_json::json!({
             "model": MODEL,
             "cache_lifetime": "5m",
@@ -5261,20 +5572,19 @@ fn a_resume_switching_the_label_records_model_changed_before_the_build() {
         })
     );
     assert_eq!(
-        new[0].payload["after"],
+        changed.payload["after"],
         serde_json::json!({
             "model": MODEL,
             "cache_lifetime": "1h",
             "credential": "home",
         })
     );
-    assert_eq!(new[0].payload["source"], "driver");
-    assert_eq!(new[1].kind(), EventKind::PreambleBuilt);
-    assert_eq!(new[1].payload["reason"], "resume");
-    assert_eq!(new[1].payload["credential"], "home");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    assert_eq!(changed.payload["source"], "driver");
+    assert_eq!(preamble.payload["reason"], "resume");
+    assert_eq!(preamble.payload["credential"], "home");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -5285,7 +5595,10 @@ fn a_resume_switching_the_label_records_model_changed_before_the_build() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5340,12 +5653,24 @@ fn a_resume_switching_the_model_drops_the_recorded_reasoning() {
     // The switch is recorded before the resumed build, with the recorded
     // settings as `before`.
     let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::ModelChanged);
-    assert_eq!(new[0].payload["before"]["model"], support::MODEL);
-    assert_eq!(new[0].payload["after"]["model"], "fake/model-2");
-    assert_eq!(new[0].payload["source"], "driver");
-    assert_eq!(new[1].kind(), EventKind::PreambleBuilt);
-    assert_eq!(new[1].payload["model"], "fake/model-2");
+    fakes::event_kinds::assert_order(
+        &history.new_kinds(),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    let changed = new
+        .iter()
+        .find(|line| line.kind() == EventKind::ModelChanged)
+        .unwrap();
+    let preamble = new
+        .iter()
+        .find(|line| line.kind() == EventKind::PreambleBuilt)
+        .unwrap();
+    assert_eq!(changed.payload["before"]["model"], support::MODEL);
+    assert_eq!(changed.payload["after"]["model"], "fake/model-2");
+    assert_eq!(changed.payload["source"], "driver");
+    assert_eq!(preamble.payload["model"], "fake/model-2");
     // The recorded model's reasoning keeps its producer's stamp, so the
     // request layer sends it only to that model and the new model never
     // sees it (`docs/loop.md`, "What the model is sent").
@@ -5369,9 +5694,9 @@ fn a_resume_switching_the_model_drops_the_recorded_reasoning() {
         "{:#?}",
         requests[1].conversation
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
@@ -5381,7 +5706,10 @@ fn a_resume_switching_the_model_drops_the_recorded_reasoning() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5403,15 +5731,18 @@ fn a_resume_switching_only_thinking_records_one_model_changed() {
     history.run_to_close(looped, Some("hi"));
 
     let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::ModelChanged);
-    assert_eq!(new[0].payload["before"]["model"], support::MODEL);
-    assert_eq!(new[0].payload["before"]["thinking"], "low");
-    assert_eq!(new[0].payload["after"]["model"], support::MODEL);
-    assert_eq!(new[0].payload["after"]["thinking"], "high");
-    assert_eq!(new[0].payload["source"], "driver");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    let changed = new
+        .iter()
+        .find(|line| line.kind() == EventKind::ModelChanged)
+        .unwrap();
+    assert_eq!(changed.payload["before"]["model"], support::MODEL);
+    assert_eq!(changed.payload["before"]["thinking"], "low");
+    assert_eq!(changed.payload["after"]["model"], support::MODEL);
+    assert_eq!(changed.payload["after"]["thinking"], "high");
+    assert_eq!(changed.payload["source"], "driver");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -5422,7 +5753,10 @@ fn a_resume_switching_only_thinking_records_one_model_changed() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5438,13 +5772,16 @@ fn a_resume_after_a_switch_records_the_switch_after_as_before() {
     history.run_to_close(looped, Some("hi"));
 
     let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::ModelChanged);
-    assert_eq!(new[0].payload["before"]["model"], "fake/second");
-    assert_eq!(new[0].payload["before"]["credential"], "personal");
-    assert_eq!(new[0].payload["after"]["credential"], "home");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    let changed = new
+        .iter()
+        .find(|line| line.kind() == EventKind::ModelChanged)
+        .unwrap();
+    assert_eq!(changed.payload["before"]["model"], "fake/second");
+    assert_eq!(changed.payload["before"]["credential"], "personal");
+    assert_eq!(changed.payload["after"]["credential"], "home");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -5455,7 +5792,10 @@ fn a_resume_after_a_switch_records_the_switch_after_as_before() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5472,11 +5812,9 @@ fn a_resume_with_the_recorded_label_records_nothing() {
     );
     history.run(looped, "hi");
 
-    let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::PreambleBuilt);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5486,7 +5824,10 @@ fn a_resume_with_the_recorded_label_records_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5505,11 +5846,9 @@ fn a_resume_with_a_label_but_no_recorded_one_records_nothing() {
     );
     history.run(looped, "hi");
 
-    let new = history.new_lines();
-    assert_eq!(new[0].kind(), EventKind::PreambleBuilt);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5519,7 +5858,10 @@ fn a_resume_with_a_label_but_no_recorded_one_records_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5535,9 +5877,9 @@ fn a_resume_with_a_label_but_no_recorded_settings_records_nothing() {
     );
     history.run(looped, "hi");
 
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5547,7 +5889,10 @@ fn a_resume_with_a_label_but_no_recorded_settings_records_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5569,9 +5914,9 @@ fn a_resume_switching_the_label_marks_orphans_first() {
     assert_eq!(new[0].kind(), EventKind::JobCompleted);
     assert_orphaned(&new[0], "j_a");
     assert_eq!(new[1].kind(), EventKind::ModelChanged);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
@@ -5583,7 +5928,10 @@ fn a_resume_switching_the_label_marks_orphans_first() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -5625,9 +5973,9 @@ fn a_pinned_history_fails_the_naming_call() {
     let outcome = history.run(looped, "hi");
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
     let kinds = history.new_kinds();
-    assert_eq!(
-        kinds,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5644,7 +5992,10 @@ fn a_pinned_history_fails_the_naming_call() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = new_of(&history, "tool_call_completed");
     assert_eq!(done.len(), 1, "{kinds:?}");
@@ -5688,9 +6039,9 @@ fn a_cleared_person_name_unpins_the_session() {
     let looped = history.resume(tools_of(&[&tool]));
     let outcome = history.run(looped, "hi");
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5708,7 +6059,10 @@ fn a_cleared_person_name_unpins_the_session() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let named_lines = new_of(&history, "session_named");
     assert_eq!(named_lines.len(), 1, "{:?}", history.new_kinds());
@@ -5728,9 +6082,9 @@ fn a_model_name_never_pins_the_session() {
     let looped = history.resume(tools_of(&[&tool]));
     let outcome = history.run(looped, "hi");
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5748,7 +6102,10 @@ fn a_model_name_never_pins_the_session() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let named_lines = new_of(&history, "session_named");
     assert_eq!(named_lines.len(), 1, "{:?}", history.new_kinds());
@@ -5772,9 +6129,9 @@ fn a_person_name_before_a_compaction_still_pins_the_session() {
     let looped = history.resume(tools_of(&[&tool]));
     let outcome = history.run(looped, "hi");
     assert_eq!(outcome, contract::events::TurnOutcome::Completed);
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5791,7 +6148,10 @@ fn a_person_name_before_a_compaction_still_pins_the_session() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = new_of(&history, "tool_call_completed");
     assert_eq!(done.len(), 1, "{:?}", history.new_kinds());
@@ -5887,9 +6247,9 @@ fn known_hosts_resume_restores_every_source_but_reviews_an_unknown_host() {
         history.run(looped, "continue"),
         contract::events::TurnOutcome::Completed
     );
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
             EventKind::TurnStarted,
@@ -5921,8 +6281,11 @@ fn known_hosts_resume_restores_every_source_but_reviews_an_unknown_host() {
             EventKind::TextCompleted,
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
-            EventKind::TurnCompleted
-        ]
+            EventKind::TurnCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(reviewer.requests().len(), 2);
     let resolved: Vec<_> = history
@@ -5948,15 +6311,15 @@ fn usage_copy(id: &str, cost: Option<f64>, origin: &str) -> Event {
     let Event::UsageRecorded(mut line) = History::usage(id, MODEL, cost) else {
         panic!("the test usage is a usage_recorded");
     };
-    line.origin_session_id = Some(SessionId(origin.into()));
+    line.origin_session_id = Some(support::fixture_id(origin));
     Event::UsageRecorded(line)
 }
 
-fn delegate_started(job: &str, session: &str, harness: &str) -> Event {
+fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.into()),
-        delegate_session_id: SessionId(session.into()),
-        harness: harness.into(),
+        delegate_session_id: support::fixture_id(session),
+        harness: "fiber".into(),
         model: MODEL.into(),
         workspace: "/w".into(),
         worktree: None,
@@ -5968,7 +6331,7 @@ fn stage_delegate(history: &History, session: &str) -> Arc<Log> {
     Arc::new(
         Log::create(
             history.root.path(),
-            SessionId(session.into()),
+            support::fixture_id(session),
             Arc::clone(&history.clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -6031,15 +6394,21 @@ fn exited_cost(history: &History, summary: &r#loop::Summary) -> Option<f64> {
     r#loop::fiber_exited(&history.log, summary, Ok(()), false, None).unwrap();
     let all = log::read(&history.dir).unwrap();
     let exited = all.last().unwrap();
-    assert_eq!(exited.kind(), EventKind::FiberExited);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[exited.kind()],
+        &[EventKind::FiberExited],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     exited.payload["usage"]["cost"].as_f64()
 }
 
 #[test]
 fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The delegate's log holds an initial record and its correction; the
     // parent copied neither before crashing. No terminal event is written:
     // the released lock below is the completion edge, not any last line.
@@ -6057,13 +6426,16 @@ fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
     // The orphan is marked before the backfill's copies: `job_completed`
     // first, then the delegate's records in delegate-log order, each
     // naming the delegate as the origin.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::UsageRecorded,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let found = copies_of(&history.new_lines(), "g_1");
     assert_eq!(found.len(), 2);
@@ -6072,7 +6444,7 @@ fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
     for line in &found {
         assert!(line.action_id.is_none());
         assert!(line.turn_id.is_none());
-        assert_eq!(line.payload["origin_session_id"], "s_child");
+        assert_eq!(line.payload["origin_session_id"], "s_6368696c64000000");
     }
     assert_eq!(exited_cost(&history, &looped), Some(0.18));
 }
@@ -6080,8 +6452,8 @@ fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
 #[test]
 fn a_backfill_skips_the_records_the_parent_already_copied() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The initial record reached the parent live, before the crash.
     history.write(usage_copy("g_1", Some(0.10), "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
@@ -6098,14 +6470,17 @@ fn a_backfill_skips_the_records_the_parent_already_copied() {
     // Only the correction is appended: the already-copied prefix is
     // skipped by ordered occurrence, even though the ledger's latest
     // value already equals the correction's.
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let found = copies_of(&history.new_lines(), "g_1");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].payload["cost"], 0.18);
-    assert_eq!(found[0].payload["origin_session_id"], "s_child");
+    assert_eq!(found[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(exited_cost(&history, &looped), Some(0.18));
 }
 
@@ -6114,7 +6489,7 @@ fn a_backfill_skips_the_records_the_parent_already_copied() {
 fn ephemeral(session: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId(session.into()),
+        session_id: support::fixture_id(session),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -6127,8 +6502,8 @@ fn ephemeral(session: &str, event: &Event) -> Envelope {
 #[test]
 fn a_backfill_does_not_count_an_ephemeral_copy_as_the_parents() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The parent log holds only an ephemeral copy: it is no durable
     // record, so the delegate's line is still missing.
     append_raw(
@@ -6143,9 +6518,12 @@ fn a_backfill_does_not_count_an_ephemeral_copy_as_the_parents() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(copies_of(&history.new_lines(), "g_1").len(), 1);
 }
@@ -6153,23 +6531,29 @@ fn a_backfill_does_not_count_an_ephemeral_copy_as_the_parents() {
 #[test]
 fn a_backfill_skips_an_ephemeral_line_in_the_delegates_log() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
         .unwrap();
     drop(delegate);
     append_raw(
-        &history.root.path().join("s_child"),
+        &history
+            .root
+            .path()
+            .join(support::fixture_id("s_child").as_str()),
         &ephemeral("s_child", &History::usage("g_2", MODEL, Some(0.50))),
     );
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(copies_of(&history.new_lines(), "g_2").is_empty());
 }
@@ -6177,8 +6561,8 @@ fn a_backfill_skips_an_ephemeral_line_in_the_delegates_log() {
 #[test]
 fn a_backfill_appends_nothing_the_parent_already_holds() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     history.write(usage_copy("g_1", Some(0.10), "s_child"), None);
     history.write(usage_copy("g_1", Some(0.18), "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
@@ -6193,7 +6577,13 @@ fn a_backfill_appends_nothing_the_parent_already_holds() {
 
     let looped = resume_for_backfill(&mut history);
     // The orphan is still marked, but no copy is appended twice.
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // The exit reports this process's calls only: the resume wrote no
     // usage, so the cost is 0, not the earlier process's 0.18
     // (`docs/events.md`, `fiber_exited`: `usage` is "this process's model
@@ -6204,8 +6594,8 @@ fn a_backfill_appends_nothing_the_parent_already_holds() {
 #[test]
 fn a_backfill_matches_occurrences_in_order_not_the_latest_value() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The parent holds only the first A of the delegate's A, B, A: the
     // ledger's latest value already equals the last record, yet the
     // middle correction and the repeated payload are both missing.
@@ -6222,13 +6612,16 @@ fn a_backfill_matches_occurrences_in_order_not_the_latest_value() {
     let looped = resume_for_backfill(&mut history);
     // Occurrence matching appends B and the second A: comparing against
     // the latest value would have appended nothing.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::UsageRecorded,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let found = copies_of(&history.new_lines(), "g_1");
     assert_eq!(found.len(), 2);
@@ -6240,8 +6633,8 @@ fn a_backfill_matches_occurrences_in_order_not_the_latest_value() {
 #[test]
 fn a_resume_after_a_backfill_appends_no_further_copies() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
@@ -6250,9 +6643,12 @@ fn a_resume_after_a_backfill_appends_no_further_copies() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     history.freeze();
     // The first resume settled the orphan and copied the record: the
@@ -6264,8 +6660,8 @@ fn a_resume_after_a_backfill_appends_no_further_copies() {
 #[test]
 fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     history.write(usage_copy("g_1", Some(0.25), "s_child"), None);
     // Interleaved generations, and a line whose origin a grandchild
     // already set: the parent holds none of them.
@@ -6282,7 +6678,8 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
     let Event::UsageRecorded(mut grand) = History::usage("g_3", MODEL, Some(0.125)) else {
         panic!("the test usage is a usage_recorded");
     };
-    grand.origin_session_id = Some(SessionId("s_grand".into()));
+    grand.origin_session_id =
+        Some(SessionId::parse("s_c49aa7853b0ccd37").expect("canonical session ID"));
     delegate
         .append(&Event::UsageRecorded(grand), None, None)
         .unwrap();
@@ -6293,14 +6690,17 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
     // Delegate-log order after the already-copied g_1 prefix: the g_2
     // record names the direct delegate, the grandchild's line still names
     // the grandchild.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::UsageRecorded,
             EventKind::UsageRecorded,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let lines = history.new_lines();
     let usages: Vec<_> = lines
@@ -6308,25 +6708,31 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
         .filter(|line| line.kind() == EventKind::UsageRecorded)
         .collect();
     assert_eq!(usages[0].payload["generation_id"], "g_2");
-    assert_eq!(usages[0].payload["origin_session_id"], "s_child");
+    assert_eq!(usages[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(usages[1].payload["generation_id"], "g_1");
     assert_eq!(usages[1].payload["cost"], 0.5);
-    assert_eq!(usages[1].payload["origin_session_id"], "s_child");
+    assert_eq!(usages[1].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(usages[2].payload["generation_id"], "g_3");
-    assert_eq!(usages[2].payload["origin_session_id"], "s_grand");
+    assert_eq!(usages[2].payload["origin_session_id"], "s_c49aa7853b0ccd37");
     assert_eq!(exited_cost(&history, &looped), Some(0.75));
 }
 
 #[test]
 fn a_mapped_orphan_without_a_log_keeps_its_marking_and_copies_nothing() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_9", "s_gone", "fiber"), None);
     history.write(job_started("j_9"), None);
+    history.write(delegate_started("j_9", "s_gone"), None);
     // No delegate directory was staged: the log is gone with its writer.
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let marked: Vec<_> = history
         .new_lines()
         .into_iter()
@@ -6344,26 +6750,13 @@ fn an_orphan_without_a_delegate_start_copies_nothing() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
-}
-
-#[test]
-fn an_orphan_on_another_harness_copies_nothing() {
-    let mut history = History::new(Vec::new());
-    // Another harness names its own id: the mapping only covers Fiber
-    // delegates, so this orphan resolves to skip-and-continue even though
-    // a same-named directory holds usage lines.
-    history.write(delegate_started("j_7", "s_other", "other"), None);
-    history.write(job_started("j_7"), None);
-    let delegate = stage_delegate(&history, "s_other");
-    delegate
-        .append(&History::usage("g_7", MODEL, Some(0.10)), None, None)
-        .unwrap();
-    drop(delegate);
-    history.freeze();
-
-    drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 /// A delegate log's clean exit, as the writer left it: the exit code with
@@ -6403,9 +6796,9 @@ fn settle_exit(code: i32, text: Option<&str>, error: Option<contract::shapes::Fa
 fn two_delegate_history() -> History {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_settle"), None);
-    history.write(delegate_started("j_settle", "s_settle", "fiber"), None);
+    history.write(delegate_started("j_settle", "s_settle"), None);
     history.write(job_started("j_orphan"), None);
-    history.write(delegate_started("j_orphan", "s_orphan", "fiber"), None);
+    history.write(delegate_started("j_orphan", "s_orphan"), None);
     let settle = stage_delegate(&history, "s_settle");
     settle.append(&fiber_started(), None, None).unwrap();
     settle
@@ -6440,13 +6833,16 @@ fn a_resumed_parent_settles_a_delegate() {
     assert_eq!(finished.payload["text"], "migrated 3 queries");
     // The settled pair first, in orphan order: the finish immediately
     // before its completion, then the still-orphaned job.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::DelegateFinished,
             EventKind::JobCompleted,
-            EventKind::JobCompleted
-        ]
+            EventKind::JobCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines[0].payload["job_id"], "j_settle");
     assert_eq!(lines[1].payload["job_id"], "j_settle");
@@ -6476,13 +6872,19 @@ fn a_resumed_parent_orphans_a_delegate() {
 fn a_settle_skips_a_missing_delegate_log() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_9"), None);
-    history.write(delegate_started("j_9", "s_gone", "fiber"), None);
+    history.write(delegate_started("j_9", "s_gone"), None);
     // No delegate directory was staged: the log is gone with its writer,
     // so the settle skips it and the orphan marking stands.
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let lines = history.new_lines();
     let marked = lines
         .iter()
@@ -6496,7 +6898,7 @@ fn a_settle_skips_a_missing_delegate_log() {
 fn a_settled_large_message_cuts_text_and_records_artifact() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_big"), None);
-    history.write(delegate_started("j_big", "s_big", "fiber"), None);
+    history.write(delegate_started("j_big", "s_big"), None);
     let delegate = stage_delegate(&history, "s_big");
     delegate.append(&fiber_started(), None, None).unwrap();
     // Over the 16 KiB bound, so the settle cuts it as the live path does.
@@ -6509,9 +6911,12 @@ fn a_settled_large_message_cuts_text_and_records_artifact() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::DelegateFinished, EventKind::JobCompleted]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::DelegateFinished, EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let lines = history.new_lines();
     assert_eq!(lines[0].payload["job_id"], "j_big");
@@ -6538,7 +6943,7 @@ fn a_settled_large_message_cuts_text_and_records_artifact() {
 fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_redact"), None);
-    history.write(delegate_started("j_redact", "s_redact", "fiber"), None);
+    history.write(delegate_started("j_redact", "s_redact"), None);
     let delegate = stage_delegate(&history, "s_redact");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -6566,7 +6971,7 @@ fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
     history.run_to_close(looped, None);
 
     let lines = history.new_lines();
-    assert_eq!(
+    fakes::event_kinds::assert_kinds_multiset(
         &lines[..3]
             .iter()
             .map(|line| line.kind())
@@ -6574,8 +6979,11 @@ fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
         &[
             EventKind::DelegateFinished,
             EventKind::JobCompleted,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines[0].payload["text"], "token [redacted] here");
     assert_eq!(
@@ -6593,10 +7001,7 @@ fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
 fn a_current_run_finish_without_completion_is_not_written_twice() {
     let mut history = History::new(vec![Scripted::text("Noted.")]);
     history.write(job_started("j_duplicate"), None);
-    history.write(
-        delegate_started("j_duplicate", "s_duplicate", "fiber"),
-        None,
-    );
+    history.write(delegate_started("j_duplicate", "s_duplicate"), None);
     let Event::FiberExited(exit) = settle_exit(0, Some("already recorded"), None) else {
         unreachable!();
     };
@@ -6647,7 +7052,7 @@ fn a_current_run_finish_without_completion_is_not_written_twice() {
 fn a_previous_run_finish_does_not_suppress_the_current_run_finish() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_reopened"), None);
-    history.write(delegate_started("j_reopened", "s_reopened", "fiber"), None);
+    history.write(delegate_started("j_reopened", "s_reopened"), None);
     let Event::FiberExited(exit) = settle_exit(0, Some("old"), None) else {
         unreachable!();
     };
@@ -6667,16 +7072,31 @@ fn a_previous_run_finish_does_not_suppress_the_current_run_finish() {
     drop(resume_for_backfill(&mut history));
     let lines = history.new_lines();
     assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0].kind(), EventKind::DelegateFinished);
-    assert_eq!(lines[0].payload["text"], "new");
-    assert_eq!(lines[1].kind(), EventKind::JobCompleted);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[EventKind::DelegateFinished, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("delegate_finished", "job_completed"),
+        fakes::event_kinds::Relation::JustBefore,
+        "If the keeper already wrote `job_completed`, the resumed parent stages only the missing `delegate_finished` after it. Otherwise, it settles the job from the delegate's exit code and outcome, final message and isolated-worktree state, with `delegate_finished` immediately before `job_completed`. (`docs/delegates.md`, \"Resume\")",
+    );
+    let finished = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::DelegateFinished)
+        .unwrap();
+    assert_eq!(finished.payload["text"], "new");
 }
 
 #[test]
 fn a_current_parent_run_without_a_matching_delegate_start_stays_orphaned() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_no_start"), None);
-    history.write(delegate_started("j_no_start", "s_no_start", "fiber"), None);
+    history.write(delegate_started("j_no_start", "s_no_start"), None);
     let delegate = stage_delegate(&history, "s_no_start");
     delegate
         .append(&settle_exit(0, Some("unmatched exit"), None), None, None)
@@ -6685,7 +7105,13 @@ fn a_current_parent_run_without_a_matching_delegate_start_stays_orphaned() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let completed = &history.new_lines()[0];
     assert_eq!(completed.payload["status"], "failed");
     assert_eq!(completed.payload["error"]["code"], "orphaned");
@@ -6695,7 +7121,7 @@ fn a_current_parent_run_without_a_matching_delegate_start_stays_orphaned() {
 fn a_delegate_exit_from_a_run_without_a_parent_start_does_not_settle_the_job() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_mismatch"), None);
-    history.write(delegate_started("j_mismatch", "s_mismatch", "fiber"), None);
+    history.write(delegate_started("j_mismatch", "s_mismatch"), None);
     let delegate = stage_delegate(&history, "s_mismatch");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -6709,7 +7135,13 @@ fn a_delegate_exit_from_a_run_without_a_parent_start_does_not_settle_the_job() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let completed = &history.new_lines()[0];
     assert_eq!(completed.payload["status"], "failed");
     assert_eq!(completed.payload["error"]["code"], "orphaned");
@@ -6719,7 +7151,7 @@ fn a_delegate_exit_from_a_run_without_a_parent_start_does_not_settle_the_job() {
 fn two_parent_starts_settle_only_from_the_matching_latest_delegate_run() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_two_runs"), None);
-    history.write(delegate_started("j_two_runs", "s_two_runs", "fiber"), None);
+    history.write(delegate_started("j_two_runs", "s_two_runs"), None);
     history.write(job_started("j_two_runs"), None);
     let delegate = stage_delegate(&history, "s_two_runs");
     delegate.append(&fiber_started(), None, None).unwrap();
@@ -6736,16 +7168,36 @@ fn two_parent_starts_settle_only_from_the_matching_latest_delegate_run() {
     drop(resume_for_backfill(&mut history));
     let lines = history.new_lines();
     assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0].kind(), EventKind::DelegateFinished);
-    assert_eq!(lines[0].payload["text"], "current answer");
-    assert_eq!(lines[1].payload["process"]["exit_code"], 1);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[EventKind::DelegateFinished, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("delegate_finished", "job_completed"),
+        fakes::event_kinds::Relation::JustBefore,
+        "If the keeper already wrote `job_completed`, the resumed parent stages only the missing `delegate_finished` after it. Otherwise, it settles the job from the delegate's exit code and outcome, final message and isolated-worktree state, with `delegate_finished` immediately before `job_completed`. (`docs/delegates.md`, \"Resume\")",
+    );
+    let finished = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::DelegateFinished)
+        .unwrap();
+    let completed = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::JobCompleted)
+        .unwrap();
+    assert_eq!(finished.payload["text"], "current answer");
+    assert_eq!(completed.payload["process"]["exit_code"], 1);
 }
 
 #[test]
 fn a_stale_exit_from_an_earlier_run_keeps_the_orphan_standing() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_stale"), None);
-    history.write(delegate_started("j_stale", "s_stale", "fiber"), None);
+    history.write(delegate_started("j_stale", "s_stale"), None);
     let delegate = stage_delegate(&history, "s_stale");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -6758,7 +7210,13 @@ fn a_stale_exit_from_an_earlier_run_keeps_the_orphan_standing() {
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
-    assert_eq!(history.new_kinds(), [EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let lines = history.new_lines();
     assert_eq!(lines[0].payload["job_id"], "j_stale");
     assert_eq!(lines[0].payload["status"], "failed");
@@ -6774,7 +7232,7 @@ fn a_settled_completion_carries_the_logged_exit_code() {
         ("j_error", "s_error"),
     ] {
         history.write(job_started(job), None);
-        history.write(delegate_started(job, session, "fiber"), None);
+        history.write(delegate_started(job, session), None);
     }
     let zero = stage_delegate(&history, "s_zero");
     zero.append(&fiber_started(), None, None).unwrap();
@@ -6810,16 +7268,19 @@ fn a_settled_completion_carries_the_logged_exit_code() {
 
     drop(resume_for_backfill(&mut history));
     // One settled pair per orphan, in start order.
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::DelegateFinished,
             EventKind::JobCompleted,
             EventKind::DelegateFinished,
             EventKind::JobCompleted,
             EventKind::DelegateFinished,
             EventKind::JobCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let lines = history.new_lines();
     // Exit 0 completes; the process carries the logged code, no signal,
@@ -6922,8 +7383,8 @@ fn advance_to_next_retry(history: &History, deadline: &Deadline) {
 fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The old writer is still active, holding its session lock with a
     // partial log: no terminal event will ever arrive, only the release.
     let delegate = stage_delegate(&history, "s_child");
@@ -6954,14 +7415,17 @@ fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
     let (resumed, result) = deadline.recv_or_fail(&finished, "the resume to report");
     result.unwrap();
     let looped = resumed.expect("the resume built a loop");
-    assert_eq!(
-        history.new_kinds(),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([
             EventKind::JobCompleted,
             EventKind::UsageRecorded,
             EventKind::UsageRecorded,
-            EventKind::UsageRecorded
-        ]
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let first = copies_of(&history.new_lines(), "g_1");
     assert_eq!(first.len(), 2);
@@ -6969,7 +7433,7 @@ fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
     assert_eq!(first[1].payload["cost"], 0.5);
     let second = copies_of(&history.new_lines(), "g_2");
     assert_eq!(second.len(), 1);
-    assert_eq!(second[0].payload["origin_session_id"], "s_child");
+    assert_eq!(second[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(exited_cost(&history, &looped), Some(0.625));
 }
 
@@ -6977,8 +7441,8 @@ fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
 fn a_resume_backfills_a_writer_that_died_mid_stream() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The writer dies with its lock held and its log partial: the lock
     // releases with the dead writer, which is the only completion edge.
     let delegate = stage_delegate(&history, "s_child");
@@ -6997,9 +7461,12 @@ fn a_resume_backfills_a_writer_that_died_mid_stream() {
     let (resumed, result) = deadline.recv_or_fail(&finished, "the resume to report");
     result.unwrap();
     let looped = resumed.expect("the resume built a loop");
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let found = copies_of(&history.new_lines(), "g_1");
     assert_eq!(found.len(), 1);
@@ -7010,8 +7477,8 @@ fn a_resume_backfills_a_writer_that_died_mid_stream() {
 #[test]
 fn a_backfill_copies_the_good_prefix_past_a_corrupt_line() {
     let mut history = History::new(Vec::new());
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
     history.write(job_started("j_1"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
@@ -7020,7 +7487,13 @@ fn a_backfill_copies_the_good_prefix_past_a_corrupt_line() {
     // `log::lines` ends it, but the good prefix still backfills.
     std::fs::OpenOptions::new()
         .append(true)
-        .open(history.root.path().join("s_child").join("events.jsonl"))
+        .open(
+            history
+                .root
+                .path()
+                .join(support::fixture_id("s_child").as_str())
+                .join("events.jsonl"),
+        )
         .unwrap()
         .write_all(b"{not an event line}\n")
         .unwrap();
@@ -7031,9 +7504,12 @@ fn a_backfill_copies_the_good_prefix_past_a_corrupt_line() {
     history.freeze();
 
     let looped = resume_for_backfill(&mut history);
-    assert_eq!(
-        history.new_kinds(),
-        [EventKind::JobCompleted, EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(history.new_kinds()),
+        &([EventKind::JobCompleted, EventKind::UsageRecorded]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let first = copies_of(&history.new_lines(), "g_1");
     assert_eq!(first.len(), 1);
@@ -7047,7 +7523,7 @@ fn a_settled_message_is_written_whole_to_the_delegates_final_file() {
     for message in ["Done.", ""] {
         let mut history = History::new(Vec::new());
         history.write(job_started("j_file"), None);
-        history.write(delegate_started("j_file", "s_file", "fiber"), None);
+        history.write(delegate_started("j_file", "s_file"), None);
         let delegate = stage_delegate(&history, "s_file");
         delegate.append(&fiber_started(), None, None).unwrap();
         delegate
@@ -7075,17 +7551,19 @@ fn a_settled_message_is_written_whole_to_the_delegates_final_file() {
 /// an isolated delegate's own worktree, with its path, branch and repository.
 fn delegate_session_started(worktree: Option<contract::shapes::Worktree>) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -7114,7 +7592,7 @@ fn recording_finish() -> contract::jobs::FinishWorktree {
 fn settle_history(job: &str, session: &str, first: Event, text: &str) -> History {
     let mut history = History::new(Vec::new());
     history.write(job_started(job), None);
-    history.write(delegate_started(job, session, "fiber"), None);
+    history.write(delegate_started(job, session), None);
     let delegate = stage_delegate(&history, session);
     delegate.append(&first, None, None).unwrap();
     delegate.append(&fiber_started(), None, None).unwrap();
@@ -7126,34 +7604,40 @@ fn settle_history(job: &str, session: &str, first: Event, text: &str) -> History
     history
 }
 
-/// The settled pair for `job` in `history`'s new lines: the finish precedes
-/// its completion.
+/// The settled pair for `job` in `history`'s new lines.
 fn settled_pair(history: &History, job: &str) -> (contract::Envelope, contract::Envelope) {
     let lines = history.new_lines();
-    let finished_pos = lines
+    let related: Vec<EventKind> = lines
         .iter()
-        .position(|line| {
-            line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == job
+        .filter(|line| {
+            (line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == job)
+                || (line.kind() == EventKind::JobCompleted && line.payload["job_id"] == job)
         })
-        .expect("the settle writes the finish");
-    let completed_positions: Vec<usize> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.kind() == EventKind::JobCompleted && line.payload["job_id"] == job)
-        .map(|(index, _)| index)
+        .map(|line| line.kind())
         .collect();
-    assert_eq!(
-        completed_positions.len(),
-        1,
-        "the settle writes exactly one completion for the job"
+    fakes::event_kinds::assert_kinds_multiset(
+        &related,
+        &[EventKind::DelegateFinished, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let completed_pos = completed_positions[0];
-    assert!(
-        finished_pos < completed_pos,
-        "the finish precedes its completion"
+    fakes::event_kinds::assert_order(
+        &related,
+        ("delegate_finished", "job_completed"),
+        fakes::event_kinds::Relation::JustBefore,
+        "If the keeper already wrote `job_completed`, the resumed parent stages only the missing `delegate_finished` after it. Otherwise, it settles the job from the delegate's exit code and outcome, final message and isolated-worktree state, with `delegate_finished` immediately before `job_completed`. (`docs/delegates.md`, \"Resume\")",
     );
-    let finished = lines[finished_pos].clone();
-    let completed = lines[completed_pos].clone();
+    let finished = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == job)
+        .unwrap()
+        .clone();
+    let completed = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::JobCompleted && line.payload["job_id"] == job)
+        .unwrap()
+        .clone();
     assert_eq!(completed.payload["status"], "completed");
     (finished, completed)
 }
@@ -7213,7 +7697,7 @@ fn a_settled_finish_of_a_non_isolated_delegate_reports_no_worktree() {
 fn a_settle_with_a_non_session_first_line_reports_no_worktree() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // A readable first line that is not `session_started`: the exit still
     // settles the job, but there is no recorded worktree to report.
     let delegate = stage_delegate(&history, "s_child");

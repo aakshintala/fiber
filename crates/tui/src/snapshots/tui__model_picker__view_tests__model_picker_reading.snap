@@ -2,17 +2,17 @@
 source: crates/tui/src/model_picker_view_tests.rs
 expression: "screen(&app, 80, 24)"
 ---
-  Models  /model                                                     Esc returns
- ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+  Models  /model
+      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-   Type to search █
-   0 models                                                      ⟳ refresh all
-   Reading the model lists…
+        Type to search
+        0 models                                            ⟳ refresh all
+        Reading the model lists…
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh · Esc
+        ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Type filter
+        Backspace erase · Ctrl+S session · Ctrl+R refresh · Esc close
 
- ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-
+      ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ⋮
 ⋮
 ⋮

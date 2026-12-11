@@ -18,7 +18,8 @@ use contract::shapes::Failure;
 use contract::{CommandId, Envelope, ErrorCode, SCHEMA_VERSION, SessionId};
 use serde_json::{Map, Value};
 
-use crate::{SessionError, mint};
+use crate::SessionError;
+use support::mint;
 
 /// Sends `prompt` to the session `id` running under `home`, prints the
 /// lines from the `turn_started` carrying this prompt's command id through
@@ -50,7 +51,7 @@ pub fn attach(
     // parse (`docs/invocation.md`, "Processes"). The socket path is joined
     // here, where the Fiber-home allowance lives, and passed down; `open`
     // below never joins a home path itself.
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let (mut reader, mut writer) = match subscribe_full(&socket, id) {
         Ok(pair) => pair,
         Err(Unsubscribed::Connect(_)) => return Err(SessionError::Forwarded(refused)),
@@ -346,6 +347,7 @@ pub(crate) fn classify_output(kind: &EventKind) -> OutputKind {
         EventKind::Unknown(_) => OutputKind::Other,
         EventKind::FiberStarted
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::StepStarted

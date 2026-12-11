@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+sysroot=$(rustc --print sysroot)
+exec musl-gcc -L"$sysroot/lib/rustlib/aarch64-unknown-linux-musl/lib/self-contained" "$@"

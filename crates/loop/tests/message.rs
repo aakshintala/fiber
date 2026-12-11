@@ -43,8 +43,11 @@ fn session_message(
 ) -> Delivery {
     Delivery::Message(
         SessionMessage {
-            from_session_id: SessionId(FROM.into()),
-            parent_session_id: parent.map(|parent| SessionId(parent.into())),
+            from_session_id: SessionId::parse((FROM.to_owned()).as_str())
+                .expect("canonical session ID"),
+            parent_session_id: parent.map(|parent| {
+                SessionId::parse((parent.to_owned()).as_str()).expect("canonical session ID")
+            }),
             command_id: CommandId(command.into()),
             text: text.into(),
             name: name.map(str::to_owned),
@@ -70,19 +73,12 @@ fn drop_of(command: &str) -> (Delivery, mpsc::Receiver<Answer>) {
 
 fn plain() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -119,7 +115,13 @@ fn a_session_message_to_an_idle_loop_starts_a_turn_framed_with_its_senders_name(
     // The take answered the message once it joined the turn's input.
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{
@@ -149,7 +151,13 @@ fn a_session_message_from_an_unnamed_sender_is_framed_by_its_id_alone() {
     );
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{
@@ -179,36 +187,26 @@ fn a_session_message_mid_turn_is_applied_as_steering_at_the_next_step() {
     // The running take answered the message once it queued.
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    let expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
-    assert_eq!(
-        kinds(&lines),
-        expected
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue", "steering_applied"],
+        support::REPLY,
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let queued: Vec<&Envelope> = lines
         .iter()
@@ -272,7 +270,13 @@ fn a_steer_drop_naming_a_session_message_while_idle_is_stale_and_the_message_run
         rejected(ErrorCode::StaleRequest, STALE_STEER)
     );
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{

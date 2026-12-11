@@ -87,6 +87,7 @@ const OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX: &[&str] =
     &["off", "minimal", "low", "medium", "high", "max"];
 const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
 const HIGH_ONLY: &[&str] = &["high"];
+const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
 /// The layer a probed model carries: deferral works through its provider.
@@ -269,7 +270,6 @@ const OPENAI: Package = Package {
         ("gpt-5.2", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.2-pro", MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.3-codex", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
-        ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4-mini", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4-nano", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
@@ -293,7 +293,6 @@ const OPENAI: Package = Package {
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        ("gpt-realtime-2.1", MINIMAL_LOW_MEDIUM_HIGH_XHIGH, None),
         ("o3", LOW_MEDIUM_HIGH, None),
         ("o3-pro", LOW_MEDIUM_HIGH, None),
     ],
@@ -389,7 +388,16 @@ const OPENCODE_GO: Package = Package {
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
-    skip: &[],
+    skip: &[
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
+        "hungerg-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "longcat-2.5",
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
+        "hy4-flash-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "qwen4-max",
+    ],
     only: &[],
     // No overrides: minimax-m2.7 speaks anthropic-messages on this route
     // (raw/go-minimax-m2.7.json 200s every level there, while
@@ -407,6 +415,9 @@ const OPENCODE_GO: Package = Package {
     ],
     by_model: &[],
     thinking: &[
+        // https://models.dev/api.json (fetched 2026-12-02): reasoning
+        // options for this unprobed id are low through max.
+        ("beam-contributor", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-beam-free.json (low through
         // max 200; off and minimal are rejected as unsupported) and
         // models.dev's effort values for this id.
@@ -435,6 +446,9 @@ const OPENCODE_GO: Package = Package {
         // research/opencode-thinking/raw/go-glm-5.3.json (reasoning tokens
         // move with the level).
         ("glm-5.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, high and max.
+        ("glm-5.4", LOW_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-glm-5.3-flash.json
         ("glm-5.3-flash", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://docs.x.ai/developers/model-capabilities/text/reasoning:
@@ -445,14 +459,15 @@ const OPENCODE_GO: Package = Package {
         ("hy3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // models.dev names effort values none and high for this id.
         ("hy4", OFF_HIGH, None),
+        // https://models.dev/api.json (fetched 2026-12-02): reasoning
+        // options for this unprobed id are none and high.
+        ("hy4-flash", OFF_HIGH, None),
         // research/opencode-thinking/raw/go-hy4-preview.json
         ("hy4-preview", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-iceman-contributor-free.json:
         // the route enumerates low, medium, high and xhigh as the
         // supported values (max 400s).
         ("iceman-contributor-free", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/go-kimi-k2.7-code.json
-        ("kimi-k2.7-code", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.
@@ -482,10 +497,20 @@ const OPENCODE_GO: Package = Package {
         ("mimo-v2.6-pro", OFF_LOW_MEDIUM_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-minimax-m3.json
         ("minimax-m3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, medium, high, xhigh and max.
+        ("minimax-m4", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.minimax.io/docs/guides/text-generation: effort
         // accepts low, medium, high, xhigh and max (thinking cannot be
         // disabled); models.dev names the same five for this id.
         ("minimax-m3.1-flash", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-09): reasoning
+        // options are minimal, low, medium, high, xhigh and max.
+        (
+            "muse-ember-1.1-free",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            None,
+        ),
         // research/opencode-thinking/raw/go-muse-spark-1.2-contributor.json:
         // the route enumerates minimal through xhigh.
         (
@@ -505,6 +530,12 @@ const OPENCODE_GO: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-06): reasoning
+        // options for this unprobed id are low, high and max.
+        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-02): this OpenCode
+        // Go entry has no reasoning options, so Fiber sends no level.
+        ("step-5", NO_LEVELS, None),
         // https://platform.stepfun.ai/docs/en/guides/models/step-5-preview:
         // reasoning effort supports low, medium and high; models.dev names
         // the same three for this id.
@@ -566,6 +597,20 @@ const OPENCODE_ZEN: Package = Package {
         // Go probe
         // (research/opencode-thinking/raw/zen-step-5-preview-free.json).
         "step-5-preview-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "gemini-4-neon",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "gpt-6.2-astra",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "gpt-6.2-sol",
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
+        "hy4-flash-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
+        "kimi-k3.1-pro",
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
+        "seaglass-alpha-free",
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
+        "tidepool-alpha-free",
     ],
     only: &[],
     protocol_overrides: &[],
@@ -591,6 +636,9 @@ const OPENCODE_ZEN: Package = Package {
         ("claude-sonnet-4-5", GATEWAY_THINKING_BUDGET),
     ],
     thinking: &[
+        // https://models.dev/api.json (fetched 2026-12-08): reasoning
+        // options for this unprobed id are low, medium, high, xhigh and max.
+        ("amazon-ergo-1.0", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-beam-free.json (low through
         // max 200); Zen answers FreeUsageLimitError
         // (research/opencode-thinking/raw/zen-beam-free.json); models.dev
@@ -618,6 +666,9 @@ const OPENCODE_ZEN: Package = Package {
         // reasoning_effort takes none, low, high and max; models.dev names
         // effort values low, high and max for this id.
         ("deepseek-v4.1-flash-free", OFF_LOW_HIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-08): reasoning
+        // options for this unprobed id are low, high and max.
+        ("deepseek-v4.1-flash-ultra-fast", LOW_HIGH_MAX, None),
         // https://docs.recursive.com/guides/coding-agents: leave reasoning
         // effort out, since Flint always reasons, so Fiber sends no level.
         ("flint-40b-free", NO_LEVELS, None),
@@ -693,10 +744,6 @@ const OPENCODE_ZEN: Package = Package {
         // 200s, including `off`); Zen answers `Endpoint is unavailable`
         // (research/opencode-thinking/raw/zen-kimi-k2.6.json).
         ("kimi-k2.6", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-kimi-k2.7-code.json (minimal
-        // through max 200); Zen answers `Endpoint is unavailable`
-        // (research/opencode-thinking/raw/zen-kimi-k2.7-code.json).
-        ("kimi-k2.7-code", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.
@@ -730,6 +777,13 @@ const OPENCODE_ZEN: Package = Package {
         // through xhigh 200; off and max are rejected with the supported
         // set).
         ("muse-spark-1.2", MINIMAL_LOW_MEDIUM_HIGH_XHIGH, None),
+        // https://models.dev/api.json (fetched 2026-12-09): reasoning
+        // options are minimal, low, medium, high, xhigh and max.
+        (
+            "muse-ember-1.1-free",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            None,
+        ),
         // Same levels as the vendor muse package's row for this id.
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer:
@@ -745,6 +799,14 @@ const OPENCODE_ZEN: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, high and max.
+        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-05): reasoning
+        // options for this unprobed id are max.
+        ("tinsel-alpha-free", MAX_ONLY, None),
+        // Carries the inherited openai row over unchanged (#5098, RULING-5098-1).
+        ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
     ],
 };
 

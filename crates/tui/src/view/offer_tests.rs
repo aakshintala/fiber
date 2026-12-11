@@ -20,15 +20,16 @@ const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// A session line of `kind` from [`S_A`].
 fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -435,6 +436,67 @@ fn clicking_a_chip_sets_its_decision_and_moves_the_cursor() {
 }
 
 #[test]
+fn send_target_covers_only_the_drawn_send_label() {
+    let app = offered(json!([server("db", false)]), 80, 24);
+
+    for width in 1..=7 {
+        let (rows, top) = app.offer_rows(width).expect("offer is open");
+        let area = Rect::new(0, 0, width, 500);
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        super::render(&rows, top, area, &mut buf, &mut targets);
+        let drawn = width.saturating_sub(2).min(4);
+        let send = rect_of(&targets, Spot::Send);
+        if drawn == 0 {
+            assert!(send.is_none(), "no Send text is drawn at width {width}");
+        } else {
+            let rect = send.expect("drawn Send text has a click target");
+            assert_eq!(rect, Rect::new(2, rect.y, drawn, 1));
+            let text = (0..drawn)
+                .map(|x| buf[(rect.x + x, rect.y)].symbol())
+                .collect::<String>();
+            assert_eq!(
+                text,
+                "Send".chars().take(usize::from(drawn)).collect::<String>()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_offer_hint_esc_label_targets_only_its_drawn_cells() {
+    for width in [80, 2] {
+        let app = offered(json!([server("db", false)]), width, 24);
+        let (rows, top) = app.offer_rows(width).expect("offer is open");
+        let area = Rect::new(0, 0, width, 500);
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        super::render(&rows, top, area, &mut buf, &mut targets);
+
+        let mut esc = String::new();
+        for target in offer_targets(&targets)
+            .into_iter()
+            .filter(|target| target.id == TargetId::Offer(Spot::Close) && target.rect.y > 0)
+        {
+            assert!(target.rect.right() <= width, "{target:?} at width {width}");
+            for x in target.rect.x..target.rect.right() {
+                esc.push_str(buf[(x, target.rect.y)].symbol());
+            }
+        }
+        let expected = if width == 80 {
+            "Esc puts it aside"
+        } else {
+            "Escputsitaside"
+        };
+        assert_eq!(esc, expected, "hint target at width {width}");
+    }
+
+    let mut app = offered(json!([server("db", false)]), 80, 24);
+    assert_eq!(app.on_click(TargetId::Offer(Spot::Close)), Effect::None);
+    assert!(!app.offer_open());
+}
+
+#[test]
 fn the_send_target_sends_and_the_cross_puts_it_aside() {
     let mut app = offered(json!([server("db", false)]), 80, 24);
     let (_, targets) = draw(&app, 80, 24);
@@ -772,5 +834,28 @@ fn offer_press_misses_row_gap_selects_nothing() {
             now,
         ),
         Effect::None
+    );
+}
+
+/// A spot touching but not entering a wrapped row yields no target: the
+/// clip needs `<`, since `<=` would push a zero-width target where the
+/// spot starts exactly where the drawn row ends.
+#[test]
+fn a_spot_touching_but_not_entering_a_wrapped_row_yields_no_target() {
+    use ratatui::text::Line;
+
+    // At width 5 `aaa bbb` draws as `aaa` then `bbb`; the first row shows
+    // source columns 0..3, so a spot starting at 3 touches but never enters it.
+    let row = super::Row {
+        line: Line::from("aaa bbb"),
+        spots: vec![(3, 6, Spot::Close)],
+        clip: false,
+    };
+    let area = Rect::new(0, 0, 5, 1);
+    let mut targets = Vec::new();
+    super::wrapped_targets(&row, area, 0, 0, 1, &mut targets);
+    assert!(
+        targets.is_empty(),
+        "a touching spot pushes no target: {targets:?}"
     );
 }

@@ -102,7 +102,7 @@ pub(crate) fn collect(inputs: &PromptInputs, workspace: &Path) -> Collected {
     }
     let message = OpeningMessage {
         environment: Environment {
-            date: date_of(inputs.clock.wall()),
+            date: date_in_zone(inputs.clock.wall(), &inputs.time_zone),
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),
             shell: inputs.shell.clone(),
@@ -297,9 +297,17 @@ fn render_section(section: &ExtensionSectionSent) -> String {
     text
 }
 
-/// `YYYY-MM-DD` of `wall`, in UTC, computed without a date crate: days
-/// since the epoch to civil date. A time before the epoch reads as the
-/// epoch's date.
+/// `YYYY-MM-DD` in `time_zone` for the opening message's wall time.
+pub(crate) fn date_in_zone(wall: SystemTime, time_zone: &jiff::tz::TimeZone) -> String {
+    match jiff::Timestamp::try_from(wall) {
+        Ok(timestamp) => timestamp.to_zoned(time_zone.clone()).date().to_string(),
+        // The system clock is in Jiff's supported range. Preserve the
+        // contract clock's wider civil-date range for synthetic extremes.
+        Err(_) => date_of(wall),
+    }
+}
+
+/// `YYYY-MM-DD` of `wall`, in UTC, for callers whose contract is UTC.
 pub(crate) fn date_of(wall: SystemTime) -> String {
     let (year, month, day) = contract::clock::utc_date(wall);
     format!("{year:04}-{month:02}-{day:02}")

@@ -238,6 +238,11 @@ pub fn docs_dir(home: &Path) -> PathBuf {
     home.join("docs")
 }
 
+/// `<home>/skills`: the ignored legacy skill directory. Never creates it.
+pub fn skills_dir(home: &Path) -> PathBuf {
+    home.join("skills")
+}
+
 /// `<home>/run`: where running sessions listen. Never creates it.
 pub fn run_dir(home: &Path) -> PathBuf {
     home.join("run")
@@ -252,8 +257,13 @@ mod tests {
 
     use super::{
         ProjectKey, ensure_project_layout, ensure_project_layout_with, project_protected_paths_dir,
-        project_worktrees_dir, projects_dir, rename_project_dir, rename_race,
+        project_worktrees_dir, projects_dir, rename_project_dir, rename_race, skills_dir,
     };
+
+    #[test]
+    fn skills_dir_is_skills_under_home() {
+        assert_eq!(skills_dir(&PathBuf::from("/h")), PathBuf::from("/h/skills"));
+    }
 
     #[test]
     fn projects_dir_is_projects_under_home() {

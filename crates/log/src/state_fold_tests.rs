@@ -7,7 +7,7 @@ use super::{Fold, Ruled, fold, fold_boundary, fold_from, seed};
 fn line(seq: u64, event: Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId("state".into()),
+        session_id: SessionId::parse("s_4ba69735ca53765e").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

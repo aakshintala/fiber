@@ -24,14 +24,14 @@ use support::{Deadline, Setup, write_json};
 const FRAME_END: &[u8] = b"\x1b[?2026l";
 
 /// The terminal on home: an offline model keeps boot free of the
-/// network, and the hub exits at once after its last client leaves, so
-/// `wait` never outlasts the test's deadline.
-fn terminal(setup: &Setup) -> Run {
+/// network, and teardown stops the hub explicitly, so `wait` stays within
+/// the test's deadline.
+fn terminal(setup: &Setup) -> support::DetachedTerminal {
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 0}}),
+        &json!({"model": "fake/m"}),
     );
-    Run::spawn(
+    support::DetachedTerminal::spawn(
         setup,
         120,
         32,
@@ -60,7 +60,7 @@ fn rules_setup() -> Setup {
 
 /// Quits from home after Ctrl+C clears any remaining input, then checks
 /// the restored terminal and a clean exit.
-fn quit(mut run: Run, command: &str) {
+fn quit(mut run: support::DetachedTerminal, command: &str) {
     let input = run.output().len();
     run.write(b"\x03");
     run.wait_bytes(input, FRAME_END, "the cleared home-input frame");
@@ -68,7 +68,8 @@ fn quit(mut run: Run, command: &str) {
     run.wait_screen("the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
 }
 
@@ -233,7 +234,6 @@ fn jobs_setup() -> (Setup, fakes::ProviderServer, fakes::children::Ready, Hold) 
         &json!({
             "model": "scripted/s.json",
             "reviewer": {"model": "scripted/r.json"},
-            "hub": {"idle_exit_ms": 200},
         }),
     );
     fs::write(
@@ -266,7 +266,6 @@ fn empty_setup() -> (Setup, fakes::ProviderServer) {
         &setup.home().join("config.json"),
         &json!({
             "model": "scripted/s.json",
-            "hub": {"idle_exit_ms": 200},
         }),
     );
     (setup, server)
@@ -287,9 +286,9 @@ fn until_no_sessions(deadline: Deadline, setup: &Setup, what: &str) {
 }
 
 /// The scripted run: spawns after the scripted `config.json` lands,
-/// since `terminal()` would rewrite it.
-fn scripted(setup: &Setup) -> Run {
-    Run::spawn(
+/// since `terminal()` also writes its offline-model configuration.
+fn scripted(setup: &Setup) -> support::DetachedTerminal {
+    support::DetachedTerminal::spawn(
         setup,
         120,
         32,

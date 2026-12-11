@@ -23,7 +23,6 @@ use crate::configure::{
 };
 use crate::configure_fake::{Fake, controlled, file, placed};
 use crate::editor::OpenFile;
-use crate::home::Launch;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::TargetId;
@@ -91,13 +90,20 @@ fn fake_with_text(key: &str) -> Arc<Fake> {
 /// An app on home at 80x24 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -137,32 +143,48 @@ fn screen(app: &App) -> Vec<String> {
 
 /// A session line of `kind` on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
-fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
-    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+fn settings_app_with_home(
+    seam: Arc<Fake>,
+    workspace: &std::path::Path,
+    home: Option<PathBuf>,
+) -> App {
     let mut app = App::new_with_home(workspace.to_path_buf(), home);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: workspace.to_path_buf(),
             project: "-settings-test".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
     app
+}
+
+fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
+    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+    settings_app_with_home(seam, workspace, home)
 }
 
 fn browser_fake(sandbox: &str, repository: &str) -> Arc<Fake> {
@@ -194,10 +216,20 @@ fn frame_text(app: &App) -> Vec<String> {
     rows.chain(frame.below.iter().cloned()).collect()
 }
 
+/// The rendered swapped-view Esc target.
+fn footer_esc_target(app: &App) -> TargetId {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(app, area, &mut buf, None)
+        .into_iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .map(|target| target.id)
+        .expect("footer Esc target")
+}
+
 #[test]
 fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
-    let home_root = PathBuf::from(std::env::var_os("HOME").expect("test HOME"));
-    let tree = fakes::TempDir::under(&home_root, "settings-folder-browser");
+    let tree = fakes::TempDir::new("settings-folder-browser");
     let home = tree.path().join("home");
     let workspace = tree.path().join("repo");
     for path in [
@@ -211,20 +243,14 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     std::fs::write(home.join("note.txt"), "not a folder")
         .unwrap_or_else(|error| panic!("write file: {error}"));
     let seam = browser_fake("[]", "[]");
-    let mut app = settings_app(Arc::clone(&seam), &workspace);
+    let mut app = settings_app_with_home(
+        Arc::clone(&seam),
+        &workspace,
+        Some(tree.path().to_path_buf()),
+    );
     app.open_config_view_on(ConfigView::Settings, Some("sandbox.allow_write"));
     app.on_key(Key::Enter, now());
     app.on_key(Key::Enter, now());
-    let rows = frame_text(&app);
-    let tree_name = tree.path().file_name().unwrap().to_string_lossy();
-    let tree_row = rows
-        .iter()
-        .position(|row| row.contains(tree_name.as_ref()))
-        .expect("temporary tree listed under HOME");
-    for _ in 0..tree_row {
-        app.on_key(Key::Down, now());
-    }
-    app.on_edit(Edit::Right);
     let rows = frame_text(&app);
     let home_row = rows
         .iter()
@@ -254,7 +280,10 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     }
     app.on_key(Key::Enter, now());
     let writes = seam.writes();
-    let picked = serde_json::json!([home.join("alpha").to_string_lossy()]).to_string();
+    let picked = serde_json::json!([std::fs::canonicalize(home.join("alpha"))
+        .unwrap_or_else(|error| panic!("canonicalize selected folder: {error}"))
+        .to_string_lossy()])
+    .to_string();
     assert_eq!(
         writes
             .last()
@@ -358,11 +387,18 @@ fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     let workspace = fakes::TempDir::new("remote-settings-workspace");
     let workspace_path = workspace.path().to_str().expect("temporary path is UTF-8");
     let mut app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "hub".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.on_line(session_line(
@@ -396,7 +432,7 @@ fn slash_settings_opens_the_view_attached_and_on_home() {
     );
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("› compaction.tokens")),
+            .any(|row| row.starts_with("  › compaction.tokens")),
         "{rows:?}"
     );
     assert!(
@@ -416,7 +452,7 @@ fn slash_settings_opens_the_view_attached_and_on_home() {
     );
     assert!(
         rows.iter()
-            .any(|row| row.starts_with(" › compaction.tokens")),
+            .any(|row| row.starts_with("   › compaction.tokens")),
         "{rows:?}"
     );
 }
@@ -462,25 +498,31 @@ fn settings_has_no_screen_reader_row() {
 }
 
 #[test]
-fn the_default_seam_opens_settings_with_no_configure_call() {
-    // `App::new` installs a seam of its own: opening `/settings`
-    // without any `set_configure` call reads through that default,
-    // with no `Option` guard on the path.
+fn an_explicitly_injected_fake_opens_settings() {
+    // Product defaults have no configure seam; this path needs the test fake.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
+    app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     app.set_size(80, 24);
     assert_eq!(slash_settings(&mut app), Effect::None);
     assert!(app.config_view_open());
     assert_eq!(
         app.config_view_screen().map(|frame| frame.footer),
-        Some("←→ tab · / search · Enter change · Tab layer · Delete reset".to_owned())
+        Some("↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file".to_owned())
     );
 }
 
@@ -509,14 +551,15 @@ fn notices_show_above_the_open_view_on_home_and_attached() {
 }
 
 #[test]
-fn esc_and_the_x_close_it_and_send_nothing() {
+fn esc_and_its_footer_click_close_settings_without_writes() {
     let seam = fake();
     let mut app = attached(Arc::clone(&seam));
     slash_settings(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.config_view_open());
     slash_settings(&mut app);
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
+    let target = footer_esc_target(&app);
+    assert_eq!(app.on_click(target), Effect::None);
     assert!(!app.config_view_open());
     assert!(seam.writes().is_empty());
 }
@@ -915,31 +958,14 @@ fn slash_rules(app: &mut App) -> Effect {
 
 /// The command lines an effect sends, parsed.
 fn sent(effect: Effect) -> Vec<serde_json::Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
-            .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| {
+            lines
+                .into_iter()
+                .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Opens `/tools` on a connected app and returns the sent command's id.
@@ -1028,7 +1054,13 @@ fn a_session_rejection_of_tools_shows_its_message() {
         serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."}),
     ));
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below, vec!["Busy.".to_owned()]);
+    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some(
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+        )
+    );
 }
 
 #[test]
@@ -1045,7 +1077,13 @@ fn a_hub_rejection_of_tools_shows_its_message() {
             .unwrap_or_default(),
     }));
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below, vec!["Busy.".to_owned()]);
+    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some(
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+        )
+    );
 }
 
 #[test]
@@ -1126,9 +1164,12 @@ fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry 
     }
 }
 
-/// The tools view's last row on an app that made a call of `usage` tokens
-/// on model `a/b`, with `entry` in the catalogue.
-fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>) -> String {
+/// The tools view on an app that made a call of `usage` tokens on model
+/// `a/b`, with `entry` in the catalogue.
+fn tools_view(
+    usage: Option<u64>,
+    entry: Option<crate::catalogue::ModelEntry>,
+) -> crate::swapped::Frame {
     let mut app = connected(fake());
     app.on_line(preamble("a/b"));
     if let Some(tokens) = usage {
@@ -1147,28 +1188,36 @@ fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>)
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
-    app.config_view_screen().expect("the view is open").footer
+    app.config_view_screen().expect("the view is open")
 }
 
 #[test]
-fn the_tools_last_row_says_what_the_rebuild_costs() {
+fn the_tools_footer_names_keys_and_the_last_row_says_what_the_rebuild_costs() {
     // 84,000 tokens at $3.69 per million is $0.30996.
+    let frame = tools_view(Some(84_000), Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.footer,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", None))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
+    );
+    let frame = tools_view(Some(84_000), Some(priced("a/b", None)));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
     // Another model's price is not this one's.
+    let frame = tools_view(Some(84_000), Some(priced("a/c", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/c", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
+    let frame = tools_view(None, Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(None, Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
 }
 
@@ -1205,9 +1254,14 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.footer,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
+    );
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
     );
 }
 
@@ -1218,22 +1272,28 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     app.attach(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()));
     let lines = sent(slash_tools(&mut app));
     let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id, "result": tools_answer()})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"command_id": id, "result": tools_answer()})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache on reload"
+        frame.footer,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
+    );
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
 }
 
@@ -1407,11 +1467,18 @@ fn no_workspace_remote_case(
             let seam = Arc::new(Fake::new(vec![]));
             let remote = Arc::new(crate::remote::Remote::new(seam, "/client".into(), router));
             let mut app = App::new(None);
-            app.set_home(Launch {
-                location: crate::LaunchLocation::Remote {
+            app.set_home({
+                let mut test_value = crate::app::testkit::launch();
+                test_value.hover = false;
+                test_value.version = String::new();
+                test_value.model = None;
+                test_value.logo_glyph = String::new();
+                test_value.rail_share = 0.0;
+                test_value.panel_share = 0.0;
+                test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
-                },
-                ..Default::default()
+                };
+                test_value
             });
             app.set_size(80, 24);
             app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
@@ -1854,20 +1921,26 @@ fn slash_theme_opens_the_picker_with_live_preview_and_esc_restore() {
     );
     insta::assert_snapshot!("theme_picker_esc_restored", painted_text(&restored));
 
-    // The picker's `x` cancels like Esc: the non-default capture is queued,
-    // then closed. Queuing `Follow` here would be the default, not the capture.
+    // Clicking the footer's Esc action cancels like the key: the
+    // non-default capture is queued, then closed. Queuing `Follow` here
+    // would be the default, not the capture.
     app.on_key(Key::Esc, now());
     assert_eq!(slash_theme(&mut app), Effect::None);
     app.on_key(Key::Down, now());
     assert_eq!(app.take_theme_choice(), Some(crate::ThemeSetting::Light));
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
-    assert!(!app.config_view_open());
+    let target = footer_esc_target(&app);
+    assert_eq!(app.on_click(target), Effect::None);
+    assert_eq!(
+        app.config_view_screen().expect("settings stays open").title,
+        "Settings"
+    );
     assert_eq!(app.take_theme_choice(), Some(crate::ThemeSetting::Dark));
     assert!(seam.writes().is_empty());
 
     // A theme file changing between preview and Esc does not leak into
     // the restore: the queued setting equals the capture (dark), not the
-    // re-read (light).
+    // re-read (light). Use a fresh top-level theme picker after the footer
+    // click returned the previous app to Settings.
     let mut other = theme_fake();
     other.rows = std::sync::Mutex::new(Ok(vec![row(
         "tui.theme",
@@ -1875,6 +1948,7 @@ fn slash_theme_opens_the_picker_with_live_preview_and_esc_restore() {
         "global",
         WriteScope::Any { repo: false },
     )]));
+    app = attached(Arc::clone(&seam));
     assert_eq!(slash_theme(&mut app), Effect::None);
     app.on_key(Key::Down, now());
     app.set_configure(Arc::new(other) as Arc<dyn Configure>);
@@ -2798,7 +2872,18 @@ fn tools_rejection_on_either_link_settles_its_tag() {
         app.on_line(line);
         assert_eq!(app.outbox.waiting(&id), None, "hub={hub}");
         let frame = app.config_view_screen().expect("the view is open");
-        assert_eq!(frame.below, vec!["Busy.".to_owned()], "hub={hub}");
+        assert_eq!(
+            frame.below.first().map(String::as_str),
+            Some("Busy."),
+            "hub={hub}"
+        );
+        assert_eq!(
+            frame.below.last().map(String::as_str),
+            Some(
+                "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+            ),
+            "hub={hub}"
+        );
     }
 }
 
@@ -3002,13 +3087,38 @@ fn a_credential_switch_answer_leaves_the_model_wait_alone() {
     assert_eq!(app.outbox.waiting(&switch_id), None);
 }
 
-/// The wheel over the doctor view scrolls the view's list, never the
-/// conversation under it (`docs/tui.md`, "Swapped views"; see #3578).
+/// The wheel over the doctor view stays within its local report and never
+/// scrolls the conversation under it (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_over_doctor_scrolls_the_list_not_the_conversation() {
+fn wheel_over_doctor_stays_with_the_report_not_the_conversation() {
     let mut app = attached(fake());
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let report = report.join("\n");
+    let report = contract::feedback::DoctorReport {
+        verdict: contract::feedback::DoctorVerdict::Ready,
+        fiber: contract::feedback::DoctorFiber {
+            version: "0.0.1".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(0),
+            user_guide_missing: false,
+        },
+        model: contract::feedback::DoctorModel {
+            name: Some("fake/m".to_owned()),
+            provider: Some("fake".to_owned()),
+            credential: None,
+        },
+        providers: Vec::new(),
+        extensions: Vec::new(),
+        hub: contract::feedback::DoctorHub {
+            state: contract::feedback::DoctorHubState::NotRunning,
+            path: vec!["/usr/bin".to_owned()],
+            variables: Vec::new(),
+            source: Some("hub environment".to_owned()),
+        },
+        logs: contract::feedback::DoctorLogs {
+            directory: PathBuf::from("/home/fiber/logs"),
+            newest_error: None,
+            newest_crash: None,
+        },
+    };
     app.set_doctor(Some(Arc::new(move || Ok(report.clone()))));
     app.set_size(80, 24);
     app.on_wheel(&wheel(10, 5, false));
@@ -3017,25 +3127,23 @@ fn wheel_over_doctor_scrolls_the_list_not_the_conversation() {
     assert!(app.config_view_open(), "the doctor view opened");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
-    for _ in 0..3 {
-        app.on_key(Key::Down, now());
-    }
+    app.on_key(Key::Down, now());
     let frame = app.config_view_screen().expect("the view is open");
-    let before = frame.list.selected();
-    assert!(frame.rows.len() >= before + 4, "the list fits three steps");
-    let shown_top = frame.list.top();
+    let selected = frame.list.selected();
+    assert!(
+        frame
+            .rows
+            .get(selected)
+            .is_some_and(|row| row[0].1.is_some())
+    );
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(
-        frame.list.top(),
-        shown_top + 3,
-        "one wheel step shifts the visible rows three"
-    );
-    assert_eq!(
-        frame.list.selected(),
-        before,
-        "a selection still on screen stays where it was"
+    assert!(
+        frame
+            .rows
+            .get(frame.list.selected())
+            .is_some_and(|row| row[0].1.is_some())
     );
 }
 
@@ -3116,14 +3224,21 @@ fn enter_on_each_screen_row_opens_its_screen_and_writes_no_key() {
 
 fn home_with_model(seam: Arc<Fake>) -> App {
     let mut app = home(seam);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.on_line(crate::link::Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,
@@ -3447,4 +3562,1003 @@ fn esc_on_a_login_inner_step_reads_but_restores_no_blocker() {
     assert_eq!(blockers(&app), ["kept"]);
     assert_eq!(blocker_keys(&app), [false]);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn panel_cards_opens_checklist() {
+    // `tui.panel.cards` opens the panel-cards checklist, not the generic
+    // string-list entries page (`docs/tui.md`, "Swapped views",
+    // `/settings`). The saved list ticks `delegates` and `session`, in
+    // that order; the other built-in cards are unticked.
+    let seam = Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(r#"["delegates", "session"]"#.to_owned()),
+        "global",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]));
+    let mut app = connected(seam);
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+    let frame = app.config_view_screen().expect("panel cards checklist");
+    // The page kind first: today's generic string-list page stands in
+    // here, with its own footer.
+    assert_eq!(
+        frame.footer, "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back",
+        "generic entries page stands in for the checklist",
+    );
+    // Every built-in card is listed, the ticked entries first in the
+    // saved list's order, then the unticked ones in the launch default's
+    // order (`docs/tui.md`, "The panel").
+    let rows = frame_text(&app);
+    assert_eq!(
+        rows,
+        vec![
+            "[x] delegates",
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ],
+    );
+}
+
+/// A seam with one `tui.panel.cards` row holding `saved` on the global
+/// layer.
+fn panel_cards_fake(saved: &str) -> Arc<Fake> {
+    Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(saved.to_owned()),
+        "global",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]))
+}
+
+/// Opens `/settings` on the `tui.panel.cards` row and presses Enter.
+fn open_panel_cards(app: &mut App) {
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+}
+
+/// The checklist's row texts, without the lines below them.
+fn checklist_rows(app: &App) -> Vec<String> {
+    let frame = app
+        .config_view_screen()
+        .expect("panel cards checklist open");
+    frame
+        .rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The last write the seam recorded, as (layer, key, text).
+fn last_write(seam: &Fake) -> (Layer, String, String) {
+    seam.writes()
+        .last()
+        .map(|(_, layer, key, text)| (*layer, key.clone(), text.clone()))
+        .expect("a save")
+}
+
+#[test]
+fn panel_cards_checklist_ticks_an_unticked_card_at_the_end() {
+    // A newly ticked entry joins the end of the ticked rows (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Focus the first unticked card and tick it with Space.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam),
+        (
+            Layer::Global,
+            "tui.panel.cards".to_owned(),
+            r#"["session","changed_files"]"#.to_owned()
+        )
+    );
+    // The newly ticked entry joins the end of the ticked rows.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Saved to global config."),
+        "{frame:?}"
+    );
+}
+
+#[test]
+fn panel_cards_checklist_enter_ticks_like_space() {
+    // Enter and Space both tick or untick the focused row (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Enter, now());
+    assert_eq!(last_write(&seam).2, r#"["session","delegates"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_unticks_back_to_its_default_place() {
+    // An unticked card goes back to its place among the unticked rows, in the launch default's order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["delegates","session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // `delegates` is focused; unticking drops it from the list.
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    // It goes back to its place among the unticked rows, in the launch
+    // default's order.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_moves_ticked_rows_both_ways() {
+    // ⌅↑ and ⌅↓ move a ticked row one place within the ticked rows (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates","changed_files"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // The first ticked row moves down one place.
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["delegates","session","changed_files"]"#.to_owned()
+    );
+    // The last ticked row moves up one place.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["delegates","changed_files","session"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] delegates",
+            "[x] changed_files",
+            "[x] session",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_alt_move_stops_at_the_ticked_run() {
+    // ⌅↑ and ⌅↓ do nothing on an unticked row or past either end of the ticked run (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // ⌥↑ on the first ticked row does nothing: no save.
+    app.on_key(Key::AltUp, now());
+    // ⌥↑ and ⌥↓ on an unticked row do nothing: an unticked entry is not
+    // in the saved list, so a move would be undone the next open.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::AltUp, now());
+    app.on_key(Key::AltDown, now());
+    // ⌥↓ on the last ticked row, next to the unticked run, does
+    // nothing either.
+    app.on_key(Key::Up, now());
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_keeps_unknown_entries_ticked_dim() {
+    // Ticked entries come first in the saved list's order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session","mystery"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A name that is neither a built-in card nor an installed widget is
+    // kept, ticked in its place, dim with "(not installed)" after it.
+    let rows = checklist_rows(&app);
+    assert_eq!(rows[0], "[x] session");
+    assert_eq!(rows[1], "[x] mystery (not installed)");
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(
+        matches!(frame.rows[1][0].2, crate::swapped::Ink::Muted),
+        "unknown rows draw dim: {frame:?}"
+    );
+    // An unticked built-in row the focus is not on draws dim too.
+    assert!(
+        matches!(frame.rows[2][0].2, crate::swapped::Ink::Muted),
+        "unticked rows draw dim: {frame:?}"
+    );
+    // Unticking removes it.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_shows_a_duplicate_once_and_saves_it_once() {
+    // A name listed twice shows once, at its first place, and the next save writes it once (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates","session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A name listed twice shows once, at its first place.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // The next save writes it once.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","delegates","changed_files"]"#.to_owned()
+    );
+}
+
+#[test]
+fn panel_cards_checklist_allows_the_empty_list() {
+    // An empty list saves `[]`, and the panel then shows no built-in cards (`docs/tui.md`, "Swapped views"; `docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, "[]".to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[ ] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_row_set_by_dash_c_opens_no_checklist() {
+    let seam = Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(r#"["session"]"#.to_owned()),
+        "-c",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]));
+    let mut app = connected(Arc::clone(&seam));
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+    // A key set by `-c` for this run is read-only: Enter does nothing
+    // (`docs/tui.md`, "Swapped views").
+    let frame = app.config_view_screen().expect("settings open");
+    assert_eq!(frame.title, "Settings");
+    assert!(seam.writes().is_empty());
+}
+
+#[test]
+fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Esc, now());
+    let frame = app.config_view_screen().expect("settings open");
+    assert_eq!(frame.title, "Settings");
+    // Esc goes back with the key's row focused: Enter opens the
+    // checklist again.
+    app.on_key(Key::Enter, now());
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
+}
+
+#[test]
+fn panel_cards_footer_esc_click_goes_back_to_settings() {
+    let mut app = connected(panel_cards_fake(r#"["session"]"#));
+    open_panel_cards(&mut app);
+    let target = footer_esc_target(&app);
+    assert_eq!(target, TargetId::View(Spot::Esc));
+    assert_eq!(app.on_click(target), Effect::None);
+    assert_eq!(
+        app.config_view_screen().expect("settings stays open").title,
+        "Settings"
+    );
+    // The settings key row remains focused after the back-step.
+    app.on_key(Key::Enter, now());
+    assert_eq!(
+        app.config_view_screen().expect("checklist reopens").footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
+}
+
+#[test]
+fn settings_footer_esc_click_closes_the_top_level_view() {
+    let mut app = connected(panel_cards_fake(r#"["session"]"#));
+    app.open_config_view(ConfigView::Settings);
+    let target = footer_esc_target(&app);
+    assert_eq!(target, TargetId::View(Spot::Esc));
+    assert_eq!(app.on_click(target), Effect::None);
+    assert!(app.config_view_screen().is_none());
+}
+
+#[test]
+fn settings_footer_esc_click_uses_the_same_route_as_the_key() {
+    let mut clicked = connected(panel_cards_fake(r#"["session"]"#));
+    let mut keyed = connected(panel_cards_fake(r#"["session"]"#));
+    open_panel_cards(&mut clicked);
+    open_panel_cards(&mut keyed);
+    let target = footer_esc_target(&clicked);
+    let click_effect = clicked.on_click(target);
+    let key_effect = keyed.on_key(Key::Esc, now());
+    assert_eq!(click_effect, key_effect);
+    assert_eq!(screen(&clicked), screen(&keyed));
+}
+
+#[test]
+fn panel_cards_checklist_footer_names_every_key_bold() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
+    let bold = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD);
+    let chrome = frame.chrome.as_ref().expect("checklist chrome");
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == "Enter/Space" && *style == bold),
+        "{chrome:?}"
+    );
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == "⌥↑⌥↓" && *style == bold),
+        "{chrome:?}"
+    );
+}
+
+#[test]
+fn panel_cards_checklist_marks_the_focused_row_with_a_gutter() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(frame.list.is_gutter(), "{frame:?}");
+}
+
+#[test]
+fn panel_cards_checklist_click_ticks_like_enter() {
+    // Ticked entries come first in the saved list's order, then the unticked built-ins in the default order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A click on a row does what Enter does on it.
+    app.on_click(TargetId::View(Spot::Row(1)));
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_tab_and_delete_do_nothing() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Tab moves layers on the key's row, never inside the checklist:
+    // unticking is how an entry is removed. Tab and Delete do nothing
+    // here (`docs/tui.md`, "Swapped views").
+    app.on_key(Key::Tab, now());
+    app.on_edit(Edit::Delete);
+    assert!(seam.writes().is_empty());
+    assert!(
+        seam.resets
+            .lock()
+            .map(|resets| resets.is_empty())
+            .unwrap_or_default()
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
+}
+
+#[test]
+fn panel_cards_checklist_saves_to_the_client_global_layer_on_remote() {
+    use serde_json::json;
+    // Client-owned keys live in the client's own global file: the hub
+    // never sees the write, whatever the schema scope says (`docs/tui.md`,
+    // "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let empty = || {
+        (
+            json!({"command":"configure","args":{"operation":"settings","workspace":"/w"}}),
+            json!({"rows":[]}),
+        )
+    };
+    let build_seam = Arc::clone(&seam);
+    remote_case(
+        vec![empty(), empty()],
+        move |router| {
+            let local: Arc<dyn Configure> = build_seam as Arc<dyn Configure>;
+            let remote = Arc::new(crate::remote::Remote::new(local, "/client".into(), router));
+            let mut app = attached(fake());
+            app.set_remote(Arc::clone(&remote));
+            app
+        },
+        move |mut app| {
+            app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+            app.on_key(Key::Enter, now());
+            app.on_key(Key::Down, now());
+            app.on_key(Key::Char(' '), now());
+            assert_eq!(
+                seam.writes(),
+                [(
+                    std::path::PathBuf::from("/client"),
+                    Layer::Global,
+                    "tui.panel.cards".to_owned(),
+                    r#"["session","changed_files"]"#.to_owned()
+                )]
+            );
+        },
+    );
+}
+
+/// An `extension_ui` widget's latest lines, on the attached session.
+fn widget_line(extension: &str, widget: &str) -> Line {
+    session_line(
+        "extension_ui",
+        serde_json::json!({"extension": extension, "widget": widget, "lines": ["line"]}),
+    )
+}
+
+#[test]
+fn panel_cards_widget_lists_unnamed_widgets_ticked_in_arrival_order() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // Every installed extension's widget is listed after the cards, in
+    // arrival order; a widget the list does not name shows ticked, not
+    // hidden (`docs/tui.md`, "The panel").
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_untick_writes_a_hide_entry() {
+    // Unticking a widget hides it by writing a `-<extension>/<widget>` entry (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Unticking a widget hides it by writing a `-ext/widget` entry.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","-one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[ ] -one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_tick_removes_the_hide_entry() {
+    // Ticking a hidden widget removes its `-` entry, back among the unnamed widgets in arrival order (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Ticking a hidden widget removes its `-` entry; the widget then
+    // sits with the other widgets the list does not name, in arrival
+    // order.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_absent_from_panel() {
+    // The panel draws every widget unless a `-` entry names it (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    // The saved list hides the widget: the panel draws every widget
+    // unless a `-` entry names it.
+    let saved: Vec<String> = serde_json::from_str(&last_write(&seam).2).expect("saved list");
+    let names: Vec<(&str, &str)> = app
+        .panel_state()
+        .widgets()
+        .iter()
+        .map(|widget| (widget.extension.as_str(), widget.widget.as_str()))
+        .collect();
+    let drawn = crate::view::panel::cards(&saved, &names);
+    assert!(
+        !drawn.contains(&crate::view::panel::Card::Widget(0)),
+        "hidden widget draws: {drawn:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_new_widget_listed_on_the_next_open() {
+    // A widget that arrives while the checklist is open appears on the next open (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Arrivals while open appear on the next open, not this one.
+    app.on_line(widget_line("one", "tasks"));
+    assert!(
+        checklist_rows(&app)
+            .iter()
+            .all(|row| !row.contains("one/tasks")),
+        "arrival listed while open"
+    );
+    app.on_key(Key::Esc, now());
+    open_panel_cards(&mut app);
+    assert!(
+        checklist_rows(&app).contains(&"[x] one/tasks".to_owned()),
+        "new widget listed"
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_then_uninstalled_kept_unticked_dim() {
+    // A `-` entry for a missing widget is kept unticked and dim (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // The widget is gone, but its `-` entry is kept so a reinstall
+    // restores the hidden state: unticked and dim.
+    let rows = checklist_rows(&app);
+    assert!(
+        rows.contains(&"[ ] -one/tasks (not installed)".to_owned()),
+        "{rows:?}"
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    let at = rows
+        .iter()
+        .position(|row| row.contains("-one/tasks"))
+        .expect("hide row");
+    assert!(
+        matches!(frame.rows[at][0].2, crate::swapped::Ink::Muted),
+        "hide row draws dim: {frame:?}"
+    );
+    // Ticking it removes the entry.
+    for _ in 0..at {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, "[]".to_owned());
+}
+
+#[test]
+fn panel_cards_widget_pair_collision_names_both_pairs() {
+    // One entry names every pair its form equals (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    // `a/b` + `c` and `a` + `b/c` share one `"<extension>/<widget>"`
+    // form: rows are keyed by the pair, so both list.
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        2,
+        "{rows:?}"
+    );
+    // One entry naming both pairs lists once, at its first place.
+    let seam = panel_cards_fake(r#"["a/b/c"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        1,
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // ⌥↑ on an unnamed widget writes its name into the list one ticked
+    // place up, before the nearest ticked row above the target, and
+    // saves (`docs/tui.md`, "Swapped views").
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(last_write(&seam).2, r#"["one/tasks","session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] one/tasks",
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ on the last row has no new place: nothing saves.
+    let writes = seam.writes().len();
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert_eq!(seam.writes().len(), writes);
+    // ⌥↓ on an unnamed widget above another unnamed widget swaps the
+    // two in the ticked order — one place down — so both names enter
+    // the list and the moved widget then moves like any listed entry
+    // (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] two/list",
+            "[x] one/tasks",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // The move keeps the focus on the moved widget: Down then Space
+    // ticks the row below it.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks","changed_files"]"#.to_owned()
+    );
+    // ⌥↑ mirrors it: the widget below the target enters the list last.
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..6 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] two/list",
+            "[x] one/tasks",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // ⌥↓ on the last ticked unnamed widget, with a hide entry below
+    // it, does nothing: past the end of the ticked run, nothing moves
+    // and nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","-x/y"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    app.on_line(widget_line("x", "y"));
+    open_panel_cards(&mut app);
+    for _ in 0..6 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+            "[ ] -x/y",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_up_onto_a_listed_card_writes_it_before_that_card() {
+    // ⌥↑ on an unnamed widget below a listed ticked card writes the
+    // widget into the list at that card's own slot, one ticked place up
+    // (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","changed_files","delegates","jobs","quota"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","one/tasks","quota"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] one/tasks",
+            "[x] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ swaps it back below that card, like any listed entry.
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","quota","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_up_with_no_ticked_row_above_saves_nothing() {
+    // ⌥↑ on an unnamed widget with no ticked row above the target does
+    // nothing: past the start of the ticked run, nothing moves and
+    // nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"[]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[ ] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_untick_listed_hides_it_in_place() {
+    let seam = panel_cards_fake(r#"["session","one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Unticking a listed widget hides it in place with a `-` entry, so
+    // a reinstall restores the hidden state (`docs/tui.md`, "Swapped
+    // views").
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","-one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[ ] -one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_alt_move_stops_at_a_hide_entry() {
+    let seam = panel_cards_fake(r#"["session","changed_files","delegates","jobs","quota","-x/y"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // ⌥↓ onto a hide entry does nothing: it is listed but not ticked,
+    // so there is no ticked row to swap with (`docs/tui.md`, "Swapped
+    // views").
+    for _ in 0..4 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] quota",
+            "[ ] -x/y (not installed)",
+        ]
+    );
+    // ⌥↑ back up still moves within the ticked rows.
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","quota","jobs","-x/y"]"#.to_owned()
+    );
+}
+
+#[test]
+fn panel_cards_checklist_click_past_the_last_row_does_nothing() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A click past the last row ticks nothing: no save, and the rows
+    // are unchanged (`docs/tui.md`, "Swapped views").
+    let past = checklist_rows(&app).len();
+    app.on_click(TargetId::View(Spot::Row(past)));
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
 }

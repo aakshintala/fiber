@@ -125,7 +125,7 @@ fn delegate_message_refuses_an_extensions_running_and_ended_job_without_contacti
         finish: crate::support::clean_finish(),
         depth: 0,
         registry,
-        parent: contract::SessionId("s_parent".into()),
+        parent: contract::SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         clock: FakeClock::new(),
         bound: fakes::MUST_SUCCEED_WITHIN,
         cap: 1024,
@@ -627,6 +627,420 @@ fn a_second_end_report_sends_no_second_notice() {
     assert!(rx.try_recv().is_err(), "a job ends once");
     drop(opened.end);
     assert!(rx.try_recv().is_err(), "a job ends once");
+}
+
+#[test]
+fn usage_forward_taps_late_callback_after_completed_job_without_parent_copy() {
+    use contract::events::UsageRecorded;
+    use contract::shapes::Tokens;
+    use contract::{GenerationId, jobs::UsageTap};
+
+    let (_dir, registry) = world();
+    let (delivery_tx, delivery_rx) = mpsc::channel();
+    registry.deliver_to(delivery_tx);
+    let job_id = JobId("j_usage_completed".into());
+    let mut unrelated_delegate = delegate_started("j_usage_unrelated");
+    unrelated_delegate.delegate_session_id = contract::SessionId::parse("s_d000000000000002")
+        .expect("canonical unrelated delegate session id");
+    let (_unrelated_started, _unrelated_finish) = registry.open_started(
+        JobId("j_usage_unrelated".into()),
+        "delegate_spawn".into(),
+        "scan unrelated delegate".into(),
+        "/sessions/s_d000000000000002/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        unrelated_delegate,
+    );
+    let delegate = delegate_started(&job_id.0);
+    let session = delegate.delegate_session_id.clone();
+    let (_started, _finish) = registry.open_started(
+        job_id.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        "/sessions/s_d000000000000001/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        delegate,
+    );
+    let target = registry.target(&job_id.0);
+    assert!(
+        matches!(
+            &target,
+            super::runs::Target::Live(registered_session, 1) if registered_session == &session
+        ),
+        "the callback session is associated with a running delegate: {target:?}"
+    );
+
+    let line = UsageRecorded {
+        generation_id: GenerationId("g_usage_completed".into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: std::collections::BTreeMap::new(),
+            output: 5,
+        },
+        input_bytes: 100,
+        input_media: None,
+        web_searches: None,
+        cost: Some(0.25),
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+    };
+    let (tap_tx, tap_rx) = mpsc::channel();
+    let tap: UsageTap = Arc::new(move |line| {
+        tap_tx
+            .send(line)
+            .expect("the test receives the tapped usage");
+    });
+    registry.install_usage_tap(Some(tap));
+    let forward = registry.usage_forward();
+
+    forward(session.clone(), line.clone());
+
+    assert_eq!(tap_rx.try_recv(), Ok(line.clone()));
+    let Delivery::DelegateUsage {
+        session: copied_session,
+        line: copied_line,
+    } = delivery_rx
+        .try_recv()
+        .expect("usage from a running delegate is copied to the parent")
+    else {
+        panic!("the running delegate's usage is copied");
+    };
+    assert_eq!(copied_session, session);
+    assert_eq!(copied_line, line);
+
+    registry.finish_run(
+        1,
+        ended_ok(&job_id.0),
+        Some(delegate_finished(&job_id.0, "finished")),
+    );
+    assert!(matches!(
+        registry.target(&job_id.0),
+        super::runs::Target::Ended
+    ));
+    let Delivery::Job(notice) = delivery_rx
+        .try_recv()
+        .expect("the completed delegate sends its end")
+    else {
+        panic!("the completed delegate sends a job notice");
+    };
+    assert_eq!(notice.completed.job_id, job_id);
+
+    forward(session, line.clone());
+
+    assert_eq!(tap_rx.try_recv(), Ok(line));
+    assert!(
+        delivery_rx.try_recv().is_err(),
+        "usage arriving after job completion stays out of the parent's log"
+    );
+}
+
+#[test]
+fn usage_forward_orders_in_flight_usage_before_job_completion() {
+    use contract::events::UsageRecorded;
+    use contract::shapes::Tokens;
+    use contract::{GenerationId, jobs::UsageTap};
+
+    let (_dir, registry) = world();
+    let (delivery_tx, delivery_rx) = mpsc::channel();
+    registry.deliver_to(delivery_tx);
+    let job_id = JobId("j_usage_order".into());
+    let delegate = delegate_started(&job_id.0);
+    let session = delegate.delegate_session_id.clone();
+    let (_started, _finish) = registry.open_started(
+        job_id.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        "/sessions/s_d000000000000001/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        delegate,
+    );
+    let line = UsageRecorded {
+        generation_id: GenerationId("g_usage_order".into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: std::collections::BTreeMap::new(),
+            output: 5,
+        },
+        input_bytes: 100,
+        input_media: None,
+        web_searches: None,
+        cost: Some(0.25),
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+    };
+    let forward = registry.usage_forward();
+    let (tap_entered_tx, tap_entered_rx) = mpsc::channel();
+    let (end_recorded_tx, end_recorded_rx) = mpsc::channel();
+    let (callback_returned_tx, callback_returned_rx) = mpsc::channel();
+    let (late_returned_tx, late_returned_rx) = mpsc::channel();
+    let running_while_usage_is_held = thread::scope(|scope| {
+        // The test owns both release senders, so a panic drops them before
+        // the scope joins either callback blocked in the tap.
+        let (usage_release_tx, usage_release_rx) = mpsc::channel();
+        let (late_release_tx, late_release_rx) = mpsc::channel();
+        let usage_release_rx = Mutex::new(usage_release_rx);
+        let late_release_rx = Mutex::new(late_release_rx);
+        let tap_calls = std::sync::atomic::AtomicUsize::new(0);
+        let tap: UsageTap = Arc::new(move |_| {
+            let call = tap_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tap_entered_tx
+                .send(call)
+                .expect("the test receives tap entry");
+            let release_rx = match call {
+                0 => &usage_release_rx,
+                1 => &late_release_rx,
+                _ => panic!("the test makes exactly two usage callbacks"),
+            };
+            release_rx
+                .lock()
+                .unwrap()
+                .recv()
+                .expect("the test releases the usage tap");
+        });
+        registry.install_usage_tap(Some(tap));
+
+        let callback = Arc::clone(&forward);
+        let callback_session = session.clone();
+        let callback_line = line.clone();
+        scope.spawn(move || {
+            callback(callback_session, callback_line);
+            callback_returned_tx
+                .send(())
+                .expect("the test receives callback return");
+        });
+
+        assert_eq!(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&tap_entered_rx, "the usage tap to start"),
+            0,
+        );
+
+        let ending_registry = Arc::clone(&registry);
+        let ending_id = job_id.0.clone();
+        scope.spawn(move || {
+            for _ in 0..2 {
+                ending_registry.finish_run(
+                    1,
+                    ended_ok(&ending_id),
+                    Some(delegate_finished(&ending_id, "finished")),
+                );
+            }
+            end_recorded_tx
+                .send(())
+                .expect("the test receives the recorded end");
+        });
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&end_recorded_rx, "the job end to be recorded");
+        let running = Jobs::running(registry.as_ref());
+
+        let callback = Arc::clone(&forward);
+        let callback_session = session.clone();
+        let callback_line = line.clone();
+        scope.spawn(move || {
+            callback(callback_session, callback_line);
+            late_returned_tx
+                .send(())
+                .expect("the test receives the late callback return");
+        });
+        assert_eq!(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&tap_entered_rx, "the late usage tap to run"),
+            1,
+        );
+        late_release_tx
+            .send(())
+            .expect("the test releases the late usage tap");
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&late_returned_rx, "the late usage callback to return");
+        assert!(
+            delivery_rx.try_recv().is_err(),
+            "a callback after the pending end is not copied into the parent's log"
+        );
+
+        usage_release_tx
+            .send(())
+            .expect("the test releases the admitted usage tap");
+        let deliveries = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+        let first = deliveries.recv_or_fail(&delivery_rx, "the first parent delivery");
+        let second = deliveries.recv_or_fail(&delivery_rx, "the second parent delivery");
+        deliveries.recv_or_fail(&callback_returned_rx, "the usage callback to return");
+
+        let mut event_kinds = vec!["job_started", "delegate_started"];
+        let mut end_notices = 0;
+        for delivery in [first, second] {
+            if let Delivery::DelegateUsage {
+                session: copied_session,
+                line: copied_line,
+            } = delivery
+            {
+                assert_eq!(copied_session, session);
+                assert_eq!(copied_line, line);
+                event_kinds.push("usage_recorded");
+            } else if let Delivery::Job(notice) = delivery {
+                end_notices += 1;
+                assert_eq!(notice.completed.job_id, job_id);
+                assert!(notice.delegate.is_some(), "the delegate finish is present");
+                event_kinds.extend(["delegate_finished", "job_completed"]);
+            } else {
+                panic!("unexpected parent delivery");
+            }
+        }
+        let completed_at = event_kinds
+            .iter()
+            .position(|kind| *kind == "job_completed")
+            .expect("the parent receives job_completed");
+        let delegate_started_at = event_kinds
+            .iter()
+            .position(|kind| *kind == "delegate_started")
+            .expect("the parent has the delegate's start anchor");
+        let mut event_window = event_kinds[delegate_started_at + 1..completed_at].to_vec();
+        event_window.sort_unstable();
+        // `Loop::copy_usage` writes the copied usage line, and `Loop::write_end`
+        // writes the finish before completion. A cost that settles after the
+        // delegate finishes appears only in its own log (`docs/delegates.md`,
+        // "Events"; `docs/delegates.md`, "Streams").
+        assert_eq!(
+            event_window,
+            vec!["delegate_finished", "usage_recorded"],
+            "the delegate's event window before job_completed",
+        );
+        assert_eq!(
+            event_kinds,
+            vec![
+                "job_started",
+                "delegate_started",
+                "usage_recorded",
+                "delegate_finished",
+                "job_completed",
+            ],
+        );
+        assert_eq!(running, vec![job_id.clone()]);
+        assert_eq!(end_notices, 1, "duplicate end reports deliver once");
+        assert!(
+            delivery_rx.try_recv().is_err(),
+            "the job end is delivered once"
+        );
+
+        running
+    });
+    assert_eq!(running_while_usage_is_held, vec![job_id]);
+}
+
+#[test]
+fn usage_forward_without_a_reservation_does_not_hold_job_completion() {
+    use contract::events::UsageRecorded;
+    use contract::shapes::Tokens;
+    use contract::{GenerationId, SessionId, jobs::UsageTap};
+
+    let (_dir, registry) = world();
+    let (delivery_tx, delivery_rx) = mpsc::channel();
+    registry.deliver_to(delivery_tx);
+    let job_id = JobId("j_usage_unreserved".into());
+    let delegate = delegate_started(&job_id.0);
+    let registered_session = delegate.delegate_session_id.clone();
+    let (_started, _finish) = registry.open_started(
+        job_id.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        "/sessions/s_d000000000000001/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        delegate,
+    );
+    // The delegate runner fixture's session differs from the registry
+    // helper's default, so this callback cannot reserve that job.
+    let session = SessionId::parse("s_efdc31613ea05900").expect("canonical session ID");
+    assert_ne!(session, registered_session);
+    let line = UsageRecorded {
+        generation_id: GenerationId("g_usage_unreserved".into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: std::collections::BTreeMap::new(),
+            output: 5,
+        },
+        input_bytes: 100,
+        input_media: None,
+        web_searches: None,
+        cost: Some(0.25),
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+    };
+    let forward = registry.usage_forward();
+    let (tap_entered_tx, tap_entered_rx) = mpsc::channel();
+    let (tap_release_tx, tap_release_rx) = mpsc::channel();
+    let tap_release_rx = Mutex::new(tap_release_rx);
+    let tap: UsageTap = Arc::new(move |_| {
+        tap_entered_tx
+            .send(())
+            .expect("the test receives tap entry");
+        tap_release_rx
+            .lock()
+            .unwrap()
+            .recv()
+            .expect("the test releases the tap");
+    });
+    registry.install_usage_tap(Some(tap));
+
+    thread::scope(|scope| {
+        let callback = Arc::clone(&forward);
+        let (callback_done_tx, callback_done_rx) = mpsc::channel();
+        let callback_session = session.clone();
+        let callback_line = line.clone();
+        scope.spawn(move || {
+            callback(callback_session, callback_line);
+            callback_done_tx
+                .send(())
+                .expect("the test receives callback return");
+        });
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&tap_entered_rx, "the unreserved usage tap to start");
+
+        registry.finish_run(
+            1,
+            ended_ok(&job_id.0),
+            Some(delegate_finished(&job_id.0, "finished")),
+        );
+        let Delivery::Job(notice) = delivery_rx
+            .try_recv()
+            .expect("an unreserved callback does not hold job completion")
+        else {
+            panic!("the job completion is delivered first");
+        };
+        assert_eq!(notice.completed.job_id, job_id);
+
+        tap_release_tx.send(()).expect("the test releases the tap");
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&callback_done_rx, "the unreserved callback to return");
+        let Delivery::DelegateUsage {
+            session: copied_session,
+            line: copied_line,
+        } = delivery_rx
+            .try_recv()
+            .expect("an unreserved callback still forwards its usage")
+        else {
+            panic!("the callback forwards delegate usage");
+        };
+        assert_eq!(copied_session, session);
+        assert_eq!(copied_line, line);
+        assert!(delivery_rx.try_recv().is_err(), "the end is delivered once");
+    });
 }
 
 #[test]
@@ -2461,7 +2875,7 @@ fn restore_refuses_a_job_already_recorded() {
 fn restore_row_line(seq: u64, event: contract::events::Event) -> contract::Envelope {
     contract::Envelope {
         kind: contract::events::EventKind::from_name(event.kind()),
-        session_id: contract::SessionId("restore-rows".into()),
+        session_id: contract::SessionId::parse("s_bee3de997e03823a").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

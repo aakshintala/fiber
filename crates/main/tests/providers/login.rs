@@ -86,7 +86,11 @@ impl Setup {
         let root = fakes::TempDir::new("fl");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the provider `name`, reading the stored credential
@@ -135,7 +139,7 @@ impl Setup {
     }
 
     fn login_command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))
@@ -1243,6 +1247,44 @@ fn global_config(setup: &Setup) -> Value {
 }
 
 #[test]
+fn muse_login_names_invalid_models_once_and_keeps_valid_model_selectable() {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        200,
+        r#"{"data":[{"id":"muse-valid","context_window":1000},{"id":"muse-no-context"},{"id":"muse-bad-search","context_window":1000,"web_search":"web_search_20250305"}]}"#,
+    )])
+    .unwrap();
+    install_package(&setup, "muse");
+    let lua = setup.home().join("extensions/muse/providers/muse.lua");
+    let source = fs::read_to_string(&lua).unwrap();
+    let source = source
+        .replace("https://api.meta.ai/v1/models", &server.url())
+        .replace(
+            "base_url = \"https://api.meta.ai/v1\",",
+            "base_url = \"https://api.meta.ai/v1\", context_window = item.context_window, web_search = item.web_search,",
+        );
+    fs::write(&lua, source).unwrap();
+    let mut run = setup.on_terminal(&["login", "muse"]);
+    run.screen.wait_for("Key for muse: ");
+    run.screen.type_text(&format!("{KEY}\n"));
+    let shown = run.screen.wait_for("Reviewer, by number or name: ");
+    for id in ["muse-no-context", "muse-bad-search"] {
+        assert!(shown.contains(id), "rejection names {id}: {shown:?}");
+    }
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
+    assert_eq!(shown.matches("left out").count(), 1, "{shown:?}");
+    assert!(!shown.contains("lists no models"), "{shown:?}");
+    assert!(
+        shown.contains("muse-valid"),
+        "valid model is selectable: {shown:?}"
+    );
+    run.screen.type_text("muse-valid\n");
+    run.screen.wait_for("fiber: reviewer muse muse-valid");
+    assert_eq!(run.finish().code(), Some(0));
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
 fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
     let setup = Setup::new_with_fl_root();
     install_package(&setup, "opencode");
@@ -1459,7 +1501,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
         "{:?}",
         go.screen.seen
     );
-    go.screen.type_text("1\n");
+    go.screen.type_text("beam-contributor\n");
     go.screen.wait_for("fiber: reviewer opencode-go");
     assert_eq!(go.finish().code(), Some(0));
     // The shared directory's `default` label is taken: the second login
@@ -1484,7 +1526,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
     let config = global_config(&setup);
     assert_eq!(
         config["providers"]["opencode-go"]["reviewer_model"],
-        json!("beam-free"),
+        json!("beam-contributor"),
         "the first provider's pick stands: {config}"
     );
     assert_eq!(
@@ -1883,6 +1925,26 @@ fn login_stores_a_key_for_an_approved_repository_provider() {
         fs::read_to_string(setup.home().join("credentials/acme/default")).unwrap(),
         KEY
     );
+}
+
+#[test]
+fn a_device_login_for_a_key_provider_is_refused_before_asking() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+
+    let output = setup.login_run_with_input(&["login", "acme", "--device"], "");
+
+    assert_eq!(output.code, Some(2), "{}", output.stderr);
+    assert_eq!(output.stdout, "");
+    assert!(output.stderr.contains("acme"), "{}", output.stderr);
+    assert!(
+        output.stderr.contains("logs in with a key"),
+        "{}",
+        output.stderr
+    );
+    assert!(output.stderr.contains("--device"), "{}", output.stderr);
+    assert!(!output.stderr.contains("Key for"), "{}", output.stderr);
+    assert!(!setup.home().join("credentials").exists());
 }
 
 #[test]

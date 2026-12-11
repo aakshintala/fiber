@@ -10,7 +10,7 @@ use contract::shapes::Failure;
 use contract::{CommandId, SessionId};
 
 use crate::attach::{Unsubscribed, is_answer, next_line, open, rejected, send, subscribed};
-use crate::mint;
+use support::mint;
 
 /// A test-only pause point at the acknowledgement wait: armed by the
 /// commit-order test, which holds the acknowledgement until this fires.
@@ -118,7 +118,7 @@ pub fn steer(
     commit: &mut dyn FnMut() -> bool,
     on_queued: &mut dyn FnMut(),
 ) -> Steered {
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let opened = match open(&socket, id, SubscribeLevel::Summary) {
         Ok(opened) => opened,
         Err(_) => return Steered::Gone,

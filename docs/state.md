@@ -6,6 +6,9 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
 ```
 ~/.fiber/                         Fiber home
   config.json                     global configuration (docs/configuration.md)
+  layout                          Fiber home layout version, currently 2
+  import-claude-code.json         receipt for a Claude Code import
+  import-codex.json               receipt for a Codex import
   config/<extension>.json         an extension's global settings
   rules                           global standing rules
   AGENTS.md                       global instruction file (docs/system-prompt.md)
@@ -14,6 +17,7 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   projects/<key>/                 one per project
     sessions/<id>/                events.jsonl, session.lock, artifacts/
     history.jsonl                 prompt history, append-only
+    legacy-key                    identity marker during legacy-key migration
     rules                         this project's standing rules
     SYSTEM.md, APPEND_SYSTEM.md   this project's system prompt files
     config.json                   this project's configuration
@@ -95,8 +99,11 @@ path is hashed. So `/a-b` and `/a/b`, whose slugs are both `-a-b`, have
 different keys. Fiber lazily migrates the running identity's plain
 `projects/<slug>/` directory to its key without replacing or merging a target;
 a `layout` file at Fiber home records version `2`, and a missing file means
-version 1. Migration leaves a pre-existing mixed legacy directory wholly with
-the first identity that claims it, because its files have no recorded identity.
+version 1. Any present value other than `2` fails with `unsupported Fiber home
+layout`. During migration, `legacy-key` records which identity claims a legacy
+project directory; migration leaves a pre-existing mixed legacy directory
+wholly with the first identity that claims it, because its files have no
+recorded identity.
 Distinct keys keep future project data separate. Session selectors and history
 lookup retain legacy reachability only through derived candidate directories
 and recorded workspace/repository checks; they do not scan other projects.
@@ -279,6 +286,29 @@ What is recorded:
   read's `lists` count, or the applied `catalogue_size`; a failed read has
   no list count. They never hold provider names, model ids or configuration
   values.
+- **At `debug`, TUI steering lifecycle:** `steer_sent` records
+  `command_id` and `written`, whether the TUI wrote the command line to the
+  hub. `steer_answered` records `command_id` and `outcome` (`accepted` or
+  `rejected`). On rejection, it also records `code`. `steering_queue_folded`
+  records `count`, the TUI queue's message count after the fold.
+  `steer_queued` records the `command_id` for each new pending steer.
+  `steer_not_queued` records why Enter queued no steer: `slash-command`,
+  `link-down`, `empty-draft`, `prompt-queued`, `shell-command`,
+  `session-start`, `no-session` or `consumed`. Lines for an attached
+  session carry its id in `session_id`, not in `data`. Lines written before
+  a session attaches have no `session_id`. These records never hold steer text,
+  images or other content.
+- **At `debug`, session model composition:** `startup.models_loaded`,
+  `startup.models_lua_added`, `startup.models_catalog_applied` and
+  `startup.models_placeholders_filled` record the four startup stages in
+  order. The `data` object has `stage` and `providers` keys. `stage` is
+  `load`, `lua_add`, `catalog_apply` or `placeholder_fill`. `providers` maps
+  each provider name to its retained model `count` and a `left_out` list of
+  `{id, reason}` entries; providers and ids are sorted. `reason` is one of
+  `omitted`, `unlisted`, `invalid` or `unfilled_placeholder`. Without a
+  matching notice it is `unmatched_load`, `unmatched_lua_add`,
+  `unmatched_catalog_apply` or `unmatched_placeholder_fill`, for the stage.
+  Reasons never contain notice text.
 - **Failures with no session to hold them:** a startup error such as
   `config_invalid`, a signal that arrives before `fiber_started`, a shutdown
   that reaches its kill point (`docs/invocation.md`, "Shutdown"), and a background
@@ -612,9 +642,9 @@ pruning"). A worktree's lock file coordinates a resume's recreation, an end-of-r
 (`docs/invocation.md`, "Processes"), mode 0600 in a 0700 directory. The hub, a
 delegate's parent and session messages connect to it; every other client
 reaches it through the hub. `run/hub` is the hub's own socket, which local
-clients connect to; the hub that binds it removes a stale one first. The process
-holding that session's `session.lock` owns the session socket while it holds
-the lock: no other process unlinks it. Before binding, `bind` in
+clients connect to; the hub that binds it removes a stale one first. The
+process that binds a session socket owns its path until it unlinks it at exit;
+no other process unlinks it. Before binding, `bind` in
 `crates/doors/src/socket.rs` connects first: a socket the connect reaches is
 live, and binding fails with `session_held`. A failed connect removes the path
 only when `replaceable` in the same file agrees: a refusal or a missing path is
@@ -627,13 +657,17 @@ setting the socket to mode 0600 fails, `bind` attempts the unlink and returns
 the error, and the unlink itself can fail; and when the stdout-printer thread
 fails to start, `open_in` in `crates/doors/src/session.rs` unlinks the
 just-bound socket and returns the `io_failed` error. At exit,
-`Session::close` in the same file unlinks the socket while still holding
-`session.lock`, so a held lock does not imply a socket exists. Removing a
-socket path is implemented twice: `remove_socket` in
-`crates/doors/src/socket.rs` and a separate private `remove_socket` in
-`crates/hub/src/listen.rs` for the hub's own socket. It sits at the top of Fiber home
-because macOS limits a socket's path to 103 bytes (`sun_path[104]` in
-`sys/un.h`; binding at 104 fails, probed on Darwin 25.6.0), and a path under
+`Session::close` in the same file runs the caller's step under `session.lock`,
+then releases the lock, stops readers, unlinks the socket path and drops its
+listener. A `bind` after the release either connects to the still-live listener
+before unlink and fails with `session_held`, or binds after unlink; the old
+close does not touch the replacement path. The hub emits `session_left` only
+after the connections close, when the lock is free and the socket path is
+already unlinked. Removing a socket path is implemented twice: `remove_socket`
+in `crates/doors/src/socket.rs` and a separate private `remove_socket` in
+`crates/hub/src/listen.rs` for the hub's own socket. It sits at the top of
+Fiber home because macOS limits a socket's path to 103 bytes (`sun_path[104]`
+in `sys/un.h`; binding at 104 fails, probed on Darwin 25.6.0), and a path under
 `projects/<key>/sessions/<id>/` exceeds that. Linux allows 107 (`unix(7)`, not
 measured here). A `FIBER_HOME` long enough to break the limit is a startup
 error naming the variable.
@@ -692,6 +726,10 @@ One writer at a time per session, via `session.lock`, is `docs/events.md`.
 
 ## Upgrades and versioning
 
-Coordination files that are created on demand and carry no data, such as a worktree's `.lock` file, do not change the layout, and binaries that do not know one skip it. The `layout` file at the top of Fiber home contains `2`; a missing file means layout 1. Each project migrates lazily when that identity starts, even when the marker is already `2`; startup never scans every project. `fiber update` changes only the Fiber binary, `extensions/` and `docs/`; it never touches sessions, config, rules, approvals, pinned copies, credentials or extension data. It replaces the binary by renaming a new file over it, so a running
+The import receipts at Fiber home record completed Claude Code and Codex
+imports. A later run for the same source uses its receipt instead of reading
+the source again (`docs/configuration.md`, "Importing").
+
+Coordination files that are created on demand and carry no data, such as a worktree's `.lock` file, do not change the layout, and binaries that do not know one skip it. The `layout` file at the top of Fiber home contains `2`; a missing file means layout 1, and a present value other than `2` fails with `unsupported Fiber home layout`. Each project migrates lazily when that identity starts, even when the marker is already `2`; startup never scans every project. `fiber update` changes only the Fiber binary, `extensions/` and `docs/`; it never touches sessions, config, rules, approvals, pinned copies, credentials or extension data. It replaces the binary by renaming a new file over it, so a running
 session keeps the file it launched from. How the binary is fetched and
 replaced is `docs/releasing.md`.

@@ -7,7 +7,6 @@ use contract::{JobId, SessionId};
 use serde_json::{Value, json};
 
 use super::super::{App, Effect};
-use crate::home::Launch;
 use crate::link::Line;
 
 /// The attached session every fixture app opens.
@@ -18,18 +17,25 @@ pub(crate) const DELEGATE_A: &str = "s_dddddddddddddddd";
 /// An app on home at 80x24, drawing the default cards.
 pub(crate) fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -47,15 +53,16 @@ pub(crate) fn hello() -> Line {
 
 /// One envelope of the attached session.
 pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -138,15 +145,16 @@ pub(crate) fn live(session: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -154,15 +162,16 @@ pub(crate) fn live(session: &str, state: Value) -> Line {
 pub(crate) fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     })
 }
 
@@ -231,19 +240,20 @@ pub(crate) fn start_job(app: &mut App, job: &str) {
 
 /// One `job_started` at `ts` from tool call `action`.
 pub(crate) fn job_started(app: &mut App, job: &str, description: &str, ts: u64, action: &str) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::JobStarted,
-        session_id: SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: json!({"job_id": job, "description": description,
-            "output_path": "/tmp/out"})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::JobStarted,
+            SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            json!({"job_id": job, "description": description,
+                        "output_path": "/tmp/out"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
 }
 

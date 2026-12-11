@@ -7,7 +7,7 @@ use std::time::Instant;
 use std::rc::Rc;
 
 use super::{App, Effect, Surface};
-use crate::ext::{KeyOutcome, SessionCtx};
+use crate::ext::{FocusedInput, SessionCtx};
 use crate::keymap::{KeyMap, KeyPress};
 use crate::keys::{Edit, Event, Key, default_event};
 use crate::keyset::{Context, KeysSetup, Keyset, Resolved, load};
@@ -82,6 +82,11 @@ impl Keyboard {
         self.keymap = None;
     }
 
+    /// Closes the `/keys` screen while another swapped surface takes focus.
+    pub(super) fn close_screen(&mut self) {
+        self.screen = None;
+    }
+
     /// Opens the key map overlay at its top.
     pub(super) fn open_keymap(&mut self) -> Effect {
         self.keymap = Some(KeyMap::default());
@@ -101,7 +106,12 @@ impl Keyboard {
         let map = self.keymap.as_mut()?;
         // The frame docks full width, so the inner columns are the
         // conversation's less the frame's four blank ones.
-        match map.press(key, keyset, width.saturating_sub(4), height) {
+        match map.press(
+            key,
+            keyset,
+            width.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)),
+            height,
+        ) {
             KeyPress::Close => self.keymap = None,
             KeyPress::Through => return None,
             KeyPress::Handled => {}
@@ -129,6 +139,13 @@ impl Keyboard {
             | Edit::Paste(_) => {}
         }
         Some(Effect::None)
+    }
+
+    /// Selects the clicked key-map tab, if its overlay is still open.
+    pub(super) fn select_keymap_tab(&mut self, at: usize) {
+        if let Some(map) = self.keymap.as_mut() {
+            map.set_tab(at);
+        }
     }
 }
 
@@ -173,11 +190,47 @@ impl App {
     /// Handles one stroke without settling; the input boundary owns the layout pass.
     pub(crate) fn on_press_inner(&mut self, stroke: Stroke, now: Instant) -> (Effect, bool) {
         self.attention_seen();
+        let is_ctrl_c = stroke == ctrl_c();
+        if is_ctrl_c && self.ctrl_c_is_second(now) {
+            self.copied = false;
+            self.copy_owed = false;
+            self.history.cancel();
+            self.armed_at = None;
+            let effect = self.quit();
+            self.edited();
+            return (effect, true);
+        }
+        let had_draft = !self.draft.is_empty();
+        let text = match default_event(&stroke) {
+            Some(Event::Key(Key::Char(ch))) => Some(ch.to_string()),
+            _ => None,
+        };
+        let name = text.is_none().then(|| stroke.name());
+        let input = match (&text, &name) {
+            (Some(text), _) => FocusedInput::Text(text),
+            (_, Some(name)) => FocusedInput::Key(name),
+            _ => unreachable!("a key stroke has a text or key name"),
+        };
+        let (handled, noticed) = self.offer_focused_input(input);
+        if handled {
+            self.focused_key_handled(input);
+            if is_ctrl_c {
+                self.armed_at = Some(now);
+            } else {
+                self.armed_at = None;
+            }
+            self.edited();
+            return (Effect::None, true);
+        }
         if self.top_surface() == Surface::KeysScreen {
             // The notice overlay hides the screen: Esc closes the
             // overlay, Ctrl+C goes through the bindings, and every other
             // stroke reaches neither the screen nor the draft. A `None`
             // falls through to the bindings below.
+            if self.notice_overlay().is_none() && stroke == esc() {
+                let effect = self.keys_screen_esc();
+                return (effect, true);
+            }
             let effect = if self.notice_overlay().is_none() {
                 let height = self.keys_height();
                 let width = self.keys_width();
@@ -199,10 +252,10 @@ impl App {
             } else if stroke == esc() {
                 self.notices.close();
                 Some(Effect::None)
-            } else if stroke == ctrl_c() {
+            } else if is_ctrl_c {
                 None
             } else {
-                return (Effect::None, false);
+                return (Effect::None, noticed);
             };
             if let Some(effect) = effect {
                 self.edited();
@@ -214,7 +267,10 @@ impl App {
         // layout pass to the Loop input boundary.
         let mut routed = false;
         let (effect, settle) = self.bindings_press_with_routes(stroke, now, &mut routed);
-        (effect, settle || routed)
+        if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
+            self.armed_at = Some(now);
+        }
+        (effect, settle || routed || noticed)
     }
 
     /// One stroke through the whole-screen extension bindings, ahead of
@@ -260,7 +316,12 @@ impl App {
             context,
             Context::Overlay | Context::Picker | Context::Search
         ) && !(context == Context::Input && is_bare_typing(stroke));
-        if run_eligible && renderer.run_key(&ctx, &canonical, person_bound) == KeyOutcome::Handled {
+        if run_eligible
+            && self.apply_handler_result(
+                renderer.run_key_result(&ctx, &canonical, person_bound),
+                None,
+            )
+        {
             self.drain_key_notices(&renderer);
             return (Some((Effect::None, true)), false);
         }
@@ -276,11 +337,11 @@ impl App {
             let dispatch = match event {
                 Resolved::Key(key) => {
                     *routed = true;
-                    (self.on_key_inner(key, now), false)
+                    (self.on_key_builtin_inner(key, now), false)
                 }
                 Resolved::Edit(edit) => {
                     *routed = true;
-                    (self.on_edit_inner(edit), false)
+                    (self.on_edit_builtin_inner(edit), false)
                 }
                 Resolved::Action(id) => (self.on_action(id), true),
                 Resolved::Nothing => (Effect::None, false),
@@ -362,7 +423,7 @@ impl App {
             ) && !self.keys().person_bound(&stroke, context)
             {
                 *routed = true;
-                return (self.on_edit_inner(edit), false);
+                return (self.on_edit_builtin_inner(edit), false);
             }
         }
         if self.home_owns_arrows()
@@ -375,11 +436,11 @@ impl App {
             match default_event(&stroke) {
                 Some(Event::Key(key)) => {
                     *routed = true;
-                    return (self.on_key_inner(key, now), false);
+                    return (self.on_key_builtin_inner(key, now), false);
                 }
                 Some(Event::Edit(edit)) => {
                     *routed = true;
-                    return (self.on_edit_inner(edit), false);
+                    return (self.on_edit_builtin_inner(edit), false);
                 }
                 Some(Event::Stroke(_) | Event::Mouse(_) | Event::Reply(_) | Event::Focus(_))
                 | None => {
@@ -390,11 +451,11 @@ impl App {
         match self.keys().resolve(&stroke, self.key_context()) {
             Resolved::Key(key) => {
                 *routed = true;
-                (self.on_key_inner(key, now), false)
+                (self.on_key_builtin_inner(key, now), false)
             }
             Resolved::Edit(edit) => {
                 *routed = true;
-                (self.on_edit_inner(edit), false)
+                (self.on_edit_builtin_inner(edit), false)
             }
             Resolved::Action(id) => (self.on_action(id), true),
             Resolved::Nothing => (Effect::None, false),
@@ -428,9 +489,38 @@ impl App {
             .map(|screen| screen.frame(&self.keyboard.keys, self.keys_width(), height))
     }
 
-    /// A click on the screen's `spot`: the ✕ closes it, a display line
-    /// selects its action while browsing. The click entry settles after
-    /// the dispatch.
+    /// The `/keys` screen's source-value slot and input, when open.
+    pub(crate) fn keys_slot_input(
+        &self,
+        flat: bool,
+    ) -> Option<(&'static str, crate::ext::ValueInput)> {
+        let screen = self.keyboard.screen.as_ref()?;
+        let mut value = screen.slot_value(&self.keyboard.keys);
+        if let Some(fields) = value.as_object_mut() {
+            fields.insert("flat".to_owned(), serde_json::json!(flat));
+        }
+        Some(("view:keys", crate::ext::ValueInput::new(value, flat)))
+    }
+
+    /// Handles Esc on the screen the same way its key path does: it
+    /// cancels a capture or clash, or closes the screen while browsing.
+    pub(super) fn keys_screen_esc(&mut self) -> Effect {
+        let height = self.keys_height();
+        let width = self.keys_width();
+        let outcome = self
+            .keyboard
+            .screen
+            .as_mut()
+            .map(|screen| screen.press(&esc(), &self.keyboard.keys, width, height));
+        if matches!(outcome, Some(Outcome::Close)) {
+            self.keyboard.screen = None;
+        }
+        self.edited();
+        Effect::None
+    }
+
+    /// A click on the screen's `spot`: a display line selects its action
+    /// while browsing. The click entry settles after the dispatch.
     pub(crate) fn keys_screen_click(&mut self, spot: Spot) -> Effect {
         let height = self.keys_height();
         let width = self.keys_width();
@@ -489,10 +579,10 @@ impl App {
         if edits.is_empty() {
             return Effect::None;
         }
-        let saved = self
-            .configure_seam()
-            .save_keys(&edits)
-            .map_err(|error| error.message);
+        let saved = match self.configure_seam() {
+            Some(seam) => seam.save_keys(&edits).map_err(|error| error.message),
+            None => Err(super::config_views::UNAVAILABLE.to_owned()),
+        };
         match saved {
             Ok(()) => {
                 self.keyboard.keys = next;

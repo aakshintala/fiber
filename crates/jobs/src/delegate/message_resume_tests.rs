@@ -123,7 +123,7 @@ type WatchCalls = Arc<Mutex<Vec<(SessionId, Option<u64>)>>>;
 fn envelope(seq: u64, kind: &str, payload: serde_json::Value) -> Envelope {
     Envelope {
         kind: contract::events::EventKind::from_name(kind),
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -278,7 +278,7 @@ fn resume_rig_with_steer(
         finish: crate::support::clean_finish(),
         depth: 0,
         registry: Arc::clone(&registry),
-        parent: SessionId("s_parent".into()),
+        parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         bound: BOUND,
         cap: 1024,
@@ -343,7 +343,7 @@ fn resume_workspace_recovery_reads_the_childs_record_and_never_sets_worktree() {
         let returned = record.clone();
         Arc::get_mut(&mut rig.tool).unwrap().worktree_record = Arc::new(move |path, id| {
             assert_eq!(path, expected_workspace);
-            assert_eq!(id.0, "s_d000000000000001");
+            assert_eq!(id.as_str(), "s_d000000000000001");
             match mode {
                 "absent" | "missing-workspace" => Ok(None),
                 "read-error" | "read-error-present" => Err("record log unreadable".into()),
@@ -798,9 +798,9 @@ fn a_resume_reports_its_launch_and_queues_both_runs() {
             "sandbox.deny_read=[\"/resume-secret\"]"
         ]
     );
-    assert_eq!(launched[0].session_id.0, "s_d000000000000001");
+    assert_eq!(launched[0].session_id.as_str(), "s_d000000000000001");
     assert_eq!(launched[0].job_id, id);
-    assert_eq!(launched[0].parent.0, "s_parent");
+    assert_eq!(launched[0].parent.as_str(), "s_99a3db1b18073e61");
     assert_eq!(launched[0].depth, 1);
     assert_eq!(launched[0].prompt, "tell me more");
     assert_eq!(launched[0].workspace, std::env::current_dir().unwrap());
@@ -808,7 +808,8 @@ fn a_resume_reports_its_launch_and_queues_both_runs() {
     // The boundary read ran on the delegate's session.
     assert_eq!(
         rig.last_seq_calls.lock().unwrap().as_slice(),
-        [SessionId("s_d000000000000001".into())],
+        [SessionId::parse(("s_d000000000000001".to_owned()).as_str())
+            .expect("canonical session ID")],
     );
     // The settle writes both runs: the news with no action, the starts
     // with the resuming call's.
@@ -825,7 +826,11 @@ fn a_resume_reports_its_launch_and_queues_both_runs() {
         .expect("the watch delivered");
     assert_eq!(
         rig.watch_calls.lock().unwrap().as_slice(),
-        [(SessionId("s_d000000000000001".into()), Some(7))],
+        [(
+            SessionId::parse(("s_d000000000000001".to_owned()).as_str())
+                .expect("canonical session ID"),
+            Some(7)
+        )],
     );
     // The replayed earlier run's end never stands in for the new run's:
     // the run ends on the live exit once the watch delivered it.

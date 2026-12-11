@@ -18,6 +18,97 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{SESSION_KINDS, Setup, expected};
 
+/// Session-case expectations retain the ordered stream required by
+/// `docs/testing/fakes.md`, "Testing an extension".
+const CASE_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const CASE_TOOL_TEXT_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const CASE_EXEC_TEXT_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "extension_exec",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const CASE_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const CASE_TOOL_TEXT_STREAM: &[&[&str]] = &[CASE_SESSION_START, CASE_TOOL_TEXT_REPLY];
+const CASE_EXEC_TEXT_STREAM: &[&[&str]] =
+    &[CASE_SESSION_START, CASE_EXEC_TEXT_REPLY, CASE_PROCESS_EXIT];
+const CASE_HANG_CALLBACK: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const HANG_KINDS_SEGMENTS: &[&[&str]] = &[CASE_SESSION_START, CASE_HANG_CALLBACK];
+const CASE_RETRY_TOOL: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const CASE_RETRY_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const CASE_RETRY_STREAM: &[&[&str]] = &[CASE_SESSION_START, CASE_RETRY_TOOL, CASE_RETRY_REPLY];
+const CASE_SLOW_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const CASE_SLOW_REPLY: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const CASE_SLOW_STREAM: &[&[&str]] = &[CASE_SLOW_START, CASE_SLOW_REPLY];
+
 const CREDENTIAL_PROVIDER: &str = r#"
 fiber.provider("casefixture", {
   credential = {timeout = 60000, run = function(arg)
@@ -416,28 +507,7 @@ end }})"#,
     );
     let setup = setup(&lua);
     write_tool_fixture(&setup);
-    let kinds = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let kinds = CASE_TOOL_TEXT_STREAM.concat();
     let mut good = session(tool_script(), "hi", expected(&kinds));
     good["until"] = json!({"kind": "extension_log", "nth": 1});
     good["host"] = json!({"http": [{
@@ -466,28 +536,7 @@ fn the_case_clock_fires_after_and_every_timers_only_on_advances() {
 end })"#,
     );
     write_tool_fixture(&after);
-    let kinds = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let kinds = CASE_TOOL_TEXT_STREAM.concat();
     let mut value = session(tool_script(), "hi", expected(&kinds));
     value["clock"] = json!([{"after": {"kind": "turn_completed"}, "advance_ms": 5000}]);
     value["until"] = json!({"kind": "extension_log", "nth": 1});
@@ -515,29 +564,7 @@ fn a_scripted_exec_is_delivered_as_an_extension_exec_event() {
 end })"#,
     );
     write_tool_fixture(&setup);
-    let kinds = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "extension_exec",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let kinds = CASE_EXEC_TEXT_STREAM.concat();
     let mut value = session(tool_script(), "hi", expected(&kinds));
     value["until"] = json!({"kind": "extension_log", "nth": 1});
     value["host"] = json!({"exec": [{
@@ -557,29 +584,7 @@ fn a_scripted_exec_signal_reaches_the_extension_as_a_name() {
 end })"#,
     );
     write_tool_fixture(&setup);
-    let kinds = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "extension_exec",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let kinds = CASE_EXEC_TEXT_STREAM.concat();
     let mut value = session(tool_script(), "hi", expected(&kinds));
     value["until"] = json!({"kind": "extension_log", "nth": 1});
     value["host"] = json!({"exec": [{
@@ -639,34 +644,11 @@ fn withheld_tool_call_completed() -> Value {
 
 /// The stream a blocking hook leaves when its exec ends at the hook's own
 /// timeout: the tool output is withheld and the turn still completes.
-const HANG_KINDS: [&str; 19] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "tool_call_requested",
-    "usage_recorded",
-    "assistant_message_completed",
-    "tool_call_started",
-    "tool_call_completed",
-    "step_started",
-    "assistant_message_started",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    // `fiber_exited` closes every run; it is appended per test below.
-];
-
 #[test]
 fn a_hang_advance_releases_the_callback_to_its_timeout() {
     let setup = setup(&hang_hook(1000, "1"));
     write_tool_fixture(&setup);
-    let mut kinds = HANG_KINDS.to_vec();
+    let mut kinds = HANG_KINDS_SEGMENTS.concat();
     kinds.push("fiber_exited");
     let mut expect = expected(&kinds);
     expect[12] = withheld_tool_call_completed();
@@ -683,7 +665,7 @@ fn a_hang_advance_releases_the_callback_to_its_timeout() {
 fn an_unclocked_hang_fails_naming_the_request() {
     let setup = setup(&hang_hook(1000, "1"));
     write_tool_fixture(&setup);
-    let mut kinds = HANG_KINDS.to_vec();
+    let mut kinds = HANG_KINDS_SEGMENTS.concat();
     kinds.push("fiber_exited");
     let mut expect = expected(&kinds);
     expect[12] = withheld_tool_call_completed();
@@ -709,7 +691,7 @@ fn a_second_hang_past_the_advance_fails_naming_its_entry() {
         hang_hook(3000, "2")
     ));
     write_tool_fixture(&setup);
-    let mut kinds = HANG_KINDS.to_vec();
+    let mut kinds = HANG_KINDS_SEGMENTS.concat();
     kinds.push("fiber_exited");
     let mut value = session(tool_script(), "hi", expected(&kinds));
     value["clock"] = json!([{"advance_ms": 1000, "hang": 1}]);
@@ -736,31 +718,7 @@ fn the_retry_deadline_is_fixed_before_retry_scheduled_even_with_a_timer() {
             "fiber.hook(\"after_tool\", {{timeout = 5000, on_failure = \"blocking\", run = function()\n  host.every({timer_ms}, function() host.log(\"retry timer\") end, {{timeout = 5000}})\nend}})"
         ));
         write_tool_fixture(&setup);
-        let kinds = [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ];
+        let kinds = CASE_RETRY_STREAM.concat();
         let mut value = session(
             json!({"steps": [
                 {"tool_calls": [{"name": "read", "arguments": {"path": "fixture.txt"}}]},
@@ -783,21 +741,7 @@ fn the_retry_deadline_is_fixed_before_retry_scheduled_even_with_a_timer() {
 fn slow_script_fragments_need_one_advance_each() {
     let setup = setup("");
     let script = json!({"steps": [{"text": ["a", "b", "c"], "every_ms": 200}]});
-    let kinds = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let kinds = CASE_SLOW_STREAM.concat();
     let mut value = session(script.clone(), "hi", expected(&kinds));
     value["expect"][8]["payload"] = json!({"text": "abc"});
     value["clock"] = json!([

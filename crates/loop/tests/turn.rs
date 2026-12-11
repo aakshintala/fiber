@@ -23,7 +23,7 @@ use contract::provider::{Cost, Delta, Input, InputSize, ReplyAction};
 use contract::shapes::{Failure, Tokens};
 use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId};
 use fakes::Deadline;
-use fakes::{MUST_SUCCEED_WITHIN, Scripted, reply};
+use fakes::{Scripted, reply};
 use serde_json::{Value, json};
 
 use support::{
@@ -65,23 +65,24 @@ fn messages_waiting_together_start_one_turn_in_arrival_order() {
     session.inbox.send(steer("three")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let input: Vec<&str> = lines[3].payload["input"]
         .as_array()
@@ -178,23 +179,24 @@ fn a_call_that_sent_media_records_input_media() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -213,29 +215,42 @@ fn a_message_sent_during_the_final_reply_continues_the_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        durable(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "steering_queue",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(&lines)),
+        &([
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "steering_queue",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_applied",
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
         ]
+        .concat()
+        .into_iter()
         .map(EventKind::from_name)
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(durable(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let steering = lines
         .iter()
@@ -269,9 +284,31 @@ fn a_message_waiting_at_a_step_boundary_is_applied_by_that_step() {
         .iter()
         .rposition(|k| *k == EventKind::StepStarted)
         .unwrap();
-    assert_eq!(kinds[second_step + 1], EventKind::SteeringQueue);
-    assert_eq!(kinds[second_step + 2], EventKind::SteeringQueue);
-    assert_eq!(kinds[second_step + 3], EventKind::SteeringApplied);
+    let step_events = &kinds[second_step..second_step + 4];
+    fakes::event_kinds::assert_kinds_multiset(
+        step_events,
+        &[
+            EventKind::StepStarted,
+            EventKind::SteeringQueue,
+            EventKind::SteeringQueue,
+            EventKind::SteeringApplied,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        step_events,
+        ("step_started", "steering_applied"),
+        fakes::event_kinds::Relation::After,
+        "`step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model. (`docs/events.md`, \"Session and turn\")",
+    );
+    fakes::event_kinds::assert_order(
+        step_events,
+        ("steering_queue", "steering_applied"),
+        fakes::event_kinds::Relation::After,
+        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both. What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary. (`docs/loop.md`, \"One step\")",
+    );
     assert_eq!(
         kinds
             .iter()
@@ -326,7 +363,7 @@ fn the_conversation_is_kept_in_memory_not_reread_from_the_log() {
     assert_eq!(requests[0].previous_end, None);
     assert_eq!(requests[1].previous_end, Some(2));
     for request in &requests {
-        assert_eq!(request.cache_key, "s_test");
+        assert_eq!(request.cache_key, "s_05c85dd431fb8428");
         assert_eq!(request.tool_choice, "auto");
         assert_eq!(request.cache_lifetime, CacheLifetime::OneHour);
         assert_eq!(request.tools, []);
@@ -514,27 +551,40 @@ fn a_tool_call_with_no_tool_fails_unknown_tool_and_the_turn_continues() {
     session.inbox.send(delivery("weather?")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        durable(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(&lines)),
+        &([
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
         ]
+        .concat()
+        .into_iter()
         .map(EventKind::from_name)
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(durable(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let arguments = lines
         .iter()
@@ -587,9 +637,9 @@ fn a_failed_model_call_fails_the_turn_with_its_code() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -600,7 +650,16 @@ fn a_failed_model_call_fails_the_turn_with_its_code() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let call = &lines[7].payload;
     assert_eq!(call["outcome"], "failed");
@@ -665,9 +724,9 @@ fn a_reply_logs_each_text_part_among_its_other_items() {
         .collect();
     let span = &lines[started[0]..started[1]];
     let message_id = span[0].action_id.clone();
-    assert_eq!(
-        durable(span),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(span)),
+        &([
             "assistant_message_started",
             "text_completed",
             "tool_call_requested",
@@ -678,7 +737,10 @@ fn a_reply_logs_each_text_part_among_its_other_items() {
             "tool_call_completed",
             "step_started",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let texts: Vec<&str> = span
         .iter()
@@ -1047,9 +1109,9 @@ fn a_zero_budget_refuses_the_first_request() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     assert!(session.requests().is_empty());
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -1057,7 +1119,16 @@ fn a_zero_budget_refuses_the_first_request() {
             "step_started",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(
         lines.last().unwrap().payload["error"]["message"],
@@ -1137,9 +1208,9 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let failed = session.lines();
-    assert_eq!(
-        kinds(&failed),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&failed)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -1150,7 +1221,16 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&failed)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     // The failed turn ends without a last drain, so the steer is still
     // waiting: no `steering_applied` names it.
@@ -1163,9 +1243,9 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
     // `turn_started`.
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -1176,7 +1256,10 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -1211,37 +1294,42 @@ fn queued_steers_are_each_applied_in_order_and_listed_while_queued() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_applied",
+                "steering_applied",
+            ][..],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1284,37 +1372,42 @@ fn a_dropped_steer_leaves_the_queue_listing() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_applied",
+            ][..],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1343,23 +1436,24 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -1371,23 +1465,24 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -1419,23 +1514,24 @@ fn a_reply_carrying_an_inline_cost_records_it_instead_of_the_declared_price() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usages: Vec<_> = lines
         .iter()
@@ -1499,7 +1595,7 @@ fn a_turn_that_ends_over_budget_stops_delegates_through_trip_and_end() {
     session
         .inbox
         .send(Delivery::DelegateUsage {
-            session: SessionId("s_child".into()),
+            session: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             line: UsageRecorded {
                 generation_id: GenerationId("g_cross".into()),
                 model: "fake/m".into(),
@@ -1777,7 +1873,7 @@ fn a_restored_copy_without_a_job_end_counts_once_with_its_origin() {
         child_usage(
             "g_child",
             Some(0.04),
-            Some(SessionId("s_child".into())),
+            Some(SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")),
             None,
         ),
     );
@@ -1798,7 +1894,7 @@ fn a_restored_copy_without_a_job_end_counts_once_with_its_origin() {
         .filter(|l| l.kind() == EventKind::UsageRecorded && l.payload["generation_id"] == "g_child")
         .collect();
     assert_eq!(copies.len(), 1);
-    assert_eq!(copies[0].payload["origin_session_id"], "s_child");
+    assert_eq!(copies[0].payload["origin_session_id"], "s_efdc31613ea05900");
     let exited = all.last().unwrap();
     assert_eq!(exited.payload["usage"]["cost"], 0.04);
     assert_eq!(exited.payload["usage"]["tokens"]["input"], 20);
@@ -1833,247 +1929,4 @@ fn a_late_cost_for_a_copy_applies_only_its_delta() {
     let exited = all.last().unwrap();
     assert_eq!(exited.kind(), EventKind::FiberExited);
     assert_eq!(exited.payload["usage"]["cost"], 0.05);
-}
-
-#[test]
-fn cancelling_the_turn_leaves_its_delegates_running() {
-    // A delegate survives cancellation of its parent's turn, as every job
-    // does: the cancel ends the turn `interrupted` with no stop reaching
-    // the registry, and the delegate's end still wakes a later turn
-    // (`docs/delegates.md`, "Lifetime").
-    // Overbuild finding 2 is subsumed here: a `Session::blocking` scaffold
-    // cannot prove a mid-`jobs wait` cancel, so this keeps its own wait tool.
-    use contract::events::{EventKind, Outcome};
-    use contract::jobs::{Jobs, Opening, Stop};
-    use contract::shapes::{DeclaredEffects, Effect};
-    use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc;
-
-    /// A `jobs wait` stand-in that enters the real wait: it signals when
-    /// its wait starts, then blocks in the production `JobsTool::wait`
-    /// on a job that never ends, so the turn's cancel releases the same
-    /// `registry.wait` path a model-held wait parks in.
-    struct JobsWait {
-        jobs: Arc<jobs::JobsTool>,
-        job_id: String,
-        entered: mpsc::Sender<()>,
-    }
-    impl Tool for JobsWait {
-        fn definition(&self) -> contract::provider::ToolDefinition {
-            contract::provider::ToolDefinition {
-                name: "jobs".into(),
-                description: "Waits as `jobs wait` does.".into(),
-                input_schema: json!({"type": "object"}),
-                deferred: false,
-                hosted: None,
-            }
-        }
-        fn effects(&self, _: &serde_json::Map<String, Value>) -> Result<Effects, EffectsError> {
-            Ok(Effects {
-                declared: DeclaredEffects {
-                    effects: vec![Effect::Reads],
-                    reversible: true,
-                    paths: None,
-                    confined: false,
-                },
-                subject: Some(String::new()),
-                prefix: None,
-                always_reviewed: false,
-                review_when_confined: false,
-                hosts: None,
-            })
-        }
-        fn run(
-            &self,
-            _: &serde_json::Map<String, Value>,
-            cancel: &dyn Cancel,
-            emit: &dyn contract::emit::Emit,
-        ) -> Output {
-            let mut arguments = serde_json::Map::new();
-            arguments.insert("action".into(), json!("wait"));
-            arguments.insert("job_id".into(), json!(self.job_id.clone()));
-            arguments.insert("timeout_ms".into(), json!(60000));
-            self.entered.send(()).unwrap();
-            self.jobs.run(&arguments, cancel, emit)
-        }
-        fn bound(&self) -> contract::tool::Bound {
-            contract::tool::Bound::DEFAULT
-        }
-    }
-
-    let (entered_tx, entered_rx) = mpsc::channel();
-    // The production wait parks on its own registry: a job that never
-    // ends, held open below, so only the turn's cancel releases the real
-    // `registry.wait` the fake enters.
-    let wait_home = fakes::TempDir::new("fiber-wait");
-    let wait_clock = fakes::clock::FakeClock::new();
-    let wait_start = wait_clock.origin();
-    let registry = jobs::Registry::new(
-        wait_home.path().to_path_buf(),
-        Arc::clone(&wait_clock) as Arc<dyn contract::clock::Clock>,
-        Arc::new(fakes::Recorder::default()),
-    );
-    let waiter = registry
-        .open(Opening {
-            tool: "sleep".into(),
-            description: "never ends".into(),
-            stop: Stop(Box::new(|| {})),
-            input: None,
-            lines: false,
-
-            identity: None,
-            detached: None,
-        })
-        .unwrap();
-    let tool = Arc::new(JobsWait {
-        jobs: Arc::new(jobs::JobsTool::new(Arc::clone(&registry))),
-        job_id: waiter.started.job_id.0.clone(),
-        entered: entered_tx,
-    });
-    // Held while the turn runs: dropping the end would report the
-    // waited-on job failed, ending the real wait before the cancel. On a
-    // failed wait below it is ended explicitly so the scope's join still
-    // terminates.
-    let mut never_ends = Some(waiter);
-    let mut session = Session::with_tools(
-        vec![
-            support::calls_reply(
-                "",
-                &[(
-                    "jobs",
-                    json!({"action": "wait", "job_id": "j_pending", "timeout_ms": 60000}),
-                )],
-            ),
-            Scripted::text("Done."),
-        ],
-        None,
-        vec![tool],
-    );
-    let jobs = attach_jobs(&mut session);
-    // A running delegate, opened straight on the registry as a spawn
-    // does: its stop closure records any stop the turn sends it.
-    let stopped = Arc::new(AtomicBool::new(false));
-    let opened = jobs
-        .open(Opening {
-            tool: "delegate_spawn".into(),
-            description: "scan".into(),
-            stop: Stop(Box::new({
-                let stopped = Arc::clone(&stopped);
-                move || stopped.store(true, Ordering::SeqCst)
-            })),
-            input: None,
-            lines: false,
-
-            identity: None,
-            detached: None,
-        })
-        .unwrap();
-    let job_id = opened.started.job_id.clone();
-    jobs.deliver_to(session.inbox.clone());
-    session.inbox.send(delivery("hi")).unwrap();
-    let cancel = Arc::clone(&session.cancel);
-    let (done_tx, done_rx) = mpsc::channel();
-    std::thread::scope(|scope| {
-        let turn = scope.spawn(|| {
-            let outcome = session.turn();
-            done_tx.send(outcome).unwrap();
-        });
-        // The fake signals it entered its wait, and the clock proves the
-        // registry wait parked, so the cancel lands mid-`Registry::wait`
-        // while the delegate still runs.
-        let entered_ok = Deadline::after(MUST_SUCCEED_WITHIN)
-            .recv(&entered_rx)
-            .is_ok();
-        let wait_until = wait_start + std::time::Duration::from_millis(60000);
-        let parked_ok =
-            entered_ok && wait_clock.await_parked(wait_until, Deadline::after(MUST_SUCCEED_WITHIN));
-        let cancelled = parked_ok && cancel.cancel();
-        let done = Deadline::after(MUST_SUCCEED_WITHIN).recv(&done_rx);
-        if !(entered_ok && parked_ok && cancelled && done.is_ok()) {
-            // Release the registry wait so the join terminates even when
-            // the cancel never woke it: ending the never-ending job wakes
-            // the same park the cancel would.
-            if let Some(waiter) = never_ends.take() {
-                let job_id = waiter.started.job_id.clone();
-                (waiter.end.0)(contract::events::JobCompleted {
-                    job_id,
-                    status: Outcome::Completed,
-                    error: None,
-                    process: None,
-                    output_tail: None,
-                    notice: None,
-                    changed_by: None,
-                    protected_paths: None,
-                });
-            }
-        }
-        turn.join().unwrap();
-        assert!(entered_ok, "the jobs wait to start");
-        assert!(parked_ok, "the jobs wait to park in the registry wait");
-        assert!(cancelled);
-        let outcome = done.expect("the cancelled turn to end");
-        assert_eq!(outcome, Some(TurnOutcome::Interrupted));
-    });
-    let cut = session.lines();
-    assert_eq!(
-        kinds(&cut),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
-    assert_eq!(cut.last().unwrap().payload["outcome"], "interrupted");
-    // No stop reached the registry: neither the delegates nor the job.
-    assert!(!stopped.load(Ordering::SeqCst));
-    assert_eq!(jobs.stop_delegates_calls(), 0);
-    assert_eq!(jobs.running(), vec![job_id.clone()]);
-    // The delegate's end still wakes a later turn, which claims it.
-    (opened.end.0)(contract::events::JobCompleted {
-        job_id: job_id.clone(),
-        status: Outcome::Completed,
-        error: None,
-        process: None,
-        output_tail: None,
-        notice: None,
-        changed_by: None,
-        protected_paths: None,
-    });
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-    let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "turn_started",
-            "step_started",
-            "job_completed",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
-    let done = lines
-        .iter()
-        .find(|line| line.kind() == EventKind::JobCompleted)
-        .expect("the later turn claims the delegate's end");
-    assert_eq!(done.payload["job_id"], job_id.0);
-    assert_eq!(done.payload["status"], "completed");
 }

@@ -259,6 +259,7 @@ impl Loop {
                 self.chosen = prepared.chosen;
                 continue;
             }
+            self.invalidate_background_note();
             self.write(
                 &Event::ModelChanged(contract::events::ModelChanged {
                     before,
@@ -282,7 +283,7 @@ impl Loop {
             self.prompt.addendum = prepared.addendum;
             self.compaction.settings = prepared.compaction;
             self.reviewer = prepared.reviewer;
-            self.reviewer_sent = None;
+            self.reset_reviewer_chains();
             match prepared.web_search {
                 Hosted::Keep => {}
                 Hosted::Declare(tool) => {

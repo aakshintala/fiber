@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::SessionId;
+use crate::codes::ErrorCode;
 
 /// Writes a feedback report for `description` and the session on screen,
 /// when there is one, with the screen's captured frame shapes, and
@@ -191,11 +192,233 @@ pub fn encode_cell(width: u16, blank: bool, exempt: bool) -> (ShapeKind, bool, u
     }
 }
 
-/// Reads the `doctor` report the headless door prints and the `/doctor`
+/// Reads the structured `doctor` report the CLI prints and the `/doctor`
 /// view shows: the injected reader `main` supplies, so the TUI names
-/// this seam and never `cli`. The failure carries the capture's text, as
+/// this seam and never `cli`. A failure carries the capture's text, as
 /// the headless door prints it.
-pub type ReadDoctor = Arc<dyn Fn() -> Result<String, String> + Send + Sync>;
+pub type ReadDoctor = Arc<dyn Fn() -> Result<DoctorReport, String> + Send + Sync>;
+
+/// One accepted startup report, shared by the plain-text CLI and `/doctor`.
+/// It holds facts, not a rendered transcript, so consumers cannot drift by
+/// interpreting display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorReport {
+    /// Whether startup passed, or every blocking line with its fix.
+    pub verdict: DoctorVerdict,
+    /// Fiber's own version, permissions, MCP count and optional guide notice.
+    pub fiber: DoctorFiber,
+    /// The selected model and the credential source it uses, when known.
+    pub model: DoctorModel,
+    /// Installed providers, in readiness order with the default provider first.
+    pub providers: Vec<DoctorProvider>,
+    /// Declared extension secrets that are not stored or cannot be read.
+    pub extensions: Vec<DoctorExtensionSecret>,
+    /// Hub state and the detail lists captured from its environment.
+    pub hub: DoctorHub,
+    /// The log directory and newest error and crash, when present.
+    pub logs: DoctorLogs,
+}
+
+/// The startup outcome; the blocked case carries its adjacent fix lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DoctorVerdict {
+    /// A session can start.
+    Ready,
+    /// A session cannot start for these reasons.
+    Blocked {
+        /// Blocking lines, in startup order, each with its fix.
+        blockers: Vec<String>,
+    },
+}
+
+/// The facts grouped under Fiber.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorFiber {
+    /// The version text, including the short build commit when available.
+    pub version: String,
+    /// The permission mode, if configuration loaded.
+    pub permissions: Option<String>,
+    /// Number of configured MCP servers, if configuration loaded.
+    pub mcp_servers: Option<usize>,
+    /// Whether Fiber home has no installed user guide.
+    pub user_guide_missing: bool,
+}
+
+/// The selected default model and its provider credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorModel {
+    /// The configured model, if one was readable.
+    pub name: Option<String>,
+    /// The provider that resolved the model, if it is installed.
+    pub provider: Option<String>,
+    /// The selected credential label and source, when the provider is known.
+    pub credential: Option<DoctorCredential>,
+}
+
+/// How ready one provider's credential source is, without validating it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DoctorReadiness {
+    /// A non-empty environment value or an existing source was found.
+    Found,
+    /// The source is read by extension or command code that doctor does not run.
+    NotChecked,
+    /// No usable source was found.
+    Missing,
+}
+
+/// One provider and its selected and alternate credential labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorProvider {
+    /// The provider label shown to the person.
+    pub name: String,
+    /// Readiness used to order this provider among its peers.
+    pub readiness: DoctorReadiness,
+    /// Credential labels, alphabetical, with source and presence only.
+    pub credentials: Vec<DoctorCredential>,
+    /// Whether this is the provider used by the configured default model.
+    pub is_default: bool,
+}
+
+/// A credential label and its source; it never contains the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorCredential {
+    /// The configured label.
+    pub label: String,
+    /// The non-secret source description.
+    pub source: DoctorCredentialSource,
+    /// Whether presence was found, not checked, or missing.
+    pub readiness: DoctorReadiness,
+}
+
+/// Where a provider credential is sourced, without the credential value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DoctorCredentialSource {
+    /// Stored under this credential path.
+    Stored {
+        /// The path relative to Fiber home.
+        path: String,
+    },
+    /// Read from an environment variable.
+    Environment {
+        /// The variable's name.
+        name: String,
+    },
+    /// Read from a file.
+    File {
+        /// The file path.
+        path: String,
+    },
+    /// Read by a command, which doctor never runs.
+    Command {
+        /// The command's program name, without arguments.
+        program: String,
+    },
+    /// Read by provider extension code, which doctor never runs.
+    Extension {
+        /// The extension-declared source description.
+        description: String,
+    },
+    /// No source was configured or stored.
+    Missing,
+    /// The source could not be inspected safely.
+    Unreadable {
+        /// Why the source could not be inspected.
+        reason: String,
+    },
+}
+
+/// A missing secret declared by an enabled extension.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorExtensionSecret {
+    /// The extension that declares the secret.
+    pub extension: String,
+    /// The secret name used by `fiber login`.
+    pub name: String,
+    /// Whether the secret is missing or could not be inspected.
+    pub status: DoctorExtensionSecretStatus,
+}
+
+/// Why an extension secret is listed in the report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DoctorExtensionSecretStatus {
+    /// The secret is missing and this command stores it.
+    Missing {
+        /// The login command that stores the secret.
+        login: String,
+    },
+    /// The secret could not be inspected.
+    Unreadable {
+        /// Why the secret could not be inspected.
+        reason: String,
+    },
+}
+
+/// Hub state and the environment lists available to a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorHub {
+    /// Whether the local hub is running and its environment was captured.
+    pub state: DoctorHubState,
+    /// PATH entries, in source order.
+    pub path: Vec<String>,
+    /// Other environment variable names, in source order.
+    pub variables: Vec<String>,
+    /// How the hub obtained its environment, when it is known.
+    pub source: Option<String>,
+}
+
+/// The local hub state relevant to startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DoctorHubState {
+    /// No hub socket answered.
+    NotRunning,
+    /// A hub answered and returned its environment.
+    Running,
+    /// The hub could not be reached for another reason.
+    Unknown {
+        /// The connection failure.
+        reason: String,
+    },
+    /// The hub runs, but its environment could not be read.
+    EnvironmentUnknown {
+        /// Why the environment is unknown.
+        reason: String,
+    },
+}
+
+/// The log directory and its newest diagnostic files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorLogs {
+    /// The directory containing diagnostic logs.
+    pub directory: PathBuf,
+    /// The newest error line, if any.
+    pub newest_error: Option<DoctorLogError>,
+    /// The newest crash file, if any.
+    pub newest_crash: Option<DoctorCrash>,
+}
+
+/// The newest error record and the path that opens its log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorLogError {
+    /// The file name within the log directory.
+    pub file: String,
+    /// The path to open when the row is activated.
+    pub path: PathBuf,
+    /// Its age in the report's injected clock.
+    pub age: String,
+    /// The diagnostic error code.
+    pub code: ErrorCode,
+    /// The diagnostic error message.
+    pub message: String,
+}
+
+/// The newest crash file and its age.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorCrash {
+    /// The crash file path to open when the row is activated.
+    pub path: PathBuf,
+    /// Its age in the report's injected clock.
+    pub age: String,
+}
 
 /// Reads only the first startup blocker line and whether its fix is a key.
 pub type ReadDoctorBlocker = Arc<dyn Fn() -> Option<(String, bool)> + Send + Sync>;

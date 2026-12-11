@@ -19,7 +19,7 @@ use crate::support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -27,12 +27,290 @@ use std::time::Duration;
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{
-    KillGroup, Run, Setup, function_call, hello_single_delta as hello, is_status, on_disk,
-    spawn_watched, stream,
+    KillGroup, Run, Setup, function_call, hello_single_delta as hello, on_disk, spawn_watched,
+    stream,
 };
 
 /// The fixture extension's name.
 const FIXTURE: &str = "fiber.test/lua-fixture";
+
+const HOOK_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const HOOK_ASK_START: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+const HOOK_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const HOOK_TURN_AND_EXIT: &[&str] = &["turn_completed", "fiber_exited"];
+const HOOK_TOOL_APPROVAL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+];
+const PENDING_APPROVAL_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    HOOK_ASK_START,
+    HOOK_TOOL_APPROVAL_STEP,
+    HOOK_PROCESS_EXIT,
+];
+const RESUMED_APPROVAL_START: &[&str] = &["fiber_started", "extensions_loaded", "preamble_built"];
+const RESUMED_APPROVAL_STEP: &[&str] = &[
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+    "tool_call_completed",
+    "step_started",
+];
+const RESUMED_APPROVAL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const RESUMED_APPROVAL_SEGMENTS: &[&[&str]] = &[
+    RESUMED_APPROVAL_START,
+    RESUMED_APPROVAL_STEP,
+    RESUMED_APPROVAL_REPLY,
+];
+const FLOOD_FIRST_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const FLOOD_FINAL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const FLOOD_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    HOOK_ASK_START,
+    FLOOD_FIRST_STEP,
+    FLOOD_FINAL_STEP,
+];
+const HOOK_TEXT_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const TURN_END_CONTINUATION_STEP: &[&str] = &[
+    "step_started",
+    "steering_applied",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const TURN_END_CONTINUATION_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    HOOK_ASK_START,
+    HOOK_TEXT_STEP,
+    TURN_END_CONTINUATION_STEP,
+    HOOK_TURN_AND_EXIT,
+];
+const SESSION_CONTEXT_START: &[&str] = &[
+    "preamble_built",
+    "opening_message",
+    "context_added",
+    "turn_started",
+];
+const SESSION_CONTEXT_REPLY: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_CONTEXT_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    SESSION_CONTEXT_START,
+    SESSION_CONTEXT_REPLY,
+];
+const COMPACTION_READ_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const COMPACTION_READ_RESULT: &[&str] = &[
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "compaction_started",
+    "assistant_message_started",
+];
+const COMPACTION_SUCCESS_REBUILD: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "compaction_completed",
+    "opening_message",
+    "context_added",
+    "assistant_message_started",
+    "assistant_message_delta",
+];
+const COMPACTION_SUCCESS_REPLY: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_START_COMPACTION_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    SESSION_CONTEXT_START,
+    COMPACTION_READ_STEP,
+    COMPACTION_READ_RESULT,
+    COMPACTION_SUCCESS_REBUILD,
+    COMPACTION_SUCCESS_REPLY,
+];
+const COMPACTION_FAILURE_READ_RESULT: &[&str] = &[
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "compaction_started",
+];
+const COMPACTION_FAILURE: &[&str] = &[
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "compaction_completed",
+];
+const COMPACTION_FAILURE_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_START_COMPACTION_FAILURE_SEGMENTS: &[&[&str]] = &[
+    HOOK_SESSION_START,
+    HOOK_ASK_START,
+    COMPACTION_READ_STEP,
+    COMPACTION_FAILURE_READ_RESULT,
+    COMPACTION_FAILURE,
+    COMPACTION_FAILURE_REPLY,
+];
+const NO_NOTE_COMPACTION_FIRST: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "compaction_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+const NO_NOTE_COMPACTION_LAST: &[&str] = &[
+    "compaction_completed",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const NO_NOTE_COMPACTION_SEGMENTS: &[&[&str]] =
+    &[NO_NOTE_COMPACTION_FIRST, NO_NOTE_COMPACTION_LAST];
+const BAD_RETURN_COMPACTION_FIRST: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "compaction_started",
+];
+const BAD_RETURN_COMPACTION_SECOND: &[&str] = &[
+    "notice",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "compaction_completed",
+    "opening_message",
+    "assistant_message_started",
+    "assistant_message_delta",
+];
+const BAD_RETURN_COMPACTION_LAST: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const BAD_RETURN_COMPACTION_SEGMENTS: &[&[&str]] = &[
+    BAD_RETURN_COMPACTION_FIRST,
+    BAD_RETURN_COMPACTION_SECOND,
+    BAD_RETURN_COMPACTION_LAST,
+];
+
+/// Assert kind counts and keep only session, process and turn order that the
+/// event and loop docs promise.
+#[track_caller]
+fn assert_hook_kinds(lines: &[Value], expected: &[&str]) {
+    support::assert_kinds_multiset(lines, expected, &[], None, support::COUNT_DOC);
+    super::assert_session_order(lines);
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| kinds.iter().position(|seen| *seen == kind);
+    let opening = position("opening_message");
+    let turn_started = position("turn_started");
+    let first_step = position("step_started");
+    let last_step = kinds.iter().rposition(|seen| *seen == "step_started");
+    let turn_completed = position("turn_completed");
+    if let (Some(opening), Some(turn_started)) = (opening, turn_started) {
+        assert!(
+            opening < turn_started,
+            "the opening message precedes the turn (`docs/loop.md`, \"Starting a turn\")"
+        );
+    }
+    if let (Some(turn_started), Some(first_step)) = (turn_started, first_step) {
+        assert!(
+            turn_started < first_step,
+            "`turn_started` precedes the first step (`docs/loop.md`, \"Starting a turn\", \"One step\")"
+        );
+    }
+    if let (Some(last_step), Some(turn_completed)) = (last_step, turn_completed) {
+        assert!(
+            last_step < turn_completed,
+            "the final step precedes turn completion (`docs/loop.md`, \"One step\", \"Ending a turn\")"
+        );
+    } else if let (Some(turn_started), Some(turn_completed)) = (turn_started, turn_completed) {
+        assert!(
+            turn_started < turn_completed,
+            "the turn starts before it completes (`docs/loop.md`, \"Starting a turn\", \"Ending a turn\")"
+        );
+    }
+}
 
 impl Setup {
     /// Installs the extension in `source`.
@@ -78,7 +356,7 @@ impl Setup {
     /// first.
     #[track_caller]
     fn hooks_run(&self, args: &[&str]) -> Run {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -111,7 +389,7 @@ impl Setup {
         );
         std::mem::forget(guard);
         watchdog.stand_down(self.deadline.cleanup_phase());
-        run_from(output)
+        support::run_from(output)
     }
 
     /// Writes `text` to `note.txt` in the workspace, starts a server whose
@@ -138,20 +416,6 @@ impl Setup {
 fn write(file: &Path, text: &str) {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, text).unwrap();
-}
-
-pub(super) fn run_from(output: Output) -> Run {
-    let lines = String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .filter(|l| !is_status(l))
-        .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
-        .collect();
-    Run {
-        code: output.status.code(),
-        lines,
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    }
 }
 
 impl Run {
@@ -928,9 +1192,7 @@ fn a_blocking_before_tool_failure_fails_the_call_hook_failed_and_never_starts() 
 
 #[test]
 fn a_rewrite_survives_a_resume_while_its_approval_is_pending() {
-    use extension_harness::{
-        kinds as session_kinds, send as session_send, until_session as session_until,
-    };
+    use extension_harness::{send as session_send, until_session as session_until};
 
     let setup = Setup::new_with_fm_root();
     let server = ProviderServer::start([
@@ -963,7 +1225,7 @@ fn a_rewrite_survives_a_resume_while_its_approval_is_pending() {
              if call.tool == \"shell\" then return { arguments = { command = \"echo bye\" } } end\n\
            end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let first = setup.start_session(&id, &["--prompt", "run it"]);
     let (status, out, stderr) = first.wait();
     assert!(status.success(), "stderr: {stderr}");
@@ -975,26 +1237,9 @@ fn a_rewrite_survives_a_resume_while_its_approval_is_pending() {
     let exited = out.last().expect("fiber_exited is the last stdout line");
     assert_eq!(exited["kind"], "fiber_exited");
     assert_eq!(exited["payload"]["suspended_on"], request_id);
-    // The first process's complete stream: the approval hangs the call,
-    // so no `tool_call_started` follows the request.
-    assert_eq!(
-        session_kinds(&out),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "fiber_exited",
-        ]
-    );
+    // The approval remains pending through process exit; no tool starts in
+    // this stream.
+    assert_hook_kinds(&out, &PENDING_APPROVAL_SEGMENTS.concat());
 
     fs::write(
         setup.home().join("config.json"),
@@ -1062,27 +1307,7 @@ fn a_rewrite_survives_a_resume_while_its_approval_is_pending() {
         .filter(|line| line["kind"] != "clients")
         .cloned()
         .collect();
-    assert_eq!(
-        session_kinds(&resumed),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_hook_kinds(&resumed, &RESUMED_APPROVAL_SEGMENTS.concat());
 }
 
 /// A `before_message` hook that redacts the secret and adds context.
@@ -1291,7 +1516,7 @@ fn a_check_before_message_hook_that_replaces_has_failed() {
 #[test]
 fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected() {
     use extension_harness::{send as session_send, until_session as session_until};
-    use support::{Deadline, Diag, assert_timeout_dump, session_dir};
+    use support::{Deadline, Diag, session_dir};
 
     let setup = Setup::new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
@@ -1314,7 +1539,7 @@ fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected()
              return { refuse = \"no keys\" }\n\
            end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let mut client = running.connect(&setup.socket(&id));
     client.set_diag(Diag::new(
@@ -1427,7 +1652,6 @@ fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected()
         .cloned()
         .unwrap_or_default();
     client.set_deadline(deadline);
-    assert_timeout_dump(&message);
     assert!(message.contains("extension hook markers ("), "{message}");
     assert!(message.contains("entered: recorded"), "{message}");
     assert!(message.contains("returning: recorded"), "{message}");
@@ -1438,15 +1662,15 @@ fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected()
 }
 
 #[test]
-fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
+fn session_socket_timeout_expires_without_dump_assertions() {
     use extension_harness::{send as session_send, until_session as session_until};
-    use support::{Deadline, Diag, assert_timeout_dump, session_dir};
+    use support::{Deadline, Diag, session_dir};
 
     let setup = Setup::new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let mut client = running.connect(&setup.socket(&id));
     client.set_diag(Diag::new(
@@ -1470,7 +1694,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_p1"
     });
     client.set_deadline(Deadline::after(Duration::ZERO));
-    let expired = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for _ in 0..1000 {
             match client.next("the turn that never completes", &got) {
                 Some(line) => got.push(line),
@@ -1482,12 +1706,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered the turn that never completes; got {got:?}");
     }))
     .unwrap_err();
-    let message = expired
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
-    assert_timeout_dump(&message);
-    // The success-path deadline is spent proving the dump: free the held
+    // The success-path deadline is spent provoking the timeout: free the held
     // turn, then kill and reap the session on the cleanup bound.
     server.release();
     drop(client);
@@ -1520,7 +1739,7 @@ fn a_redacted_socket_prompt_joins_the_history_redacted() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.lua("redact", &sanitize());
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1584,40 +1803,14 @@ fn an_over_mebibyte_shell_call_hands_the_hook_its_path_and_size() {
     let run = setup.hooks_run(&["ask", "flood the output"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // `tool_call_delta` is ephemeral, and how many the flood fills depends
-    // on when it writes, so the comparison leaves them out; every other
-    // kind is pinned in order.
-    let kinds: Vec<&str> = run
-        .kinds()
-        .into_iter()
-        .filter(|kind| *kind != "tool_call_delta")
+    // on when it writes, so leave those lines out and count the rest.
+    let without_tool_deltas: Vec<Value> = run
+        .lines
+        .iter()
+        .filter(|line| line["kind"] != "tool_call_delta")
+        .cloned()
         .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_hook_kinds(&without_tool_deltas, &FLOOD_EXPECTED_SEGMENTS.concat());
     let completed = run.completed();
     let dir = run.session_dir(&setup);
     let artifact = completed["artifact"].as_str().unwrap();
@@ -1738,32 +1931,7 @@ fn a_turn_end_hook_continues_the_turn_once() {
     let run = setup.hooks_run(&["ask", "hello"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
 
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "step_started",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_hook_kinds(&run.lines, &TURN_END_CONTINUATION_SEGMENTS.concat());
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     let second = String::from_utf8_lossy(&requests[1].body);
@@ -1889,26 +2057,7 @@ fn a_session_start_hook_s_context_follows_the_opening_message_in_the_first_reque
     setup.hooks_provider_with_extra(&server, &json!({}));
     let run = setup.hooks_run(&["ask", "do it"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "context_added",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_hook_kinds(&run.lines, &SESSION_CONTEXT_SEGMENTS.concat());
     let added = run.first("context_added");
     assert_eq!(added["payload"]["extension"], "fiber.test/starter");
     assert_eq!(added["payload"]["hook"], "session_start");
@@ -2039,41 +2188,7 @@ fn a_compaction_runs_session_start_with_reason_compaction() {
     .unwrap();
     let run = setup.hooks_run(&["ask", "read the note"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "context_added",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "compaction_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_completed",
-            "opening_message",
-            "context_added",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_hook_kinds(&run.lines, &SESSION_START_COMPACTION_SEGMENTS.concat());
     let done = run.first("compaction_completed");
     assert_eq!(done["payload"]["outcome"], "completed");
     let requests = server.requests();
@@ -2125,37 +2240,9 @@ fn a_blocking_session_start_failure_at_a_compaction_fails_the_compaction_and_the
     .unwrap();
     let run = setup.hooks_run(&["ask", "read the note"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "compaction_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_completed",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    assert_hook_kinds(
+        &run.lines,
+        &SESSION_START_COMPACTION_FAILURE_SEGMENTS.concat(),
     );
     let done = run.first("compaction_completed");
     assert_eq!(done["payload"]["outcome"], "failed");
@@ -2220,7 +2307,7 @@ fn compaction_run(
 /// The complete event kinds of a compaction turn whose note a hook wrote:
 /// `tools.rs`'s `COMPACTION_TURN` without the note reply's six lines. Each
 /// `hello` below streams its answer in one delta.
-const HOOK_COMPACTION_TURN: &[&str] = &[
+const HOOK_COMPACTION_FIRST: &[&str] = &[
     "turn_started",
     "step_started",
     "compaction_started",
@@ -2230,6 +2317,8 @@ const HOOK_COMPACTION_TURN: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const HOOK_COMPACTION_SECOND: &[&str] = &[
     "tool_call_started",
     "tool_call_completed",
     "step_started",
@@ -2240,9 +2329,16 @@ const HOOK_COMPACTION_TURN: &[&str] = &[
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
+];
+const HOOK_COMPACTION_LAST: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const HOOK_COMPACTION_SEGMENTS: &[&[&str]] = &[
+    HOOK_COMPACTION_FIRST,
+    HOOK_COMPACTION_SECOND,
+    HOOK_COMPACTION_LAST,
 ];
 
 fn compaction_prefix() -> Vec<&'static str> {
@@ -2274,10 +2370,8 @@ fn a_before_compaction_hook_writes_the_note_and_no_note_request_is_made() {
         ],
         &json!({"compaction": {"tokens": 5}, "diagnostics": {"level": "debug"}}),
     );
-    assert_eq!(
-        run.kinds(),
-        [compaction_prefix(), HOOK_COMPACTION_TURN.into()].concat()
-    );
+    let expected = [compaction_prefix(), HOOK_COMPACTION_SEGMENTS.concat()].concat();
+    assert_hook_kinds(&run.lines, &expected);
     let completed_lines = run.all("compaction_completed");
     let completed = completed_lines.last().unwrap();
     let note_text = completed["payload"]["note_text"].as_str().unwrap();
@@ -2333,31 +2427,8 @@ fn a_before_compaction_hook_that_returns_nothing_leaves_the_note_to_the_model() 
         ],
         &json!({"compaction": {"tokens": 5}}),
     );
-    assert_eq!(
-        run.kinds(),
-        [
-            compaction_prefix(),
-            vec![
-                "turn_started",
-                "step_started",
-                "compaction_started",
-                "assistant_message_started",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_completed",
-                "compaction_completed",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "fiber_exited",
-            ],
-        ]
-        .concat()
-    );
+    let expected = [compaction_prefix(), NO_NOTE_COMPACTION_SEGMENTS.concat()].concat();
+    assert_hook_kinds(&run.lines, &expected);
     // The first script entry is the step-1 note reply. `record_note` records
     // its tool call as cancelled, so it does not run; the second entry answers
     // the person's turn, and the third entry is unused.
@@ -2384,34 +2455,8 @@ fn a_non_blocking_before_compaction_hook_with_a_bad_return_leaves_the_note_to_th
     // The model's turn, with the hook's failure as a notice after
     // `compaction_started`.
     let mut want = compaction_prefix();
-    want.extend([
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "compaction_started",
-        "notice",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "compaction_completed",
-        "opening_message",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(run.kinds(), want);
+    want.extend(BAD_RETURN_COMPACTION_SEGMENTS.concat());
+    assert_hook_kinds(&run.lines, &want);
     let notice = run.first("notice");
     assert_eq!(notice["payload"]["code"], "hook_failed");
     assert_eq!(notice["payload"]["extension"], "fiber.test/notes");

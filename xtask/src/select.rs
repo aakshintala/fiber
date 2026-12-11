@@ -18,8 +18,8 @@ pub(crate) use changed_tests::{
     TestRef, changed_tests_by_file, filter, has_test_functions, issue_test_names, narrow_plan,
     planned_line, split_named_tests, tests_in_files,
 };
-use compiled_in::{COMPILED_IN, PACKAGE_READERS};
-pub(crate) use compiled_in::{compiled_in_mismatches, package_reader_mismatches};
+use compiled_in::PACKAGE_READERS;
+pub(crate) use compiled_in::{compiled_in_rows, package_reader_mismatches};
 use plan::BINARY_TESTS;
 pub(crate) use plan::{BaseOutcome, BaseResults, classify_base, new_breaks, parse_head_failures};
 pub(crate) use plan::{ChangedPath, PathState};
@@ -35,6 +35,7 @@ pub(crate) use reuse::{
 };
 pub(crate) use runtime_read::runtime_read_mismatches;
 pub(crate) use runtime_read::string_literal;
+pub(crate) use test_filter::rules_test_filter;
 pub(crate) use test_filter::{is_test_file, test_files, test_filter, unrun_test_files};
 
 /// A workspace member: its directory relative to the workspace root, its
@@ -204,11 +205,20 @@ pub(crate) fn dependents(touched: BTreeSet<String>, members: &Members) -> BTreeS
     selected
 }
 
-pub(crate) fn classify(files: &[String], members: &Members) -> Selection {
-    classify_with(files, members, COMPILED_IN, PACKAGE_READERS)
+pub(crate) fn classify(files: &[String], members: &Members, listed: &[(&str, &str)]) -> Selection {
+    classify_with(files, members, listed, PACKAGE_READERS)
 }
 
-/// The crates the compiled-in list names for a changed listed file.
+/// The derived rows as the `(path, crate)` slices `classify` takes: one
+/// borrow per row, in the set's sorted order. The `select` command and the
+/// selection tests share it instead of repeating the conversion.
+pub(crate) fn as_listed(rows: &BTreeSet<(String, String)>) -> Vec<(&str, &str)> {
+    rows.iter()
+        .map(|(path, krate)| (path.as_str(), krate.as_str()))
+        .collect()
+}
+
+/// The crates the derived mapping names for a changed compiled-in file.
 /// `narrow` keeps only rows whose path is a docs file or a crate owns
 /// (support files, crate assets, crate manifests), so a provider JSON or a
 /// probe raw with no crate owner never selects a crate on its own
@@ -258,9 +268,13 @@ fn touched(
 /// binary tests. A path that runs every job but has a crate owner (a crate
 /// manifest) maps to its crate; only globally-scoped runs-all paths with no
 /// crate owner (`scripts/`, `.github/`, the root manifests) select no crate.
-pub(crate) fn rules_selection(files: &[String], members: &Members) -> Selection {
-    // debt: duplicated docs-only preamble (classify_with at select.rs:347-352), fold both onto one helper when classify_with next changes.
-    let is_listed = |path: &str| COMPILED_IN.iter().any(|(p, _)| *p == path);
+pub(crate) fn rules_selection(
+    files: &[String],
+    members: &Members,
+    listed: &[(&str, &str)],
+) -> Selection {
+    // debt: duplicated docs-only preamble (classify_with below), fold both onto one helper when classify_with next changes.
+    let is_listed = |path: &str| listed.iter().any(|(p, _)| *p == path);
     // A package file is checked before the docs rule, so a `.md` inside a
     // package is not a docs-only diff (`docs/ci.md`, "Selection").
     let has_package = files.iter().any(|f| is_package_file(f));
@@ -270,8 +284,8 @@ pub(crate) fn rules_selection(files: &[String], members: &Members) -> Selection 
     if !has_package && !has_prototype && files.iter().all(|f| is_docs_file(f) && !is_listed(f)) {
         return Selection::Docs;
     }
-    let mut selected = touched(files, members, COMPILED_IN, true);
-    selected.extend(compiled(files, members, COMPILED_IN, true));
+    let mut selected = touched(files, members, listed, true);
+    selected.extend(compiled(files, members, listed, true));
     Selection::Crates(selected.into_iter().collect())
 }
 

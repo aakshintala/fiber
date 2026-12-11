@@ -123,7 +123,7 @@ fn list_from_rows(
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
     let exited_rows: Vec<recent::RecentRow> = rows
         .into_iter()
-        .filter(|row| !running.contains(&row.session_id.0))
+        .filter(|row| !running.contains(row.session_id.as_str()))
         .filter(|row| row.archived == archived)
         .collect();
     if !active {
@@ -147,8 +147,11 @@ fn list_from_rows(
         live.into_iter()
             .filter(|(_, status)| project.is_none_or(|key| status.project == key))
             .map(|(id, status)| {
-                let dir = log::session_dir(home, &status.project, &SessionId(id.clone()));
-                json!({"session_id": id, "status": status, "active": active_of(&dir)})
+                let activity = SessionId::parse(&id)
+                    .ok()
+                    .map(|session| active_of(&log::session_dir(home, &status.project, &session)))
+                    .unwrap_or(Value::Null);
+                json!({"session_id": id, "status": status, "active": activity})
             })
             .collect()
     };
@@ -170,7 +173,7 @@ fn list_from_rows(
 /// opening line's `ts`, else JSON null when neither can be read. Neither
 /// the row's `ts` nor `status.started` is ever used.
 fn active_of(dir: &Path) -> Value {
-    match log::last_ts(dir).or_else(|| log::opening_ts(dir)) {
+    match log::activity_ts(dir) {
         Some(ts) => Value::from(ts),
         None => Value::Null,
     }

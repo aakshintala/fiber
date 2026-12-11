@@ -587,3 +587,27 @@ fn scalar_keys_get_boolean_number_and_text_controls() {
         SettingControl::Boolean
     );
 }
+
+#[test]
+fn panel_cards_description_names_unnamed_widgets() {
+    // `docs/configuration.md`, "Keys": a widget the list does not name
+    // shows after the listed cards; the checklist needs the same words.
+    let key = KEYS
+        .iter()
+        .find(|key| key.path == "tui.panel.cards")
+        .expect("the panel-cards key is registered");
+    assert!(
+        key.metadata
+            .description
+            .contains("shows after the listed cards"),
+        "{}",
+        key.metadata.description
+    );
+    assert!(
+        key.metadata
+            .description
+            .contains("Applies when the terminal starts again."),
+        "{}",
+        key.metadata.description
+    );
+}

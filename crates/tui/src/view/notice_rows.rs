@@ -226,12 +226,94 @@ fn paint_replacement(
     )
 }
 
+/// The area in which the notice overlay's body is laid out.
+pub(crate) fn overlay_area(app: &App) -> Rect {
+    let (width, height) = app.screen_size();
+    let screen = Rect::new(0, 0, width, height);
+    if app.on_home() && app.swapped_view_open() {
+        return screen;
+    }
+    if let Some(home) = app.home_screen() {
+        return super::home::notice_rows_area(app, &home, screen);
+    }
+    super::placement(app)
+        .map(|layout| layout.conversation(app))
+        .unwrap_or(screen)
+}
+
+/// The notice overlay's full frame and copy joins at `area`.
+fn framed(
+    app: &App,
+    area: Rect,
+    bound: &Bound,
+) -> Option<(overlay::Overlay, Vec<crate::rows::Join>)> {
+    let entries = app.notices.visible_overlay_entries(bound, area.width)?;
+    // The text wraps at the preferred width first and the overlay
+    // shrinks to what the wrapped content needs (`docs/tui.md`,
+    // "Overlays").
+    let room = usize::from(PREFER.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)))
+        .min(usize::from(area.width.saturating_sub(crate::text::to_u16(
+            crate::swapped::FRAME_INSET,
+        ))))
+        .max(1);
+    let mut body: Vec<Row> = Vec::new();
+    let mut joins: Vec<crate::rows::Join> = Vec::new();
+    let title = if entries.all {
+        if entries.entries.is_empty() {
+            return None;
+        }
+        for (at, (code, text)) in entries.entries.iter().enumerate() {
+            if at > 0 {
+                body.push(blank_row());
+                joins.push(crate::rows::Join::Break);
+            }
+            for (row, join) in paragraph(code.name(), text, room) {
+                body.push(row);
+                joins.push(join);
+            }
+        }
+        "Notices".to_owned()
+    } else {
+        let (code, text) = entries.entries.first()?;
+        for (row, join) in text_rows(text, room) {
+            body.push(row);
+            joins.push(join);
+        }
+        format!("Notice · {}", code.name())
+    };
+    Some((
+        overlay::Overlay {
+            title: Some((title, Some(Span::raw("✕")))),
+            close: Some(TargetId::CloseOverlay),
+            body,
+            footer: Some(overlay::legend(&[("Esc", "closes")])),
+            prefer: PREFER,
+        },
+        joins,
+    ))
+}
+
+/// The next notice-body offset for a row step or one displayed page.
+pub(crate) fn scroll_top(
+    app: &App,
+    area: Rect,
+    top: usize,
+    rows: Option<usize>,
+    down: bool,
+) -> usize {
+    let bound = frame_bound(app);
+    let Some((framed, _)) = framed(app, area, &bound) else {
+        return top;
+    };
+    match rows {
+        Some(rows) => overlay::scroll_top_by(&framed, area, Place::Centre, top, rows, down),
+        None => overlay::scroll_top_page(&framed, area, Place::Centre, top, down),
+    }
+}
+
 /// Draws the notice overlay over `area` in the shared frame, hiding the
-/// conversation's targets as before: one notice's whole text, or every
-/// notice as `code · text` paragraphs, newest first. An emptied list
-/// draws nothing. Returns the drawn slab, empty when nothing drew.
-/// Hidden notices drop out of the entries, so the overlay never opens
-/// one.
+/// conversation's targets as before. Hidden notices drop out, so the
+/// overlay never opens one.
 pub(super) fn overlay(
     app: &App,
     area: Rect,
@@ -239,7 +321,7 @@ pub(super) fn overlay(
     targets: &mut Vec<Target>,
     bound: &Bound,
 ) -> Rect {
-    let Some(entries) = app.notices.visible_overlay_entries(bound, area.width) else {
+    let Some((framed, joins)) = framed(app, area, bound) else {
         return Rect::default();
     };
     targets.retain(|target| {
@@ -254,50 +336,10 @@ pub(super) fn overlay(
                 | TargetId::Extension(_)
         )
     });
-    // The text wraps at the preferred width first and the overlay
-    // shrinks to what the wrapped content needs (`docs/tui.md`,
-    // "Overlays").
-    let room = usize::from(PREFER.saturating_sub(4))
-        .min(usize::from(area.width.saturating_sub(4)))
-        .max(1);
-    let mut body: Vec<Row> = Vec::new();
-    let mut joins: Vec<crate::rows::Join> = Vec::new();
-    let title = if entries.all {
-        if entries.entries.is_empty() {
-            return Rect::default();
-        }
-        for (at, (code, text)) in entries.entries.iter().enumerate() {
-            if at > 0 {
-                body.push(blank_row());
-                joins.push(crate::rows::Join::Break);
-            }
-            for (row, join) in paragraph(code.name(), text, room) {
-                body.push(row);
-                joins.push(join);
-            }
-        }
-        "Notices".to_owned()
-    } else {
-        let Some((code, text)) = entries.entries.first() else {
-            return Rect::default();
-        };
-        for (row, join) in text_rows(text, room) {
-            body.push(row);
-            joins.push(join);
-        }
-        format!("Notice · {}", code.name())
-    };
-    let framed = overlay::Overlay {
-        title: Some((title, Some(Span::raw("✕")))),
-        close: Some(TargetId::CloseOverlay),
-        body,
-        footer: Some(overlay::legend(&[("Esc", "closes")])),
-        prefer: PREFER,
-    };
-    let slab = overlay::draw(buf, area, &framed, Place::Centre, targets);
-    // The overlay's text rows read through the same kept rows the draw
-    // kept: titles, the key-hint legend and blank gaps never copy.
-    overlay::note_overlay(app, buf, slab, &framed, area, Place::Centre, &joins);
+    let top = app.notice_overlay_top();
+    let slab = overlay::draw_from(buf, area, &framed, Place::Centre, top, targets);
+    // Titles, the key-hint legend and blank gaps never copy.
+    overlay::note_overlay_from(app, buf, slab, &framed, area, Place::Centre, top, &joins);
     slab
 }
 

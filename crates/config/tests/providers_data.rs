@@ -184,7 +184,11 @@ fn the_codex_entries_declare_the_thinking_levels_their_routes_accept() {
         vec![contract::ThinkingLevel::Off, Low, Medium, High, Xhigh]
     );
     assert_eq!(model.thinking_default, None);
-    let plain = openai.models.iter().find(|m| m.id == "gpt-4o").unwrap();
+    let plain = openai
+        .models
+        .iter()
+        .find(|m| m.id == "gpt-6.1-terra")
+        .unwrap();
     assert!(plain.thinking_levels.is_empty());
     assert_eq!(plain.thinking_default, None);
 }

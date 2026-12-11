@@ -59,7 +59,11 @@ impl Setup {
         let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -193,7 +197,7 @@ fn start(setup: &Setup) -> Running {
 /// failure.
 #[track_caller]
 fn start_with(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.workspace())
@@ -798,6 +802,47 @@ fn cancel_on_the_same_socket_stops_a_driver_shell() {
     drop(client);
 }
 
+/// The steered turn's held step through its call's completion.
+const STEER_HELD_STEP: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "assistant_message_completed",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+
+/// The draining step with the applied message and the closing reply.
+const STEER_DRAINED_STEP: &[&str] = &[
+    "step_started",
+    "steering_applied",
+    "assistant_message_started",
+    "text_completed",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+// Asserts `chain` is an ordered subsequence of `kinds`: each link
+// appears in order, with any other kinds allowed between. `doc` is the
+// area-doc line promising the order (`docs/testing.md`, "Event
+// streams").
+#[track_caller]
+fn assert_session_order(kinds: &[&str], chain: &[&str], doc: &str) {
+    let mut rest = kinds;
+    for link in chain {
+        match rest.iter().position(|kind| kind == link) {
+            Some(at) => rest = &rest[at + 1..],
+            None => panic!(
+                "ordered subsequence {chain:?} not found after {} of {kinds:?} ({doc})",
+                kinds.len() - rest.len(),
+            ),
+        }
+    }
+}
+
 #[test]
 fn a_message_to_its_own_socket_mid_turn_is_applied_as_steering() {
     let setup = Setup::new_with_fa_root();
@@ -984,26 +1029,52 @@ fn a_message_to_its_own_socket_mid_turn_is_applied_as_steering() {
         ["extensions_loaded", "opening_message", "preamble_built"],
         "the startup set precedes the first model request, in no promised order: {lines:?}"
     );
-    assert_eq!(
+    // The turn's kinds as a set with counts (`docs/testing.md`, "Event
+    // streams"): the two segments above compose the complete list the exact
+    // comparison held. Each promised pair below stays pinned through the
+    // file-local order helper with its area-doc line.
+    support::assert_kinds_multiset(
         &kinds[5..],
-        [
+        &[STEER_HELD_STEP, STEER_DRAINED_STEP].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_session_order(
+        &kinds,
+        &[
             "turn_started",
             "step_started",
             "assistant_message_started",
             "tool_call_requested",
             "assistant_message_completed",
+        ],
+        r#"`docs/loop.md`, "Starting a turn": `turn_started` is written, and `turn_start` runs before the first model request; `docs/loop.md`, "One step": Write `step_started`; `docs/events.md`, "`step_started`": `step_started` opens it, written before anything else in the step; `docs/events.md`, "`text_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it"#,
+    );
+    assert_session_order(
+        &kinds,
+        &[
             "permission_requested",
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
-            "step_started",
-            "steering_applied",
+        ],
+        r#"`docs/loop.md`, "One step": Send it and stream the reply, then for each tool call in the reply decide permission, and every call is decided before any runs; `docs/permissions.md`, "What the log records": The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`"#,
+    );
+    assert_session_order(
+        &kinds,
+        &["step_started", "steering_applied"],
+        r#"`docs/loop.md`, "One step": Write `step_started`; `docs/loop.md`, "One step": each steering message is logged as its own `steering_applied`"#,
+    );
+    assert_session_order(
+        &kinds,
+        &[
             "assistant_message_started",
             "text_completed",
             "assistant_message_completed",
             "turn_completed",
         ],
-        "the complete ordered kinds: {lines:?}"
+        r#"`docs/events.md`, "`text_completed`": A reply's items are logged in the order the model produced them, and its `assistant_message_completed` closes it; `docs/loop.md`, "Ending a turn": When `turn_end` returns nothing, `turn_completed` is written"#,
     );
     // Every command is answered with exactly one `command_accepted` or
     // `command_rejected` (`docs/invocation.md`, "Driver commands"). The
@@ -1099,6 +1170,45 @@ fn a_message_to_its_own_socket_mid_turn_is_applied_as_steering() {
         .collect();
     assert_eq!(durable(&lines), logged);
 }
+
+/// The reviewer test's startup through the held reply's open.
+const REVIEW_OPEN: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The held reply's items with the message take.
+const REVIEW_TAKE: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "steering_queue",
+    "command_accepted",
+    "tool_call_completed",
+];
+
+/// The inbox drain with the closing reply and the single attach line.
+const REVIEW_CLOSE: &[&str] = &[
+    "step_started",
+    "steering_queue",
+    "steering_applied",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "clients",
+];
 
 #[test]
 fn a_session_message_never_reaches_the_reviewer_as_the_persons_words() {
@@ -1260,23 +1370,6 @@ fn a_session_message_never_reaches_the_reviewer_as_the_persons_words() {
         .iter()
         .map(|line| line["kind"].as_str().unwrap())
         .collect();
-    // Asserts `chain` is an ordered subsequence of `kinds`: each link
-    // appears in order, with any other kinds allowed between. `doc` is the
-    // area-doc line promising the order (`docs/testing.md`, "Event
-    // streams").
-    #[track_caller]
-    fn assert_session_order(kinds: &[&str], chain: &[&str], doc: &str) {
-        let mut rest = kinds;
-        for link in chain {
-            match rest.iter().position(|kind| kind == link) {
-                Some(at) => rest = &rest[at + 1..],
-                None => panic!(
-                    "ordered subsequence {chain:?} not found after {} of {kinds:?} ({doc})",
-                    kinds.len() - rest.len(),
-                ),
-            }
-        }
-    }
     // Three model calls: the held `function_call` stream, the reviewer's
     // `allow`, and the closing `Done` (`docs/events.md`,
     // "`usage_recorded`": one per model call, whatever started it).
@@ -1287,35 +1380,7 @@ fn a_session_message_never_reaches_the_reviewer_as_the_persons_words() {
     // line still fails.
     support::assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "steering_queue",
-            "command_accepted",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "clients",
-        ],
+        &[REVIEW_OPEN, REVIEW_TAKE, REVIEW_CLOSE].concat(),
         &["clients"],
         None,
         r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails; `docs/testing.md`, "Event streams": Where its count is fixed, such as one `clients` line per attach, the test asserts the count, so a duplicate or a missing line still fails"#,

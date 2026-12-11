@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use super::{Cache, PageKey};
-use crate::ext::{Decision, FailureKind, HomeInput, Input, LayoutInput, RawRect};
+use crate::ext::{Decision, DrawOnlyChoice, FailureKind, Input, LayoutInput, RawRect, ValueInput};
 use crate::layout::Region;
 
 fn page(index: usize) -> PageKey {
@@ -40,7 +40,7 @@ fn raw_rect(x: i64, y: i64, width: i64, height: i64) -> RawRect {
 fn home_cache_keys_projected_values_flat_and_width() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);
-    let base = Input::Home(HomeInput {
+    let base = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 0,
@@ -55,19 +55,19 @@ fn home_cache_keys_projected_values_flat_and_width() {
     };
     assert!(draw(&base, 20).is_some());
     assert!(draw(&base, 20).is_some());
-    let changed_source = Input::Home(HomeInput {
+    let changed_source = Input::Home(ValueInput {
         value: serde_json::json!({"version": "2", "flat": false}),
         flat: false,
         cache_fingerprint: 0,
     });
     assert!(draw(&changed_source, 20).is_some());
-    let changed_flat = Input::Home(HomeInput {
+    let changed_flat = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": true}),
         flat: true,
         cache_fingerprint: 0,
     });
     assert!(draw(&changed_flat, 20).is_some());
-    let changed_builtin = Input::Home(HomeInput {
+    let changed_builtin = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 1,
@@ -78,10 +78,336 @@ fn home_cache_keys_projected_values_flat_and_width() {
 }
 
 #[test]
+fn view_and_home_inputs_share_projected_cache_behavior() {
+    let cache = Cache::default();
+    let home = Input::Home(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": false}),
+        flat: false,
+        cache_fingerprint: 0,
+    });
+    let view = Input::View(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": false}),
+        flat: false,
+        cache_fingerprint: 0,
+    });
+    let draw = |input: &Input<'_>| {
+        cache.lines(page(0), "view:usage", "test", None, input, 20, || {
+            Decision::Draw {
+                extension: "test".into(),
+                lines: vec![vec![raw("same")]],
+            }
+        })
+    };
+
+    crate::work::take();
+    assert!(draw(&home).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(draw(&view).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+
+    let changed_flat = Input::View(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": true}),
+        flat: true,
+        cache_fingerprint: 0,
+    });
+    assert!(draw(&changed_flat).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+}
+
+#[test]
+fn view_builtin_rows_invalidate_only_decorating_renders() {
+    let cache = Cache::default();
+    let input = Input::View(ValueInput::new(
+        serde_json::json!({"version": "1", "flat": false}),
+        false,
+    ));
+    let first_rows = vec![vec![raw("first")]];
+    let changed_rows = vec![vec![raw("changed")]];
+    let draw = |rows: &[Vec<crate::ext::RawSpan>], decorate| {
+        cache.view_lines(
+            page(0),
+            "view:quota",
+            "test",
+            None,
+            &input,
+            20,
+            rows,
+            |builtin| {
+                if decorate {
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: builtin(&input, 20),
+                    }
+                } else {
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: vec![vec![raw("replacement")]],
+                    }
+                }
+            },
+        )
+    };
+
+    crate::work::take();
+    assert!(draw(&first_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(draw(&first_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+    assert!(draw(&changed_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+
+    let replacement_cache = Cache::default();
+    let replacement_draw = |rows: &[Vec<crate::ext::RawSpan>]| {
+        replacement_cache.view_lines(
+            page(0),
+            "view:quota",
+            "test",
+            None,
+            &input,
+            20,
+            rows,
+            |_| Decision::Draw {
+                extension: "test".into(),
+                lines: vec![vec![raw("replacement")]],
+            },
+        )
+    };
+    crate::work::take();
+    assert!(replacement_draw(&first_rows).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(replacement_draw(&changed_rows).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+}
+
+#[test]
+fn view_count_rejects_short_and_long_outputs_and_caches_failure() {
+    for (label, builtin_count, returned_count) in [("short", 3, 2), ("long", 3, 4)] {
+        let cache = Cache::default();
+        let slot = format!("view:{label}");
+        let input = Input::View(ValueInput::new(
+            serde_json::json!({"version": "1", "flat": false}),
+            false,
+        ));
+        let builtin_rows = vec![vec![raw("built in")]; builtin_count];
+        let returned = vec![vec![raw("replacement")]; returned_count];
+        let draw = || {
+            cache.view_lines(
+                page(0),
+                &slot,
+                "test",
+                None,
+                &input,
+                20,
+                &builtin_rows,
+                |_| Decision::Draw {
+                    extension: "test".into(),
+                    lines: returned.clone(),
+                },
+            )
+        };
+
+        crate::work::take();
+        assert!(draw().is_none(), "a {label} view must fall back");
+        assert_eq!(crate::work::take().renderer_calls, 1);
+        let failures = cache.take_failures();
+        assert_eq!(failures.len(), 1, "one failure notice for a {label} view");
+        assert_eq!(failures[0].0, slot);
+        assert_eq!(failures[0].1.extension, "test");
+        assert_eq!(
+            failures[0].1.message,
+            "view returned the wrong number of lines"
+        );
+
+        assert!(draw().is_none(), "the cached failure still falls back");
+        assert_eq!(crate::work::take().renderer_calls, 0);
+        assert!(cache.take_failures().is_empty());
+    }
+}
+
+#[test]
+fn view_count_accepts_equal_line_count() {
+    let cache = Cache::default();
+    let input = Input::View(ValueInput::new(
+        serde_json::json!({"version": "1", "flat": false}),
+        false,
+    ));
+    let builtin_rows = vec![vec![raw("built in")]; 3];
+    let returned = vec![vec![raw("replacement")]; 3];
+    crate::work::take();
+    let lines = cache.view_lines(
+        page(0),
+        "view:count",
+        "test",
+        None,
+        &input,
+        20,
+        &builtin_rows,
+        |_| Decision::Draw {
+            extension: "test".into(),
+            lines: returned,
+        },
+    );
+    assert_eq!(lines.expect("matching count draws").len(), 3);
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(cache.take_failures().is_empty());
+}
+
+#[test]
+// `docs/tui.md`, "The slots": replacements keep the built-in line count and each choice
+// appears once with its exact label. `docs/tui.md`, "When an extension fails": a wrong shape
+// is cached against the input and raises one notice.
+fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
+    let choices = [
+        DrawOnlyChoice {
+            id: "once".into(),
+            label: "Allow".into(),
+        },
+        DrawOnlyChoice {
+            id: "deny".into(),
+            label: "Deny".into(),
+        },
+    ];
+    let input = Input::Approval(ValueInput::new(
+        serde_json::json!({
+            "flat": false,
+            "choices": crate::ext::draw_only_choices_value(&choices),
+        }),
+        false,
+    ));
+    let builtin_rows = vec![vec![raw("Allow")], vec![raw("Deny")]];
+    let cache = Cache::default();
+    let reordered = vec![
+        vec![clicked("Deny", "deny")],
+        vec![clicked("Allow", "once")],
+    ];
+    let lines = cache.draw_only_lines(
+        page(0),
+        "approval",
+        "test",
+        None,
+        &input,
+        20,
+        &builtin_rows,
+        |_| Decision::Draw {
+            extension: "test".into(),
+            lines: reordered,
+        },
+    );
+    assert_eq!(lines.expect("reordered choices draw").len(), 2);
+
+    let cases = [
+        (
+            "duplicate",
+            vec![
+                vec![clicked("Allow", "once")],
+                vec![clicked("Allow", "once")],
+            ],
+            "draw-only slot must return choice id `once` exactly once",
+        ),
+        (
+            "missing",
+            vec![vec![clicked("Allow", "once")], vec![raw("no choice")]],
+            "draw-only slot must return choice id `deny` exactly once",
+        ),
+        (
+            "wrong label",
+            vec![
+                vec![clicked("Allowed", "once")],
+                vec![clicked("Deny", "deny")],
+            ],
+            "draw-only slot returned a wrong label for `once`",
+        ),
+        (
+            "stray click",
+            vec![
+                vec![clicked("other", "other")],
+                vec![clicked("Deny", "deny")],
+            ],
+            "draw-only slot returned unknown choice id `other`",
+        ),
+        (
+            "wrong count",
+            vec![vec![clicked("Allow", "once")]],
+            "draw-only slot returned the wrong number of lines",
+        ),
+    ];
+    for (label, returned, message) in cases {
+        let cache = Cache::default();
+        let calls = Cell::new(0usize);
+        let draw = || {
+            cache.draw_only_lines(
+                page(0),
+                "approval",
+                "test",
+                None,
+                &input,
+                20,
+                &builtin_rows,
+                |_| {
+                    calls.set(calls.get().saturating_add(1));
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: returned.clone(),
+                    }
+                },
+            )
+        };
+        assert!(draw().is_none(), "{label} shape falls back");
+        assert!(draw().is_none(), "{label} failure stays cached");
+        assert_eq!(calls.get(), 1, "{label} input renders once");
+        let failures = cache.take_failures();
+        assert_eq!(failures.len(), 1, "{label} records one notice");
+        assert_eq!(failures[0].1.message, message, "{label}");
+        assert!(cache.take_failures().is_empty());
+    }
+}
+
+#[test]
+fn slot_draw_only_cache_memoizes_a_failure_from_its_renderer() {
+    let choices = [DrawOnlyChoice {
+        id: "once".into(),
+        label: "Allow".into(),
+    }];
+    let input = Input::Approval(ValueInput::new(
+        serde_json::json!({
+            "flat": false,
+            "choices": crate::ext::draw_only_choices_value(&choices),
+        }),
+        false,
+    ));
+    let builtin_rows = vec![vec![raw("Allow")]];
+    let cache = Cache::default();
+    crate::work::take();
+    let calls = Cell::new(0usize);
+    let fail = || {
+        cache.draw_only_lines(
+            page(0),
+            "approval",
+            "test",
+            None,
+            &input,
+            20,
+            &builtin_rows,
+            |_| {
+                calls.set(calls.get().saturating_add(1));
+                Decision::Fail(failed("test", "boom"))
+            },
+        )
+    };
+    assert!(fail().is_none());
+    assert!(fail().is_none());
+    assert_eq!(calls.get(), 1, "the matching extension failure is cached");
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    let failures = cache.take_failures();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].1.message, "boom");
+}
+
+#[test]
 fn failed_home_render_is_cached_by_its_projected_input() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);
-    let input = Input::Home(HomeInput {
+    let input = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 0,
@@ -1589,9 +1915,11 @@ fn quota_info(provider: &str) -> contract::events::QuotaInfo {
             percent_used: Some(35.0),
             reset: None,
             resets_at: None,
+            window_ms: None,
         }]),
         credit: None,
         unreachable: None,
+        reason: None,
     }
 }
 

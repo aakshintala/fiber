@@ -59,13 +59,13 @@ pub fn isolate(
     add: &dyn Fn(&mut Command) -> io::Result<Output>,
 ) -> Result<Isolation, SessionError> {
     let repository = worktree::project(launch);
-    let key = log::project_key(&repository);
+    let key = config::ProjectKey::for_project(&repository);
     let path = home
         .join("projects")
-        .join(&key)
+        .join(key.as_str())
         .join("worktrees")
-        .join(&session.0);
-    let branch = format!("fiber/{}", session.0);
+        .join(session.as_str());
+    let branch = format!("fiber/{}", session.as_str());
     // The level is unknown while the worktree is made, so both reads
     // are unconditional: at `info` they are the only extra cost and no
     // line is ever written from them.
@@ -115,13 +115,9 @@ pub fn create_delegate_worktree(
             message: error.to_string(),
         }
     })?;
-    let project = config::ProjectKey::new(log::project_key(&identity)).map_err(|_| {
-        DelegateCreateError::Failed {
-            message: "the repository project key is not valid for Fiber home".to_owned(),
-        }
-    })?;
-    let path = config::project_worktrees_dir(home, &project).join(&session.0);
-    let branch = format!("fiber/{}", session.0);
+    let project = config::ProjectKey::for_project(&identity);
+    let path = config::project_worktrees_dir(home, &project).join(session.as_str());
+    let branch = format!("fiber/{}", session.as_str());
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|source| DelegateCreateError::Failed {
             message: format!("{}: {}.", parent.display(), source.kind()),
@@ -153,7 +149,7 @@ pub fn adopt_delegate_worktree(
     let hold = share(path)?;
     match worktree::inspect(path) {
         Ok(worktree::Inspection::Worktree(found))
-            if found.branch == format!("fiber/{}", session.0) =>
+            if found.branch == format!("fiber/{}", session.as_str()) =>
         {
             Ok(Some((
                 Worktree {

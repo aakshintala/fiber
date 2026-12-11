@@ -144,8 +144,10 @@ fn a_dry_run_answers_the_preview_and_deletes_nothing() {
     let machine = Arc::new(FakeMachine::default());
     let preview = PruneExpect {
         sessions: vec![PruneSession {
-            id: contract::SessionId(id(1)),
-            cascade: vec![contract::SessionId(id(1))],
+            id: contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            cascade: vec![
+                contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            ],
         }],
         worktrees: vec!["projects/p/worktrees/w1".to_owned()],
         pinned: vec![],
@@ -391,7 +393,11 @@ impl crate::Machine for InvokeMachine {
 /// Session `n` in `project`, continuing `from` when given: its log, an
 /// artifact and an unheld lock file.
 fn session(dir: &std::path::Path, project: &str, n: u64, from: Option<u64>) -> std::path::PathBuf {
-    let session = log::session_dir(dir, project, &contract::SessionId(id(n)));
+    let session = log::session_dir(
+        dir,
+        project,
+        &contract::SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+    );
     fs::create_dir_all(session.join("artifacts")).unwrap();
     let mut payload = json!({"workspace": "/w"});
     if let Some(from) = from {
@@ -411,7 +417,7 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
     let root = session(&dir, "-p", 1, None);
     let fork = session(&dir, "-p", 2, Some(1));
     let row = crate::RecentRow {
-        session_id: contract::SessionId(id(1)),
+        session_id: contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
         ts: 1,
         project: "-p".to_owned(),
         workspace: "/w".to_owned(),

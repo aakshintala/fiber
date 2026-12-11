@@ -27,6 +27,18 @@ use contract::{ErrorCode, SessionId};
 
 use crate::{ask_failed, failed};
 
+pub(crate) fn fork_source_dir(home: &Path, sessions: &Path, from: &mut Point) -> log::SessionDir {
+    let Some((project, _)) = log::find_logged_session(home, &from.session_id) else {
+        return log::SessionDir::new(sessions, &from.session_id);
+    };
+    let source_sessions =
+        log::sessions_dir_for_key(home, &project).unwrap_or_else(|| sessions.to_path_buf());
+    if source_sessions != sessions {
+        from.project = Some(project);
+    }
+    log::SessionDir::new(&source_sessions, &from.session_id)
+}
+
 /// The process context both session starts share: one reads for the
 /// process with its cancel guard, and the sessions dir. Home and current
 /// directory failures report before any session line is written, exactly
@@ -82,9 +94,9 @@ fn context() -> Result<Context, i32> {
 pub(crate) fn session_forked(
     new: SessionId,
     from: Point,
-    parent: Parent,
+    parent: Option<Parent>,
     depth: u32,
-    prompt: String,
+    prompt: Option<String>,
     inherited: Vec<PathBuf>,
     adopted: Option<contract::shapes::Worktree>,
     clock: Arc<dyn contract::clock::Clock>,
@@ -96,8 +108,13 @@ pub(crate) fn session_forked(
         Err(code) => return code,
     };
     let sessions = context.sessions.clone();
-    let from_dir = located_session(&context, &from.session_id)
-        .unwrap_or_else(|| log::SessionDir::new(&sessions, &from.session_id));
+    let mut from = from;
+    let from_dir = if parent.is_none() {
+        fork_source_dir(&context.home, &sessions, &mut from)
+    } else {
+        located_session(&context, &from.session_id)
+            .unwrap_or_else(|| log::SessionDir::new(&sessions, &from.session_id))
+    };
     // A missing session is `session_not_found`; any other failure to
     // read its directory (permissions, a broken link) is `io_failed`
     // and names the path (`docs/errors.md`).
@@ -152,54 +169,66 @@ pub(crate) fn session_forked(
         },
         None => None,
     };
-    // A delegate's stdin is its lifeline: the parent holds the write end
-    // open and never writes to it (`docs/delegates.md`, "Lifetime").
-    // Installed once the child will run, so a failing fork still
-    // reports its error instead of dying on a closed stdin.
-    signals.lifeline(Box::new(std::io::stdin()));
-    let parent_dir = located_session(&context, &parent.session_id)
-        .unwrap_or_else(|| log::SessionDir::new(&sessions, &parent.session_id));
-    let parent_workspace = match log::started_first(parent_dir.path()) {
-        Ok(started) => match started.workspace {
-            Some(workspace) => workspace,
-            None => {
-                return ask_failed(failed(
-                    ErrorCode::LogCorrupt,
-                    "The parent has no workspace.",
-                ));
+    if parent.is_some() {
+        // A delegate's stdin socketpair is its lifeline. A hub fork has
+        // no delegate parent and waits for its first client prompt.
+        signals.lifeline(Box::new(std::io::stdin()), crate::keeper::lifeline_writer());
+    }
+    let parent_workspace = match parent.as_ref() {
+        Some(parent) => {
+            let parent_dir = located_session(&context, &parent.session_id)
+                .unwrap_or_else(|| log::SessionDir::new(&sessions, &parent.session_id));
+            match log::started_first(parent_dir.path()) {
+                Ok(started) => match started.workspace {
+                    Some(workspace) => Some(workspace),
+                    None => {
+                        return ask_failed(failed(
+                            ErrorCode::LogCorrupt,
+                            "The parent has no workspace.",
+                        ));
+                    }
+                },
+                Err(_) => {
+                    return ask_failed(failed(
+                        ErrorCode::LogCorrupt,
+                        format!(
+                            "Cannot read the parent workspace from {}.",
+                            parent_dir.path().display()
+                        ),
+                    ));
+                }
             }
-        },
-        Err(_) => {
-            return ask_failed(failed(
-                ErrorCode::LogCorrupt,
-                format!(
-                    "Cannot read the parent workspace from {}.",
-                    parent_dir.path().display()
-                ),
-            ));
         }
+        None => None,
     };
     let workspace = match std::env::current_dir() {
         Ok(workspace) => workspace,
         Err(error) => return ask_failed(failed(ErrorCode::IoFailed, error)),
     };
-    let notice = if workspace == Path::new(&parent_workspace) {
-        String::new()
-    } else {
-        r#loop::fork_workspace(&workspace.to_string_lossy(), &parent_workspace)
-    };
-    let task = r#loop::fork_task(&parent.session_id, depth, &prompt, &notice);
+    let task = parent
+        .as_ref()
+        .zip(prompt.as_deref())
+        .map(|(parent, prompt)| {
+            let parent_workspace = parent_workspace.as_deref().unwrap_or_default();
+            let notice = if workspace == Path::new(parent_workspace) {
+                String::new()
+            } else {
+                r#loop::fork_workspace(&workspace.to_string_lossy(), parent_workspace)
+            };
+            r#loop::fork_task(&parent.session_id, depth, prompt, &notice)
+        });
     match super::session_command::run_new(
         new,
         Vec::new(),
-        Some(task),
-        true,
+        Vec::new(),
+        task,
+        parent.is_some(),
         adopted.or_else(|| worktree.clone()),
         clock,
         signals,
         process,
         None,
-        Some(parent.clone()),
+        parent.clone(),
         Some(r#loop::Rewound {
             factory: Some(crate::builtin::tool_search_factory()),
             from,
@@ -241,6 +270,17 @@ fn point_dir(old: &Path, sessions: &Path, point: &Point) -> PathBuf {
             .find(|segment| segment.session_id == point.session_id)
     {
         return segment.dir;
+    }
+    if let Some(project) = point.project.as_deref()
+        && let Some(home) = sessions
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+        && let Some(source_sessions) = log::sessions_dir_for_key(home, project)
+    {
+        return log::SessionDir::new(&source_sessions, &point.session_id)
+            .path()
+            .to_path_buf();
     }
     log::SessionDir::new(sessions, &point.session_id)
         .path()
@@ -362,6 +402,7 @@ pub(crate) fn session_rewound(
     match super::session_command::run_new(
         new,
         Vec::new(),
+        Vec::new(),
         None,
         false,
         worktree.clone(),
@@ -468,6 +509,7 @@ fn session_moved(
     let name = r#loop::latest_name(old_dir.path());
     match super::session_command::run_new(
         new,
+        Vec::new(),
         Vec::new(),
         None,
         false,

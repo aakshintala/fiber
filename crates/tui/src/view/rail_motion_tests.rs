@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 use super::{draw, pulse};
 use crate::app::App;
-use crate::home::Launch;
 use crate::keys::{Mouse, MouseKind};
 use crate::link::Line;
 use crate::motion::SPINNER;
@@ -29,18 +28,25 @@ const WALL: u64 = 1_700_000_000_000;
 /// An app with home state at 200x40, attached to `A`.
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(200, 40);
@@ -60,15 +66,16 @@ fn status(session: &str, state: Value, since: u64) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

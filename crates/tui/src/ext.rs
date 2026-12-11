@@ -22,13 +22,13 @@ pub(crate) mod input;
 
 pub use input::{
     AnswerDisposition, Answers, BranchName, CallState, Card, CardPrompt, ChangedFile, ChangedFiles,
-    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, HomeInput, Input, Job, JobsCard,
+    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, Input, Job, JobsCard,
     LayoutInput, LedgerResult, LedgerRow, Notice, Prompt, PromptImage, QueuedImage, Quota,
     ReplyText, RowError, SessionCard, SessionContext, Spend, StatusRows, Steer, SteeringMessage,
     SteeringQueue, ThinkingLine, TurnAnswerPart, TurnAnswers, TurnAside, TurnBand, TurnBandState,
     TurnCall, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnEntry, TurnError, TurnFailed,
     TurnGroup, TurnGroupState, TurnOrphan, TurnSection, TurnSizes, TurnStreaming, TurnThought,
-    WidgetCard, WorkingLine, WorkingRetry,
+    ValueInput, WidgetCard, WorkingLine, WorkingRetry,
 };
 pub use input::{Context, InputStatus};
 pub(crate) mod spans;
@@ -53,6 +53,31 @@ pub(crate) struct Bound {
     /// The frame's wall time in Unix milliseconds; none where the loop
     /// never set one, so no animated call runs there.
     pub(crate) now: Option<u64>,
+}
+
+/// One immutable target in a draw-only panel: the id and exact label
+/// returned by the built-in renderer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DrawOnlyChoice {
+    /// The built-in target id.
+    pub(crate) id: String,
+    /// The exact text the target draws.
+    pub(crate) label: String,
+}
+
+/// The documented JSON shape shared by draw-only choice tables.
+pub(crate) fn draw_only_choices_value(choices: &[DrawOnlyChoice]) -> serde_json::Value {
+    serde_json::Value::Array(
+        choices
+            .iter()
+            .map(|choice| {
+                serde_json::json!({
+                    "id": &choice.id,
+                    "label": &choice.label,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// How a chrome slot draws: counting reserves rows without painting
@@ -141,6 +166,8 @@ pub enum FailureKind {
     HookFailed,
     /// A timeout switched the VM off until reload.
     ExtensionFailed,
+    /// A timeout already queued its user-facing extension failure notice.
+    ExtensionFailedAlreadyReported,
 }
 
 /// One span of a returned line: `text` is required, everything else is
@@ -213,6 +240,17 @@ pub trait Load: Send + Sync {
     fn load(&self) -> (Rc<dyn Renderer>, Vec<(String, String)>);
 }
 
+/// One input offered to the slot that currently has keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusedInput<'a> {
+    /// A named key in the canonical grammar, such as `ctrl+o` or `esc`.
+    Key(&'a str),
+    /// Text typed into the focused slot.
+    Text(&'a str),
+    /// One whole bracketed paste, before the built-in input box edits it.
+    Paste(&'a str),
+}
+
 /// Whether a whole-screen key binding handled its stroke: the single
 /// outcome type across the renderer boundary (`docs/tui.md`, "Input and
 /// focus"). A handled stroke runs nothing built in; any other value
@@ -223,6 +261,36 @@ pub enum KeyOutcome {
     Handled,
     /// The binding did not handle the stroke: dispatch falls through.
     NotHandled,
+}
+
+/// One handler's result across the terminal renderer seam. Existing
+/// renderers keep their boolean handling behavior; TUI extensions may
+/// additionally open one registered view or overlay, or close the active
+/// extension-owned surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandlerResult {
+    /// The handler's established handled/not-handled answer.
+    Handled(bool),
+    /// Open a same-extension view or overlay with its unchanged value.
+    Open {
+        /// The extension that registered the destination slot.
+        extension: String,
+        /// The full registered slot name, such as `view:inspector`.
+        slot: String,
+        /// The handler's value table, unchanged.
+        value: serde_json::Value,
+    },
+    /// Close the active extension-owned surface from its own handler.
+    Close {
+        /// The extension whose own handler requested close.
+        extension: String,
+    },
+}
+
+impl From<KeyOutcome> for HandlerResult {
+    fn from(outcome: KeyOutcome) -> Self {
+        Self::Handled(outcome == KeyOutcome::Handled)
+    }
 }
 
 /// One TUI extension slash command for the `/` list: the command, its
@@ -341,11 +409,37 @@ pub trait Renderer: std::fmt::Debug {
     fn run_key(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> KeyOutcome {
         KeyOutcome::NotHandled
     }
+    /// The result-bearing variant for handlers that can open a surface.
+    /// The default preserves `run_key` implementors unchanged.
+    fn run_key_result(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
+        self.run_key(ctx, key, person_bound).into()
+    }
+    /// Whether the winning `on_key` handler for the focused `slot` handled
+    /// `input` (`docs/tui.md`, "Input and focus"). The default handles no
+    /// input, so renderers without focused handlers need no edit.
+    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
+        KeyOutcome::NotHandled
+    }
+    /// The result-bearing variant for an active extension surface. The
+    /// default preserves `on_key` implementors unchanged.
+    fn on_key_result(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: FocusedInput<'_>,
+    ) -> HandlerResult {
+        self.on_key(ctx, slot, input).into()
+    }
     /// Whether the winning `on_click` handler for `slot` handled the
     /// click with id `id` (`docs/tui.md`, "Input and focus"). The
     /// default draws no click target.
     fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
         KeyOutcome::NotHandled
+    }
+    /// The result-bearing variant for an active extension surface. The
+    /// default preserves `on_click` implementors unchanged.
+    fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
+        self.on_click(ctx, slot, id).into()
     }
     /// Runs every loaded focus handler for the session on screen:
     /// `session_id` when a session is on screen, none on home. The
@@ -367,6 +461,11 @@ pub trait Renderer: std::fmt::Debug {
     /// the stroke. The default registers no command.
     fn run_tui_command(&self, _ctx: &SessionCtx, _name: &str, _args: &str) -> KeyOutcome {
         KeyOutcome::NotHandled
+    }
+    /// The result-bearing variant for TUI commands that can open a view
+    /// or overlay. The default preserves `run_tui_command` implementors.
+    fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
+        self.run_tui_command(ctx, name, args).into()
     }
 }
 
@@ -473,6 +572,41 @@ impl Bound {
         regions
     }
 
+    /// The bound renderer's swapped-view `slot` lines, or `None` to
+    /// draw the built-in body. `builtin` returns the frame's body rows.
+    pub(crate) fn view_lines(
+        &self,
+        slot: &str,
+        input: &ValueInput,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+    ) -> Option<Arc<Vec<spans::FittedLine>>> {
+        let renderer = self.handle.get()?;
+        let selected = renderer.fills_for(&self.ctx, slot);
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        let SlotSelection::Draw { extension } = selected else {
+            return None;
+        };
+        let half = renderer.half(&self.ctx, &extension);
+        let input = Input::View(input.clone());
+        let fitted = self.cache.view_lines(
+            self.page.clone(),
+            slot,
+            &extension,
+            half,
+            &input,
+            width,
+            builtin_rows,
+            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
+        );
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        fitted
+    }
+
     /// The bound renderer's chrome `slot` lines for `mode`: `None`
     /// without an installed renderer, without a winner, or when the item
     /// falls back to built-in, so the caller draws its built-in rows.
@@ -539,6 +673,46 @@ impl Bound {
                 || renderer.render(&self.ctx, slot, input, width, builtin),
             ),
         };
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        fitted
+    }
+
+    /// The selected draw-only panel slot's validated replacement lines,
+    /// or `None` when the terminal should draw the built-in panel.
+    pub(crate) fn draw_only_lines(
+        &self,
+        slot: &str,
+        input: &ValueInput,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+    ) -> Option<Arc<Vec<spans::FittedLine>>> {
+        let input = match slot {
+            "approval" => Input::Approval(input.clone()),
+            "question_form" => Input::QuestionForm(input.clone()),
+            "repository_offer" => Input::RepositoryOffer(input.clone()),
+            _ => return None,
+        };
+        let renderer = self.handle.get()?;
+        let selected = renderer.fills_for(&self.ctx, slot);
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        let SlotSelection::Draw { extension } = selected else {
+            return None;
+        };
+        let half = renderer.half(&self.ctx, &extension);
+        let fitted = self.cache.draw_only_lines(
+            self.page.clone(),
+            slot,
+            &extension,
+            half,
+            &input,
+            width,
+            builtin_rows,
+            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
+        );
         for queued in renderer.take_pending() {
             self.cache.queue_notice(queued);
         }

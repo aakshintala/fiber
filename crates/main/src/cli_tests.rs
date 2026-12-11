@@ -16,21 +16,12 @@ use super::{
 };
 
 #[test]
-fn keeper_is_hidden_and_requires_a_minted_session_id() {
-    assert!(
-        matches!(parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
-        Invocation::Run(Some(Commands::Keeper { id }), _) if id == "s_0123456789abcdef")
-    );
+fn keeper_is_not_a_fiber_subcommand() {
     assert!(matches!(
-        parse_from(["fiber", "keeper", "--id", "../bad"]),
+        parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
         Invocation::Usage { .. }
     ));
-    assert!(
-        command()
-            .find_subcommand("keeper")
-            .expect("keeper")
-            .is_hide_set()
-    );
+    assert!(command().find_subcommand("keeper").is_none());
 }
 
 #[test]
@@ -921,6 +912,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -958,6 +950,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -991,6 +984,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1025,6 +1019,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1064,6 +1059,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: Some("j_0123456789abcdef".to_owned()),
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1105,6 +1101,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: Some("j_bbbbbbbbbbbbbbbb".to_owned()),
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1140,6 +1137,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1174,6 +1172,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: true,
                     credential: None,
                     supervised: false,
@@ -3510,6 +3509,70 @@ fn session_forked_flags_require_each_other_parent_delegate_id_and_prompt() {
 }
 
 #[test]
+fn session_hub_fork_requires_its_sequence_and_accepts_parentless_flags() {
+    let (_, missing_seq) = usage(&[
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+    ]);
+    assert!(missing_seq.contains("--forked-seq"), "{missing_seq}");
+
+    let Invocation::Run(Some(Commands::Session(args)), _) = parse_from([
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+        "--forked-seq",
+        "41",
+    ]) else {
+        panic!("a parentless hub fork with a sequence must parse");
+    };
+    assert_eq!(args.forked_from.as_deref(), Some("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(args.forked_seq, Some(41));
+    assert!(args.parent.is_none());
+    assert!(args.prompt.is_none());
+}
+
+#[test]
+fn session_hub_fork_refuses_delegate_only_flags() {
+    for extra in [
+        vec!["--prompt", "hi"],
+        vec!["--delegate-id", "j_bbbbbbbbbbbbbbbb"],
+        vec!["--model", "test/model"],
+    ] {
+        let mut argv = vec![
+            "fiber",
+            "session",
+            "--id",
+            "s_0123456789abcdef",
+            "--workspace",
+            "/w",
+            "--forked-from",
+            "s_aaaaaaaaaaaaaaaa",
+            "--forked-seq",
+            "41",
+        ];
+        argv.extend(extra);
+        let (_, said) = usage(&argv);
+        assert!(
+            said.contains("--parent")
+                || said.contains("--prompt")
+                || said.contains("--forked-from"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
 fn ask_credential_without_resume_is_a_usage_error() {
     let message = sentence(&["fiber", "ask", "--credential", "home", "hi"]);
     assert!(
@@ -3939,8 +4002,11 @@ fn synopses_come_from_command_tables_only() {
 fn doc_synopses_are_the_commands_section() {
     let synopses = doc_synopses();
     // One synopsis per row of `docs/invocation.md`, "Commands and flags".
-    assert_eq!(synopses.len(), 48);
-    assert_eq!(synopses[0], "fiber [--model <model>] [-c <key>=<value>]...");
+    assert_eq!(synopses.len(), 47);
+    assert_eq!(
+        synopses[0],
+        "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
+    );
     assert_eq!(
         synopses[1],
         "ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]"
@@ -4017,7 +4083,7 @@ fn round_tripped(args: &SessionArgs) -> SessionArgs {
     got
 }
 
-/// Every field of two sessions is equal: the round-trip keeps all 18.
+/// Every field of two sessions is equal: the round-trip keeps all 19.
 #[track_caller]
 fn assert_same_session(got: &SessionArgs, want: &SessionArgs) {
     assert_eq!(got.id, want.id, "id");
@@ -4036,6 +4102,7 @@ fn assert_same_session(got: &SessionArgs, want: &SessionArgs) {
     assert_eq!(got.delegate_id, want.delegate_id, "delegate_id");
     assert_eq!(got.depth, want.depth, "depth");
     assert_eq!(got.added, want.added, "added");
+    assert_eq!(got.env, want.env, "env");
     assert_eq!(got.login_shell, want.login_shell, "login_shell");
     assert_eq!(got.supervised, want.supervised, "supervised");
 }
@@ -4058,6 +4125,7 @@ fn minimal_session() -> SessionArgs {
         delegate_id: None,
         depth: None,
         added: Vec::new(),
+        env: Vec::new(),
         login_shell: false,
         supervised: false,
     }
@@ -4095,6 +4163,7 @@ fn session_argv_round_trips_a_new_launch_with_overrides() {
         delegate_id: Some("j_bbbbbbbbbbbbbbbb".to_owned()),
         depth: Some(2),
         added: Vec::new(),
+        env: vec!["FIRST=one=tail".to_owned(), "SECOND=".to_owned()],
         login_shell: false,
         supervised: false,
     };
@@ -4409,6 +4478,7 @@ fn session_argv_round_trips_a_worktree_and_a_login_shell() {
     let args = SessionArgs {
         model: Some("fake/m".to_owned()),
         worktree: true,
+        env: Vec::new(),
         login_shell: true,
         ..minimal_session()
     };
@@ -4488,6 +4558,18 @@ fn session_argv_round_trips_repeated_added_roots() {
 /// not build yet; the build ticket (#3782) removes the entry.
 const UNBUILT_SYNOPSES: [&str; 0] = [];
 
+#[test]
+fn bare_fiber_menu_synopsis_includes_hub_option() {
+    let rendered = menu();
+    let synopses = menu_synopses(&rendered);
+    assert!(
+        synopses
+            .iter()
+            .any(|synopsis| synopsis.starts_with("fiber ") && synopsis.contains("--hub <name>")),
+        "{synopses:?}"
+    );
+}
+
 /// The Command column of `docs/invocation.md` is the synopsis, so the
 /// help menu holds each built command's row word for word. Rows the
 /// parser does not build name future commands, not drift.
@@ -4514,8 +4596,7 @@ fn every_built_command_synopsis_in_the_doc_matches_the_menu() {
         missing.is_empty(),
         "these doc synopses are not in the menu: {missing:?}"
     );
-    unbuilt.sort();
-    assert_eq!(unbuilt, ["mcp serve"]);
+    assert!(unbuilt.is_empty(), "unbuilt doc synopses: {unbuilt:?}");
 }
 
 /// The session-host list beside the enum names exactly the variants that

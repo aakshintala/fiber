@@ -19,10 +19,11 @@
 use crate::support;
 
 use std::fs;
+use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use support::pty::{Grid, Run};
-use support::{Setup, TRUECOLOUR, write_json};
+use support::{DetachedHub, Setup, TRUECOLOUR, connect_detached_hub, write_json};
 
 /// A completed frame's end: synchronized output's close marker, which the
 /// TUI brackets every frame with. Waiting for it after an input proves the
@@ -32,7 +33,7 @@ const FRAME_END: &[u8] = b"\x1b[?2026l";
 
 /// The scripted model and the hidden rail.
 fn config(setup: &Setup, extra: serde_json::Value) {
-    let mut config = json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 1000},
+    let mut config = json!({"model": "scripted/s.json",
         "tui": {"rail": {"shown": false}}});
     for (key, value) in extra.as_object().unwrap() {
         config[key] = value.clone();
@@ -66,6 +67,8 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 #[test]
 fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     let setup = Setup::new();
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
+    let (hub_client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace();
     git(&workspace, &["init"]);
     git(&workspace, &["config", "user.email", "test@fiber.dev"]);
@@ -162,5 +165,7 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
         grid.contents
     );
     run.write(b"\x03\x03\r");
+    drop(hub_client);
+    support::stop_detached(&hub);
     assert_eq!(run.wait().status.code(), Some(0));
 }

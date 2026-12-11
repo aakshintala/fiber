@@ -55,7 +55,11 @@ fn started_in(session: &str, seq: u64, parent: &str, at: u64, project: Option<&s
 }
 
 fn project_dir(home: &fakes::TempDir, key: &str, id: &str) -> std::path::PathBuf {
-    crate::session_dir(home.path(), key, &SessionId(id.into()))
+    crate::session_dir(
+        home.path(),
+        key,
+        &SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+    )
 }
 
 fn plain(session: &str, seq: u64, kind: &str) -> String {
@@ -64,6 +68,21 @@ fn plain(session: &str, seq: u64, kind: &str) -> String {
 
 fn write_lines(sessions: &std::path::Path, id: &str, lines: &[String]) {
     session_log(&sessions.join(id), lines.concat().as_bytes());
+}
+
+#[test]
+fn history_rejects_an_invalid_session_directory_name() {
+    let home = fakes::TempDir::new("log-history-invalid-session-name");
+    let dir = home.path().join("sessions/not-a-session-id");
+    session_log(&dir, started("s_aaaaaaaaaaaaaaaa", 0, None).as_bytes());
+
+    let error = history(&dir).unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Pointer { path, reason }
+            if path == dir.join("events.jsonl")
+                && reason == "the session directory name is not a session id"
+    ));
 }
 
 fn chain_fixture(name: &str) -> (fakes::TempDir, std::path::PathBuf) {
@@ -106,7 +125,7 @@ fn chain_fixture(name: &str) -> (fakes::TempDir, std::path::PathBuf) {
 fn ids(segments: &[Segment]) -> Vec<&str> {
     segments
         .iter()
-        .map(|segment| segment.session_id.0.as_str())
+        .map(|segment| segment.session_id.as_str())
         .collect()
 }
 
@@ -531,7 +550,7 @@ fn an_empty_log_holds_no_lines() {
     let id = "s_aaaaaaaaaaaaaaaa";
     session_log(&sessions.join(id), b"");
     let segment = Segment {
-        session_id: SessionId(id.to_owned()),
+        session_id: SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
         dir: sessions.join(id),
         to: None,
     };
@@ -544,7 +563,7 @@ fn lines_of_a_session_with_no_log_is_not_found() {
     let sessions = home.path().join("sessions");
     let id = "s_aaaaaaaaaaaaaaaa";
     let segment = Segment {
-        session_id: SessionId(id.to_owned()),
+        session_id: SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
         dir: sessions.join(id),
         to: None,
     };
@@ -565,7 +584,7 @@ fn a_refused_open_that_is_not_a_missing_log_is_io() {
     let id = "s_aaaaaaaaaaaaaaaa";
     fs::write(sessions.join(id), "").unwrap();
     let segment = Segment {
-        session_id: SessionId(id.to_owned()),
+        session_id: SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
         dir: sessions.join(id),
         to: None,
     };
@@ -837,36 +856,37 @@ fn a_moved_history_resolves_each_ancestor_in_its_recorded_project() {
     // project; grandchild G in `-work-new-9e59204e77517c50` names C without one, beside
     // itself.
     let home = fakes::TempDir::new("log-history-projects");
-    let root = project_dir(&home, "-work-old-daeb20c477630f4a", "s_rrrrrrrrrrrrrrrr");
-    let root_first = started("s_rrrrrrrrrrrrrrrr", 0, None);
+    let root = project_dir(&home, "-work-old-daeb20c477630f4a", "s_6355ee9bcfa846e8");
+    let root_first = started("s_6355ee9bcfa846e8", 0, None);
     session_log(&root, root_first.as_bytes());
     let child = project_dir(&home, "-work-new-9e59204e77517c50", "s_cccccccccccccccc");
     let child_first = started_in(
         "s_cccccccccccccccc",
         0,
-        "s_rrrrrrrrrrrrrrrr",
+        "s_6355ee9bcfa846e8",
         0,
         Some("-work-old-daeb20c477630f4a"),
     );
     session_log(&child, child_first.as_bytes());
-    let grandchild = project_dir(&home, "-work-new-9e59204e77517c50", "s_gggggggggggggggg");
-    let grandchild_first = started_in("s_gggggggggggggggg", 0, "s_cccccccccccccccc", 0, None);
+    let grandchild = project_dir(&home, "-work-new-9e59204e77517c50", "s_dfa96d31200697fd");
+    let grandchild_first = started_in("s_dfa96d31200697fd", 0, "s_cccccccccccccccc", 0, None);
     session_log(&grandchild, grandchild_first.as_bytes());
     assert_eq!(
         history(&grandchild).unwrap(),
         vec![
             Segment {
-                session_id: SessionId("s_rrrrrrrrrrrrrrrr".into()),
+                session_id: SessionId::parse("s_6355ee9bcfa846e8").expect("canonical session ID"),
                 dir: root,
                 to: Some(Seq(0)),
             },
             Segment {
-                session_id: SessionId("s_cccccccccccccccc".into()),
+                session_id: SessionId::parse(("s_cccccccccccccccc".to_owned()).as_str())
+                    .expect("canonical session ID"),
                 dir: child,
                 to: Some(Seq(0)),
             },
             Segment {
-                session_id: SessionId("s_gggggggggggggggg".into()),
+                session_id: SessionId::parse("s_dfa96d31200697fd").expect("canonical session ID"),
                 dir: grandchild,
                 to: None,
             },
@@ -878,20 +898,20 @@ fn a_moved_history_resolves_each_ancestor_in_its_recorded_project() {
 fn a_legacy_project_marker_falls_back_when_legacy_parent_is_missing() {
     let home = fakes::TempDir::new("log-history-marker-fallback");
     let child = project_dir(&home, "-w-new-0123456789abcdef", "s_cccccccccccccccc");
-    let child_line = started_in("s_cccccccccccccccc", 0, "s_rrrrrrrrrrrrrrrr", 0, Some("-w"));
+    let child_line = started_in("s_cccccccccccccccc", 0, "s_6355ee9bcfa846e8", 0, Some("-w"));
     session_log(&child, child_line.as_bytes());
 
     let identity = Path::new("/w");
     let legacy = support::project_key::legacy_project_slug(identity);
     let hashed = support::project_key::project_key(identity);
     let hashed_project = home.path().join("projects").join(&hashed);
-    fs::create_dir_all(hashed_project.join("sessions").join("s_rrrrrrrrrrrrrrrr")).unwrap();
+    fs::create_dir_all(hashed_project.join("sessions").join("s_6355ee9bcfa846e8")).unwrap();
     fs::write(hashed_project.join("legacy-key"), legacy.as_bytes()).unwrap();
-    let hashed_parent = hashed_project.join("sessions").join("s_rrrrrrrrrrrrrrrr");
+    let hashed_parent = hashed_project.join("sessions").join("s_6355ee9bcfa846e8");
     let parent_line = b"{\"kind\":\"session_started\",\"session_id\":\"s_rrrrrrrrrrrrrrrr\",\"ts\":1759150000000,\"seq\":0,\"schema_version\":1,\"payload\":{\"workspace\":\"/w\"}}\n";
     session_log(&hashed_parent, parent_line);
 
-    let legacy_parent = project_dir(&home, &legacy, "s_rrrrrrrrrrrrrrrr");
+    let legacy_parent = project_dir(&home, &legacy, "s_6355ee9bcfa846e8");
     session_log(&legacy_parent, parent_line);
     assert_eq!(history(&child).unwrap()[0].dir, legacy_parent);
 
@@ -906,7 +926,7 @@ fn a_moved_parent_in_an_unknown_project_fails_closed() {
     let child_first = started_in(
         "s_cccccccccccccccc",
         0,
-        "s_rrrrrrrrrrrrrrrr",
+        "s_6355ee9bcfa846e8",
         0,
         Some("-work-gone-e7bb0277ca5d3be9"),
     );
@@ -929,15 +949,15 @@ fn an_empty_parent_log_reads_as_missing() {
         &[started(
             "s_cccccccccccccccc",
             0,
-            Some(("s_rrrrrrrrrrrrrrrr", 0)),
+            Some(("s_6355ee9bcfa846e8", 0)),
         )],
     );
-    session_log(&sessions.join("s_rrrrrrrrrrrrrrrr"), b"");
+    session_log(&sessions.join("s_6355ee9bcfa846e8"), b"");
     let error = history(&sessions.join("s_cccccccccccccccc")).unwrap_err();
     let Error::NotFound(path) = error else {
         panic!("an empty parent has a history");
     };
-    assert_eq!(path, sessions.join("s_rrrrrrrrrrrrrrrr"));
+    assert_eq!(path, sessions.join("s_6355ee9bcfa846e8"));
 }
 
 #[test]
@@ -946,7 +966,7 @@ fn an_invalid_moved_parent_stays_a_pointer() {
     // fails closed exactly as a bad session or seq does.
     let home = fakes::TempDir::new("log-history-bad-project");
     let sessions = home.path().join("sessions");
-    let mut line = started("s_cccccccccccccccc", 0, Some(("s_rrrrrrrrrrrrrrrr", 0)));
+    let mut line = started("s_cccccccccccccccc", 0, Some(("s_6355ee9bcfa846e8", 0)));
     let mut parsed: Value = serde_json::from_str(&line).unwrap();
     parsed["payload"]["forked_from"]["project"] = json!(7);
     line = parsed.to_string() + "\n";
@@ -968,7 +988,7 @@ fn a_recorded_project_in_a_flat_sessions_layout_is_not_found() {
         &[started_in(
             "s_cccccccccccccccc",
             0,
-            "s_rrrrrrrrrrrrrrrr",
+            "s_6355ee9bcfa846e8",
             0,
             Some("-work-old"),
         )],
@@ -991,8 +1011,8 @@ fn a_decoy_parent_in_the_childs_project_is_never_a_parent() {
         .join("sessions");
     write_lines(
         &new_sessions,
-        "s_rrrrrrrrrrrrrrrr",
-        &[started("s_rrrrrrrrrrrrrrrr", 0, None)],
+        "s_6355ee9bcfa846e8",
+        &[started("s_6355ee9bcfa846e8", 0, None)],
     );
     let old_sessions = home
         .path()
@@ -1001,8 +1021,8 @@ fn a_decoy_parent_in_the_childs_project_is_never_a_parent() {
         .join("sessions");
     write_lines(
         &old_sessions,
-        "s_oooooooooooooooo",
-        &[started("s_oooooooooooooooo", 0, None)],
+        "s_f52bf9f8292cdee3",
+        &[started("s_f52bf9f8292cdee3", 0, None)],
     );
     write_lines(
         &new_sessions,
@@ -1010,7 +1030,7 @@ fn a_decoy_parent_in_the_childs_project_is_never_a_parent() {
         &[started_in(
             "s_cccccccccccccccc",
             0,
-            "s_rrrrrrrrrrrrrrrr",
+            "s_6355ee9bcfa846e8",
             0,
             Some("-work-old-daeb20c477630f4a"),
         )],
@@ -1028,10 +1048,10 @@ fn an_alternating_project_chain_links_each_hop_in_its_recorded_project() {
     // G back in `-work-old-daeb20c477630f4a` names M with its project. Each segment reads
     // from its own directory, bounded by its own point.
     let home = fakes::TempDir::new("log-history-alternating");
-    let root = project_dir(&home, "-work-old-daeb20c477630f4a", "s_rrrrrrrrrrrrrrrr");
+    let root = project_dir(&home, "-work-old-daeb20c477630f4a", "s_6355ee9bcfa846e8");
     session_log(
         &root,
-        (started("s_rrrrrrrrrrrrrrrr", 0, None) + &plain("s_rrrrrrrrrrrrrrrr", 1, "turn_started"))
+        (started("s_6355ee9bcfa846e8", 0, None) + &plain("s_6355ee9bcfa846e8", 1, "turn_started"))
             .as_bytes(),
     );
     // Past M's point the parent holds bytes that do not parse: the walk
@@ -1043,17 +1063,17 @@ fn an_alternating_project_chain_links_each_hop_in_its_recorded_project() {
         (started_in(
             "s_bbbbbbbbbbbbbbbb",
             0,
-            "s_rrrrrrrrrrrrrrrr",
+            "s_6355ee9bcfa846e8",
             0,
             Some("-work-old-daeb20c477630f4a"),
         ) + &plain("s_bbbbbbbbbbbbbbbb", 1, "turn_started"))
             .as_bytes(),
     );
-    let grandchild = project_dir(&home, "-work-old-daeb20c477630f4a", "s_gggggggggggggggg");
+    let grandchild = project_dir(&home, "-work-old-daeb20c477630f4a", "s_dfa96d31200697fd");
     session_log(
         &grandchild,
         started_in(
-            "s_gggggggggggggggg",
+            "s_dfa96d31200697fd",
             0,
             "s_bbbbbbbbbbbbbbbb",
             1,
@@ -1066,17 +1086,18 @@ fn an_alternating_project_chain_links_each_hop_in_its_recorded_project() {
         segments,
         vec![
             Segment {
-                session_id: SessionId("s_rrrrrrrrrrrrrrrr".into()),
+                session_id: SessionId::parse("s_6355ee9bcfa846e8").expect("canonical session ID"),
                 dir: root.clone(),
                 to: Some(Seq(0)),
             },
             Segment {
-                session_id: SessionId("s_bbbbbbbbbbbbbbbb".into()),
+                session_id: SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str())
+                    .expect("canonical session ID"),
                 dir: middle.clone(),
                 to: Some(Seq(1)),
             },
             Segment {
-                session_id: SessionId("s_gggggggggggggggg".into()),
+                session_id: SessionId::parse("s_dfa96d31200697fd").expect("canonical session ID"),
                 dir: grandchild.clone(),
                 to: None,
             },
@@ -1154,7 +1175,7 @@ fn a_recorded_project_outside_projects_is_a_pointer() {
     for key in ["", ".", "..", "../escape", "a/b", "/abs"] {
         session_log(
             &child,
-            started_in("s_cccccccccccccccc", 0, "s_rrrrrrrrrrrrrrrr", 0, Some(key)).as_bytes(),
+            started_in("s_cccccccccccccccc", 0, "s_6355ee9bcfa846e8", 0, Some(key)).as_bytes(),
         );
         let error = history(&child).unwrap_err();
         let code = error.code();
@@ -1195,7 +1216,7 @@ fn a_recorded_parent_id_outside_its_sessions_dir_is_a_pointer() {
         };
         assert_eq!(path, child.join(EVENTS), "parent {parent:?}");
         assert_eq!(
-            reason, "the recorded parent session is not one path component",
+            reason, "the log's forked_from is not a session, a seq and a project",
             "parent {parent:?}"
         );
         assert_eq!(code, contract::ErrorCode::LogCorrupt);
@@ -1241,21 +1262,28 @@ fn legacy_parent_pointer_follows_the_marker_validated_moved_directory() {
     let home = fakes::TempDir::new("log-history-moved-legacy-parent");
     let legacy = "-w";
     let identity = Path::new("/w");
-    let hashed = crate::project_key(identity);
-    let parent = project_dir(&home, legacy, "s_parent");
+    let hashed = support::project_key::project_key(identity);
+    let parent = project_dir(&home, legacy, "s_99a3db1b18073e61");
     write_lines(
         parent.parent().unwrap(),
-        "s_parent",
+        "s_99a3db1b18073e61",
         &[
-            started("s_parent", 0, None),
-            plain("s_parent", 1, "turn_started"),
-            plain("s_parent", 2, "turn_completed"),
+            started("s_99a3db1b18073e61", 0, None),
+            plain("s_99a3db1b18073e61", 1, "turn_started"),
+            plain("s_99a3db1b18073e61", 2, "turn_completed"),
         ],
     );
-    let child = project_dir(&home, "-child", "s_child");
+    let child = project_dir(&home, "-child", "s_efdc31613ea05900");
     session_log(
         &child,
-        started_in("s_child", 0, "s_parent", 1, Some(legacy)).as_bytes(),
+        started_in(
+            "s_efdc31613ea05900",
+            0,
+            "s_99a3db1b18073e61",
+            1,
+            Some(legacy),
+        )
+        .as_bytes(),
     );
     let source_project = parent.parent().unwrap().parent().unwrap();
     let target_project = home.path().join("projects").join(&hashed);
@@ -1263,22 +1291,25 @@ fn legacy_parent_pointer_follows_the_marker_validated_moved_directory() {
     fs::rename(source_project, &target_project).unwrap();
 
     let chain = history(&child).unwrap();
-    assert_eq!(ids(&chain), ["s_parent", "s_child"]);
+    assert_eq!(ids(&chain), ["s_99a3db1b18073e61", "s_efdc31613ea05900"]);
     assert_eq!(tos(&chain), [Some(1), None]);
-    assert_eq!(chain[0].dir, target_project.join("sessions/s_parent"));
+    assert_eq!(
+        chain[0].dir,
+        target_project.join("sessions/s_99a3db1b18073e61")
+    );
 }
 
 #[test]
 fn legacy_parent_pointer_fails_closed_without_a_matching_marker() {
     let home = fakes::TempDir::new("log-history-missing-marker");
     let identity = Path::new("/w");
-    let hashed = crate::project_key(identity);
-    let parent = project_dir(&home, &hashed, "s_parent");
-    session_log(&parent, started("s_parent", 0, None).as_bytes());
-    let child = project_dir(&home, "-child", "s_child");
+    let hashed = support::project_key::project_key(identity);
+    let parent = project_dir(&home, &hashed, "s_99a3db1b18073e61");
+    session_log(&parent, started("s_99a3db1b18073e61", 0, None).as_bytes());
+    let child = project_dir(&home, "-child", "s_efdc31613ea05900");
     session_log(
         &child,
-        started_in("s_child", 0, "s_parent", 0, Some("-w")).as_bytes(),
+        started_in("s_efdc31613ea05900", 0, "s_99a3db1b18073e61", 0, Some("-w")).as_bytes(),
     );
     assert!(matches!(history(&child), Err(Error::NotFound(_))));
 
@@ -1301,12 +1332,12 @@ fn uppercase_hex_decoy_project_key_is_not_a_hashed_key() {
     // characters are hex, but not in the persisted lowercase alphabet.
     let home = fakes::TempDir::new("log-history-uppercase-hex-decoy");
     let key = "-w-AAAAAAAAAAAAAAAA";
-    let parent = project_dir(&home, key, "s_parent");
-    session_log(&parent, started("s_parent", 0, None).as_bytes());
-    let child = project_dir(&home, "-child", "s_child");
+    let parent = project_dir(&home, key, "s_99a3db1b18073e61");
+    session_log(&parent, started("s_99a3db1b18073e61", 0, None).as_bytes());
+    let child = project_dir(&home, "-child", "s_efdc31613ea05900");
     session_log(
         &child,
-        started_in("s_child", 0, "s_parent", 0, Some(key)).as_bytes(),
+        started_in("s_efdc31613ea05900", 0, "s_99a3db1b18073e61", 0, Some(key)).as_bytes(),
     );
 
     assert!(matches!(history(&child), Err(Error::NotFound(_))));
@@ -1315,12 +1346,19 @@ fn uppercase_hex_decoy_project_key_is_not_a_hashed_key() {
 #[test]
 fn legacy_parent_pointer_refuses_a_different_project_slug() {
     let home = fakes::TempDir::new("log-history-cross-project");
-    let parent = project_dir(&home, "-other", "s_parent");
-    session_log(&parent, started("s_parent", 0, None).as_bytes());
-    let child = project_dir(&home, "-child", "s_child");
+    let parent = project_dir(&home, "-other", "s_99a3db1b18073e61");
+    session_log(&parent, started("s_99a3db1b18073e61", 0, None).as_bytes());
+    let child = project_dir(&home, "-child", "s_efdc31613ea05900");
     session_log(
         &child,
-        started_in("s_child", 0, "s_parent", 0, Some("-other")).as_bytes(),
+        started_in(
+            "s_efdc31613ea05900",
+            0,
+            "s_99a3db1b18073e61",
+            0,
+            Some("-other"),
+        )
+        .as_bytes(),
     );
     assert!(matches!(history(&child), Err(Error::NotFound(_))));
 }
@@ -1404,7 +1442,7 @@ fn page_load_scans_only_its_window() {
     let segments = history(&dir).unwrap();
     assert_eq!(segments.len(), 4);
     let root_segment = &segments[0];
-    assert_eq!(root_segment.session_id.0, "s_aaaaaaaaaaaaaaaa");
+    assert_eq!(root_segment.session_id.as_str(), "s_aaaaaaaaaaaaaaaa");
     let _ = super::take_history_scan_lines();
     let first = root_segment.range(0, 64).unwrap();
     assert_eq!(first.len(), 64);

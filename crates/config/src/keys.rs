@@ -1033,7 +1033,7 @@ pub const KEYS: &[Key] = &[
         tabbed(
             SettingsTab::Appearance,
             "Panel cards",
-            "The cards the panel shows, in order; a card the list does not name is left out.",
+            "The cards the panel shows, in order. An extension widget the list does not name shows after the listed cards, in the order widgets arrived. Applies when the terminal starts again.",
         ),
     ),
     key(

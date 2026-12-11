@@ -526,90 +526,6 @@ fn search_backend_registers_under_its_wire_command() {
     assert_eq!(message, "`b` search backend is already registered");
 }
 
-/// A valid harness spec with `run`s, as JSON.
-fn harness_spec() -> Value {
-    json!({
-        "timeout": 5000,
-        "command": true,
-        "line": true,
-        "models": true,
-        "takes_messages": true,
-    })
-}
-
-#[test]
-fn harness_name_must_be_plain() {
-    let (_dir, mut registry) = test_registry(json!({}));
-    let (_, outcome) = process_problems(
-        &mut registry,
-        "c1",
-        "fiber.harness",
-        json!(["a b", harness_spec()]),
-    );
-    let RegisterOutcome::Rejected { message, .. } = outcome else {
-        panic!("a non-plain harness refuses, not {outcome:?}");
-    };
-    assert_eq!(
-        message,
-        "`a b` harness not registered: names are plain: `a b` is empty or holds whitespace, `/` or `:`"
-    );
-}
-
-#[test]
-fn harness_registers_functions_and_data() {
-    let (_dir, mut registry) = test_registry(json!({}));
-    let outcome = register(
-        &mut registry,
-        "c9",
-        "fiber.harness",
-        json!(["h", harness_spec()]),
-    );
-    assert!(matches!(outcome, RegisterOutcome::Accepted), "{outcome:?}");
-    let entry = registry.harness().get("h").unwrap();
-    assert_eq!(entry.timeout, Duration::from_millis(5000));
-    assert_eq!(entry.data.get("takes_messages"), Some(&Value::Bool(true)));
-    for key in ["command", "line", "models"] {
-        let reference = entry.runs.get(key).unwrap();
-        assert_eq!(reference.command, CommandId("c9".to_owned()));
-        assert_eq!(reference.key, key);
-        assert_eq!(reference.generation, 1);
-    }
-    assert!(!entry.runs.contains_key("quota"));
-    let null_quota = register(
-        &mut registry,
-        "c10",
-        "fiber.harness",
-        json!(["n", {"timeout": 5000, "command": true, "line": true, "models": true, "quota": null}]),
-    );
-    assert!(
-        matches!(null_quota, RegisterOutcome::Accepted),
-        "{null_quota:?}"
-    );
-    assert!(
-        !registry
-            .harness()
-            .get("n")
-            .unwrap()
-            .runs
-            .contains_key("quota")
-    );
-    let without_quota = register(
-        &mut registry,
-        "c11",
-        "fiber.harness",
-        json!(["q", {"timeout": 5000, "command": true, "line": true, "models": true, "quota": true}]),
-    );
-    assert!(matches!(without_quota, RegisterOutcome::Accepted));
-    assert!(
-        registry
-            .harness()
-            .get("q")
-            .unwrap()
-            .runs
-            .contains_key("quota")
-    );
-}
-
 /// A call made while answering another registers nothing: its sentence
 /// names the call, as in Lua.
 #[test]
@@ -639,10 +555,6 @@ fn registrations_in_a_callback_are_rejected() {
         (
             "fiber.provider",
             "fiber.provider: registers only while its provider file loads",
-        ),
-        (
-            "fiber.harness",
-            "fiber.harness: registers only while `init.lua` runs",
         ),
     ] {
         let outcome = registry.register(CommandId("c1".to_owned()), call, &[], true);
@@ -1566,7 +1478,7 @@ fn positional_references_share_the_generation_triple() {
     let positional = registry.set_handler(
         &CommandId("c1".to_owned()),
         "1",
-        Shared::new(|_, _, _, _| Ok(Some(json!({"positional": true})))),
+        Shared::new(|_, _, _, _, _| Ok((Some(json!({"positional": true})), None))),
     );
     assert_eq!(positional.command, CommandId("c1".to_owned()));
     assert_eq!(positional.key, "1");
@@ -1709,6 +1621,7 @@ struct Harness {
     _dir: fakes::TempDir,
     registry: Arc<Mutex<super::process::Registry>>,
     extension: Arc<ProcessExtension>,
+    state_registry: Arc<super::host::state::StateRegistry>,
     /// The frozen clock the owner reads: the test moves it to fire
     /// timeouts, since nothing else does.
     clock: Arc<fakes::clock::FakeClock>,
@@ -1776,7 +1689,8 @@ impl Harness {
             drive,
             dir,
             super::process::context::ProcessRun::Session {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_0000000000000001")
+                    .expect("valid session ID"),
                 reason: contract::events::SessionReason::New,
             },
             services,
@@ -1865,7 +1779,8 @@ impl Harness {
             drive,
             dir,
             super::process::context::ProcessRun::Session {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_0000000000000001")
+                    .expect("valid session ID"),
                 reason: contract::events::SessionReason::New,
             },
             {
@@ -1934,7 +1849,8 @@ impl Harness {
         let launch_clock: Arc<dyn contract::clock::Clock> = clock.clone();
         // One standalone store behind both the launch and the services,
         // as the package seam's, before the session folds it.
-        let store = super::host::state::StateRegistry::standalone().store("fiber.test/proc");
+        let state_registry = super::host::state::StateRegistry::standalone();
+        let store = state_registry.store("fiber.test/proc");
         let services = services(store.clone(), launch_clock.clone(), runtime.clone());
         let extension = ProcessExtension::start(super::process::Launch {
             owner: "fiber.test/proc".to_owned(),
@@ -1956,6 +1872,7 @@ impl Harness {
             _dir: dir,
             registry,
             extension: Arc::new(extension),
+            state_registry,
             clock,
             services: recorded,
         }
@@ -2087,11 +2004,11 @@ fn hello_is_first_with_the_documented_fields() {
     let envelope: Value = serde_json::from_str(&line).expect("the hello is one JSON line");
     // `docs/extensions.md`, "Process extensions": "`extension_hello` is the first line Fiber sends".
     assert_eq!(envelope["kind"], json!("extension_hello"));
-    assert_eq!(envelope["session_id"], json!("s_test"));
+    assert_eq!(envelope["session_id"], json!("s_0000000000000001"));
     assert_eq!(envelope["schema_version"], json!(1));
     assert!(envelope["ts"].is_u64());
     let payload = &envelope["payload"];
-    assert_eq!(payload["session_id"], json!("s_test"));
+    assert_eq!(payload["session_id"], json!("s_0000000000000001"));
     assert_eq!(payload["reason"], json!("new"));
     assert_eq!(
         payload["workspace"],
@@ -2315,18 +2232,7 @@ fn stream_order_holds_while_tools_answer_reversed() {
             registry.commands()["go"].run.clone(),
         )
     };
-    let hook_extension = Arc::clone(&owner.extension);
-    let hook_thread = std::thread::spawn(move || {
-        let hook = hook;
-        let caller = support::cancel::Token::new();
-        hook_extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            None,
-            &caller,
-        )
-    });
+    let hook_thread = dispatch_hook(&owner, hook);
     // The peer writes the marker only after reading the driver's
     // command_accepted. Wait for that proof before dispatching the command;
     // thread spawn order alone does not order stream admission.
@@ -2337,40 +2243,24 @@ fn stream_order_holds_while_tools_answer_reversed() {
         fakes::Deadline::after(WITHIN),
         move || marker_path.is_file(),
     );
-    let tool_extension = Arc::clone(&owner.extension);
+    let tool_runtime = owner.extension.runtime().clone();
     let tool_ref = tool.clone();
     let tool_a = std::thread::spawn(move || {
-        let tool = tool_ref;
         let caller = support::cancel::Token::new();
-        tool_extension.dispatch_tool(
-            &tool,
-            json!({"input": "a"}),
-            Duration::from_secs(10),
-            &caller,
-        )
+        tool_runtime.tool_run(&tool_ref, json!({"input": "a"}), None, &caller)
     });
-    let tool_extension = Arc::clone(&owner.extension);
+    let tool_runtime = owner.extension.runtime().clone();
     let tool_b = std::thread::spawn(move || {
-        let tool = tool;
         let caller = support::cancel::Token::new();
-        tool_extension.dispatch_tool(
-            &tool,
-            json!({"input": "b"}),
-            Duration::from_secs(10),
-            &caller,
-        )
+        tool_runtime.tool_run(&tool, json!({"input": "b"}), None, &caller)
     });
-    let command_extension = Arc::clone(&owner.extension);
+    let command_runtime = owner.extension.runtime().clone();
+    let queued = command_runtime
+        .queue_command(&command, CommandId("cmd-order".to_owned()), "go")
+        .expect("the process command queues");
     let command_thread = std::thread::spawn(move || {
-        let command = command;
-        let caller = support::cancel::Token::new();
-        command_extension.dispatch_stream(
-            &command,
-            json!({"args": []}),
-            Duration::from_secs(10),
-            None,
-            &caller,
-        )
+        queued.release();
+        queued.wait().map(Some)
     });
     assert_eq!(owner.drain(), CloseReason::Eof);
     let hook_answer = fakes::within(
@@ -2489,7 +2379,7 @@ fn stream_order_holds_while_tools_answer_reversed() {
 fn a_timed_out_hook_drops_its_late_reply() {
     let script = &json!([
         {"read": {}},
-        {"send": {"id": "c1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", wire_hook_spec()]}}},
+        {"send": {"id": "c1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.1"}]}}},
         {"send": {"id": "c2", "command": "ready"}},
         {"repeat": {"count": 2, "actions": [{"read": {}}]}},
         {"read": {"as": "first"}},
@@ -2503,9 +2393,11 @@ fn a_timed_out_hook_drops_its_late_reply() {
     .to_string();
     let out = fakes::TempDir::new("fiber-process-timeout");
     let out_path = out.path().join("answers.json");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(500);
     let owner = Harness::start(
         script,
-        &[out_path.to_str().unwrap(), &wire_hook_spec().to_string()],
+        &[out_path.to_str().unwrap(), &hook_spec.to_string()],
         serde_json::Map::new(),
         Some(FakeDrive::new()),
     );
@@ -2530,17 +2422,13 @@ fn a_timed_out_hook_drops_its_late_reply() {
             clock.advance_when_parked(Some(parked_at), None, Duration::from_millis(500), &bound);
         }
     });
-    let hook_extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let finished = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        let outcome = hook_extension
-            .dispatch_stream(
-                &hook,
-                json!({"event": "turn_end"}),
-                Duration::from_millis(500),
-                None,
-                &caller,
-            )
+        let outcome = runtime
+            .hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+                Ok((value, false))
+            })
+            .map(|(value, _, _)| Some(value))
             .map_err(|error| error.to_string());
         (outcome, hook)
     });
@@ -2559,17 +2447,13 @@ fn a_timed_out_hook_drops_its_late_reply() {
         .transport()
         .send(br#"{"test_release":true}"#.to_vec())
         .expect("release the peer after the timeout");
-    let hook_extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let healthy = std::thread::spawn(move || {
-        let hook = hook;
-        let caller = support::cancel::Token::new();
-        hook_extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            None,
-            &caller,
-        )
+        runtime
+            .hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+                Ok((value, false))
+            })
+            .map(|(value, _, _)| Some(value))
     });
     assert_eq!(owner.drain(), CloseReason::Eof);
     let healthy = fakes::within(
@@ -2606,10 +2490,10 @@ fn a_timed_out_hook_drops_its_late_reply() {
     );
 }
 
-/// Cancelling the dispatch ends the pending request: the late reply is
-/// dropped as `stale_request`, and the dispatch fails stopped.
+/// Retiring the hook's generation ends its pending request: the late
+/// reply is dropped as `stale_request`, and the dispatch stops.
 #[test]
-fn a_cancelled_dispatch_drops_its_late_reply() {
+fn retiring_a_pending_hook_drops_its_late_reply() {
     let script = &json!([
         {"read": {}},
         {"send": {"id": "c1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", wire_hook_spec()]}}},
@@ -2636,25 +2520,17 @@ fn a_cancelled_dispatch_drops_its_late_reply() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let caller = support::cancel::Token::new();
-    let canceller = caller.clone();
-    let hook_extension = Arc::clone(&owner.extension);
-    let cancelled = std::thread::spawn(move || {
-        let hook = hook;
-        let caller = canceller;
-        hook_extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            None,
-            &caller,
-        )
+    let runtime = owner.extension.runtime().clone();
+    let dispatch = std::thread::spawn(move || {
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
-    // The dispatch's park at its deadline proves the request is pending.
+    // The installed hook's park at its registered deadline proves the request is pending.
     let parked_at = owner
         .clock
         .now()
-        .checked_add(Duration::from_secs(10))
+        .checked_add(Duration::from_secs(5))
         .expect("the suite starts before its first timeout");
     assert!(
         owner
@@ -2663,21 +2539,18 @@ fn a_cancelled_dispatch_drops_its_late_reply() {
             .is_some(),
         "the dispatch parks while its request is pending"
     );
-    caller.cancel();
-    let cancelled = fakes::within(
-        "the cancelled dispatch",
+    owner.extension.retire();
+    let stopped = fakes::within(
+        "the retired dispatch",
         fakes::Deadline::after(WITHIN),
-        move || cancelled.join().expect("the cancelled thread"),
+        move || dispatch.join().expect("the dispatch thread"),
     );
-    assert_eq!(
-        cancelled.map_err(|error| error.to_string()),
-        Err("`fiber.test/proc` is stopped and takes no more calls.".to_owned())
-    );
+    assert!(stopped.is_err(), "retirement stops the hook: {stopped:?}");
     owner
         .extension
         .transport()
         .send(br#"{"test_release":true}"#.to_vec())
-        .expect("release the peer after cancellation");
+        .expect("release the peer after retirement");
     assert_eq!(owner.drain(), CloseReason::Eof);
     let answers = read_json_file(&out_path, "the late reply's answer");
     assert_eq!(answers[0]["kind"], json!("command_rejected"));
@@ -3109,11 +2982,11 @@ fn a_tool_request_anchors_its_inner_call() {
         let registry = support::lock(&owner.registry);
         registry.tools()["t"].run.clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let cancel = support::cancel::Token::new();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let outcome = extension.dispatch_tool(&func, json!({}), Duration::from_secs(60), &cancel);
+        let outcome = runtime.tool_run(&func, json!({}), None, &cancel);
         match done_tx.send(outcome) {
             Ok(()) | Err(_) => {}
         }
@@ -4521,24 +4394,233 @@ fn hook_state_writes_commit_on_success() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let delivered = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            Some(7),
-            &caller,
-        )
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
     owner.pump();
     owner.pump();
-    let outcome = delivered.join().expect("the hook thread ends");
-    assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
+    let outcome = fakes::within(
+        "the installed hook dispatch",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    let (value, lines, changed) = outcome.expect("the hook answers");
+    assert_eq!(value, json!("done"));
+    assert!(!changed);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].extension, "fiber.test/proc");
+    assert_eq!(lines[0].key, "k");
+    assert_eq!(
+        lines[0].value,
+        Some((json!(1), contract::events::OnFork::AtPoint))
+    );
     let seen = read_json_file(&out_path, "the hook delivery");
     assert_eq!(seen, json!({"done": true}));
     assert_eq!(owner.extension.shared().state.get("k"), Some(json!(1)));
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+/// A failed installed hook must not log state writes made before its reply.
+#[test]
+fn installed_hook_failure_does_not_log_state_writes() {
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.0"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "delivery", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["k", 1], "request_id": {"$ref": "delivery.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "delivery.payload.request_id"}, "error": {"code": "extension_failed", "message": "the hook failed"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[&wire_hook_spec().to_string()],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let delivered = std::thread::spawn(move || {
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    owner.pump();
+    owner.pump();
+    let outcome = fakes::within(
+        "the installed hook dispatch",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    assert!(outcome.is_err(), "the failed hook answers: {outcome:?}");
+    let events = owner.state_registry.take_outbox();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, contract::events::Event::ExtensionStateSet(_))),
+        "a failed hook must not log extension_state_set: {events:?}"
+    );
+    assert_eq!(owner.extension.shared().state.get("k"), None);
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+/// An invalid decoded hook result fails the hook and discards its state writes.
+#[test]
+fn installed_hook_decode_failure_does_not_commit_state_writes() {
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.0"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "delivery", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["k", 1], "request_id": {"$ref": "delivery.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "delivery.payload.request_id"}, "result": "not a hook result"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[&wire_hook_spec().to_string()],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let delivered = std::thread::spawn(move || {
+        runtime.hook_with::<Value>(&hook, json!({"event": "turn_end"}), None, |_| {
+            Err(crate::Error::BadReturn {
+                extension: "fiber.test/proc".to_owned(),
+                callback: "turn_end".to_owned(),
+                why: "a string is not a hook result".to_owned(),
+            })
+        })
+    });
+    owner.pump();
+    owner.pump();
+    let outcome = fakes::within(
+        "the installed hook decoder",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    assert!(
+        outcome.is_err(),
+        "the invalid hook result fails: {outcome:?}"
+    );
+    assert_eq!(owner.extension.shared().state.get("k"), None);
+    assert!(owner.state_registry.take_outbox().is_empty());
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+/// Concurrent installed hooks close only their own state transactions.
+#[test]
+fn overlapping_installed_hooks_keep_state_calls_separate() {
+    let out = fakes::TempDir::new("fiber-process-state-overlap");
+    let first_path = out.path().join("first.json");
+    let done_path = out.path().join("done.json");
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.2"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"repeat": {"count": 2, "actions": [{"read": {"expect": {"kind": "command_accepted"}}}]}},
+        {"read": {"as": "first", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["failed", 1], "request_id": {"$ref": "first.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"write_file": {"path": {"$ref": "args.0"}, "value": {"first": true}}},
+        {"read": {"expect": {"test_release": true}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "first.payload.request_id"}, "error": {"code": "extension_failed", "message": "the first hook failed"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "second", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s2", "command": "call", "args": {"call": "state.set", "args": ["successful", 2], "request_id": {"$ref": "second.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p2", "command": "reply", "args": {"request_id": {"$ref": "second.payload.request_id"}, "result": "done"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"write_file": {"path": {"$ref": "args.1"}, "value": {"done": true}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[
+            first_path.to_str().unwrap(),
+            done_path.to_str().unwrap(),
+            &wire_hook_spec().to_string(),
+        ],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let first_runtime = runtime.clone();
+    let first_hook = hook.clone();
+    let first = std::thread::spawn(move || {
+        first_runtime.hook_with(&first_hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    owner.pump();
+    let seen = read_json_file(&first_path, "the first pending hook");
+    assert_eq!(seen, json!({"first": true}));
+    let waiting = owner.extension.shared().table.observe_next_stream_wait();
+    let second = std::thread::spawn(move || {
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&waiting, "the second hook to wait behind the first");
+    owner
+        .extension
+        .transport()
+        .send(br#"{"test_release":true}"#.to_vec())
+        .expect("release the first hook reply");
+    owner.pump();
+    owner.pump();
+    owner.pump();
+    let first = fakes::within(
+        "the failed first hook",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || first.join().expect("the first hook thread ends"),
+    );
+    assert!(first.is_err(), "the first hook fails: {first:?}");
+    let done = read_json_file(&done_path, "the second hook reply");
+    assert_eq!(done, json!({"done": true}));
+    let second = fakes::within(
+        "the successful second hook",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || second.join().expect("the second hook thread ends"),
+    );
+    assert!(second.is_ok(), "the second hook succeeds: {second:?}");
+    assert_eq!(owner.extension.shared().state.get("failed"), None);
+    assert_eq!(
+        owner.extension.shared().state.get("successful"),
+        Some(json!(2))
+    );
     assert_eq!(owner.drain(), CloseReason::Eof);
 }
 
@@ -4573,19 +4655,14 @@ fn hook_state_writes_discard_on_timeout() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let delivered = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            Some(7),
-            &caller,
-        )
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
     owner.pump();
-    // The set joined transaction 7, and no reply ever comes: the
+    // The set joins the installed hook's transaction, and no reply ever comes: the
     // deadline fails the hook, and the failure discards its writes.
     #[allow(
         clippy::disallowed_methods,
@@ -4649,24 +4726,25 @@ fn command_and_watcher_writes_land_without_a_transaction() {
                 .expect("a watcher registers"),
         )
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
+    let queued = runtime
+        .queue_command(&command, CommandId("cmd-state".to_owned()), "go")
+        .expect("the process command queues");
     let command_thread = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(&command, json!({}), Duration::from_secs(10), None, &caller)
+        queued.release();
+        queued.wait()
     });
     owner.pump();
     owner.pump();
     let outcome = command_thread.join().expect("the command thread ends");
-    assert_eq!(outcome.expect("the command answers"), Some(json!("done")));
-    let extension = Arc::clone(&owner.extension);
-    let watcher_thread = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(&watcher, json!({}), Duration::from_secs(10), None, &caller)
-    });
+    assert_eq!(outcome.expect("the command answers"), json!("done"));
+    let runtime = owner.extension.runtime().clone();
+    let watcher_thread =
+        std::thread::spawn(move || runtime.push_watcher(&watcher, json!({}), None));
     owner.pump();
     owner.pump();
     let outcome = watcher_thread.join().expect("the watcher thread ends");
-    assert_eq!(outcome.expect("the watcher answers"), Some(json!("done")));
+    assert!(outcome.is_some(), "the watcher offer is queued");
     let seen = read_json_file(&out_path, "the deliveries");
     assert_eq!(seen, json!({"done": true}));
     let shared = owner.extension.shared();
@@ -5101,18 +5179,13 @@ fn death_retires_the_generation_and_stales_pending_calls() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let delivered = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(60),
-            None,
-            &caller,
-        )
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
-    // The delivery is a direct write, and the child sends nothing after
+    // The installed hook request lands, and the child sends nothing after
     // it, so no pump can observe it: the marker proves it landed.
     let seen = read_json_file(&marker_path, "the hook delivery");
     assert_eq!(seen, json!({"delivered": true}));
@@ -5156,16 +5229,11 @@ fn hook_timeout_leaves_the_child_death_counter_alone() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let delivered = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            None,
-            &caller,
-        )
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
     // The in-flight request must land before the clock jumps past it.
     let seen = read_json_file(&marker_path, "the hook delivery");
@@ -5262,10 +5330,12 @@ fn restart_owner(
     log: &std::path::Path,
 ) -> Harness {
     let deliveries = log.with_extension("deliveries.jsonl");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     Harness::start(
         script,
         &[
-            &wire_hook_spec().to_string(),
+            &hook_spec.to_string(),
             &wire_tool_spec().to_string(),
             log.to_str().unwrap(),
             deliveries.to_str().unwrap(),
@@ -5275,50 +5345,19 @@ fn restart_owner(
     )
 }
 
-/// Dispatches `hook` on its own thread: the caller owns the wait, and
-/// the test pumps the peer's lines. The timeout lands on the owner's clock.
+/// Invokes an installed process hook on its own thread while the test
+/// pumps the peer's lines.
 fn dispatch_hook(
     owner: &Harness,
     hook: super::runtime::FunctionRef,
-    timeout: Duration,
-    state_call: Option<u64>,
 ) -> std::thread::JoinHandle<Result<Option<Value>, crate::Error>> {
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            timeout,
-            state_call,
-            &caller,
-        )
-    })
-}
-
-/// Starts a dispatch, pausing after admission so concurrent callers are
-/// resolved before the process re-registers.
-fn dispatch_hook_after_admission(
-    owner: &Harness,
-    hook: super::runtime::FunctionRef,
-    timeout: Duration,
-    resolved: std::sync::mpsc::Sender<()>,
-    release: std::sync::mpsc::Receiver<()>,
-) -> std::thread::JoinHandle<Result<Option<Value>, crate::Error>> {
-    let extension = Arc::clone(&owner.extension);
-    std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream_with_admission_pause(
-            &hook,
-            json!({"event": "turn_end"}),
-            timeout,
-            None,
-            &caller,
-            || {
-                let _sent = resolved.send(());
-                let _released = release.recv();
-            },
-        )
+        runtime
+            .hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+                Ok((value, false))
+            })
+            .map(|(value, _, _)| Some(value))
     })
 }
 
@@ -5349,7 +5388,7 @@ fn restart_after_first_death_serves_the_next_dispatch() {
         .runtime()
         .generation("fiber.test/proc")
         .expect("the owner registers a generation");
-    let first = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
+    let first = dispatch_hook(&owner, hook.clone());
     // The reply arrives on its own pump: the first round answers before
     // the kill, so the death is never a race with the answer.
     owner.pump();
@@ -5372,7 +5411,7 @@ fn restart_after_first_death_serves_the_next_dispatch() {
     assert_eq!(lifecycle_deaths(&owner), 1);
     // The old reference still resolves before the restart bumps the
     // generation: the next caller starts the sole restart.
-    let second = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
+    let second = dispatch_hook(&owner, hook.clone());
     let hellos = read_json_lines(&log_path, 2, "the restart hello");
     assert_eq!(
         hellos,
@@ -5409,94 +5448,12 @@ fn restart_after_first_death_serves_the_next_dispatch() {
     assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
     // The bumped generation retires the old reference: it resolves no
     // longer, and no pump is needed to prove it.
-    let stale = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let stale = dispatch_hook(&owner, hook);
     let outcome = stale.join().expect("the hook thread ends");
     assert!(
         matches!(outcome, Err(crate::Error::UnknownCallback { .. })),
         "the old generation resolves no longer, not {outcome:?}"
     );
-    kill_peer(&owner);
-    assert_eq!(owner.drain(), CloseReason::Stopped);
-}
-
-/// Concurrent dispatches after a death share the sole restart: one
-/// respawn answers both, and the restart counts once.
-#[test]
-fn concurrent_dispatches_share_the_sole_restart() {
-    let out = fakes::TempDir::new("fiber-process-restart-shared");
-    let log_path = out.path().join("hellos.jsonl");
-    let deliveries_path = log_path.with_extension("deliveries.jsonl");
-    let owner = restart_owner(RESTART_LOOP, serde_json::Map::new(), &log_path);
-    owner.pump();
-    owner.pump();
-    owner.pump();
-    let hook = {
-        let registry = support::lock(&owner.registry);
-        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
-    };
-    let first = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
-    owner.pump();
-    let outcome = first.join().expect("the hook thread ends");
-    assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
-    kill_peer(&owner);
-    pump_closed(&owner, "the kill closes the pipe");
-    std::fs::remove_file(&deliveries_path).expect("the first delivery trace exists");
-    let stream_waiting = owner.extension.shared().table.observe_next_stream_wait();
-    let (resolved, resolved_rx) = std::sync::mpsc::channel();
-    let (release_a, release_rx_a) = std::sync::mpsc::channel();
-    let (release_b, release_rx_b) = std::sync::mpsc::channel();
-    let second_a = dispatch_hook_after_admission(
-        &owner,
-        hook.clone(),
-        Duration::from_millis(100),
-        resolved.clone(),
-        release_rx_a,
-    );
-    let second_b = dispatch_hook_after_admission(
-        &owner,
-        hook.clone(),
-        Duration::from_millis(100),
-        resolved.clone(),
-        release_rx_b,
-    );
-    drop(resolved);
-    let resolved_deadline = fakes::Deadline::after(WITHIN);
-    for _ in 0..2 {
-        resolved_deadline.recv_or_fail(
-            &resolved_rx,
-            "both dispatches to resolve before the restart registers again",
-        );
-    }
-    release_a
-        .send(())
-        .expect("dispatch A reached the restart gate");
-    release_b
-        .send(())
-        .expect("dispatch B reached the restart gate");
-    let hellos = read_json_lines(&log_path, 2, "the restart hello");
-    assert_eq!(
-        hellos,
-        vec![json!({}), json!({})],
-        "one respawn reads one hello"
-    );
-    owner.pump();
-    owner.pump();
-    owner.pump();
-    fakes::Deadline::after(WITHIN).recv_or_fail(
-        &stream_waiting,
-        "the second delivery to wait behind the first",
-    );
-    read_json_lines(&deliveries_path, 1, "the first restart delivery");
-    owner.pump();
-    read_json_lines(&deliveries_path, 2, "the second restart delivery");
-    owner.pump();
-    for second in [second_a, second_b] {
-        let outcome = second.join().expect("the hook thread ends");
-        assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
-    }
-    // `docs/extensions.md`, "Process extensions": one that dies is restarted once, on its next call.
-    assert_eq!(lifecycle_restarts(&owner), 1);
-    assert_eq!(lifecycle_deaths(&owner), 1);
     kill_peer(&owner);
     assert_eq!(owner.drain(), CloseReason::Stopped);
 }
@@ -5515,13 +5472,13 @@ fn second_death_leaves_the_extension_gone() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let first = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
+    let first = dispatch_hook(&owner, hook.clone());
     owner.pump();
     let outcome = first.join().expect("the hook thread ends");
     assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
     kill_peer(&owner);
     pump_closed(&owner, "the kill closes the pipe");
-    let second = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
+    let second = dispatch_hook(&owner, hook.clone());
     read_json_lines(&log_path, 2, "the restart hello");
     owner.pump();
     owner.pump();
@@ -5549,7 +5506,7 @@ fn second_death_leaves_the_extension_gone() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let third = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let third = dispatch_hook(&owner, hook);
     let outcome = third.join().expect("the hook thread ends");
     assert!(
         matches!(outcome, Err(crate::Error::Stopped { .. })),
@@ -5589,7 +5546,7 @@ fn restart_hello_carries_the_current_folded_state() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let first = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), Some(7));
+    let first = dispatch_hook(&owner, hook.clone());
     // Two pumps answer the round: the state write, then the reply that
     // commits it.
     owner.pump();
@@ -5603,7 +5560,7 @@ fn restart_hello_carries_the_current_folded_state() {
     );
     kill_peer(&owner);
     pump_closed(&owner, "the kill closes the pipe");
-    let second = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let second = dispatch_hook(&owner, hook);
     let hellos = read_json_lines(&log_path, 2, "the restart hello");
     assert_eq!(
         hellos,
@@ -5643,9 +5600,11 @@ const FINISH_ORDER: &str = r#"[
 fn finish_acknowledges_the_final_delivery_before_the_exit_allowance() {
     let out = fakes::TempDir::new("fiber-process-finish-order");
     let log_path = out.path().join("replied.json");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(180_000);
     let owner = Harness::start(
         FINISH_ORDER,
-        &[&wire_hook_spec().to_string(), log_path.to_str().unwrap()],
+        &[&hook_spec.to_string(), log_path.to_str().unwrap()],
         serde_json::Map::new(),
         None,
     );
@@ -5655,15 +5614,10 @@ fn finish_acknowledges_the_final_delivery_before_the_exit_allowance() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    // The proving jump the live dispatch must outlast: its hook deadline is
-    // minted on this same clock (`process/requests.rs`), so the timeout spans it.
+    // The proving jump the live request must outlast: its registered hook
+    // deadline is minted on this same clock, so the timeout spans it.
     const PROVING_ADVANCE: Duration = Duration::from_secs(120);
-    let first = dispatch_hook(
-        &owner,
-        hook,
-        PROVING_ADVANCE + Duration::from_secs(60),
-        None,
-    );
+    let first = dispatch_hook(&owner, hook);
     let seen = read_json_file(&log_path, "the final reply");
     assert_eq!(seen, json!({"replied": true}));
     // The reply is sent but unpumped: the final delivery is outstanding.
@@ -5851,9 +5805,11 @@ fn finish_returns_a_voluntary_exit_without_signals() {
         {"hold": {"release_on": "eof"}}
     ])
     .to_string();
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         &script,
-        &[&wire_hook_spec().to_string()],
+        &[&hook_spec.to_string()],
         serde_json::Map::new(),
         None,
     );
@@ -5863,7 +5819,7 @@ fn finish_returns_a_voluntary_exit_without_signals() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let first = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let first = dispatch_hook(&owner, hook);
     owner.pump();
     let outcome = first.join().expect("the hook thread ends");
     assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
@@ -5892,9 +5848,11 @@ const FINISH_WAIT: &str = r#"[
 /// owner stays finishing, and a second finish refuses at once.
 #[test]
 fn finish_cancelled_during_the_exit_allowance_leaves_the_child() {
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         FINISH_WAIT,
-        &[&wire_hook_spec().to_string()],
+        &[&hook_spec.to_string()],
         serde_json::Map::new(),
         None,
     );
@@ -5936,7 +5894,7 @@ fn finish_cancelled_during_the_exit_allowance_leaves_the_child() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let refused = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let refused = dispatch_hook(&owner, hook);
     let outcome = refused.join().expect("the hook thread ends");
     assert!(
         matches!(outcome, Err(crate::Error::Stopped { .. })),
@@ -6182,9 +6140,11 @@ const RETIRE_TWO: &str = r#"[
 fn retire_at_the_seam_stales_the_in_flight_request() {
     let out = fakes::TempDir::new("fiber-process-retire");
     let marker_path = out.path().join("first.json");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         RETIRE_TWO,
-        &[&wire_hook_spec().to_string(), marker_path.to_str().unwrap()],
+        &[&hook_spec.to_string(), marker_path.to_str().unwrap()],
         serde_json::Map::new(),
         None,
     );
@@ -6194,7 +6154,7 @@ fn retire_at_the_seam_stales_the_in_flight_request() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let first = dispatch_hook(&owner, hook.clone(), Duration::from_millis(100), None);
+    let first = dispatch_hook(&owner, hook.clone());
     let seen = read_json_file(&marker_path, "the first delivery");
     assert_eq!(seen, json!({"first": true}));
     // The reply is on its way but unpumped: retiring first retires it.
@@ -6205,7 +6165,7 @@ fn retire_at_the_seam_stales_the_in_flight_request() {
         matches!(outcome, Err(crate::Error::Stopped { .. })),
         "the retired request stops, not {outcome:?}"
     );
-    let second = dispatch_hook(&owner, hook, Duration::from_millis(100), None);
+    let second = dispatch_hook(&owner, hook);
     owner.pump();
     let outcome = second.join().expect("the hook thread ends");
     assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
@@ -6393,15 +6353,10 @@ fn sessionless_lines_carry_no_session_id() {
         move || std::path::Path::new(&marker).is_file(),
     );
     let tool = support::lock(&owner.registry).tools()["t"].run.clone();
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let worker = std::thread::spawn(move || {
         let caller = support::cancel::Token::new();
-        extension.dispatch_tool(
-            &tool,
-            json!({"input": "a"}),
-            Duration::from_secs(60),
-            &caller,
-        )
+        runtime.tool_run(&tool, json!({"input": "a"}), None, &caller)
     });
     owner.pump();
     let answer = worker
@@ -6807,10 +6762,12 @@ fn rebound_runs_replace_stale_references() {
             move |_args: Value,
                   scope: Option<crate::lua::CredentialFor>,
                   _cancel: &dyn contract::tool::Cancel,
-                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                  _state_call: Option<u64>| {
                 *seen_handler.lock().unwrap() = scope;
-                Ok(Some(
-                    json!({"token": "tok-rebound", "expires_at": FRESH_EXPIRES}),
+                Ok((
+                    Some(json!({"token": "tok-rebound", "expires_at": FRESH_EXPIRES})),
+                    None,
                 ))
             },
         ),
@@ -7035,7 +6992,7 @@ fn set_reason_moves_only_a_session_run() {
     let dir = fakes::TempDir::new("fiber-process-run-reason");
     let context = || ProcessContext {
         run: ProcessRun::Session {
-            session_id: contract::SessionId("s_test".into()),
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             reason: SessionReason::New,
         },
         workspace: dir.path().to_path_buf(),
@@ -7054,7 +7011,10 @@ fn set_reason_moves_only_a_session_run() {
         panic!("a session run hellos as a session");
     };
     assert_eq!(hello.reason, SessionReason::Resume);
-    assert_eq!(hello.session_id, contract::SessionId("s_test".into()));
+    assert_eq!(
+        hello.session_id,
+        contract::SessionId::parse("s_0000000000000001").expect("valid session ID")
+    );
     let mut call = context();
     call.run = ProcessRun::Call;
     call.set_reason(SessionReason::Resume);

@@ -58,6 +58,12 @@ pub(crate) fn reap_locked(child: &mut Child, listing: &mut Option<Listing>) -> O
     let mut live = support::group::live();
     // Non-blocking: `None` while the leader still runs.
     let status = child.try_wait().ok().flatten();
+    #[cfg(test)]
+    if status.is_some()
+        && let Some(hook) = super::run::take_after_child_reap()
+    {
+        hook();
+    }
     let pgid = match listing.as_ref() {
         Some(listing) => listing.pgid(),
         None => return status,

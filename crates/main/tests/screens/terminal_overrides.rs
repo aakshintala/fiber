@@ -17,6 +17,29 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::write_json;
 
+const OVERRIDE_SESSION_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const OVERRIDE_FAILED_ATTEMPT_KINDS: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const OVERRIDE_RETRY_REPLY_KINDS: &[&str] = &[
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const ASSISTANT_REPLY_ORDER_DOC: &str = r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#;
+
 /// Installs a provider `fake` with model `m` on `openai-responses` at the
 /// fake server, with no model configured and no retry in the file: the
 /// run's `--model` is the session's only model, and its `-c` is the only
@@ -126,35 +149,73 @@ fn bare_fiber_with_model_and_dash_c_starts_each_session_with_both_overrides() {
     // 0 in the file would fail the turn at once, so one failed call
     // before the answer proves the `-c` layer rode the `start`.
     // (`retry_scheduled` itself is ephemeral: it never reaches the log.)
+    // The client's process exited, but the hub's idle grace is still in
+    // flight, so this live log has no `fiber_exited` yet.
     let events = session_events(&setup);
-    // The session's complete ordered event kinds: a missing, duplicated
-    // or reordered event fails (`docs/testing.md`, "Event streams").
-    // The first attempt fails the 503, the retry answers.
-    let kinds: Vec<&str> = events
-        .iter()
-        .filter_map(|line| line["kind"].as_str())
-        .collect();
+    // The first attempt fails the 503, and the retry answers.
+    let mut expected = Vec::new();
+    expected.extend_from_slice(OVERRIDE_SESSION_START_KINDS);
+    expected.extend_from_slice(OVERRIDE_FAILED_ATTEMPT_KINDS);
+    expected.extend_from_slice(OVERRIDE_RETRY_REPLY_KINDS);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+
+    let kinds = support::kinds(&events);
     assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
-        "{events:?}"
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
     );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#,
+    );
+    for start in events
+        .iter()
+        .filter(|line| line["kind"] == "assistant_message_started")
+    {
+        let action_id = start["action_id"]
+            .as_str()
+            .expect("assistant_message_started carries an action id");
+        let action: Vec<Value> = events
+            .iter()
+            .filter(|line| line["action_id"] == action_id)
+            .cloned()
+            .collect();
+        fakes::event_kinds::assert_order(
+            &action,
+            ("assistant_message_started", "assistant_message_completed"),
+            fakes::event_kinds::Relation::After,
+            ASSISTANT_REPLY_ORDER_DOC,
+        );
+        if action.iter().any(|line| line["kind"] == "text_completed") {
+            fakes::event_kinds::assert_order(
+                &action,
+                ("assistant_message_started", "text_completed"),
+                fakes::event_kinds::Relation::After,
+                ASSISTANT_REPLY_ORDER_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &action,
+                ("text_completed", "assistant_message_completed"),
+                fakes::event_kinds::Relation::After,
+                ASSISTANT_REPLY_ORDER_DOC,
+            );
+        }
+    }
     assert!(
         events
             .iter()

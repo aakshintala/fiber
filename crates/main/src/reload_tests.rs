@@ -981,6 +981,78 @@ fn unreadable_provider_names_none_outside_any_extension() {
 }
 
 #[test]
+fn provider_reload_composition_parity() {
+    let mut fixture = Fixture::new();
+    let model = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    }]);
+    fixture.install_fake(model.clone());
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture.fake_data()).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    data["models_dev"] = json!({"source": "fake", "pins": {}});
+    std::fs::write(fixture.fake_data(), data.to_string()).unwrap();
+    std::fs::create_dir_all(fixture.rig.home.join("config")).unwrap();
+    std::fs::write(
+        fixture.rig.home.join("config/fake.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    fixture.rig.write_global(&json!({
+        "model": "scripted/s.json",
+        "providers": {"fake": {"credential": "work"}}
+    }));
+    fakes::write_models_dev(
+        &fixture.rig.home,
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.rig.home.join("extensions/fake/providers/fake.lua"),
+        "fiber.provider(\"fake\", { models = { timeout = 5000, run = function() return { {id=\"m\", protocol=\"openai-responses\", base_url=\"https://api.example/v1\", context_window=1000} } end } })",
+    )
+    .unwrap();
+    config::write_model_cache(&fixture.rig.home, "fake", &model).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(fixture.rig.home.join("cache/models/fake.json"))
+        .unwrap()
+        .set_modified(
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 - 2 * 86_400),
+        )
+        .unwrap();
+    fixture.touch_fake_source();
+
+    let before = fixture.delegates.resolve_snapshot().catalogue.to_string();
+    assert!(before.contains("fiber:fake/m"), "startup list: {before}");
+    let prepared = fixture.prepare();
+    (prepared.installed)();
+    let after = fixture.delegates.resolve_snapshot().catalogue.to_string();
+    let fake_models = |catalog: &str| {
+        let references = catalog.split_once("References:\n").unwrap().1;
+        let fake = references.split_once("fake (").unwrap().1;
+        let models = fake.split_once("):\n").unwrap().1;
+        models
+            .lines()
+            .take_while(|line| !line.contains(" ("))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fake_models(&before), ["fiber:fake/m"]);
+    assert_eq!(
+        fake_models(&after),
+        fake_models(&before),
+        "reloaded list: {after}"
+    );
+}
+
+#[test]
 fn provider_reload_refreshes_an_old_cached_list() {
     let mut fixture = Fixture::new();
     fixture.install_fake(fake_models_without_levels());
@@ -1052,9 +1124,12 @@ fn provider_reload_uses_catalog_metadata_for_a_newly_listed_model() {
         serde_json::from_slice(&std::fs::read(fixture.fake_data()).unwrap()).unwrap();
     data["models_dev"] = json!({"source":"fake", "pins":{}});
     std::fs::write(fixture.fake_data(), data.to_string()).unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &fixture.rig.home,
-        br#"{"fake":{"vendor-only":{"limit":{"context":2000,"output":300},"modalities":{"input":["text","image"]}}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({"vendor-only":{"limit":{"context":2000,"output":300},"modalities":{"input":["text","image"]}}}),
+        ),
     )
     .unwrap();
     std::fs::write(

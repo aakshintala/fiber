@@ -290,58 +290,21 @@ struct Held {
 
 impl World {
     fn new(jobs: Arc<dyn Jobs>) -> Self {
-        let home = fakes::TempDir::new("fiber-shutdown");
-        let workspace = home.path().join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        let fake = FakeClock::new();
-        let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
-        );
-        let (inbox, rx) = mpsc::channel();
         let cancel = Arc::new(TurnCancel::default());
-        let looped = Loop::start(
-            crate::Session {
-                log,
-                provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
-                model: Model {
-                    reference: "fake/model".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                prompt: crate::prompt::PromptInputs::new(
-                    home.path().to_path_buf(),
-                    "/bin/sh".into(),
-                    home.path()
-                        .join("s_test/events.jsonl")
-                        .display()
-                        .to_string(),
-                    clock,
-                    fakes::CONTEXT_WINDOW,
-                ),
-                inbox: rx,
-                tools: Vec::new(),
-                permissions: crate::Permissions {
-                    workspace: workspace.display().to_string(),
-                    credentials: home.path().join("credentials"),
-                    credential_files: Vec::new(),
-                    rules: Arc::new(NoRules),
-                },
-            },
-            None,
-        )
-        .unwrap()
-        .cancelled_by(Arc::clone(&cancel))
-        .jobs(jobs);
+        let wire_cancel = Arc::clone(&cancel);
+        let started = crate::test_world::Builder::new(Vec::new())
+            .wire(move |looped| looped.cancelled_by(wire_cancel).jobs(jobs))
+            .build();
+        let dir = started.home.path().join("s_05c85dd431fb8428");
         Self {
             held: Held {
-                dir: home.path().join("s_test"),
-                _home: home,
+                _home: started.home,
+                dir,
             },
-            clock: fake,
-            inbox,
+            clock: started.clock,
+            inbox: started.inbox,
             cancel,
-            looped,
+            looped: started.looped,
         }
     }
 
@@ -616,7 +579,8 @@ fn a_normal_end_releases_running_extension_jobs_before_its_first_drain() {
             .write(
                 &Event::DelegateStarted(DelegateStarted {
                     job_id: JobId(id.into()),
-                    delegate_session_id: SessionId("s_child".into()),
+                    delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                        .expect("canonical session ID"),
                     harness: "fiber".into(),
                     model: "fake/model".into(),
                     workspace: "/w".into(),
@@ -835,7 +799,8 @@ fn a_normal_end_hooks_a_model_jobs_end() {
         .write(
             &contract::events::Event::DelegateStarted(contract::events::DelegateStarted {
                 job_id: JobId("j_extension".into()),
-                delegate_session_id: SessionId("s_child".into()),
+                delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                    .expect("canonical session ID"),
                 harness: "fiber".into(),
                 model: "fake/model".into(),
                 workspace: "/w".into(),
@@ -904,7 +869,8 @@ fn abnormal_settle_redacts_only_the_extension_owned_end() {
         .write(
             &contract::events::Event::DelegateStarted(contract::events::DelegateStarted {
                 job_id: JobId("j_extension".into()),
-                delegate_session_id: SessionId("s_child".into()),
+                delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                    .expect("canonical session ID"),
                 harness: "fiber".into(),
                 model: "fake/model".into(),
                 workspace: "/w".into(),
@@ -1379,8 +1345,14 @@ fn an_extension_log_taken_while_settling_is_written_and_never_saved() {
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (_inbox, rx) = mpsc::channel::<Delivery>();
     let mut looped = Loop::start(
         crate::Session {
@@ -1395,7 +1367,7 @@ fn an_extension_log_taken_while_settling_is_written_and_never_saved() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 clock,
@@ -1427,14 +1399,18 @@ fn an_extension_log_taken_while_settling_is_written_and_never_saved() {
         .expect("the log ended before extension_log");
     assert_eq!(line.kind(), EventKind::ExtensionLog);
     assert!(line.seq.is_none(), "extension_log is ephemeral");
-    let saved: Vec<EventKind> = log::read(&home.path().join("s_test"))
+    let saved: Vec<EventKind> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap_or_default()
         .into_iter()
         .map(|line| line.kind())
         .collect();
     assert!(!saved.contains(&EventKind::ExtensionLog));
-    let diag =
-        std::fs::read_to_string(home.path().join("logs").join("session-s_test.log")).unwrap();
+    let diag = std::fs::read_to_string(
+        home.path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log"),
+    )
+    .unwrap();
     assert!(diag.ends_with("\"message\":\"fiber.test/notes: hello\"}\n"));
 }
 
@@ -1465,7 +1441,7 @@ fn an_extension_log_delivered_after_run_returns_is_dropped() {
         .parent()
         .unwrap()
         .join("logs")
-        .join("session-s_test.log");
+        .join("session-s_05c85dd431fb8428.log");
     let text = std::fs::read_to_string(&diag).unwrap_or_default();
     assert!(
         !text.contains("extension_log"),
@@ -1540,6 +1516,7 @@ fn resolved(id: &str) -> contract::events::InteractionResolved {
     contract::events::InteractionResolved {
         request_id: contract::RequestId(id.into()),
         by: contract::events::ResolvedBy::Person,
+        git: None,
         answer: contract::events::Answer::Confirmed { confirmed: true },
     }
 }
@@ -1604,7 +1581,8 @@ fn after_rewound_a_shutdown_writes_nothing_and_refuses_what_waits_closing() {
         .log
         .append(
             &contract::events::Event::Rewound(contract::events::Rewound {
-                new_session_id: SessionId("s_9e2b0000000000b2".into()),
+                new_session_id: SessionId::parse(("s_9e2b0000000000b2".to_owned()).as_str())
+                    .expect("canonical session ID"),
                 seq: contract::Seq(3),
                 from_session_id: None,
                 summary: None,
@@ -1799,7 +1777,8 @@ fn resumed_ahead(action: &contract::ActionId) -> Vec<contract::jobs::Taken> {
         contract::jobs::Taken {
             record: contract::jobs::JobRecord::DelegateStarted(DelegateStarted {
                 job_id: JobId("j_1".into()),
-                delegate_session_id: SessionId("s_d000000000000001".into()),
+                delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
+                    .expect("canonical session ID"),
                 harness: "fiber".into(),
                 model: "fiber:fake/m".into(),
                 workspace: "/w".into(),

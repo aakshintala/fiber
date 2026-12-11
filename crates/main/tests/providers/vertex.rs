@@ -18,10 +18,9 @@
 use crate::support;
 
 use std::path::Path;
-use std::process::Output;
 
 use fakes::{ProviderServer, Response, fingerprint};
-use support::{Run, Setup, is_status, run_to_exit};
+use support::{Run, Setup, run_from, run_to_exit};
 
 /// The probe's recorded call to `get_weather`, a tool this session lacks.
 const CALL: &[u8] = include_bytes!("../../../../research/vertex-probe/raw/gemini-tool.sse");
@@ -38,19 +37,89 @@ const GEMINI_BAD_TOKEN: &str = r#"{"error":{"code":401,"message":"Request had in
 /// The package's endpoint origin, which the copy points at the fake server.
 const ORIGIN: &str = "https://aiplatform.googleapis.com";
 
-/// Parses `fiber ask` stdout into a run: one JSON value per line, without
-/// `session_status` lines, which an observer thread writes.
-fn run_from(output: Output) -> Run {
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines = stdout
-        .lines()
-        .filter(|l| !is_status(l))
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    Run {
-        code: output.status.code(),
-        lines,
-        stderr: String::from_utf8(output.stderr).unwrap(),
+const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
+const REJECTED_TURN_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "extension_exec",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+];
+const REJECTED_TURN_END: &[&str] = &[
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// Checks only documented session-order positions.
+#[track_caller]
+fn assert_session_order(kinds: &[impl AsRef<str>]) {
+    let position = |kind: &str| kinds.iter().position(|actual| actual.as_ref() == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, \"`session_started`\")"
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            kinds.len() - 1,
+            r#"`fiber_exited` must be last (`docs/events.md`, "`fiber_exited`")"#
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, \"`preamble_built`\")"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn session_order_asserts_documented_positions() {
+    assert_session_order(&[
+        "session_started",
+        "fiber_started",
+        "preamble_built",
+        "fiber_exited",
+    ]);
+    for invalid in [
+        vec![
+            "fiber_started",
+            "session_started",
+            "preamble_built",
+            "fiber_exited",
+        ],
+        vec![
+            "session_started",
+            "fiber_started",
+            "preamble_built",
+            "fiber_exited",
+            "turn_completed",
+        ],
+        vec![
+            "session_started",
+            "preamble_built",
+            "fiber_started",
+            "fiber_exited",
+        ],
+    ] {
+        assert!(std::panic::catch_unwind(|| assert_session_order(&invalid)).is_err());
     }
 }
 
@@ -190,24 +259,10 @@ fn a_rejected_token_is_fiber_s_sentence_without_fiber_login() {
     );
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "extension_exec",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let kinds = run.kinds();
+    let expected = [REJECTED_TURN_START, REJECTED_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
     // `fiber login vertex` stores a key `credential()` never reads, so the
     // sentence names no login (`docs/errors.md`, "The shape").
     let error = &run.first("fiber_exited")["payload"]["error"];

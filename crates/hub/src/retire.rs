@@ -379,7 +379,7 @@ pub(crate) fn refuse_not_found(
     session: &str,
     id: &CommandId,
 ) {
-    let refused = crate::resume::not_found(&SessionId(session.to_owned()));
+    let refused = crate::resume::not_found_raw(session);
     refuse(
         writer,
         hub,
@@ -619,9 +619,10 @@ pub(crate) fn drain(
 /// `fiber_exited`: the exiting process has not finished tearing down.
 /// One log lookup and one connection, neither under a lock.
 fn held_by_exiting(hub: &Hub, session: &str) -> bool {
-    if crate::resume::last_kind(&hub.home, &SessionId(session.to_owned())).as_deref()
-        != Some("fiber_exited")
-    {
+    let Ok(session_id) = SessionId::parse(session) else {
+        return false;
+    };
+    if crate::resume::last_kind(&hub.home, &session_id).as_deref() != Some("fiber_exited") {
         return false;
     }
     UnixStream::connect(hub.home.join("run").join(session)).is_ok()
@@ -633,7 +634,10 @@ fn end(hub: &Hub, session: &str, exiting: bool) -> End {
     if exiting {
         return End::Clean;
     }
-    match crate::resume::last_kind(&hub.home, &SessionId(session.to_owned())).as_deref() {
+    let Ok(session_id) = SessionId::parse(session) else {
+        return End::Crash;
+    };
+    match crate::resume::last_kind(&hub.home, &session_id).as_deref() {
         Some("fiber_exited") => End::Clean,
         Some("rewound" | "moved") => End::Rewound,
         _ => End::Crash,

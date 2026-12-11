@@ -83,6 +83,18 @@ fn not_started(name: &str) -> McpServerRow {
     )
 }
 
+fn starting(name: &str) -> McpServerRow {
+    row(
+        name,
+        McpServerLayer::Project,
+        McpServerState::Starting,
+        "",
+        None,
+        true,
+        None,
+    )
+}
+
 /// A context over `fake`: the view reads no seam, so any fake fills the
 /// shape.
 fn context(fake: &Fake) -> Ctx<'_> {
@@ -91,6 +103,7 @@ fn context(fake: &Fake) -> Ctx<'_> {
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height: 22,
         width: 80,
         usage: None,
@@ -205,6 +218,40 @@ fn not_started_has_no_count_and_one_tool_sings_singular() {
 }
 
 #[test]
+fn footer_names_every_mcp_key_and_clips_the_esc_target_to_drawn_text() {
+    let (_fake, mcp) = opened(&[failed("down")]);
+    let frame = mcp.frame(None);
+    let footer = "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close";
+    assert_eq!(frame.footer, footer);
+
+    for (width, x, drawn_esc_width) in [
+        (59, 0, 9),
+        (60, 0, 9),
+        (61, 0, 9),
+        (68, 0, 9),
+        (69, 60, 9),
+        (70, 60, 9),
+    ] {
+        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        let mut targets = Vec::new();
+        crate::swapped::render(&frame, area, &mut buffer, &mut targets);
+        let esc = targets
+            .iter()
+            .find(|target| target.id == crate::mouse::TargetId::View(Spot::Esc));
+        assert_eq!(
+            esc.map(|target| target.rect),
+            Some(ratatui::layout::Rect::new(x, 23, drawn_esc_width, 1,)),
+            "the Esc target covers only the drawn text at width {width}"
+        );
+        let drawn: String = (x..x + drawn_esc_width)
+            .map(|column| buffer[(column, 23)].symbol())
+            .collect();
+        assert_eq!(drawn, "Esc close", "drawn Esc label at width {width}");
+    }
+}
+
+#[test]
 fn page_down_moves_by_the_shown_height_not_one_row() {
     // `shown` is the frame's rows in the 22-row context; a mutant
     // returning one row would move a single row per page.
@@ -237,6 +284,19 @@ fn enter_logs_in_a_server_that_needs_it() {
         matches!(mcp.key(&Key::Enter, &context), Act::McpLogin(name) if name == "remote"),
         "enter logs in the server that needs it"
     );
+}
+
+#[test]
+fn starting_is_dim_and_enter_does_nothing() {
+    let (fake, mut mcp) = opened(&[starting("pending")]);
+    let context = context(&fake);
+    assert_eq!(
+        texts(&mcp)[..1],
+        [format!("  {} · project · starting", fit_name("pending"))]
+    );
+    assert_eq!(inks(&mcp)[0], Ink::Muted);
+    assert!(matches!(mcp.key(&Key::Enter, &context), Act::Stay));
+    assert!(mcp.frame(None).below.is_empty());
 }
 
 #[test]

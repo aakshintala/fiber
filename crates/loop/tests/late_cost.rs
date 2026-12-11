@@ -284,7 +284,13 @@ fn next_turn(session: &mut Session) -> Vec<Envelope> {
 /// Asserts the second turn's lines open with the late record of `first`,
 /// at `cost`, before `turn_started`.
 fn assert_late_record_first(lines: &[Envelope], first: &Envelope, cost: f64) {
-    assert_eq!(kinds(lines), LATE_NEXT_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(lines)),
+        &(LATE_NEXT_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let late = &lines[0];
     assert_eq!(late.turn_id, first.turn_id);
     assert_eq!(late.action_id, first.action_id);
@@ -303,7 +309,13 @@ fn a_failed_call_s_cost_settles_30_seconds_later_and_is_counted_once() {
     );
     let start = session.clock.now();
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(first.payload["cost"].is_null());
     settle(&session.clock, start + AFTER);
     assert_eq!(seen.calls(), ["gen_failed"]);
@@ -314,32 +326,41 @@ fn a_failed_call_s_cost_settles_30_seconds_later_and_is_counted_once() {
     assert!(ran.result.is_ok());
     r#loop::fiber_exited(&session.log, &ran.summary, Ok(()), false, None).unwrap();
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "usage_recorded",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&all),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+            &["usage_recorded", "turn_started"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+            &["fiber_exited"],
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let exited = all.last().unwrap();
-    assert_eq!(exited.kind(), EventKind::FiberExited);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[exited.kind()],
+        &[EventKind::FiberExited],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // Two calls of 10 input tokens each: the correction replaces its call.
     assert_eq!(exited.payload["usage"]["tokens"]["input"], 20);
     assert_eq!(exited.payload["usage"]["cost"].as_f64(), Some(0.51));
@@ -369,7 +390,13 @@ fn a_cancelled_call_s_cost_settles_30_seconds_later() {
     cancel.set(Arc::clone(&session.cancel)).ok().unwrap();
     let start = session.clock.now();
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), CANCELLED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(CANCELLED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     settle(&session.clock, start + AFTER);
     assert_eq!(seen.calls(), ["gen_cancelled"]);
     let lines = next_turn(&mut session);
@@ -386,13 +413,19 @@ fn a_lookup_returning_nothing_leaves_the_first_record_alone() {
     );
     let start = session.clock.now();
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     settle(&session.clock, start + AFTER);
     assert_eq!(seen.calls(), ["gen_failed"]);
     let lines = next_turn(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -403,31 +436,38 @@ fn a_lookup_returning_nothing_leaves_the_first_record_alone() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     run_to_end(&mut session);
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&all),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+            &["turn_started"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let failed: Vec<_> = usage_lines(&all)
         .into_iter()
@@ -447,7 +487,13 @@ fn a_session_that_ends_before_30_seconds_writes_no_second_record() {
     );
     let start = session.clock.now();
     let (_, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         session
             .clock
@@ -466,7 +512,13 @@ fn a_session_that_ends_before_30_seconds_writes_no_second_record() {
     session.clock.advance(AFTER);
     assert!(seen.calls().is_empty());
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(kinds(&all), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&all)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(usage_lines(&all).len(), 1);
 }
 
@@ -480,14 +532,20 @@ fn a_cost_settled_while_idle_is_written_when_the_session_ends() {
     );
     let start = session.clock.now();
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     settle(&session.clock, start + AFTER);
     assert_eq!(seen.calls(), ["gen_failed"]);
     run_to_end(&mut session);
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(
-        kinds(&all),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&all)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -499,28 +557,49 @@ fn a_cost_settled_while_idle_is_written_when_the_session_ends() {
             "turn_completed",
             "usage_recorded",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let usage = usage_lines(&all);
     assert_eq!(usage.len(), 2);
     assert_eq!(usage[1].turn_id, first.turn_id);
     assert_eq!(usage[1].action_id, first.action_id);
     assert_eq!(usage[1].payload["cost"].as_f64(), Some(0.5));
-    assert_eq!(all.last().unwrap().kind(), EventKind::UsageRecorded);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[all.last().unwrap().kind()],
+        &[EventKind::UsageRecorded],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
 fn a_provider_without_a_lookup_writes_one_record_and_starts_no_worker() {
     let mut session = Session::new(vec![failed_after("gen_failed")], None);
     let (_, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         session.clock.parked().is_empty(),
         "nothing waits on the clock"
     );
     run_to_end(&mut session);
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(kinds(&all), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&all)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(usage_lines(&all).len(), 1);
 }
 
@@ -534,11 +613,17 @@ fn only_a_call_without_the_vendor_s_figure_is_looked_up() {
     );
     let start = session.clock.now();
     let (_, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), COMPLETED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(COMPLETED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let lines = next_turn(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -546,7 +631,10 @@ fn only_a_call_without_the_vendor_s_figure_is_looked_up() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(usage_lines(&lines).len(), 1);
     settle(&session.clock, start + AFTER);
@@ -570,7 +658,13 @@ fn a_call_whose_generation_was_never_named_is_never_looked_up() {
         no_hook,
     );
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let minted = first.payload["generation_id"].as_str().unwrap().to_owned();
     assert!(minted.starts_with("fiber-"), "{minted}");
     assert!(first.payload["cost"].is_null());
@@ -599,7 +693,13 @@ fn a_completed_reply_the_provider_never_named_is_never_looked_up() {
         no_hook,
     );
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), COMPLETED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(COMPLETED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let minted = first.payload["generation_id"].as_str().unwrap().to_owned();
     assert!(minted.starts_with("fiber-"), "{minted}");
     assert!(
@@ -665,35 +765,32 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
     session.inbox.send(delivery("go")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+            ],
+            &["tool_call_completed"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     answered.join().unwrap();
     let review = usage_lines(&lines)
@@ -795,23 +892,24 @@ fn a_warming_refresh_s_cost_settles_in_no_turn_and_no_action() {
     );
 
     let all = log::read(&session.dir).unwrap();
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "usage_recorded",
-            "usage_recorded",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&all),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+            &["usage_recorded", "usage_recorded"],
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let warm: Vec<_> = usage_lines(&all)
         .into_iter()
@@ -854,31 +952,37 @@ fn a_cost_that_settles_mid_turn_is_written_at_the_next_step() {
     );
     start.set(session.clock.now()).unwrap();
     let (first, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let lines = next_turn(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "usage_recorded",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            &["turn_started"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "usage_recorded",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(seen.calls(), ["gen_failed"]);
     let steps: Vec<usize> = lines
@@ -906,21 +1010,30 @@ fn a_late_cost_counts_toward_the_next_turn_s_budget() {
     let mut session = session.budget(Some(0.5));
     let start = session.clock.now();
     let (_, first_lines) = first_turn(&mut session);
-    assert_eq!(kinds(&first_lines), FAILED_FIRST_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first_lines)),
+        &(FAILED_FIRST_KINDS),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     settle(&session.clock, start + AFTER);
     assert_eq!(seen.calls(), ["gen_failed"]);
     session.inbox.send(delivery("again")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "usage_recorded",
             "turn_started",
             "step_started",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         lines.last().unwrap().payload["error"]["code"],

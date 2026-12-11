@@ -28,6 +28,14 @@ impl Loop {
         resolved: InteractionResolved,
         ack: Ack,
     ) -> Result<(), Error> {
+        let resolved = if resolved.by == contract::events::ResolvedBy::Person {
+            InteractionResolved {
+                git: crate::status::person_git(&self.workspace, self.log.clock().as_ref()),
+                ..resolved
+            }
+        } else {
+            resolved
+        };
         let event = Event::InteractionResolved(resolved);
         self.log.append(&event, None, None)?;
         self.summary.observe(&event, None);

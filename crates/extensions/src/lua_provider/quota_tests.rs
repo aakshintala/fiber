@@ -75,6 +75,7 @@ fn read(provider: &Arc<LuaProvider>) -> QuotaEntry {
 fn percent(name: &str, used: f64, resets_at: Option<u64>) -> Quota {
     Quota::Windows(vec![Window {
         name: name.to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used,
             resets_at: resets_at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs)),
@@ -84,7 +85,10 @@ fn percent(name: &str, used: f64, resets_at: Option<u64>) -> Quota {
 
 #[test]
 fn quota_return_shapes_read_through_the_public_reader() {
-    let unreachable = QuotaEntry::Unreachable { last: None };
+    let unreachable = QuotaEntry::UnreachableWithReason {
+        last: None,
+        reason: "quota provider returned invalid data".into(),
+    };
     let rows: Vec<(&str, QuotaEntry)> = vec![
         ("nil", QuotaEntry::NoQuota),
         (
@@ -94,6 +98,17 @@ fn quota_return_shapes_read_through_the_public_reader() {
         (
             "{ windows = { { name = \"primary\", used_percent = 42.5, resets_at = 1760000000 } } }",
             QuotaEntry::Reported(percent("primary", 42.5, Some(1_760_000_000))),
+        ),
+        (
+            "{ windows = { { name = \"weekly\", used_percent = 35, window_ms = 604800000 } } }",
+            QuotaEntry::Reported(Quota::Windows(vec![Window {
+                name: "weekly".into(),
+                window_ms: Some(604_800_000),
+                used: WindowUse::Percent {
+                    used: 35.0,
+                    resets_at: None,
+                },
+            }])),
         ),
         (
             "{ windows = { { name = \"primary\", used_percent = 7 } } }",
@@ -144,6 +159,14 @@ fn quota_return_shapes_read_through_the_public_reader() {
         ("{ credit = { remaining = \"lots\" } }", unreachable.clone()),
         (
             "{ credit = { remaining = 1, limit = -2 } }",
+            unreachable.clone(),
+        ),
+        (
+            "{ windows = { { name = \"weekly\", used_percent = 35, window_ms = -1 } } }",
+            unreachable.clone(),
+        ),
+        (
+            "{ windows = { { name = \"weekly\", used_percent = 35, window_ms = 1.5 } } }",
             unreachable.clone(),
         ),
         (
@@ -215,8 +238,9 @@ fn an_overdue_flight_clears_and_its_late_finish_is_discarded() {
         assert_eq!((value, *at), (&stored, t0));
         assert_eq!(
             entry(cache, clock.now(), clock.wall()),
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((stored.clone(), now.saturating_duration_since(t0))),
+                reason: "timed out after 8s".into(),
             }
         );
     }
@@ -287,8 +311,9 @@ fn an_overdue_finish_with_no_reader_is_discarded() {
         assert_eq!((value, *at), (&stored, t0));
         assert_eq!(
             entry(cache, now, clock.wall()),
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((stored, now.saturating_duration_since(t0))),
+                reason: "timed out after 8s".into(),
             }
         );
     }
@@ -357,8 +382,9 @@ fn finish_at_the_eight_second_boundary() {
         assert_eq!((value, *at), (&fresh, fetched_at));
         assert_eq!(
             entry(cache, now, clock.wall()),
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((fresh, now.saturating_duration_since(fetched_at))),
+                reason: "timed out after 8s".into(),
             }
         );
         assert_eq!(
@@ -643,8 +669,9 @@ fn quota_now_expires_an_overdue_flight_without_waiting() {
         let expected = if age < FETCH_TIMEOUT {
             QuotaEntry::Reported(value.clone())
         } else {
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((value.clone(), Duration::ZERO)),
+                reason: "timed out after 8s".into(),
             }
         };
         assert_eq!(
@@ -762,8 +789,9 @@ fn a_fetch_times_out_at_exactly_eight_seconds() {
         Deadline::after(MUST_SUCCEED_WITHIN)
             .recv(&rx)
             .expect("the reader never returned past the cap"),
-        QuotaEntry::Unreachable {
+        QuotaEntry::UnreachableWithReason {
             last: Some((value, Duration::from_secs(6 * 60 + 8))),
+            reason: "timed out after 8s".into(),
         }
     );
     server.release();
@@ -775,7 +803,13 @@ fn a_failed_fetch_is_unreachable_with_the_last_value_and_its_age() {
     let server = fakes::ProviderServer::start([denied()]).unwrap();
     let clock = FakeClock::new();
     let provider = http_quota_provider(&root, &server.url(), Arc::clone(&clock));
-    assert_eq!(read(&provider), QuotaEntry::Unreachable { last: None });
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "providers/p.lua:3: denied 500".into(),
+        }
+    );
     // After a success, a failure keeps the last value and its fetch time, so
     // the next trigger retries: the fetch time does not move.
     let root = fakes::TempDir::new("fiber-quota-error-retry");
@@ -793,15 +827,153 @@ fn a_failed_fetch_is_unreachable_with_the_last_value_and_its_age() {
     clock.advance(Duration::from_secs(5 * 60 + 1));
     assert_eq!(
         read(&provider),
-        QuotaEntry::Unreachable {
+        QuotaEntry::UnreachableWithReason {
             last: Some((value, Duration::from_secs(5 * 60 + 1))),
+            reason: "providers/p.lua:3: denied 500".into(),
         }
     );
     // A bad return is a failed fetch too.
     let root = fakes::TempDir::new("fiber-quota-bad-return");
     let server = fakes::ProviderServer::start([ok(b"\"oops\"".to_vec())]).unwrap();
     let provider = http_quota_provider(&root, &server.url(), FakeClock::new());
-    assert_eq!(read(&provider), QuotaEntry::Unreachable { last: None });
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "quota provider returned invalid data".into(),
+        }
+    );
+}
+
+#[test]
+fn a_raised_quota_error_keeps_its_first_line_and_truncates_to_200_characters() {
+    let root = fakes::TempDir::new("fiber-quota-raise-reason");
+    let provider = verbatim_provider(
+        &root,
+        "fiber.provider(\"p\", { quota = { timeout = 60000, run = function()\n\
+         error(\"HTTP 401 from /api/v1/key\" .. string.rep(\"x\", 220) .. \"\\nignored\")\n\
+         end } })\n",
+    );
+
+    let reason = match read(&provider) {
+        QuotaEntry::UnreachableWithReason { reason, .. } => reason,
+        entry @ QuotaEntry::Reported(_)
+        | entry @ QuotaEntry::NoQuota
+        | entry @ QuotaEntry::Unreachable { .. } => {
+            panic!("raised quota error did not become unreachable: {entry:?}")
+        }
+    };
+    let prefix = "providers/p.lua:2: HTTP 401 from /api/v1/key";
+    let expected = format!("{prefix}{}…", "x".repeat(199 - prefix.chars().count()));
+    assert_eq!(reason, expected);
+    assert_eq!(reason.chars().count(), 200);
+}
+
+#[test]
+fn a_raised_quota_error_with_a_credential_after_the_visible_limit_is_discarded() {
+    let root = fakes::TempDir::new("fiber-quota-raise-secret");
+    let provider = verbatim_provider(
+        &root,
+        "fiber.provider(\"p\", { quota = { timeout = 60000, run = function(a)\n\
+         error(string.rep(\"x\", 220) .. a.key)\n\
+         end } })\n",
+    );
+    let key = Secret::new("sk-quota-test".into());
+    let provider = Arc::clone(&provider);
+    let found = fakes::within(
+        "provider.quota",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || provider.quota(&pair(), Some(&key)),
+    );
+    assert_eq!(
+        found,
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "quota fetch failed".into(),
+        }
+    );
+}
+
+#[test]
+fn a_raised_quota_error_cannot_expose_credential_token_or_header_values() {
+    for expression in ["a.token", "a.headers[\"x-secret\"]"] {
+        let root = fakes::TempDir::new("fiber-quota-raise-credential-secret");
+        let script = format!(
+            r#"fiber.provider("p", {{
+                credential = {{ timeout = 60000, run = function()
+                    return {{ token = "tok-secret", expires_at = 4102444800,
+                        headers = {{ ["x-secret"] = "header-secret" }} }}
+                end }},
+                quota = {{ timeout = 60000, run = function(a)
+                    error(string.rep("x", 220) .. {expression})
+                end }},
+            }})"#
+        );
+        let provider = verbatim_provider(&root, &script);
+        assert_eq!(
+            read(&provider),
+            QuotaEntry::UnreachableWithReason {
+                last: None,
+                reason: "quota fetch failed".into(),
+            },
+            "the raised error exposed {expression}"
+        );
+    }
+}
+
+#[test]
+fn a_raised_quota_error_keeps_its_reason_when_the_credential_is_absent() {
+    let root = fakes::TempDir::new("fiber-quota-raise-nonmatching-secret");
+    let provider = verbatim_provider(
+        &root,
+        "fiber.provider(\"p\", { credential = { timeout = 60000, run = function() return { token = \"tok-secret\", expires_at = 4102444800, headers = {} } end }, quota = { timeout = 60000, run = function() error(\"denied 503\") end } })\n",
+    );
+
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "providers/p.lua:1: denied 503".into(),
+        }
+    );
+}
+
+#[test]
+fn quota_failure_timeout_text_uses_the_declared_duration() {
+    let timeout = Error::Timeout {
+        extension: "ext".into(),
+        callback: "p.quota".into(),
+        timeout_ms: 60_500,
+    };
+    assert_eq!(safe_quota_failure(&timeout, &[]), "timed out after 60.5s");
+    assert_eq!(quota_fetch_timeout_reason(), "timed out after 8s");
+    assert_eq!(
+        safe_quota_failure(&timeout, &[Secret::new("60.5s".into())]),
+        "quota fetch failed",
+        "the fixed timeout still goes through the whole-text secret scan"
+    );
+    assert_eq!(
+        safe_quota_failure(
+            &Error::Stopped {
+                extension: "ext".into(),
+            },
+            &[]
+        ),
+        "quota fetch failed"
+    );
+}
+
+#[test]
+fn a_provider_that_fails_to_start_has_a_fixed_quota_reason() {
+    let root = fakes::TempDir::new("fiber-quota-start-failure");
+    let provider = verbatim_provider(&root, "this is not valid Lua ((");
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "provider quota could not start".into(),
+        }
+    );
 }
 
 #[test]
@@ -815,6 +987,7 @@ fn a_window_reads_as_reset_once_its_reset_time_passes() {
     let provider = http_quota_provider(&root, &server.url(), Arc::clone(&clock));
     let window = || Window {
         name: "primary".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 42.5,
             resets_at: Some(UNIX_EPOCH + Duration::from_secs(resets_at)),
@@ -848,6 +1021,7 @@ fn a_window_reads_as_reset_once_its_reset_time_passes() {
         read(&provider),
         QuotaEntry::Reported(Quota::Windows(vec![Window {
             name: "primary".to_owned(),
+            window_ms: None,
             used: WindowUse::Reset,
         }])),
     );
@@ -876,10 +1050,12 @@ fn an_unreachable_last_value_maps_a_passed_reset_time() {
     clock.advance(Duration::from_secs(6 * 60));
     assert_eq!(
         read(&provider),
-        QuotaEntry::Unreachable {
+        QuotaEntry::UnreachableWithReason {
+            reason: "providers/p.lua:3: denied 500".into(),
             last: Some((
                 Quota::Windows(vec![Window {
                     name: "primary".to_owned(),
+                    window_ms: None,
                     used: WindowUse::Reset,
                 }]),
                 Duration::from_secs(6 * 60),
@@ -934,8 +1110,9 @@ fn a_reader_reports_its_own_flight_when_the_flight_is_replaced() {
     match Deadline::after(MUST_SUCCEED_WITHIN).recv(&rx) {
         Ok(found) => assert_eq!(
             found,
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((value, Duration::from_secs(8))),
+                reason: "timed out after 8s".into(),
             },
             "the reader did not report on its own flight"
         ),
@@ -1217,7 +1394,13 @@ fn a_failed_fetch_never_reaches_the_caller() {
         move || wrapped.call(&crate::test_support::request())
     });
     assert_eq!(inner.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(read(&lua), QuotaEntry::Unreachable { last: None });
+    assert_eq!(
+        read(&lua),
+        QuotaEntry::UnreachableWithReason {
+            reason: "providers/p.lua:3: denied 500".into(),
+            last: None
+        }
+    );
 }
 
 #[test]
@@ -1494,7 +1677,13 @@ fn a_credential_failure_marks_the_fetch_failed() {
          quota = { timeout = 60000, run = function() return { windows = {} } end },\n\
          })\n",
     );
-    assert_eq!(read(&provider), QuotaEntry::Unreachable { last: None });
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            reason: "credential read failed".into(),
+            last: None
+        }
+    );
 }
 
 /// An observed factory over `inner` recording the attempts it builds.
@@ -1868,8 +2057,9 @@ fn a_wait_reports_its_own_flight_when_the_flight_is_replaced() {
     match Deadline::after(MUST_SUCCEED_WITHIN).recv(&rx) {
         Ok(found) => assert_eq!(
             found,
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((value, Duration::from_secs(8))),
+                reason: "timed out after 8s".into(),
             },
             "the wait did not report on its own flight"
         ),

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::app::Effect;
 use crate::app::commands::commands_testkit::{SESSION, attached, enter, sent, session_line};
+use crate::app::testkit::session_rows as rows;
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 const ROOT: &str = "s_dddddddddddddddd";
@@ -27,15 +28,16 @@ fn history_line(
     action: Option<&str>,
     payload: Value,
 ) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: turn.map(|id| TurnId(id.to_owned())),
-        action_id: action.map(|id| ActionId(id.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            turn.map(|id| TurnId(id.to_owned())),
+            action.map(|id| ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -221,16 +223,6 @@ fn hub_closed(session: &str) -> crate::link::Line {
             .into_iter()
             .collect(),
     })
-}
-
-/// The rewind rows' text.
-fn rows(app: &crate::app::App) -> Vec<String> {
-    app.session_view_screen(80)
-        .expect("the view is open")
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
-        .collect()
 }
 
 /// The selected point's holding session and seq, as the sent `rewind`
@@ -1506,8 +1498,8 @@ fn clicking_a_turn_opens_it_while_control_cells_keep_their_actions() {
     let at = app.rewind.row_count() - 2;
     app.session_view_click(crate::swapped::Spot::Cell(at, 0));
     assert!(rows(&app).contains(&CHECKED.to_owned()));
-    // The close target closes the view.
-    app.session_view_click(crate::swapped::Spot::Close);
+    // The footer's Esc action closes the view through app routing.
+    app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc));
     assert!(app.session_view_screen(80).is_none());
 }
 
@@ -1553,13 +1545,229 @@ fn clicking_a_boundary_sends_from_the_clicked_point() {
 }
 
 #[test]
+fn repeated_empty_prompt_turns_remain_unlabeled() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let empty_message = json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": ""}]}]});
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            empty_message.clone(),
+        ),
+        history_line(
+            SESSION,
+            "turn_completed",
+            2,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(SESSION, "turn_started", 3, Some("t_2"), None, empty_message),
+        history_line(
+            SESSION,
+            "turn_completed",
+            4,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|row| row.contains("before: message"))
+            .count(),
+        2
+    );
+    assert!(
+        labels
+            .iter()
+            .all(|row| !row.contains("(1)") && !row.contains("(2)")),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn promptless_job_turn_and_repeated_prompts_have_distinct_labels() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let text = "same prompt";
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            3,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "job_completed",
+            4,
+            None,
+            None,
+            json!({"job_id": "j_1", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            5,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_1"]}]}),
+        ),
+        history_line(SESSION, "step_started", 6, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            7,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            8,
+            Some("t_3"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 9, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            10,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(labels.iter().filter(|row| row.contains(text)).count(), 2);
+    assert!(
+        labels.iter().any(|row| row.contains("1 job finished")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("1")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("2")),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn the_opened_view_snapshot() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     run_jobs(&mut app);
     let lines = open(&mut app, &clock);
-    accept(&mut app, &lines[0]["id"], calls_segment());
+    let mut held = calls_segment();
+    held.extend([
+        history_line(
+            SESSION,
+            "job_completed",
+            12,
+            None,
+            None,
+            json!({"job_id": "j_done", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            13,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_done"]}]}),
+        ),
+        history_line(SESSION, "step_started", 14, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            15,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+    accept(&mut app, &lines[0]["id"], held);
+    goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
+    let frame = app.session_view_screen(80).expect("the view is open");
+    assert!(frame.list.has_surface_selection());
+    assert_eq!(frame.list.selected(), 0);
+    let checkbox = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "[ ]")
+        .expect("summary checkbox control");
+    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(
+        checkbox.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    let action = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "Rewind")
+        .expect("Rewind button control");
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(7, 0)));
+    assert_eq!(
+        action.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close"
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("before: first")));
+    assert!(rows(&app).iter().any(|row| row.contains("after input")));
+    assert!(
+        rows(&app)
+            .iter()
+            .any(|row| row.contains("after step 1 · did things"))
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("1 job finished")));
+    assert_eq!(
+        below(&app),
+        [
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
+            "None of it is undone.",
+            "Jobs that stop: task one, delegate work",
+        ]
+    );
     insta::assert_snapshot!("rewind_opened_80x24", shot(&app));
 }
 
@@ -3299,5 +3507,63 @@ fn rewind_send_accepted_tells_fork_from_other_waits() {
         app.rewind_send_accepted(&accepted, &Waiting::History)
             .is_none(),
         "any other wait falls through"
+    );
+}
+
+#[test]
+fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
+    use crate::mouse::TargetId;
+    use crate::swapped::{Spot, render};
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let next = accept(&mut app, &lines[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let frame = app.session_view_screen(80).expect("the view is open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close"
+    );
+    assert!(frame.footer_action, "the explicit footer owns Esc");
+
+    let checkbox_row = frame
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text == "[ ]"))
+        .expect("summary checkbox row");
+    let action_row = frame
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text == "Rewind"))
+        .expect("Rewind action row");
+    let area = Rect::new(0, 0, 11, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buffer, &mut targets);
+
+    let target_rect = |id| {
+        targets
+            .iter()
+            .find(|target| target.id == id)
+            .map(|target| target.rect)
+            .expect("body action target")
+    };
+    let checkbox = target_rect(TargetId::View(Spot::Cell(checkbox_row, 0)));
+    assert_eq!(checkbox.x, 4);
+    assert_eq!(checkbox.width, 3);
+
+    let action = target_rect(TargetId::View(Spot::Cell(action_row, 0)));
+    assert_eq!(action.x, 4);
+    assert_eq!(action.width, 5);
+    assert_eq!(
+        (0..action.width)
+            .map(|x| buffer[(action.x + x, action.y)].symbol())
+            .collect::<String>(),
+        "Rewin"
     );
 }

@@ -18,31 +18,76 @@ fn shown(state: &KeyMap, keys: &Keyset) -> Vec<&'static str> {
 
 #[test]
 fn chrome_gives_way_a_step_at_a_time() {
-    use super::chrome;
+    use super::{chrome, footer};
+    let footer = footer();
     // Full chrome while the body holds a binding row past it.
-    let full = chrome(24);
+    let full = chrome(24, 96, &footer);
     assert!(full.dims && full.blank && full.footer);
     assert_eq!(full.body, 11);
     // Each give-way step's boundary: dims go at 13, the blank at 12,
     // the footer at 11, and the body rows 1 and 0 at 9 and 8.
-    let stepped = chrome(14);
+    let stepped = chrome(14, 96, &footer);
     assert!(stepped.dims && stepped.blank && stepped.footer);
     assert_eq!(stepped.body, 1);
-    let stepped = chrome(13);
+    let stepped = chrome(13, 96, &footer);
     assert!(!stepped.dims && stepped.blank && stepped.footer);
     assert_eq!(stepped.body, 2);
-    let stepped = chrome(12);
+    let stepped = chrome(12, 96, &footer);
     assert!(!stepped.dims && stepped.blank && stepped.footer);
     assert_eq!(stepped.body, 1);
     // Giving up the footer frees its two rows for bindings.
-    let stepped = chrome(11);
+    let stepped = chrome(11, 96, &footer);
     assert!(!stepped.dims && !stepped.blank && stepped.footer);
     assert_eq!(stepped.body, 1);
-    let stepped = chrome(10);
+    let stepped = chrome(10, 96, &footer);
     assert!(!stepped.dims && !stepped.blank && !stepped.footer);
     assert_eq!(stepped.body, 2);
-    assert_eq!(chrome(9).body, 1);
-    assert_eq!(chrome(8).body, 0);
+    assert_eq!(chrome(9, 96, &footer).body, 1);
+    assert_eq!(chrome(8, 96, &footer).body, 0);
+}
+
+#[test]
+fn tabs_wrap_at_their_greedy_width_boundaries() {
+    use super::tab_rows;
+
+    // The key map wraps only between tabs (`docs/tui.md`, "Bindings").
+    assert_eq!(tab_rows(24), 5);
+    assert_eq!(tab_rows(25), 5);
+    assert_eq!(tab_rows(26), 4);
+    assert_eq!(tab_rows(81), 2);
+    assert_eq!(tab_rows(82), 2);
+    assert_eq!(tab_rows(83), 1);
+    assert_eq!(tab_rows(84), 1);
+}
+
+#[test]
+fn chrome_spends_one_body_row_per_extra_tab_row() {
+    use super::{chrome, footer};
+    let footer = footer();
+
+    // The key map puts wrapped tab rows before its bindings
+    // (`docs/tui.md`, "Bindings").
+    assert!(chrome(24, 81, &footer).body < chrome(24, 83, &footer).body);
+}
+
+#[test]
+fn chrome_counts_the_key_hint_footer_rows_at_the_inner_width() {
+    use super::{chrome, footer, tab_rows};
+    use crate::view::overlay;
+
+    let footer = footer();
+    let wrapped = overlay::footer::rows(&footer, 20).len();
+    assert!(wrapped > 1);
+    assert_eq!(overlay::footer::rows(&footer, 29).len(), 1);
+
+    let narrow = chrome(24, 20, &footer);
+    let wide = chrome(24, 29, &footer);
+    assert!(narrow.footer && wide.footer);
+    let extra_tabs = tab_rows(20).saturating_sub(tab_rows(29));
+    assert_eq!(
+        wide.body.saturating_sub(narrow.body),
+        extra_tabs + wrapped - 1
+    );
 }
 
 #[test]

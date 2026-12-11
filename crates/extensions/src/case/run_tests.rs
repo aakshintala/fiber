@@ -638,7 +638,7 @@ impl ScriptedLog {
         };
         let line = Envelope {
             kind: EventKind::from_name(event.kind()),
-            session_id: SessionId("case-run-loop".to_owned()),
+            session_id: SessionId::parse("s_0000000000000001").expect("valid session ID"),
             ts: 0,
             schema_version: SCHEMA_VERSION,
             turn_id,
@@ -694,8 +694,12 @@ fn real_session_log() -> (fakes::TempDir, Arc<Log>) {
     fs::create_dir_all(&sessions).expect("create test sessions directory");
     let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
     let log = Arc::new(
-        Log::create(&sessions, SessionId("case-run-loop".to_owned()), clock)
-            .expect("create test session log"),
+        Log::create(
+            &sessions,
+            SessionId::parse("s_0000000000000001").expect("valid session ID"),
+            clock,
+        )
+        .expect("create test session log"),
     );
     (root, log)
 }

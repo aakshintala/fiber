@@ -61,7 +61,7 @@ fn child_writing_past_a_file_size_limit() {
     // Every later append refuses, even one that would fit.
     let later = log.append(&empty("step_started"), None, None).unwrap_err();
     assert!(
-        matches!(&later, Error::Poisoned { session, .. } if session == "s_1"),
+        matches!(&later, Error::Poisoned { session, .. } if session == id("s_1").as_str()),
         "{later:?}"
     );
     assert_eq!(later.code(), ErrorCode::IoFailed);

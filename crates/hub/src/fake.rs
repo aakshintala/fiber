@@ -45,6 +45,9 @@ enum Closing {
     Every,
 }
 
+/// One hub fork recorded by the fake starter.
+pub(crate) type ForkCall = (SessionId, PathBuf, SessionId, u64);
+
 /// A fake session starter: it binds the session's socket itself instead of
 /// spawning a process.
 #[derive(Debug, Clone)]
@@ -52,6 +55,9 @@ pub(crate) struct FakeStarter {
     home: PathBuf,
     bind: bool,
     exited: Option<Failure>,
+    /// The first exit check returns a sentinel; the next has no report.
+    /// Kept separate from `bind` and `exited` so this differs from `hang`.
+    exit_unreported: bool,
     handshake: Arc<Mutex<Option<Handshake>>>,
     /// Which commands the session answers `closing`.
     closing: Closing,
@@ -69,7 +75,8 @@ pub(crate) struct FakeStarter {
     asked: Arc<Mutex<Vec<Option<String>>>>,
     /// Each `rewind` call's new session, workspace and old session, in order.
     rewound: Arc<Mutex<Vec<(SessionId, PathBuf, SessionId)>>>,
-    /// Each `start` call's worktree flag, in order.
+    /// Each hub fork's child, workspace, source and durable sequence.
+    forked: Arc<Mutex<Vec<ForkCall>>>,
     started_worktrees: Arc<Mutex<Vec<bool>>>,
     /// Each `start` call's supervised flag, in order, beside
     /// [`FakeStarter::started_worktrees`].
@@ -147,6 +154,14 @@ impl FakeStarter {
     /// Binds nothing; `exited` is what the process exited with.
     pub(crate) fn exit_with(home: &Path, failure: Failure) -> Self {
         Self::new(home, false, Some(failure), None)
+    }
+
+    /// Binds nothing. The first exit check is a sentinel so `await_bind`
+    /// observes `Bind::Exited`; the caller's next `exited()` returns `None`.
+    pub(crate) fn exit_unreported(home: &Path) -> Self {
+        let mut starter = Self::new(home, false, None, None);
+        starter.exit_unreported = true;
+        starter
     }
 
     /// Binds nothing and never exits: `start` waits out its deadline.
@@ -276,6 +291,7 @@ impl FakeStarter {
             home: home.to_path_buf(),
             bind,
             exited,
+            exit_unreported: false,
             handshake: Arc::new(Mutex::new(handshake)),
             closing: Closing::Never,
             append_started: false,
@@ -284,6 +300,7 @@ impl FakeStarter {
             resumed: Arc::new(Mutex::new(Vec::new())),
             asked: Arc::new(Mutex::new(Vec::new())),
             rewound: Arc::new(Mutex::new(Vec::new())),
+            forked: Arc::new(Mutex::new(Vec::new())),
             started_worktrees: Arc::new(Mutex::new(Vec::new())),
             started_supervised: Arc::new(Mutex::new(Vec::new())),
             started_continues: Arc::new(Mutex::new(Vec::new())),
@@ -362,6 +379,11 @@ impl FakeStarter {
         lock(&self.rewound).clone()
     }
 
+    /// Each hub fork's child, workspace, source and durable sequence.
+    pub(crate) fn forked(&self) -> Vec<ForkCall> {
+        lock(&self.forked).clone()
+    }
+
     /// Each `kill` call's session, in order.
     pub(crate) fn kills(&self) -> Vec<SessionId> {
         lock(&self.killed).clone()
@@ -371,7 +393,7 @@ impl FakeStarter {
     /// and every connection it served is closed, waiting at most `within`
     /// for each to end. True once all have ended.
     pub(crate) fn stop(&self, id: &SessionId, within: Duration) -> bool {
-        std::fs::remove_file(self.home.join("run").join(&id.0)).unwrap_or(());
+        std::fs::remove_file(self.home.join("run").join(id.as_str())).unwrap_or(());
         for stream in lock(&self.serving.streams).drain(..) {
             stream.shutdown(Shutdown::Both).unwrap_or(());
         }
@@ -394,7 +416,7 @@ impl FakeStarter {
                 .mode(0o700)
                 .create(&run)
                 .map_err(|error| refused(&run, &error))?;
-            let socket = run.join(&id.0);
+            let socket = run.join(id.as_str());
             let listener = UnixListener::bind(&socket).map_err(|error| refused(&socket, &error))?;
             if let Some(controlled) = &self.controlled_exit {
                 let _sent = controlled.bound.send(());
@@ -428,6 +450,7 @@ impl FakeStarter {
             id: id.clone(),
             killed: Arc::clone(&self.killed),
             controlled_exit: self.controlled_exit.clone(),
+            exit_unreported: AtomicBool::new(self.exit_unreported),
         }))
     }
 }
@@ -439,6 +462,7 @@ impl Starter for FakeStarter {
         _workspace: &Path,
         _model: Option<&str>,
         _overrides: &[&str],
+        _env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -456,6 +480,17 @@ impl Starter for FakeStarter {
         from: &SessionId,
     ) -> std::io::Result<Box<dyn Started>> {
         lock(&self.rewound).push((id.clone(), workspace.to_path_buf(), from.clone()));
+        self.launch(id)
+    }
+
+    fn fork(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+        seq: u64,
+    ) -> std::io::Result<Box<dyn Started>> {
+        lock(&self.forked).push((id.clone(), workspace.to_path_buf(), from.clone(), seq));
         self.launch(id)
     }
 
@@ -479,6 +514,7 @@ impl Starter for FakeStarter {
                     id: id.clone(),
                     killed: Arc::clone(&self.killed),
                     controlled_exit: None,
+                    exit_unreported: AtomicBool::new(false),
                 }));
             }
         }
@@ -495,11 +531,17 @@ struct FakeStarted {
     id: SessionId,
     killed: Arc<Mutex<Vec<SessionId>>>,
     controlled_exit: Option<Arc<ControlledExit>>,
+    /// The first exit check uses a marker; the next returns no report.
+    exit_unreported: AtomicBool,
 }
 
 impl Started for FakeStarted {
     fn exited(&self) -> Option<Failure> {
-        self.exited.clone()
+        if self.exit_unreported.swap(false, Ordering::SeqCst) {
+            Some(failure(ErrorCode::IoFailed, "private starter detail"))
+        } else {
+            self.exited.clone()
+        }
     }
 
     fn watch_pre_session_exit(&self, callback: Box<dyn FnOnce(String) + Send>) {
@@ -602,13 +644,16 @@ fn append_started(home: &Path, id: &SessionId) {
         .collect();
     projects.sort();
     for project in projects {
-        let log = project.join("sessions").join(&id.0).join("events.jsonl");
+        let log = project
+            .join("sessions")
+            .join(id.as_str())
+            .join("events.jsonl");
         if log.is_file()
             && let Ok(mut text) = std::fs::read_to_string(&log)
         {
             text.push_str(&format!(
                 "{{\"kind\":\"fiber_started\",\"session_id\":\"{}\",\"payload\":{{}}}}\n",
-                id.0
+                id.as_str()
             ));
             std::fs::write(log, text).unwrap_or(());
             return;
@@ -1166,7 +1211,7 @@ pub(crate) struct HeldKeeper {
 impl HeldKeeper {
     fn spawn(run: &Path, id: &SessionId) -> Self {
         std::fs::create_dir_all(run).unwrap();
-        let path = run.join(&id.0);
+        let path = run.join(id.as_str());
         let listener = UnixListener::bind(&path).unwrap();
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));

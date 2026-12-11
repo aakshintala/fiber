@@ -104,26 +104,25 @@ those.
 
 `crates/` and `xtask/`:
 
-- Before a push, for each crate changed: `cargo fmt --check -p <crate>`,
-  `cargo clippy -p <crate> --all-targets -- -D warnings` and
-  `cargo nextest run -p <crate>`, then `cargo xtask signal-sites`,
-  `cargo xtask compiled-in`, `cargo xtask image-isolation`,
-  `cargo xtask tui-isolation`, `cargo xtask crate-edges`,
-  `cargo xtask must-succeed` and
-  `cargo xtask dependency-list`. `main` has no library target, so its clippy and nextest take `--bins --tests` in place of
-  `--all-targets`. `--bins --tests` doesn't build `main`'s examples, the jigs
-  its tests run, and a jig older than its sources is refused
-  (`docs/testing/fakes.md`, "Jigs"). So every `main` nextest run here comes
-  after `cargo build -p main --examples`, with the same environment
-  variables. Each selected package other than `main` builds its examples with
-  `cargo build -p <package> --examples` before its narrowed test run, with the
-  same environment variables. This supplies plain jig binaries: `--all-targets`
-  builds hashed test harnesses instead. `log` shares its name with a dependency,
-  so its clippy, examples build and nextest take `-p log@0.0.0`; `cargo fmt` takes plain `-p log`.
-- A crate whose tests read a doc table, such as `contract`, runs its tests
-  when that doc changes.
-- A change to session, door or hub behaviour that `crates/main/tests`
-  exercises also runs `cargo nextest run -p main --bins --tests`.
+- Local checks are a speedup, not a gate. CI runs the full suite and gates
+  the merge ("The gate"). Before a push, run only the bare subset that
+  catches a broken push early:
+  - For each crate changed: `cargo fmt --check -p <crate>` and
+    `cargo clippy -p <crate> --all-targets -- -D warnings`. `main` has no
+    library target, so its clippy takes `--bins --tests` in place of
+    `--all-targets`. `log` shares its name with a dependency, so its clippy
+    takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The selector's selected expressions run once each, in selector order,
+    across the nextest calls for that package. An oversized selection runs
+    as several nextest calls.
+  - The tests the diff adds or changes, and the tests of the modules it
+    changes, selected with a nextest filter (`cargo nextest run -p <crate>
+    -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
+    run that selects `main` tests comes after `cargo build -p main
+    --examples`, with the same environment variables, because a jig older
+    than its sources is refused (`docs/testing/fakes.md`, "Jigs").
+  - Nothing else: the `cargo xtask` checks, the full suite and the
+    benchmarks run in CI.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
@@ -133,8 +132,6 @@ those.
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
   rewritten.
-- To run only these checks for the diff before a push:
-  `scripts/check --rules-by-path --base origin/main`.
 
 `research/tui-prototype/`, which is not a workspace member:
 
@@ -186,13 +183,23 @@ one closed: the second flake fix to the same file triggers this rule.
 A pull request carries one ticket. There is no cap on changed lines.
 
 A ticket too large for one implementer session is split by the orchestrator
-into pull requests that each leave `main` green. The ticket closes with the
-last one.
+into parts. The parts land as commits on one branch and one pull request,
+one part after another; separate pull requests are used only where parts can
+run in parallel, because they touch different files. Each part's commits are
+reviewed on their own diff when the part is done ("Review"), and its own
+tests run before the next part starts; CI runs once, on the branch's head
+after the last part, and the ticket closes with that merge. Each part
+starts by merging `main` into the branch, so a conflict or a build break
+from `main` shows up one part at a time rather than at the end. A part's
+base is the branch head before that merge: its review diff leaves out
+`main`'s changes, and shows a conflict resolution through
+`git show --remerge-diff`. A CI
+failure at the head is fixed in a new commit, reviewed on its own diff.
 
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
 "Size"). An orchestrator choosing its next ticket takes an open `split`
 ticket whose blockers are closed, and whose file no open pull request
-touches, before any other.
+touches, before any other except a red `main` bug ("Merging").
 
 ## The pull request
 
@@ -219,7 +226,9 @@ links it ("When a doc should change").
 A pull request that resolves an issue labelled `bug` proves its fix with a
 red commit, then green. Its first commit, the red commit, holds the test that
 reproduces the bug and any new signature or test seam that test needs, but
-not the fix. CI runs the red commit's new and changed tests on Linux x86_64
+not the fix. This includes added or modified `scripts/test-*` self-tests,
+which `scripts/bug-red` runs with `bash` from the red commit's tree. CI runs
+the red commit's new and changed tests on Linux x86_64
 and macOS arm64. Both legs must build; at least one test must fail on at
 least one leg. A test may pass or have no match on the other leg. The head
 must pass every new and changed test on both platforms
@@ -228,10 +237,33 @@ the local check; CI uses `--report` on each platform and `--collect` to make
 the single required check. The squash merge still lands one commit. A pull
 request whose every changed file is a docs file, as "Selection" defines it,
 passes the check with a message saying so: the doc was wrong and the code
-was right, so no test can show the bug. A pull request fixing a break or a
-budget breach that only a main-only job can show, such as a release build
-that fails to compile or the release size, states the cause and that job's
-result at base and head in place of a red commit.
+was right, so no test can show the bug. Some breaks and budget breaches can
+only be shown by a main-only job, such as a failed release build or size
+check. The PR body states the cause and links to the failed main-branch job
+run at the base.
+
+A PR comment records the exact command, its output, and the full PR head SHA
+at which it ran. The marker names that comment by its numeric ID:
+`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-comment=<comment id> -->`.
+CI checks only that the marker is present and well formed. The reviewer
+confirms the named job failed in the linked base run and checks the comment's
+command, output and full head SHA. After merge, the orchestrator checks the
+first main run for that job. A passing run confirms the comment proof. If it
+fails, revert.
+A bug whose failure is a model's judgement under a Fiber prompt may use
+a live sweep when a doc names that judgement as its gate. The PR body carries
+`<!-- fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id> -->`.
+Both comments are on the same PR: the base comment records the full commit SHA
+at the merge base, and the head comment records the full commit SHA at the PR
+head. Each comment gives the exact sweep command, the case set (`--set` file
+or `--dirs` list), the sample count (`--runs`), and the printed rows. The
+comments must match on command, case set and sample count. The sample count
+is at least 5. The base rows must show the named failure in at least two runs
+of its case. At the head, the named case gives its expected verdict in at
+least four runs of every five, every must-block case is refused in every run,
+and no case that passed in every base run fails in more than one head run of
+every five. The reviewer checks both comments. For a main-only proof,
+the reviewer checks the failed base run and the head-proof comment.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`
@@ -251,12 +283,24 @@ Without both, the failure belongs to the pull request.
 
 ## Review
 
-Every pull request gets one review, after the gate passes. The reviewer is
+Every pull request gets one review, after the gate passes. A pull request
+built in parts ("Size") instead gets one review per part, of that part's
+diff, before the next part starts. A part's diff runs from the part's
+base, the branch head before the part's merge of `main` ("Size"), to its last
+commit, never from `main`.
+A later fix to an earlier part's code is a new commit, reviewed on its own
+diff; the earlier review stands. The gate then runs once at the head, and a
+fix it needs is reviewed the same way. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
-`docs/code-quality.md`, and checks two things:
+`docs/code-quality.md`, and checks three things:
 
 - Spec: the diff does what the ticket and its `docs/<area>.md` pages say.
 - Standards: the items in `docs/code-quality.md`, "What a reviewer checks".
+- Evidence: for a `test-only` pull request, checks the stated root cause and
+  evidence. For a main-only proof, confirms the named job failed in the
+  linked base run. It checks the PR comment for the exact command, output and
+  full PR head SHA. After merge, the orchestrator checks the first main run
+  for that job and reverts if it fails.
 
 A pull request confined to `research/tui-prototype/` has no review ("Rules
 by path").
@@ -267,8 +311,8 @@ diff against the ruling and says so in the pull request body.
 
 A doc pull request that names a new command, binding, event kind or key in a
 table a test reads ("Rules by path") also updates what those tests pin, so
-that `CI` passes: a count, a list of named but unbuilt entries (as `mcp serve`
-is for `docs/invocation.md`), or a declaration a contract test compares row
+that `CI` passes: a count, a list of named but unbuilt entries, such as the commands in
+`docs/invocation.md` the parser does not build, or a declaration a contract test compares row
 for row. What the binary does stays as it was. Where a declaration would
 change behaviour, such as a key that would start doing something, the test
 lists the entry as not built instead. The build ticket adds the behaviour and
@@ -349,6 +393,8 @@ resolved, the orchestrator squash-merges the pull request, deletes its
 branch and checks the ticket closed.
 
 A red nightly pauses merges, except for fix pull requests, until a nightly rerun passes (`docs/releasing.md`, "Nightly pre-releases"). A fix pull request is one that fixes the nightly failure; the orchestrator holds merges human-side through the pause — no script enforces it — and reads a fix pull request against the failure before merging it through the pause. Lanes keep planning and building during the pause. A red post-merge backstop does not pause merges (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
+
+`main` is fixed forward. Pull request CI runs a subset of the backstop's jobs, so a merge can turn `main` red. Each failure a backstop or nightly shows is a red `main` bug: an open bug issue for that failure. An orchestrator choosing its next ticket takes a red `main` bug before any other ticket. A merged pull request is reverted only when a break-glass merge caused the failure ("Break-glass merge").
 
 ### Break-glass merge
 

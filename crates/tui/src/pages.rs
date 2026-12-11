@@ -6,7 +6,12 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use contract::events::EventKind;
+use contract::events::section_kinds::JobKind as SectionJobKind;
+use contract::events::{
+    ActionKind, ApprovalKind, CommandAcknowledgement, CompactionKind, EventKind, ExtensionKind,
+    InteractionKind, McpServerKind, OpeningMessageEventKind, PreambleKind, ProcessBoundaryKind,
+    RepositoryCodeKind, Section, SessionAndTurnKind, UsageAndNoticeKind,
+};
 use contract::{ActionId, Seq, SessionId};
 
 /// About how many durable lines a page holds before it may be cut.
@@ -222,8 +227,13 @@ impl Index {
                     .insert((flight, action.clone()), index.turns);
             }
         };
-        match kind {
-            EventKind::TurnStarted => {
+        let complete = |flight: Flight, index: &mut Self| {
+            if let Some(action) = action {
+                index.in_flight.remove(&(flight, action.clone()));
+            }
+        };
+        match kind.section() {
+            Section::SessionAndTurn(SessionAndTurnKind::TurnStarted) => {
                 self.turns = self.turns.saturating_add(1);
                 let keep = self.turns.saturating_sub(1);
                 self.in_flight.retain(|_, turn| *turn >= keep);
@@ -234,188 +244,136 @@ impl Index {
                     cut = Cut::Here;
                 }
             }
-            EventKind::TurnCompleted => self.candidate = None,
-            EventKind::StepStarted => {
+            Section::SessionAndTurn(SessionAndTurnKind::TurnCompleted) => {
+                self.candidate = None;
+            }
+            Section::SessionAndTurn(SessionAndTurnKind::StepStarted) => {
                 self.candidate = None;
                 if held >= PAGE_LINES && self.in_flight.is_empty() {
                     self.candidate = Some(Candidate { seq, held });
                     cut = Cut::Candidate;
                 }
             }
-            EventKind::ToolCallRequested => {
+            Section::Actions(ActionKind::ToolCallRequested) => {
                 self.candidate = None;
                 self.group |= shown;
                 begin(Flight::Call, self);
             }
-            EventKind::ReasoningStarted => {
+            Section::Actions(ActionKind::ReasoningStarted) => {
                 if self.group {
                     self.candidate = None;
                 }
                 self.group |= shown;
                 begin(Flight::Reasoning, self);
             }
-            EventKind::PermissionRequested => begin(Flight::Permission, self),
-            EventKind::ToolCallCompleted
-            | EventKind::ReasoningCompleted
-            | EventKind::PermissionResolved => {
-                let flight = match kind {
-                    EventKind::ToolCallCompleted => Flight::Call,
-                    EventKind::ReasoningCompleted => Flight::Reasoning,
-                    EventKind::FiberStarted
-                    | EventKind::FiberExited
-                    | EventKind::SessionStarted
-                    | EventKind::Rewound
-                    | EventKind::Moved
-                    | EventKind::TurnStarted
-                    | EventKind::StepStarted
-                    | EventKind::TurnCompleted
-                    | EventKind::SteeringApplied
-                    | EventKind::SteeringQueue
-                    | EventKind::ShellCommand
-                    | EventKind::ShellCommandStarted
-                    | EventKind::ShellCommandDelta
-                    | EventKind::DirectoryAdded
-                    | EventKind::SessionNamed
-                    | EventKind::Archived
-                    | EventKind::Clients
-                    | EventKind::SessionStatus
-                    | EventKind::ContextAdded
-                    | EventKind::AssistantMessageStarted
-                    | EventKind::AssistantMessageDelta
-                    | EventKind::AssistantMessageCompleted
-                    | EventKind::TextCompleted
-                    | EventKind::ToolCallArgumentsDelta
-                    | EventKind::ReasoningStarted
-                    | EventKind::ReasoningDelta
-                    | EventKind::ToolCallRequested
-                    | EventKind::ToolCallStarted
-                    | EventKind::ToolCallDelta
-                    | EventKind::PermissionRequested
-                    | EventKind::PermissionResolved
-                    | EventKind::InteractionRequested
-                    | EventKind::InteractionResolved
-                    | EventKind::RepositoryCodeOffered
-                    | EventKind::RepositoryCodeResolved
-                    | EventKind::UsageRecorded
-                    | EventKind::QuotaNoticed
-                    | EventKind::QuotaRearmed
-                    | EventKind::RetryScheduled
-                    | EventKind::Notice
-                    | EventKind::PreambleBuilt
-                    | EventKind::ModelChanged
-                    | EventKind::OpeningMessage
-                    | EventKind::InstructionFile
-                    | EventKind::DateChanged
-                    | EventKind::SkillsChanged
-                    | EventKind::CompactionStarted
-                    | EventKind::CompactionCompleted
-                    | EventKind::SkillsResent
-                    | EventKind::ContextNudged
-                    | EventKind::ReviewerKept
-                    | EventKind::McpServerFailed
-                    | EventKind::McpServerReady
-                    | EventKind::Reloaded
-                    | EventKind::ExtensionsLoaded
-                    | EventKind::ExtensionStateSet
-                    | EventKind::ExtensionStateUnset
-                    | EventKind::ExtensionUi
-                    | EventKind::ExtensionMessage
-                    | EventKind::ExtensionLog
-                    | EventKind::ExtensionExec
-                    | EventKind::ExtensionHello
-                    | EventKind::ExtensionRequest
-                    | EventKind::JobStarted
-                    | EventKind::DelegateStarted
-                    | EventKind::JobDelta
-                    | EventKind::JobLine
-                    | EventKind::DelegateFinished
-                    | EventKind::JobCompleted
-                    | EventKind::JobsPendingNotified
-                    | EventKind::KeeperStarted
-                    | EventKind::KeeperBound
-                    | EventKind::CommandAccepted
-                    | EventKind::CommandRejected
-                    | EventKind::Unknown(_) => Flight::Permission,
-                };
-                if let Some(action) = action {
-                    self.in_flight.remove(&(flight, action.clone()));
-                }
+            Section::Approval(ApprovalKind::PermissionRequested) => {
+                begin(Flight::Permission, self);
             }
-            EventKind::TextCompleted if shown => {
+            Section::Actions(ActionKind::ToolCallCompleted) => complete(Flight::Call, self),
+            Section::Actions(ActionKind::ReasoningCompleted) => {
+                complete(Flight::Reasoning, self);
+            }
+            Section::Approval(ApprovalKind::PermissionResolved) => {
+                complete(Flight::Permission, self);
+            }
+            Section::Actions(ActionKind::TextCompleted) if shown => {
                 self.group = false;
                 if let Some(candidate) = self.candidate.take() {
                     self.split(candidate);
                     cut = Cut::AtCandidate;
                 }
             }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningDelta
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::CommandAccepted
-            | EventKind::CommandRejected
-            | EventKind::Unknown(_) => {}
+            Section::ProcessBoundary(
+                ProcessBoundaryKind::FiberStarted | ProcessBoundaryKind::FiberExited,
+            ) => {}
+            Section::SessionAndTurn(
+                SessionAndTurnKind::SessionStarted
+                | SessionAndTurnKind::WorkspaceIdentified
+                | SessionAndTurnKind::Rewound
+                | SessionAndTurnKind::Moved
+                | SessionAndTurnKind::SteeringApplied
+                | SessionAndTurnKind::SteeringQueue
+                | SessionAndTurnKind::ShellCommand
+                | SessionAndTurnKind::ShellCommandStarted
+                | SessionAndTurnKind::ShellCommandDelta,
+            ) => {}
+            Section::SessionAndTurn(
+                SessionAndTurnKind::SessionNamed
+                | SessionAndTurnKind::Archived
+                | SessionAndTurnKind::DirectoryAdded
+                | SessionAndTurnKind::Clients
+                | SessionAndTurnKind::SessionStatus
+                | SessionAndTurnKind::ContextAdded,
+            ) => {}
+            Section::Actions(
+                ActionKind::AssistantMessageStarted
+                | ActionKind::AssistantMessageDelta
+                | ActionKind::AssistantMessageCompleted
+                | ActionKind::TextCompleted
+                | ActionKind::ToolCallArgumentsDelta
+                | ActionKind::ReasoningDelta
+                | ActionKind::ToolCallStarted
+                | ActionKind::ToolCallDelta,
+            ) => {}
+            Section::Interactions(
+                InteractionKind::InteractionRequested | InteractionKind::InteractionResolved,
+            ) => {}
+            Section::RepositoryCode(
+                RepositoryCodeKind::RepositoryCodeOffered
+                | RepositoryCodeKind::RepositoryCodeResolved,
+            ) => {}
+            Section::UsageAndNotices(
+                UsageAndNoticeKind::UsageRecorded
+                | UsageAndNoticeKind::QuotaNoticed
+                | UsageAndNoticeKind::QuotaRearmed
+                | UsageAndNoticeKind::RetryScheduled
+                | UsageAndNoticeKind::Notice,
+            ) => {}
+            Section::Preamble(PreambleKind::PreambleBuilt | PreambleKind::ModelChanged) => {}
+            Section::OpeningMessage(
+                OpeningMessageEventKind::OpeningMessage
+                | OpeningMessageEventKind::InstructionFile
+                | OpeningMessageEventKind::DateChanged
+                | OpeningMessageEventKind::SkillsChanged
+                | OpeningMessageEventKind::SkillsResent,
+            ) => {}
+            Section::Compaction(
+                CompactionKind::CompactionStarted
+                | CompactionKind::CompactionCompleted
+                | CompactionKind::ContextNudged
+                | CompactionKind::ReviewerKept,
+            ) => {}
+            Section::McpServers(
+                McpServerKind::McpServerFailed
+                | McpServerKind::McpServerReady
+                | McpServerKind::Reloaded,
+            ) => {}
+            Section::Extensions(
+                ExtensionKind::ExtensionsLoaded
+                | ExtensionKind::ExtensionStateSet
+                | ExtensionKind::ExtensionStateUnset
+                | ExtensionKind::ExtensionUi
+                | ExtensionKind::ExtensionMessage
+                | ExtensionKind::ExtensionLog
+                | ExtensionKind::ExtensionExec
+                | ExtensionKind::ExtensionHello
+                | ExtensionKind::ExtensionRequest,
+            ) => {}
+            Section::Jobs(
+                SectionJobKind::JobStarted
+                | SectionJobKind::DelegateStarted
+                | SectionJobKind::JobDelta
+                | SectionJobKind::JobLine
+                | SectionJobKind::DelegateFinished
+                | SectionJobKind::JobCompleted
+                | SectionJobKind::JobsPendingNotified
+                | SectionJobKind::KeeperStarted
+                | SectionJobKind::KeeperBound,
+            ) => {}
+            Section::CommandAcknowledgements(
+                CommandAcknowledgement::CommandAccepted | CommandAcknowledgement::CommandRejected,
+            ) => {}
+            Section::Unknown => {}
         }
         if let Some(open) = self.pages.last_mut() {
             if open.lines == 0 {

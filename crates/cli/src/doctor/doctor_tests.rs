@@ -97,6 +97,30 @@ impl Setup {
         fakes::write_record(&dir);
     }
 
+    /// Places one provider extension with a named credential source.
+    fn place_provider(&self, name: &str, credential: Value) {
+        let dir = self.home().join("extensions").join(name);
+        fs::create_dir_all(dir.join("providers")).unwrap();
+        let mut registrations = serde_json::Map::new();
+        registrations.insert(name.to_owned(), json!(["http://127.0.0.1:1/v1"]));
+        fs::write(
+            dir.join("extension.json"),
+            json!({"name": name, "version": "v1.0.0", "fiber": "0.1.0", "api": 1,
+                   "providers": registrations})
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(format!("providers/{name}.json")),
+            json!({"name": name, "credential": credential,
+                  "models": [{"id": "m", "protocol": "openai-responses",
+                              "base_url": "http://127.0.0.1:1/v1", "context_window": 1000}]})
+            .to_string(),
+        )
+        .unwrap();
+        fakes::write_record(&dir);
+    }
+
     fn place_invalid_host(&self) {
         fs::create_dir_all(self.home().join("config")).unwrap();
         fs::write(
@@ -143,6 +167,27 @@ impl Setup {
 
     fn store(&self, name: &str, label: &str, text: &str) {
         store_credential(&self.home(), name, label, &Secret::new(text.into())).unwrap();
+    }
+
+    /// Captures the typed report through the same inputs as `run`.
+    fn report_value_with(&self, env: &HashMap<String, String>, hub: Hub) -> super::DoctorReport {
+        let clock = fakes::clock::FakeClock::new();
+        let home = self.home();
+        let workspace = self.workspace();
+        let lookup = |name: &str| env.get(name).cloned();
+        let has_userinfo = |url: &str| url.contains('@');
+        let read_hub = |_: &Path, _: &dyn contract::clock::Clock| hub.clone();
+        let inputs = Inputs {
+            home: &home,
+            workspace: &workspace,
+            version: VERSION,
+            now: clock.wall(),
+            env: &lookup,
+            has_userinfo: &has_userinfo,
+            hub: &read_hub,
+            clock: &*clock,
+        };
+        super::collect(&inputs).0
     }
 
     /// Runs the report with this environment and no hub, and returns
@@ -262,13 +307,171 @@ fn the_ready_report_equals_the_literal() {
     assert_eq!(
         out,
         format!(
-            "fiber {VERSION}\nmodel: fake/m (provider fake)\nfake:\n  * default  environment variable FIBER_TEST_FAKE_KEY\n    work     stored in credentials/fake/work\npermissions: auto\nMCP servers: 2\nhub: not running\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
+            "✓ A session can start.\nNo key is checked against its server.\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\ncredential default: environment variable FIBER_TEST_FAKE_KEY (key found)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
             logs = home.join("logs").display(),
             crash = home
                 .join("crashes/s_0123456789abcdef-1699989200000.txt")
                 .display(),
         )
     );
+}
+
+#[test]
+fn the_default_marker_requires_a_selected_credential() {
+    let setup = ready_home();
+    let mut report =
+        setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "k")]), Hub::NotRunning);
+    report.model.credential = None;
+
+    let text = super::report_text(&report);
+    assert!(
+        text.contains("\n    default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_selected_marker_requires_both_label_and_source_to_match() {
+    use contract::feedback::{DoctorCredential, DoctorReadiness};
+
+    let setup = ready_home();
+    let mut report =
+        setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "k")]), Hub::NotRunning);
+    let selected = report
+        .model
+        .credential
+        .as_ref()
+        .expect("the selected credential is present");
+    let source = selected.source.clone();
+    let default = report
+        .providers
+        .iter_mut()
+        .find(|provider| provider.is_default)
+        .expect("the default provider is present");
+    default.credentials.push(DoctorCredential {
+        label: "alternate".to_owned(),
+        source,
+        readiness: DoctorReadiness::Found,
+    });
+
+    let text = super::report_text(&report);
+    assert!(
+        text.contains("\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    alternate  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "the same source with a different label stays unmarked: {text}"
+    );
+}
+
+#[test]
+fn structured_report_contains_the_facts_rendered_by_the_cli() {
+    use contract::feedback::{DoctorCredentialSource, DoctorReadiness, DoctorVerdict};
+
+    let setup = ready_home();
+    let report = setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "k")]), Hub::NotRunning);
+    assert_eq!(report.verdict, DoctorVerdict::Ready);
+    assert_eq!(report.fiber.version, VERSION);
+    assert_eq!(report.fiber.permissions.as_deref(), Some("auto"));
+    assert_eq!(report.fiber.mcp_servers, Some(2));
+    assert!(!report.fiber.user_guide_missing);
+    assert_eq!(report.model.name.as_deref(), Some("fake/m"));
+    assert_eq!(report.model.provider.as_deref(), Some("fake"));
+    let credential = report
+        .model
+        .credential
+        .expect("the selected credential is known");
+    assert_eq!(credential.readiness, DoctorReadiness::Found);
+    assert_eq!(
+        credential.source,
+        DoctorCredentialSource::Environment {
+            name: "FIBER_TEST_FAKE_KEY".to_owned()
+        }
+    );
+    assert_eq!(report.providers[0].name, "fake");
+    assert!(report.providers[0].is_default);
+    assert_eq!(
+        report
+            .logs
+            .newest_error
+            .as_ref()
+            .expect("the newest error is present")
+            .code
+            .name(),
+        "config_invalid"
+    );
+    assert!(report.logs.newest_crash.is_some());
+}
+
+#[test]
+fn an_empty_environment_credential_is_missing_in_the_report() {
+    use contract::feedback::{DoctorCredentialSource, DoctorReadiness, DoctorVerdict};
+
+    let setup = ready_home();
+    let report = setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "")]), Hub::NotRunning);
+    assert!(matches!(report.verdict, DoctorVerdict::Blocked { .. }));
+    let credential = report
+        .model
+        .credential
+        .expect("the selected credential is known");
+    assert_eq!(credential.readiness, DoctorReadiness::Missing);
+    assert_eq!(
+        credential.source,
+        DoctorCredentialSource::Environment {
+            name: "FIBER_TEST_FAKE_KEY".to_owned()
+        }
+    );
+}
+
+#[test]
+fn providers_sort_default_then_readiness_then_name() {
+    use contract::feedback::{DoctorReadiness, DoctorVerdict};
+
+    let setup = Setup::new();
+    setup.place_provider("z-default", json!({"env": "Z_DEFAULT_KEY"}));
+    setup.place_provider("a-ready", json!({"env": "A_READY_KEY"}));
+    setup.place_provider("z-ready", json!({"env": "Z_READY_KEY"}));
+    setup.place_provider("b-command", json!({"command": ["never-run"]}));
+    setup.place_provider("c-missing", json!({"env": "C_MISSING_KEY"}));
+    setup.write_config(&json!({"model": "z-default/m"}));
+
+    let report = setup.report_value_with(
+        &env_of(&[
+            ("Z_DEFAULT_KEY", ""),
+            ("A_READY_KEY", "a"),
+            ("Z_READY_KEY", "z"),
+        ]),
+        Hub::NotRunning,
+    );
+    assert!(matches!(report.verdict, DoctorVerdict::Blocked { .. }));
+    assert_eq!(
+        report
+            .providers
+            .iter()
+            .map(|provider| provider.name.as_str())
+            .collect::<Vec<_>>(),
+        ["z-default", "a-ready", "z-ready", "b-command", "c-missing"]
+    );
+    assert_eq!(
+        report
+            .providers
+            .iter()
+            .map(|provider| provider.readiness)
+            .collect::<Vec<_>>(),
+        [
+            DoctorReadiness::Missing,
+            DoctorReadiness::Found,
+            DoctorReadiness::Found,
+            DoctorReadiness::NotChecked,
+            DoctorReadiness::Missing,
+        ]
+    );
+    assert!(report.providers[0].is_default);
 }
 
 #[test]
@@ -281,7 +484,7 @@ fn no_key_blocks_directly_after_its_block() {
     assert_eq!(
         out,
         format!(
-            "fiber {VERSION}\nmodel: fake/m (provider fake)\nfake:\n  * default  environment variable FIBER_TEST_FAKE_KEY (no key)\n    work     stored in credentials/fake/work\nno key for fake: run `fiber login fake`\npermissions: auto\nMCP servers: 2\nhub: not running\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
+            "✗ A session can't start.\nno key for fake: run `fiber login fake`\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\ncredential default: environment variable FIBER_TEST_FAKE_KEY (no key)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (no key)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
             logs = home.join("logs").display(),
             crash = home
                 .join("crashes/s_0123456789abcdef-1699989200000.txt")
@@ -317,7 +520,7 @@ fn an_empty_missing_home_gives_the_empty_report_and_stays_missing() {
     assert_eq!(
         String::from_utf8(out).unwrap(),
         format!(
-            "fiber {VERSION}\nNo model was chosen. Pass `--model provider/model`, or set `model` in configuration.\npermissions: auto\nMCP servers: 0\nhub: not running\nlogs: {logs}\nnewest error: none\nnewest crash: none\nuser guide not installed: run `fiber update`\n",
+            "✗ A session can't start.\nNo model was chosen. Pass `--model provider/model`, or set `model` in configuration.\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 0\nuser guide not installed: run `fiber update`\n\nModel\nmodel: none\n\nProviders\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: none\nnewest crash: none\n",
             logs = home.join("logs").display(),
         )
     );
@@ -597,10 +800,13 @@ fn an_unwritable_report_is_doctor_report() {
         "expected DoctorReport, got {error:?}"
     );
     assert_eq!(error.code(), ErrorCode::IoFailed);
-    // The report stops where it starts: the version line is the only
-    // line it tried to write. `writeln!` writes the line before its
-    // line feed, and that first write already fails.
-    assert_eq!(out.attempted, vec![format!("fiber {VERSION}")]);
+    // The report stops at its first row. `writeln!` writes the line
+    // before its line feed, and that first write already fails.
+    assert_eq!(
+        out.attempted,
+        vec!["✗ A session can't start."],
+        "the verdict is the first report row"
+    );
 }
 
 /// Runs the test `test` of this module in a child with `FIBER_HOME` set

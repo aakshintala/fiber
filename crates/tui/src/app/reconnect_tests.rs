@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect, Link, Phase};
 use super::UNANSWERED;
-use crate::home::{Launch, Spot};
+use crate::app::testkit::home_rows as rows;
+use crate::home::Spot;
 use crate::keys::Key;
 use crate::link::Line;
 
@@ -23,18 +24,25 @@ const S_B: &str = "s_bbbbbbbbbbbbbbbb";
 /// An app on home at 80x24.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        version: "0.0.1".to_owned(),
-        logo_glyph: "⌇".to_owned(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value.version = "0.0.1".to_owned();
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -270,15 +278,16 @@ fn hub(kind: &str, payload: Value) -> Line {
 
 /// A line from `session` of `kind` with `payload` at `seq`.
 fn from(session: &str, kind: &str, seq: Option<u64>, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: seq.map(|_| contract::ActionId("a_m".to_owned())),
-        seq: seq.map(contract::Seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            seq.map(|_| contract::ActionId("a_m".to_owned())),
+            seq.map(contract::Seq),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -371,22 +380,11 @@ fn write(app: &mut App, lines: Vec<String>) -> Vec<String> {
 /// What `act` sends, written.
 fn sent(app: &mut App, act: impl FnOnce(&mut App) -> Effect) -> Vec<String> {
     let effect = act(app);
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("expected lines to send"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("expected lines to send"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
     write(app, lines)
 }
 
@@ -434,18 +432,6 @@ fn started(app: &mut App, session: &str) -> Vec<Value> {
     ));
     assert_eq!(names(&lines), ["subscribe", "commands", "prompt"]);
     lines
-}
-
-/// The rows home draws.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// The key of the row home draws first.

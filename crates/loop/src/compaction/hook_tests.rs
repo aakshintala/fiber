@@ -122,6 +122,72 @@ impl Hooks for CompactionHooks {
 }
 
 #[test]
+fn a_compaction_hook_supersedes_a_ready_background_note() {
+    use super::BackgroundCoverage;
+    use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
+    use contract::provider::Input;
+    use contract::{Seq, TurnId};
+
+    let hooks = CompactionHooks::new();
+    let started = crate::test_world::Builder::new(Vec::new())
+        .hooks(Some(Arc::clone(&hooks) as Arc<dyn Hooks>))
+        .build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = super::CompactionSettings {
+        enabled: true,
+        tokens: 100,
+        window_fraction: 1.0,
+        nudge: false,
+    };
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![Input::User {
+        text: "covered context".into(),
+        images: Vec::new(),
+    }];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+    let turn = TurnId("t_hook_background".into());
+    let coverage = BackgroundCoverage::new(
+        Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        looped.conversation.clone(),
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    send.send(BackgroundOutput {
+        reply: Ok(fakes::reply("prepared background note")),
+    })
+    .unwrap();
+
+    looped.check_context(&turn).unwrap();
+
+    assert_eq!(hooks.calls(), 1);
+    assert!(
+        looped
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::User { text, .. } if text == "Hook note."))
+    );
+    assert!(looped.conversation.iter().all(
+        |input| !matches!(input, Input::User { text, .. } if text == "prepared background note")
+    ));
+    assert!(looped.compaction.background.is_none());
+}
+
+#[test]
 fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
     for with_hooks in [true, false] {
         let home = fakes::TempDir::new("fiber-compaction-shutdown");
@@ -130,7 +196,12 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
         let clock = FakeClock::new();
         let dyn_clock: Arc<dyn contract::clock::Clock> = clock.clone();
         let log = Arc::new(
-            Log::create(home.path(), contract::SessionId("s_test".into()), dyn_clock).unwrap(),
+            Log::create(
+                home.path(),
+                contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                dyn_clock,
+            )
+            .unwrap(),
         );
         let provider = Arc::new(ScriptedProvider::new(Vec::new()));
         let (_inbox, rx) = mpsc::channel();
@@ -149,7 +220,7 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
                     home.path().to_path_buf(),
                     "/bin/sh".into(),
                     home.path()
-                        .join("s_test/events.jsonl")
+                        .join("s_05c85dd431fb8428/events.jsonl")
                         .display()
                         .to_string(),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -185,7 +256,7 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
             )
             .unwrap();
         assert_eq!(outcome, Outcome::Cancelled, "with_hooks: {with_hooks}");
-        let lines = log::read(&home.path().join("s_test")).unwrap();
+        let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
         let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
         // The preamble build is the test's setup; the compaction writes the
         // last two lines.

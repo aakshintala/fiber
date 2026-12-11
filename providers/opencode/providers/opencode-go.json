@@ -17,12 +17,12 @@
         "input": 0,
         "output": 0
       },
-      "id": "beam-free",
+      "id": "beam-contributor",
       "input": [
         "text"
       ],
       "max_output_tokens": 131072,
-      "name": "Beam Free",
+      "name": "Beam Contributor",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
@@ -141,9 +141,9 @@
       },
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.1,
-        "input": 2,
-        "output": 10
+        "cache_read": 0.2,
+        "input": 4,
+        "output": 20
       },
       "id": "gemini-4-argon",
       "input": [
@@ -158,36 +158,6 @@
         "low",
         "medium",
         "high"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0.26,
-        "input": 1.4,
-        "output": 4.4
-      },
-      "id": "glm-5.2",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 131072,
-      "name": "GLM-5.2",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
       ]
     },
     {
@@ -249,6 +219,34 @@
         "medium",
         "high",
         "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.26,
+        "input": 1.4,
+        "output": 4.4
+      },
+      "id": "glm-5.4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 131072,
+      "name": "GLM-5.4",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
         "max"
       ]
     },
@@ -376,37 +374,6 @@
         "max_tokens": true,
         "store": false
       },
-      "context_window": 256000,
-      "cost": {
-        "cache_read": 0.035,
-        "input": 0.14,
-        "output": 0.58
-      },
-      "id": "hy3",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Hy3",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
       "context_window": 1048576,
       "cost": {
         "cache_read": 0.042,
@@ -434,28 +401,24 @@
         "max_tokens": true,
         "store": false
       },
-      "context_window": 1024000,
+      "context_window": 1048576,
       "cost": {
-        "cache_read": 0.042,
-        "input": 0.834,
-        "output": 2.501
+        "cache_read": 0.003,
+        "input": 0.07,
+        "output": 0.281
       },
-      "id": "hy4-preview",
+      "id": "hy4-flash",
       "input": [
-        "text"
+        "text",
+        "image"
       ],
-      "max_output_tokens": 64000,
-      "name": "Hy4 preview",
+      "max_output_tokens": 65536,
+      "name": "Hy4 flash",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
         "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
+        "high"
       ]
     },
     {
@@ -484,37 +447,6 @@
         "medium",
         "high",
         "xhigh"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 262144,
-      "cost": {
-        "cache_read": 0.19,
-        "input": 0.95,
-        "output": 4
-      },
-      "id": "kimi-k2.7-code",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 262144,
-      "name": "Kimi K2.7 Code",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
       ]
     },
     {
@@ -571,130 +503,6 @@
       "subscription": true,
       "thinking_levels": [
         "low",
-        "high",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0.006,
-        "input": 0.3,
-        "output": 1.2
-      },
-      "id": "longcat-2.0",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 131072,
-      "name": "LongCat-2.0",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "longcat-2.5-free",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 262144,
-      "name": "LongCat 2.5 Free",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0.0028,
-        "input": 0.14,
-        "output": 0.28
-      },
-      "id": "mimo-v2.5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "MiMo V2.5",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.003625,
-        "input": 0.435,
-        "output": 0.87
-      },
-      "id": "mimo-v2.5-pro",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 128000,
-      "name": "MiMo V2.5 Pro",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "low",
-        "medium",
         "high",
         "max"
       ]
@@ -816,11 +624,71 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 512000,
+      "max_output_tokens": 524288,
       "name": "MiniMax M3.1 Flash",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.05,
+        "input": 0.8,
+        "output": 3.1
+      },
+      "id": "minimax-m4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 262144,
+      "name": "MiniMax M4",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "muse-ember-1.1-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 270000,
+      "name": "Muse Ember 1.1 Free",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "minimal",
         "low",
         "medium",
         "high",
@@ -999,25 +867,48 @@
         "input": 1,
         "output": 2.7
       },
-      "id": "step-5-preview",
+      "id": "step-5",
       "input": [
         "text",
         "image"
       ],
       "max_output_tokens": 65536,
-      "name": "Step 5 Preview",
+      "name": "Step 5",
       "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": []
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "subq-savant-1.4-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.4 Free",
+      "protocol": "openai-responses",
       "subscription": true,
       "thinking_levels": [
         "low",
-        "medium",
-        "high"
+        "high",
+        "max"
       ]
     }
   ],
   "models_dev": {
     "pins": {
-      "beam-free": [
+      "beam-contributor": [
         "compat",
         "subscription"
       ],
@@ -1037,15 +928,15 @@
         "compat",
         "subscription"
       ],
-      "glm-5.2": [
-        "compat",
-        "subscription"
-      ],
       "glm-5.3": [
         "compat",
         "subscription"
       ],
       "glm-5.3-flash": [
+        "compat",
+        "subscription"
+      ],
+      "glm-5.4": [
         "compat",
         "subscription"
       ],
@@ -1061,23 +952,15 @@
         "compat",
         "subscription"
       ],
-      "hy3": [
-        "compat",
-        "subscription"
-      ],
       "hy4": [
         "compat",
         "subscription"
       ],
-      "hy4-preview": [
+      "hy4-flash": [
         "compat",
         "subscription"
       ],
       "iceman-contributor-free": [
-        "compat",
-        "subscription"
-      ],
-      "kimi-k2.7-code": [
         "compat",
         "subscription"
       ],
@@ -1086,22 +969,6 @@
         "subscription"
       ],
       "kimi-k3.1-pro": [
-        "compat",
-        "subscription"
-      ],
-      "longcat-2.0": [
-        "compat",
-        "subscription"
-      ],
-      "longcat-2.5-free": [
-        "compat",
-        "subscription"
-      ],
-      "mimo-v2.5": [
-        "compat",
-        "subscription"
-      ],
-      "mimo-v2.5-pro": [
         "compat",
         "subscription"
       ],
@@ -1118,6 +985,14 @@
         "subscription"
       ],
       "minimax-m3.1-flash": [
+        "compat",
+        "subscription"
+      ],
+      "minimax-m4": [
+        "compat",
+        "subscription"
+      ],
+      "muse-ember-1.1-free": [
         "compat",
         "subscription"
       ],
@@ -1141,7 +1016,11 @@
         "compat",
         "subscription"
       ],
-      "step-5-preview": [
+      "step-5": [
+        "compat",
+        "subscription"
+      ],
+      "subq-savant-1.4-free": [
         "compat",
         "subscription"
       ]

@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/view/../home_view_tests.rs
-assertion_line: 272
 expression: "screen(&app, 80, 24)"
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
@@ -22,8 +21,8 @@ expression: "screen(&app, 80, 24)"
 
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › /█
+▌ › /
 ▌
 ▌ [w]  [no model]  [thinking: default]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                     F1 the key map · Ctrl+C twice to quit
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

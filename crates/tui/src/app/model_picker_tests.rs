@@ -16,22 +16,29 @@ use std::path::PathBuf;
 /// An app on home at 80x24.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -152,6 +159,9 @@ fn first_run_single_logged_out_provider_opens_login_overlay() {
     use crate::catalogue::LoggedOutProvider;
 
     let mut app = home();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.defer_first_run();
     let mut listed = catalogue();
     listed.logged_out.push(LoggedOutProvider {
@@ -171,6 +181,9 @@ fn first_run_all_providers_logged_out_opens_login_overlay() {
     use crate::catalogue::LoggedOutProvider;
 
     let mut app = home();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.defer_first_run();
     let mut listed = three();
     listed.logged_out.push(LoggedOutProvider {
@@ -340,23 +353,30 @@ fn ctrl_s(app: &mut App) -> Effect {
 /// An app on home at 80x24, scoped to `scoped`.
 fn scoped_home(scoped: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        scoped_models: scoped.iter().map(|name| (*name).to_owned()).collect(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.scoped_models = scoped.iter().map(|name| (*name).to_owned()).collect();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -364,10 +384,7 @@ fn scoped_home(scoped: &[&str]) -> App {
 
 /// An app attached to a session at 80x24, with no home.
 fn attached() -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(80, 24);
-    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app
+    crate::app::testkit::attached(80, 24)
 }
 
 fn levels(levels: &[&str]) -> Vec<String> {
@@ -720,22 +737,29 @@ fn the_picker_is_a_picker_context() {
     let user: serde_json::Map<String, serde_json::Value> =
         serde_json::from_value(json!({"send": "ctrl+s"})).unwrap();
     app.set_keys(crate::KeysSetup { user });
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app.on_models(Ok(three()));
@@ -760,32 +784,7 @@ fn hello() -> crate::link::Line {
 
 /// A live `session_status` for `session`, streaming.
 fn streaming(session: &str) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model",
-            "delegates": 0,
-            "jobs": 0,
-            "clients": 0,
-            "state": "streaming",
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
+    crate::link::Line::Session(crate::app::testkit::status_with_state(session, "streaming"))
 }
 
 /// A home app with a working session, the picker open, and the quit
@@ -834,22 +833,29 @@ fn the_quit_question_takes_keys_over_the_picker() {
 #[test]
 fn open_starts_on_the_home_chips_model_and_level() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("zeta/z1".to_owned()),
-        thinking: Some("low".to_owned()),
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("zeta/z1".to_owned());
+        test_value.thinking = Some("low".to_owned());
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app.on_models(Ok(three()));
@@ -863,15 +869,16 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -956,14 +963,23 @@ fn page_keys_move_by_a_page_clamped() {
     let mut app = home();
     app.on_models(Ok(thirty()));
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
-    // The picker draws below its one-row swapped-view header. Page steps
-    // use that exact body height, so each page moves six models here.
+    let width = app.model_picker_area_width();
+    let height = app.model_picker_area_height();
+    let view = app.model_picker_view().expect("picker is open");
+    // `home()` is 80x24. The picker area excludes its one-row swapped-view
+    // header; at 80 columns the footer wraps to two rows, leaving six
+    // focusable rows in the window. The list moves by one less, so a page
+    // advances five models (`docs/tui.md`, "Rules").
+    let page = crate::view::model_picker::page_step(&view, width, height);
+    assert_eq!(page, 6);
+    let step = page.saturating_sub(1);
+
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m06"));
+    assert_eq!(selected(&app), Some(format!("acme/m{step:02}")));
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m12"));
+    assert_eq!(selected(&app), Some(format!("acme/m{:02}", 2 * step)));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m06"));
+    assert_eq!(selected(&app), Some(format!("acme/m{step:02}")));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
     assert_eq!(selected(&app).as_deref(), Some("acme/m00"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
@@ -987,13 +1003,13 @@ fn the_current_model_preselects_its_level_after_model_changed() {
 }
 
 #[test]
-fn the_cross_closes_it() {
+fn the_footer_esc_closes_it() {
     let mut app = home();
     app.on_models(Ok(three()));
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
     assert!(app.model_picker_open());
     assert_eq!(
-        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Close)),
+        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc)),
         Effect::None
     );
     assert!(!app.model_picker_open());
@@ -1323,35 +1339,37 @@ fn sent(effect: Effect) -> serde_json::Value {
 
 /// A `command_accepted` for `id` on `session`.
 fn accepted(session: &str, id: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), json!(id))].into_iter().collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), json!(id))].into_iter().collect(),
+        )
     })
 }
 
 /// A `command_rejected` for `id` on `session`, with `code` and `message`.
 fn refused(session: &str, id: &str, code: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), json!(id)),
-            ("code".to_owned(), json!(code)),
-            ("message".to_owned(), json!(message)),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), json!(id)),
+                ("code".to_owned(), json!(code)),
+                ("message".to_owned(), json!(message)),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -1730,7 +1748,7 @@ fn a_name_click_chooses_its_chip_saving_model_only() {
 }
 
 #[test]
-fn esc_or_the_cross_after_moving_chips_writes_nothing() {
+fn esc_or_the_footer_action_after_moving_chips_writes_nothing() {
     let (mut app, seam) = choosing_app();
     open(&mut app);
     app.on_edit(Edit::Left);
@@ -1743,7 +1761,7 @@ fn esc_or_the_cross_after_moving_chips_writes_nothing() {
     open(&mut app);
     app.on_edit(Edit::Left);
     assert_eq!(
-        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Close)),
+        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc)),
         Effect::None
     );
     assert!(!app.model_picker_open());
@@ -1921,8 +1939,11 @@ fn the_footer_names_the_picker_keys() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -1936,22 +1957,29 @@ fn session_only_rebinds() {
         serde_json::from_value(json!({"session_only": "x"})).unwrap();
     let mut app = App::new(PathBuf::from("/w"));
     app.set_keys(crate::KeysSetup { user });
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app.on_line(hello());
@@ -1980,22 +2008,29 @@ fn typing_s_in_an_overlay_is_unaffected_by_rebinding_session_only() {
         serde_json::from_value(json!({"session_only": "x"})).unwrap();
     let mut app = App::new(PathBuf::from("/w"));
     app.set_keys(crate::KeysSetup { user });
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     // The `/` panel is open: `s` types into the draft, reaching no
@@ -2202,22 +2237,11 @@ fn type_draft(app: &mut App, text: &str) {
 
 /// The `start` line an Enter on home sent, parsed.
 fn started(effect: Effect) -> serde_json::Value {
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("Enter on home sends the start"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("Enter on home sends the start"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>();
     let start = lines
         .iter()
         .find_map(|line| {
@@ -2785,8 +2809,11 @@ fn bare_thinking_opens_the_picker_on_the_current_models_chips() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -3144,8 +3171,12 @@ fn scoped_models_opens_marking_over_every_model() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "toggle"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "save"),
+            ("Ctrl+R", "refresh"),
             ("Esc", "close")
         ])
     );
@@ -3745,20 +3776,21 @@ fn a_lost_model_steer_shell_line_settles_its_tag() {
     let Effect::Send(model) = app.choose(choice) else {
         panic!("choosing sends");
     };
-    let queue = crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::from_name("steering_queue"),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"messages": [
-            {"content": [{"type": "text", "text": "one"}],
-                "source": "driver", "command_id": "c_1"}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    let queue = crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("steering_queue"),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"messages": [
+                        {"content": [{"type": "text", "text": "one"}],
+                            "source": "driver", "command_id": "c_1"}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     });
     assert!(app.on_line(queue).is_empty());
     app.select_steering(0);
@@ -3947,20 +3979,27 @@ use std::thread;
 /// A remote app on home at 80x24, with no remote installed yet.
 fn remote_home_named(model: Option<&str>, thinking: Option<&str>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: model.map(|model| model.to_owned()),
-        thinking: thinking.map(|thinking| thinking.to_owned()),
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = model.map(|model| model.to_owned());
+        test_value.thinking = thinking.map(|thinking| thinking.to_owned());
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -5138,38 +5177,40 @@ fn count_code(app: &App, code: ErrorCode) -> usize {
 /// turn, so refusing a choice mid-turn ends no turn and the rejection
 /// path alone clears.
 fn turn_started() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [(
-            "input".to_owned(),
-            json!([{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]),
-        )]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [(
+                "input".to_owned(),
+                json!([{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": "go"}]}]),
+            )]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
 /// A `turn_completed` envelope for the attached session: the running
 /// turn ends, so the turn-end fold clears the applied shares.
 fn turn_completed() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnCompleted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("outcome".to_owned(), json!("completed"))]
-            .into_iter()
-            .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnCompleted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("outcome".to_owned(), json!("completed"))]
+                .into_iter()
+                .collect(),
+        )
     })
 }
 
@@ -5404,7 +5445,11 @@ fn backspace_empty_keeps_and_shortening_resets_the_window() {
     let view = app.model_picker_view().expect("open");
     assert_eq!(
         view.top,
-        crate::view::model_picker::focus_window_top(&view, app.screen_size().1),
+        crate::view::model_picker::focus_window_top(
+            &view,
+            app.model_picker_area_width(),
+            app.model_picker_area_height(),
+        ),
         "shortening resets to the focus window"
     );
     let _ = (moved, slab);
@@ -5444,38 +5489,56 @@ fn picker_on_home_with_a_session_sizes_from_the_conversation() {
     assert_eq!(home_only.on_key(Key::CtrlL, now()), Effect::None);
     assert!(home_only.model_picker_open());
     let home_height = home_only.model_picker_area_height();
+    let home_width = home_only.model_picker_area_width();
     let mut attached_home = attached();
-    attached_home.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    attached_home.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     attached_home.on_models(Ok(five()));
     assert_eq!(attached_home.on_key(Key::CtrlL, now()), Effect::None);
     assert!(attached_home.model_picker_open());
     let session_height = attached_home.model_picker_area_height();
+    let session_width = attached_home.model_picker_area_width();
     let mut plain = attached();
     plain.on_models(Ok(five()));
     assert_eq!(plain.on_key(Key::CtrlL, now()), Effect::None);
     let plain_height = plain.model_picker_area_height();
+    let plain_width = plain.model_picker_area_width();
     assert_eq!(
         session_height, plain_height,
         "home-with-session sizes like attached"
     );
+    assert_eq!(
+        session_width, plain_width,
+        "home-with-session uses the conversation width"
+    );
     assert_ne!(
         session_height, home_height,
+        "home-with-session never sizes from the screen"
+    );
+    assert_ne!(
+        session_width, home_width,
         "home-with-session never sizes from the screen"
     );
 }
@@ -5489,22 +5552,29 @@ fn wheel_outside_with_swapped_open_home_session_vs_home() {
     // Home-with-a-session: the swapped view owns only the visible content
     // outside a covering panel, so a wheel on the input line moves neither.
     let mut both = attached();
-    both.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    both.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     both.on_models(Ok(five()));
     assert_eq!(both.on_key(Key::CtrlL, now()), Effect::None);
@@ -5748,15 +5818,7 @@ fn start_writes_the_hand_built_wire_bytes() {
     use contract::commands::hub::{HubCommand, Start};
     let line = hub_line(
         &CommandId("c_1".to_owned()),
-        HubCommand::Start(Start {
-            workspace: "/w".to_owned(),
-            model: None,
-            overrides: None,
-            worktree: None,
-            continues: None,
-            supervised: None,
-            content: None,
-        }),
+        HubCommand::Start(Start::new("/w".to_owned())),
     );
     assert_eq!(
         line,

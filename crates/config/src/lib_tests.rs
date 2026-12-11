@@ -10,9 +10,33 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::{
-    Config, ProjectKey, Source, Sources, full_name, keys, machine_approvals_dir, path, pinned_dir,
-    project_approvals_dir, view,
+    Config, ProjectKey, Source, Sources, full_name, has_project_state, keys, machine_approvals_dir,
+    path, pinned_dir, project_approvals_dir, view,
 };
+
+#[test]
+fn has_project_state_is_true_when_projects_is_a_directory() {
+    let root = fakes::TempDir::new("fiber-project-state");
+    let projects = root.path().join("projects");
+    std::fs::create_dir(&projects).unwrap();
+
+    assert!(has_project_state(root.path()));
+}
+
+#[test]
+fn has_project_state_is_false_when_projects_is_missing() {
+    let root = fakes::TempDir::new("fiber-project-state");
+
+    assert!(!has_project_state(root.path()));
+}
+
+#[test]
+fn has_project_state_is_false_when_projects_is_a_regular_file() {
+    let root = fakes::TempDir::new("fiber-project-state");
+    std::fs::write(root.path().join("projects"), b"").unwrap();
+
+    assert!(!has_project_state(root.path()));
+}
 
 #[test]
 fn layout_builds_the_approvals_and_pinned_dirs() {

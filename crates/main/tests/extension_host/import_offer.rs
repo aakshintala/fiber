@@ -63,7 +63,14 @@ fn the_offer_imports_the_pressed_source_and_its_receipt_closes_it() {
         serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
     assert_eq!(report["source"], "claude-code");
     assert_eq!(report["imported"]["skills"], json!(["review"]));
-    assert!(setup.home().join("skills/review/SKILL.md").is_file());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .is_file()
+    );
+    assert!(!setup.home().join("skills").exists());
     assert!(
         !setup.home().join("import-codex.json").is_file(),
         "only the pressed source ran"

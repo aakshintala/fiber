@@ -46,6 +46,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2; fi
+if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
+  echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
+  exit 1
+fi
 
 # A compile or link step, wrapped: the pipeline status is the step's (tee
 # exits 0, and pipefail keeps cargo's), so a pass truncates the shared log
@@ -105,13 +109,6 @@ if [ "$rules" = 1 ]; then
   # rules-by-path: start
   echo "== docs check"
   scripts/check-docs
-  # An empty or docs-only diff runs check-docs alone.
-  if [ "$mode" = docs ]; then
-    exit 0
-  fi
-  # research/tui-prototype is not a workspace member, so nothing else here lints
-  # it. It has its own manifest and target directory; lint it when the diff
-  # touches it (`docs/workflow.md`, "Rules by path").
   prototype=research/tui-prototype
   changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
   if grep -q "^$prototype/" <<<"$changed"; then
@@ -120,79 +117,102 @@ if [ "$rules" = 1 ]; then
     build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
     build_step cargo test --manifest-path "$prototype/Cargo.toml"
   fi
+  # An empty or docs-only diff runs check-docs alone unless it includes the
+  # separately documented non-workspace tui prototype checks above.
+  if [ "$mode" = docs ]; then
+    exit 0
+  fi
+  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
+  if grep -Eq '^(crates/loop/tests/fixtures/reviewer_eval/|crates/loop/examples/review[.]rs$|crates/loop/tests/support/review[.]rs$|scripts/check-reviewer-eval$)' <<<"$changed"; then
+    echo "== reviewer-eval drift"
+    scripts/check-reviewer-eval
+  fi
   scripts_touched=0
   if grep -q "^scripts/" <<<"$changed"; then
     scripts_touched=1
   fi
   if [ -n "$packages" ]; then
-    # debt: duplicated nonce and fakes pre-build (full-mode block ~line 518), fold both into one function when either changes.
-    # A per-run nonce in the environment: every descendant inherits it, so
-    # the EXIT trap's scan names only this run's leaked processes. uuidgen
-    # ships on Linux CI and macOS; the fallback needs only bash and date.
-    if [ -z "${FIBER_CHECK_RUN-}" ]; then
-      if ! FIBER_CHECK_RUN=$(uuidgen 2>/dev/null); then
-        FIBER_CHECK_RUN="$$-$(date +%s)-$RANDOM"
-      fi
-    fi
-    export FIBER_CHECK_RUN
-    scan_leaks=1
-    # nextest builds the fakes library as a dev dependency but not its
-    # example; ProcessFixture::example_path starts that example, so build
-    # it before any narrowed nextest run.
-    echo "== build the process-extension example"
-    build_step cargo build -q -p fakes --example process-extension
-    case " $packages " in
-      *" main "*)
-        # `--bins --tests` doesn't build `main`'s examples, the jigs its
-        # tests run, so every narrowed `main` nextest run comes after this
-        # build, with the same environment (`docs/workflow.md`, "Rules by path").
-        echo "== build main examples"
-        build_step cargo build -p main --examples
-        ;;
-    esac
     for spec in $package_specs; do
-      # `cargo fmt` only matches a bare name among workspace members, while
-      # clippy and nextest resolve `-p` against the whole dependency graph,
-      # so they take the `name@version` spec (`docs/ci.md`, "Selection").
       crate=${spec%%@*}
       echo "== $crate: cargo fmt --check"
       cargo fmt --check -p "$crate"
-      case "$crate" in
-        main)
-          # `main` has no library target, so clippy and nextest take
-          # `--bins --tests` in place of `--all-targets`.
-          clippy_targets=(--bins --tests)
-          nextest_targets=(--bins --tests)
-          ;;
-        *)
-          clippy_targets=(--all-targets)
-          nextest_targets=(--all-targets)
-          # A jig test starts the plain example binary; nextest's all-targets
-          # test harness is a separate hashed artifact.
-          echo "== $crate: cargo build --examples"
-          build_step cargo build -p "$spec" --examples
-          ;;
-      esac
-      echo "== $crate: cargo clippy"
-      build_step cargo clippy "${clippy_targets[@]}" -p "$spec" -- -D warnings
-      echo "== $crate: cargo nextest run"
-      build_step cargo nextest run "${nextest_targets[@]}" -p "$spec"
+      if [ "$crate" = main ]; then
+        echo "== $crate: cargo clippy --bins --tests"
+        build_step cargo clippy -p "$spec" --bins --tests -- -D warnings
+      else
+        echo "== $crate: cargo clippy --all-targets"
+        build_step cargo clippy -p "$spec" --all-targets -- -D warnings
+      fi
     done
-    case " $packages " in
-      *" main "*)
-        echo "== leak probe"
-        scripts/test-leak-probe
-        ;;
-    esac
-    echo "== signal sites, compiled-in list, image and tui isolation, crate edges"
-    cargo xtask signal-sites
-    cargo xtask compiled-in
-    cargo xtask image-isolation
-    cargo xtask tui-isolation
-    cargo xtask crate-edges
-    echo "== must-succeed, dependency list"
-    cargo xtask must-succeed
-    cargo xtask dependency-list
+
+    echo "== select changed-module and changed-test cases"
+    if test_selection=$(cargo xtask rules-tests --base "$base" 2>"$log"); then
+      step_rc=0
+    else
+      step_rc=$?
+    fi
+    cat "$log" >&2
+    if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
+    : >"$log"
+
+    main_tests=0
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
+      case "$spec" in
+        main|main@*) main_tests=1 ;;
+      esac
+    done <<<"$test_selection"
+    if [ "$main_tests" = 1 ]; then
+      # ProcessFixture tests require the process-extension example.
+      echo "== build fakes process-extension example"
+      build_step cargo build -p fakes --example process-extension
+      # `main`'s tests run jigs, whose examples must be newer than their sources.
+      echo "== build main examples"
+      build_step cargo build -p main --examples
+    fi
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      case "$spec" in
+        main|main@*) ;;
+        *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
+      esac
+    done <<<"$test_selection"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run (selected tests)"
+      chunks=()
+      if ((${#filter} <= 20000)); then
+        chunks=("$filter")
+      else
+        # Each filter term is an independent branch of the generated union.
+        # A 20,000-character cap stays below Linux MAX_ARG_STRLEN even for
+        # four-byte UTF-8 characters, with room for argument metadata.
+        local_filter=$filter
+        chunk=
+        while [[ -n "$local_filter" ]]; do
+          if [[ "$local_filter" == *' | '* ]]; then
+            term=${local_filter%%' | '*}
+            local_filter=${local_filter#*' | '}
+          else
+            term=$local_filter
+            local_filter=
+          fi
+          if [[ -n "$chunk" ]] && ((${#chunk} + ${#term} + 3 > 20000)); then
+            chunks+=("$chunk")
+            chunk=$term
+          elif [[ -n "$chunk" ]]; then
+            chunk+=" | $term"
+          else
+            chunk=$term
+          fi
+        done
+        if [[ -n "$chunk" ]]; then chunks+=("$chunk"); fi
+      fi
+      for chunk in "${chunks[@]}"; do
+        build_step cargo nextest run -p "$spec" -E "$chunk"
+      done
+    done <<<"$test_selection"
   fi
   if [ "$scripts_touched" = 1 ]; then
     /bin/bash scripts/test-script-selftests || exit $?
@@ -334,6 +354,7 @@ crates/main/tests/screens/pty_sync_output.rs 13
 crates/main/tests/screens/rail_focus.rs 17
 crates/main/tests/screens/rail_shown.rs 2
 crates/main/tests/screens/rail_state_tints.rs 3
+crates/main/tests/screens/resume_bind_timeout.rs 0
 crates/main/tests/screens/steer_drawn.rs 11
 crates/main/tests/screens/terminal.rs 24
 crates/main/tests/screens/tui_context_after_cd.rs 0
@@ -477,8 +498,9 @@ EOF
     # `cargo xtask stale-wait-ratchet`.
     cargo xtask stale-wait-ratchet <<'EOF'
 EOF
-    # CI runs this on Linux x86_64 alone (docs/ci.md), where the runner
-    # ships shellcheck, so a missing one fails rather than skips.
+    # CI runs this on Linux x86_64 alone (docs/ci.md), where CI installs the
+    # pinned ShellCheck 0.11.0 release and verifies its SHA-256, so a missing
+    # one fails rather than skips.
     if [ "$(uname -s)" = Linux ]; then
       echo "== shellcheck"
       shellcheck --shell=sh scripts/install.sh \

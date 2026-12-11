@@ -27,7 +27,7 @@ fn check_holder(work: impl FnOnce() + Send + 'static) {
 #[test]
 fn takeover_open_waits_for_the_predecessor_and_sets_its_holder_label() {
     let sessions = fakes::TempDir::new("log-takeover-open-wait");
-    let id = SessionId("s_takeover".into());
+    let id = SessionId::parse("s_832fd96532db9734").expect("canonical session ID");
     let clock = fakes::clock::FakeClock::new();
     let predecessor = Log::create(sessions.path(), id.clone(), clock.clone()).unwrap();
     let dir = predecessor.dir().to_path_buf();
@@ -58,7 +58,7 @@ fn takeover_open_waits_for_the_predecessor_and_sets_its_holder_label() {
 #[test]
 fn takeover_open_returns_none_for_expired_deadlines_without_taking_the_lock() {
     let sessions = fakes::TempDir::new("log-takeover-open-expired");
-    let id = SessionId("s_takeover".into());
+    let id = SessionId::parse("s_832fd96532db9734").expect("canonical session ID");
     let clock = fakes::clock::FakeClock::new();
     let predecessor = Log::create(sessions.path(), id.clone(), clock.clone()).unwrap();
     let dir = predecessor.dir().to_path_buf();
@@ -88,7 +88,7 @@ fn takeover_open_returns_none_for_expired_deadlines_without_taking_the_lock() {
 fn a_keeper_label_names_only_a_live_holder() {
     check_holder(|| {
         let sessions = fakes::TempDir::new("log-keeper-holder");
-        let id = SessionId("s_keeper".into());
+        let id = SessionId::parse("s_17011c309f856125").expect("canonical session ID");
         let clock = fakes::clock::FakeClock::new();
         let log = Log::create(sessions.path(), id.clone(), clock.clone()).unwrap();
         let dir = log.dir().to_path_buf();
@@ -110,7 +110,7 @@ fn a_keeper_label_names_only_a_live_holder() {
 fn a_stale_keeper_label_reads_until_the_next_open_relabels_it() {
     check_holder(|| {
         let sessions = fakes::TempDir::new("log-stale-keeper-holder");
-        let id = SessionId("s_keeper".into());
+        let id = SessionId::parse("s_17011c309f856125").expect("canonical session ID");
         let clock = fakes::clock::FakeClock::new();
         let log = Log::create(sessions.path(), id.clone(), clock.clone()).unwrap();
         let dir = log.dir().to_path_buf();
@@ -168,7 +168,7 @@ fn offer_log() -> (fakes::TempDir, Log) {
     let sessions = fakes::TempDir::new("log-unit-offer");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -195,7 +195,14 @@ fn a_second_offer_replaces_the_first() {
 }
 
 fn offer_line(kind: &str, payload: serde_json::Value) -> Envelope {
-    serde_json::from_str(&crate::fixtures::line(kind, "s_1", 1, 0, &payload)).unwrap()
+    serde_json::from_str(&crate::fixtures::line(
+        kind,
+        "s_77ceec1a9c3f6d4a",
+        1,
+        0,
+        &payload,
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -222,13 +229,22 @@ fn reopened_offer(lines: &[(&str, serde_json::Value)]) -> Option<Envelope> {
         .iter()
         .enumerate()
         .map(|(seq, (kind, payload))| {
-            crate::fixtures::line(kind, "s_1", 1, u64::try_from(seq).unwrap(), payload)
+            crate::fixtures::line(
+                kind,
+                "s_77ceec1a9c3f6d4a",
+                1,
+                u64::try_from(seq).unwrap(),
+                payload,
+            )
         })
         .collect();
-    crate::fixtures::session_log(&sessions.path().join("s_1"), bytes.as_bytes());
+    crate::fixtures::session_log(
+        &sessions.path().join("s_77ceec1a9c3f6d4a"),
+        bytes.as_bytes(),
+    );
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -242,7 +258,7 @@ fn a_reopened_log_folds_the_pending_offer() {
     drop(log);
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -302,10 +318,13 @@ fn open_refuses_an_offer_pair_line_that_fails_the_envelope_schema() {
     for kind in ["repository_code_offered", "repository_code_resolved"] {
         let sessions = fakes::TempDir::new("log-unit-offer-bad-schema");
         let bytes = format!("{{\"kind\":\"{kind}\",\"seq\":0}}\n");
-        crate::fixtures::session_log(&sessions.path().join("s_1"), bytes.as_bytes());
+        crate::fixtures::session_log(
+            &sessions.path().join("s_77ceec1a9c3f6d4a"),
+            bytes.as_bytes(),
+        );
         let Err(error) = Log::open(
             sessions.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         ) else {
             panic!("{kind} must meet the envelope schema");
@@ -352,7 +371,7 @@ fn watchers_attached_and_dropped_while_idle_leave_nothing_behind() {
     let sessions = fakes::TempDir::new("log-unit-idle");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -382,19 +401,19 @@ fn dir_is_the_session_directory_whether_created_or_opened() {
     let sessions = fakes::TempDir::new("log-unit-dir");
     let created = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
-    assert_eq!(created.dir(), sessions.path().join("s_1"));
+    assert_eq!(created.dir(), sessions.path().join("s_77ceec1a9c3f6d4a"));
     drop(created);
     let opened = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
-    assert_eq!(opened.dir(), sessions.path().join("s_1"));
+    assert_eq!(opened.dir(), sessions.path().join("s_77ceec1a9c3f6d4a"));
 }
 
 #[test]
@@ -402,13 +421,16 @@ fn an_artifact_lands_in_the_session_artifacts_and_a_path_is_refused() {
     let sessions = fakes::TempDir::new("log-unit-artifact");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
     let (relative, path) = log.write_artifact("a_1.txt", b"full").unwrap();
     assert_eq!(relative, "artifacts/a_1.txt");
-    assert_eq!(path, sessions.path().join("s_1/artifacts/a_1.txt"));
+    assert_eq!(
+        path,
+        sessions.path().join("s_77ceec1a9c3f6d4a/artifacts/a_1.txt")
+    );
     assert_eq!(fs::read(&path).unwrap(), b"full");
     for name in ["../escape.txt", "sub/a.txt", "..", ""] {
         assert!(
@@ -416,7 +438,12 @@ fn an_artifact_lands_in_the_session_artifacts_and_a_path_is_refused() {
             "{name}"
         );
     }
-    assert!(!sessions.path().join("s_1/escape.txt").exists());
+    assert!(
+        !sessions
+            .path()
+            .join("s_77ceec1a9c3f6d4a/escape.txt")
+            .exists()
+    );
     drop(log);
 }
 
@@ -425,7 +452,7 @@ fn cut_output_splits_on_char_boundaries_and_keeps_the_whole_text() {
     let sessions = fakes::TempDir::new("log-unit-cut");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -435,7 +462,7 @@ fn cut_output_splits_on_char_boundaries_and_keeps_the_whole_text() {
         log.cut_output(full, contract::tool::Bound { start: 3, end: 3 }, "out.txt");
     let artifact = artifact.unwrap();
     assert_eq!(artifact, "artifacts/out.txt");
-    let path = sessions.path().join("s_1").join(&artifact);
+    let path = sessions.path().join("s_77ceec1a9c3f6d4a").join(&artifact);
     assert_eq!(fs::read_to_string(&path).unwrap(), full);
     let mut lines = kept.lines();
     let head = lines.next().unwrap();
@@ -453,14 +480,17 @@ fn cut_output_with_no_tail_does_not_add_a_trailing_newline() {
     let sessions = fakes::TempDir::new("log-unit-cut-end");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
     let full = "abcdefghij";
     let (kept, artifact) =
         log.cut_output(full, contract::tool::Bound { start: 4, end: 0 }, "out.txt");
-    let path = sessions.path().join("s_1").join(artifact.unwrap());
+    let path = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a")
+        .join(artifact.unwrap());
     assert_eq!(fs::read_to_string(&path).unwrap(), full);
     assert_eq!(
         kept,
@@ -476,7 +506,7 @@ fn the_opening_boundary_is_fixed_at_the_read_count() {
     let sessions = fakes::TempDir::new("log-opening-boundary");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -532,7 +562,7 @@ fn a_line_written_between_registration_and_the_read_arrives_once() {
     let sessions = fakes::TempDir::new("log-unit-watch-all");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -643,7 +673,7 @@ fn latest_is_the_newest_line_of_each_kind_with_no_watcher() {
     let sessions = fakes::TempDir::new("log-unit-latest");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -668,7 +698,7 @@ fn latest_is_the_newest_line_of_each_kind_with_no_watcher() {
     drop(log);
     let reopened = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -688,7 +718,7 @@ fn reopening_a_long_log_keeps_the_newest_line_of_each_kind() {
     let sessions = fakes::TempDir::new("log-unit-reopen-latest");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -703,7 +733,7 @@ fn reopening_a_long_log_keeps_the_newest_line_of_each_kind() {
     drop(log);
     let reopened = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -720,7 +750,7 @@ fn reopening_refuses_an_unparseable_line_and_names_it() {
     let sessions = fakes::TempDir::new("log-unit-reopen-bad");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -734,7 +764,7 @@ fn reopening_refuses_an_unparseable_line_and_names_it() {
     fs::write(&path, &bytes).unwrap();
     let Err(err) = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     ) else {
         panic!("opened a log with an unparseable line");
@@ -755,7 +785,7 @@ fn try_recv_returns_what_is_available_including_the_catch_up_and_never_waits() {
     let sessions = fakes::TempDir::new("log-unit-try-recv");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -808,7 +838,7 @@ fn newer_status_replaces_older_and_a_clear_removes_it() {
     let sessions = fakes::TempDir::new("log-unit-ui-status");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -858,7 +888,7 @@ fn widgets_are_kept_per_extension_and_id() {
     let sessions = fakes::TempDir::new("log-unit-ui-widget");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -895,7 +925,7 @@ fn watch_all_seeded_delivers_seeds_before_later_lines() {
     let sessions = fakes::TempDir::new("log-unit-seeded-order");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -935,7 +965,7 @@ fn watch_all_seeded_prunes_a_dropped_watcher_and_keeps_a_live_one() {
     let sessions = fakes::TempDir::new("log-unit-seeded-prune");
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -990,7 +1020,7 @@ fn range_and_count_return_while_append_is_in_its_fsync() {
     let log = Arc::new(
         Log::create(
             sessions.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -1040,7 +1070,7 @@ use serde_json::json;
 #[test]
 fn open_fully_parses_only_the_lines_it_folds() {
     let sessions = fakes::TempDir::new("log-unit-open-count");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
     let mut folded = 0;
     let mut last_extensions_seq = 0;
@@ -1061,7 +1091,7 @@ fn open_fully_parses_only_the_lines_it_folds() {
         if let Some(action) = action {
             let line = json!({
                 "kind": kind,
-                "session_id": "s_1",
+                "session_id": "s_77ceec1a9c3f6d4a",
                 "ts": 1,
                 "schema_version": 1,
                 "action_id": action,
@@ -1070,14 +1100,16 @@ fn open_fully_parses_only_the_lines_it_folds() {
             });
             bytes.extend_from_slice(format!("{line}\n").as_bytes());
         } else {
-            bytes.extend_from_slice(fixture_line(kind, "s_1", 1, seq, &payload).as_bytes());
+            bytes.extend_from_slice(
+                fixture_line(kind, "s_77ceec1a9c3f6d4a", 1, seq, &payload).as_bytes(),
+            );
         }
     }
     session_log(&dir, &bytes);
     let before = full_parses();
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1092,15 +1124,17 @@ fn open_fully_parses_only_the_lines_it_folds() {
 #[test]
 fn open_opens_a_line_of_an_unfolded_kind_that_fails_the_envelope_schema() {
     let sessions = fakes::TempDir::new("log-unit-open-unfolded-bad");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
+    bytes.extend_from_slice(
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
     bytes.extend_from_slice(br#"{"kind":"turn_started","seq":1}"#.as_slice());
     bytes.push(b'\n');
     session_log(&dir, &bytes);
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1113,19 +1147,28 @@ fn open_opens_a_line_of_an_unfolded_kind_that_fails_the_envelope_schema() {
 #[test]
 fn open_opens_an_unknown_kind_line_without_a_full_parse() {
     let sessions = fakes::TempDir::new("log-unit-open-unknown-kind");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
+    bytes.extend_from_slice(
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
     // An unfamiliar kind is not folded: the open skips the full parse
     // exactly as it does for a known unfolded kind.
     bytes.extend_from_slice(
-        fixture_line("future_kind", "s_1", 1, 1, &json!({"note": "new"})).as_bytes(),
+        fixture_line(
+            "future_kind",
+            "s_77ceec1a9c3f6d4a",
+            1,
+            1,
+            &json!({"note": "new"}),
+        )
+        .as_bytes(),
     );
     session_log(&dir, &bytes);
     let before = full_parses();
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1136,16 +1179,18 @@ fn open_opens_an_unknown_kind_line_without_a_full_parse() {
 #[test]
 fn open_refuses_a_folded_line_that_fails_the_envelope_schema() {
     let sessions = fakes::TempDir::new("log-unit-open-folded-bad");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
+    bytes.extend_from_slice(
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
     bytes.extend_from_slice(br#"{"kind":"extensions_loaded","seq":1}"#.as_slice());
     bytes.push(b'\n');
     session_log(&dir, &bytes);
     let whole = std::fs::read(dir.join(crate::EVENTS)).unwrap();
     let Err(err) = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     ) else {
         panic!("a folded line that fails the envelope schema is refused");
@@ -1168,15 +1213,17 @@ fn open_refuses_a_line_with_no_seq_or_no_kind() {
         ),
     ] {
         let sessions = fakes::TempDir::new(&format!("log-unit-open-{name}"));
-        let dir = sessions.path().join("s_1");
+        let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
+        bytes.extend_from_slice(
+            fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+        );
         bytes.extend_from_slice(second.as_bytes());
         bytes.push(b'\n');
         session_log(&dir, &bytes);
         let Err(err) = Log::open(
             sessions.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         ) else {
             panic!("a line with no seq or no kind is refused: {name}");
@@ -1189,11 +1236,13 @@ fn open_refuses_a_line_with_no_seq_or_no_kind() {
 #[test]
 fn open_refuses_a_line_that_is_not_utf8() {
     let sessions = fakes::TempDir::new("log-unit-open-not-utf8");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
     bytes.extend_from_slice(
-        b"{\"kind\":\"turn_started\",\"session_id\":\"s_1\",\"ts\":1,\"schema_version\":1,\"seq\":1,\"payload\":{\"text\":\"",
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
+    bytes.extend_from_slice(
+        b"{\"kind\":\"turn_started\",\"session_id\":\"s_77ceec1a9c3f6d4a\",\"ts\":1,\"schema_version\":1,\"seq\":1,\"payload\":{\"text\":\"",
     );
     bytes.push(0xff);
     bytes.extend_from_slice(b"\"}}\n");
@@ -1201,7 +1250,7 @@ fn open_refuses_a_line_that_is_not_utf8() {
     let whole = std::fs::read(dir.join(crate::EVENTS)).unwrap();
     let Err(err) = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     ) else {
         panic!("a line that is not UTF-8 is refused");
@@ -1214,15 +1263,17 @@ fn open_refuses_a_line_that_is_not_utf8() {
 #[test]
 fn open_refuses_a_line_whose_seq_leaves_no_next() {
     let sessions = fakes::TempDir::new("log-unit-open-seq-max");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
+    bytes.extend_from_slice(
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
     bytes.extend_from_slice(fixture_line("turn_started", "s", 1, u64::MAX, &json!({})).as_bytes());
     session_log(&dir, &bytes);
     let whole = std::fs::read(dir.join(crate::EVENTS)).unwrap();
     let Err(err) = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     ) else {
         panic!("a line whose seq leaves no next seq is refused");
@@ -1235,10 +1286,12 @@ fn open_refuses_a_line_whose_seq_leaves_no_next() {
 #[test]
 fn open_reads_an_escaped_kind() {
     let sessions = fakes::TempDir::new("log-unit-open-escaped");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(fixture_line("turn_started", "s_1", 1, 0, &json!({})).as_bytes());
-    let escaped = r#"{"kind":"extensions\u005floaded","session_id":"s_1","ts":1,"schema_version":1,"seq":1,"payload":{"extensions":[]}}"#;
+    bytes.extend_from_slice(
+        fixture_line("turn_started", "s_77ceec1a9c3f6d4a", 1, 0, &json!({})).as_bytes(),
+    );
+    let escaped = r#"{"kind":"extensions\u005floaded","session_id":"s_77ceec1a9c3f6d4a","ts":1,"schema_version":1,"seq":1,"payload":{"extensions":[]}}"#;
     bytes.extend_from_slice(escaped.as_bytes());
     bytes.push(b'\n');
     session_log(&dir, &bytes);
@@ -1251,7 +1304,7 @@ fn open_reads_an_escaped_kind() {
     let before = full_parses();
     let log = Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1394,7 +1447,7 @@ fn ended_log(name: &str) -> (fakes::TempDir, Log) {
     let sessions = fakes::TempDir::new(name);
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1411,7 +1464,7 @@ fn end_watchers_ends_a_watcher_after_its_queued_lines_and_keeps_the_lock() {
         matches!(
             Log::open(
                 sessions.path(),
-                SessionId("s_1".into()),
+                SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
                 fakes::clock::FakeClock::new()
             ),
             Err(Error::Held { .. })
@@ -1504,7 +1557,10 @@ fn an_append_after_the_end_writes_nothing_and_returns_ended() {
     let mut watcher = log.watch();
     log.append(&status("idle"), None, None).unwrap();
     log.end_watchers();
-    let events = sessions.path().join("s_1").join("events.jsonl");
+    let events = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a")
+        .join("events.jsonl");
     let length = std::fs::metadata(&events).unwrap().len();
     let count = log.count();
     let latest = log.latest("session_status");
@@ -1518,7 +1574,7 @@ fn an_append_after_the_end_writes_nothing_and_returns_ended() {
         assert_eq!(error.code(), ErrorCode::Closing);
         assert_eq!(
             error.to_string(),
-            "session s_1 has ended; nothing more is written to it"
+            "session s_77ceec1a9c3f6d4a has ended; nothing more is written to it"
         );
     }
     assert_eq!(std::fs::metadata(&events).unwrap().len(), length);
@@ -1543,7 +1599,7 @@ fn artifact_log(name: &str) -> (fakes::TempDir, Log) {
     let sessions = fakes::TempDir::new(name);
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1553,7 +1609,7 @@ fn artifact_log(name: &str) -> (fakes::TempDir, Log) {
 #[test]
 fn replace_artifact_at_replaces_one_direct_child() {
     let (sessions, log) = artifact_log("log-unit-replace-at");
-    let path = sessions.path().join("s_1/artifacts/a.txt");
+    let path = sessions.path().join("s_77ceec1a9c3f6d4a/artifacts/a.txt");
     fs::write(&path, b"old").unwrap();
     log.replace_artifact_at(&path, b"new").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"new");
@@ -1562,7 +1618,7 @@ fn replace_artifact_at_replaces_one_direct_child() {
 #[test]
 fn replace_artifact_at_creates_a_missing_direct_child() {
     let (sessions, log) = artifact_log("log-unit-replace-at-missing");
-    let path = sessions.path().join("s_1/artifacts/a.txt");
+    let path = sessions.path().join("s_77ceec1a9c3f6d4a/artifacts/a.txt");
     log.replace_artifact_at(&path, b"new").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"new");
 }
@@ -1570,7 +1626,7 @@ fn replace_artifact_at_creates_a_missing_direct_child() {
 #[test]
 fn replace_and_remove_refuse_paths_outside_artifacts_and_leave_them() {
     let (sessions, log) = artifact_log("log-unit-at-refused");
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     fs::create_dir_all(dir.join("artifacts/sub")).unwrap();
     let nested = dir.join("artifacts/sub/out.log");
     fs::write(&nested, b"kept").unwrap();
@@ -1607,11 +1663,15 @@ fn replace_and_remove_refuse_paths_outside_artifacts_and_leave_them() {
 #[test]
 fn remove_artifact_at_removes_one_direct_child_and_names_a_missing_one() {
     let (sessions, log) = artifact_log("log-unit-remove-at");
-    let path = sessions.path().join("s_1/artifacts/gone.txt");
+    let path = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a/artifacts/gone.txt");
     fs::write(&path, b"x").unwrap();
     log.remove_artifact_at(&path).unwrap();
     assert!(!path.exists());
-    let missing = sessions.path().join("s_1/artifacts/missing.txt");
+    let missing = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a/artifacts/missing.txt");
     let error = log.remove_artifact_at(&missing).unwrap_err();
     assert!(
         matches!(&error, Error::Io { path, .. } if path == &missing),
@@ -1622,10 +1682,47 @@ fn remove_artifact_at_removes_one_direct_child_and_names_a_missing_one() {
 
 fn moved_event() -> Event {
     Event::Moved(contract::events::Moved {
-        new_session_id: SessionId("s_new".into()),
+        new_session_id: SessionId::parse("s_3ec3ae9b5eb0e5ef").expect("canonical session ID"),
         seq: Seq(3),
         workspace: "/work/other".into(),
     })
+}
+
+fn rewound_event() -> Event {
+    Event::Rewound(contract::events::Rewound {
+        new_session_id: SessionId::parse("s_3ec3ae9b5eb0e5f0").expect("canonical session ID"),
+        seq: Seq(3),
+        from_session_id: None,
+        summary: None,
+    })
+}
+
+fn workspace_identified_event() -> Event {
+    Event::WorkspaceIdentified(contract::events::WorkspaceIdentified {
+        root_commits: vec!["abc123".to_owned()],
+    })
+}
+
+#[test]
+fn a_workspace_identity_write_is_refused_after_moved_or_rewound() {
+    for (terminal, kind) in [
+        (moved_event(), EventKind::Moved),
+        (rewound_event(), EventKind::Rewound),
+    ] {
+        let (_sessions, log) = offer_log();
+        log.append(&workspace_identified_event(), None, None)
+            .expect("identity write before the terminal event is allowed");
+        log.append(&terminal, None, None)
+            .expect("the terminal event is written");
+        let before = log.count();
+        let error = log
+            .append(&workspace_identified_event(), None, None)
+            .expect_err("the late identity cannot follow a terminal event");
+        assert!(matches!(error, Error::Ended { .. }), "{error:?}");
+        assert_eq!(log.count(), before, "the refusal writes no line");
+        let lines = crate::read(log.dir()).unwrap();
+        assert_eq!(lines.last().unwrap().kind(), kind);
+    }
 }
 
 #[test]
@@ -1640,7 +1737,7 @@ fn a_failed_pre_write_barrier_writes_no_moved() {
     );
     assert_eq!(failed.unwrap_err().code(), ErrorCode::IoFailed);
     assert_eq!(
-        crate::read(&sessions.path().join("s_1")).unwrap(),
+        crate::read(&sessions.path().join("s_77ceec1a9c3f6d4a")).unwrap(),
         Vec::new(),
         "the barrier failure writes nothing"
     );
@@ -1658,7 +1755,7 @@ fn a_failed_moved_sync_keeps_its_line_without_truncation() {
 
     after_sync(|| None);
     let (sessions, log) = offer_log();
-    let dir = sessions.path().join("s_1");
+    let dir = sessions.path().join("s_77ceec1a9c3f6d4a");
     let calls = std::sync::Arc::new(AtomicUsize::new(0));
     after_sync(move || {
         if calls.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -1688,7 +1785,7 @@ fn a_failed_moved_sync_keeps_its_line_without_truncation() {
     after_sync(|| None);
     Log::open(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1747,7 +1844,7 @@ fn recorded(generation: &str) -> UsageRecorded {
 #[test]
 fn open_replays_the_rate_and_appends_leave_it() {
     let sessions = fakes::TempDir::new("log-unit-rate");
-    let id = SessionId("s_1".into());
+    let id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
     let log = Log::create(sessions.path(), id.clone(), fakes::clock::FakeClock::new()).unwrap();
     assert_eq!(log.replayed_rate().rate().tokens(12), None);
     log.append(

@@ -1,21 +1,20 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
-expression: "drawn(&settings, Some(180_000), 80, 24)"
+expression: screen
 ---
- Settings  /settings                                                 Esc returns
+ Settings  /settings
+
 Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-› Compaction tokens      400k tokens
+  › Compaction tokens      400k tokens
 
-  Repository extensions  Default ›
+    Repository extensions  Default ›
 
-  Skills                 Open /skills ›
+    Skills                 Open /skills ›
 
-  MCP servers            Open /mcp ›
-
-
+    MCP servers            Open /mcp ›
 
 
 
@@ -23,6 +22,7 @@ Changes save automatically
 
 
 
-About compaction.tokens.
-compaction.tokens · using the default · changing compaction.tokens needs a reloa
-←→ tab · / search · Enter change · Tab layer · Delete reset
+  About compaction.tokens.
+  compaction.tokens · using the default · changing compaction.tokens needs a r
+↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+Delete reset · Ctrl+G open file · Esc close

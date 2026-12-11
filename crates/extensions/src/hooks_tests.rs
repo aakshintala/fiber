@@ -3026,12 +3026,12 @@ fn empty_log() -> (fakes::TempDir, Arc<log::Log>, PathBuf) {
     let log = Arc::new(
         log::Log::create(
             &sessions,
-            contract::SessionId("s_1".into()),
+            contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
     );
-    (root, log, sessions.join("s_1"))
+    (root, log, sessions.join("s_0000000000000001"))
 }
 
 /// The drain replays each watcher's `(cursor, end]` range in log order on
@@ -3055,7 +3055,7 @@ fn drain_watchers_replays_each_watchers_range_in_order() {
     log.append(&texted("a"), None, None).unwrap();
     log.append(&texted("b"), None, None).unwrap();
     log.append(&stepped(), None, None).unwrap();
-    let (errors, stopped) = session.drain_watchers(&log, &dir);
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(!stopped, "a drain that runs to the end was not stopped");
     assert_eq!(fs::read_to_string(&first).unwrap(), "a\nb\n");
@@ -3095,7 +3095,7 @@ fn a_late_watcher_drains_only_its_post_watermark_range() {
     // so the cursor stays unset and the drain starts at the watermark.
     session.set_watermark(log.count());
     log.append(&texted("after"), None, None).unwrap();
-    let (errors, stopped) = session.drain_watchers(&log, &dir);
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(!stopped, "a drain that runs to the end was not stopped");
     assert_eq!(fs::read_to_string(&seen).unwrap(), "after\n");
@@ -3125,7 +3125,7 @@ fn a_signal_during_the_drain_stops_it_at_once() {
     let draining = Arc::clone(&session);
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ignored = done_tx.send(draining.drain_watchers(&log, &dir));
+        let _ignored = done_tx.send(draining.drain_watchers(log.count(), &dir));
     });
     // The fake clock is held, never advanced: only the stop can wake the
     // parked delivery's wait.
@@ -3194,7 +3194,7 @@ fn drain_watchers_waits_for_a_queued_durable_delivery() {
     let draining = Arc::clone(&session);
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ignored = done_tx.send(draining.drain_watchers(&log, &dir));
+        let _ignored = done_tx.send(draining.drain_watchers(log.count(), &dir));
     });
     // The wait engaged before any release: the parked delivery is still
     // queued, so only the wait holds the drain here.
@@ -3247,7 +3247,7 @@ fn drain_watchers_replays_only_past_the_live_covered_seq() {
     // the drain's pre-replay wait holds it until that delivery ran, so the
     // live run wrote "a" before the drain replays.
     session.deliver(&texted("a"), Some(contract::Seq(0)));
-    let (errors, stopped) = session.drain_watchers(&log, &dir);
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(!stopped, "a drain that runs to the end was not stopped");
     // The drain replays only "b": "a" was already covered live.
@@ -3272,7 +3272,7 @@ fn drain_watchers_collects_a_log_it_cannot_open() {
     assert!(session.notices().is_empty(), "{:?}", session.notices());
     let (_logs, log, _dir) = empty_log();
     session.set_watermark(log.count());
-    let (errors, stopped) = session.drain_watchers(&log, &home.root.path().join("missing"));
+    let (errors, stopped) = session.drain_watchers(log.count(), &home.root.path().join("missing"));
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(!stopped, "a drain that never replays was not stopped");
     assert_eq!(errors[0].extension, "log", "{errors:?}");
@@ -3311,7 +3311,7 @@ fn drain_watchers_collects_an_unreadable_line_and_replays_its_prefix() {
     let mut bytes = fs::read(&events).unwrap();
     bytes.extend_from_slice(b"not json\n");
     fs::write(&events, bytes).unwrap();
-    let (errors, stopped) = session.drain_watchers(&log, &dir);
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(!stopped, "a drain that runs to the end was not stopped");
     assert_eq!(errors[0].extension, "log", "{errors:?}");
@@ -3357,7 +3357,7 @@ fn drain_watchers_collects_a_line_it_cannot_read_as_an_event() {
     bytes.extend_from_slice(&serde_json::to_vec(&bad).unwrap());
     bytes.push(b'\n');
     fs::write(&events, bytes).unwrap();
-    let (errors, stopped) = session.drain_watchers(&log, &dir);
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(!stopped, "a drain that runs to the end was not stopped");
     assert_eq!(errors[0].extension, "log", "{errors:?}");
@@ -3923,7 +3923,7 @@ fn process_watcher_uses_the_session_clock() {
         "fiber.test/proc",
         ProcessCommandId("register-watch".to_owned()),
         "run",
-        Arc::new(|_args, _scope, _cancel, _inner_calls| Ok(Some(json!(null)))),
+        Arc::new(|_args, _scope, _cancel, _inner_calls, _state_call| Ok((Some(json!(null)), None))),
     );
     let offered = runtime
         .push_watcher(&watcher, json!({"kind": "notice"}), None)
@@ -3950,8 +3950,8 @@ fn process_check_hook_refuses_the_tool() {
     package.registry().unwrap().set_handler(
         &ProcessCommandId("c1".to_owned()),
         "run",
-        Arc::new(|_args, _scope, _cancel, _inner_calls| {
-            Ok(Some(json!({"refuse": "process check refused"})))
+        Arc::new(|_args, _scope, _cancel, _inner_calls, _state_call| {
+            Ok((Some(json!({"refuse": "process check refused"})), None))
         }),
     );
     let mut chain = super::chain::Builder::default();
@@ -4249,7 +4249,7 @@ fn session_process_context_package_is_canonical_for_symlinked_directory() {
         contract::hook::StateSeed::new(),
         crate::RepositorySet::default(),
         super::StartContext {
-            session_id: contract::SessionId("session-package-context".to_owned()),
+            session_id: contract::SessionId::parse("s_0000000000000042").expect("valid session ID"),
             reason: contract::events::ExtensionReason::New,
             workspace: home.root.path().join("workspace"),
             data_dirs: super::DataDirBases {

@@ -58,15 +58,15 @@ impl Temp {
     }
 
     fn run(&self, id: &SessionId) -> PathBuf {
-        self.dir.join("run").join(&id.0)
+        self.dir.join("run").join(id.as_str())
     }
 }
 
 /// Starts one fake session through `starter` under `home`.
 fn start(starter: &FakeStarter, n: u64) -> SessionId {
-    let id = SessionId(testkit::id(n));
+    let id = SessionId::parse((testkit::id(n)).as_str()).expect("canonical session ID");
     starter
-        .start(&id, Path::new("/w"), None, &[], false, None, false)
+        .start(&id, Path::new("/w"), None, &[], &[], false, None, false)
         .unwrap();
     id
 }
@@ -187,7 +187,7 @@ fn hold_keeper_label(temp: &Temp, id: &SessionId) {
         .join("projects")
         .join("-p")
         .join("sessions")
-        .join(&id.0);
+        .join(id.as_str());
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
 }
@@ -200,7 +200,7 @@ struct FakeKeeper {
 
 impl FakeKeeper {
     fn spawn(run: &Path, id: &SessionId, after: KeeperAfter) -> Self {
-        let path = run.join(&id.0);
+        let path = run.join(id.as_str());
         let (lines_tx, lines_rx) = mpsc::channel();
         // Bound before the thread starts: the scan that follows finds a
         // bound socket, never a half-spawned one.
@@ -267,7 +267,7 @@ impl FakeKeeper {
 #[test]
 fn keeper_eof_after_subscribe_is_stopped_through_a_fresh_connection() {
     let temp = Temp::new("ss-keeper-stop");
-    let id = SessionId(testkit::id(7));
+    let id = SessionId::parse((testkit::id(7)).as_str()).expect("canonical session ID");
     let keeper = FakeKeeper::spawn(&temp.dir.join("run"), &id, KeeperAfter::Stop);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let outcome = join(stop_async(&hub));
@@ -290,7 +290,7 @@ fn keeper_eof_after_subscribe_is_stopped_through_a_fresh_connection() {
 #[test]
 fn keeper_that_never_closes_is_unconfirmed_past_the_bound() {
     let temp = Temp::new("ss-keeper-hold");
-    let id = SessionId(testkit::id(8));
+    let id = SessionId::parse((testkit::id(8)).as_str()).expect("canonical session ID");
     hold_keeper_label(&temp, &id);
     let _keeper = FakeKeeper::spawn(&temp.dir.join("run"), &id, KeeperAfter::Wedged);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
@@ -336,7 +336,7 @@ fn keeper_that_never_closes_is_unconfirmed_past_the_bound() {
 #[test]
 fn stop_keeper_waits_out_a_silent_keeper_to_the_bound() {
     let temp = Temp::new("ss-keeper-silent");
-    let id = SessionId(testkit::id(23));
+    let id = SessionId::parse((testkit::id(23)).as_str()).expect("canonical session ID");
     let listener = UnixListener::bind(temp.run(&id)).unwrap();
     thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -385,7 +385,7 @@ fn stop_keeper_waits_out_a_silent_keeper_to_the_bound() {
 #[test]
 fn stop_keeper_leaves_an_overlong_read_unconfirmed_without_waiting() {
     let temp = Temp::new("ss-keeper-garbage");
-    let id = SessionId(testkit::id(24));
+    let id = SessionId::parse((testkit::id(24)).as_str()).expect("canonical session ID");
     let listener = UnixListener::bind(temp.run(&id)).unwrap();
     thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -435,7 +435,7 @@ fn stop_keeper_leaves_an_overlong_read_unconfirmed_without_waiting() {
 #[test]
 fn stop_keeper_confirms_a_reset_read_without_waiting() {
     let temp = Temp::new("ss-keeper-reset");
-    let id = SessionId(testkit::id(25));
+    let id = SessionId::parse((testkit::id(25)).as_str()).expect("canonical session ID");
     let listener = UnixListener::bind(temp.run(&id)).unwrap();
     thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -514,7 +514,7 @@ fn keeper_read_decision_matches_every_read_result() {
 #[test]
 fn keeper_gone_before_the_stop_write_is_gone_not_confirmed() {
     let temp = Temp::new("ss-keeper-vanish");
-    let id = SessionId(testkit::id(9));
+    let id = SessionId::parse((testkit::id(9)).as_str()).expect("canonical session ID");
     let keeper = FakeKeeper::spawn(&temp.dir.join("run"), &id, KeeperAfter::Vanish);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let outcome = join(stop_async(&hub));
@@ -535,7 +535,7 @@ fn keeper_gone_before_the_stop_write_is_gone_not_confirmed() {
 #[test]
 fn keeper_line_after_the_stop_write_is_not_a_confirmation() {
     let temp = Temp::new("ss-keeper-answer");
-    let id = SessionId(testkit::id(10));
+    let id = SessionId::parse((testkit::id(10)).as_str()).expect("canonical session ID");
     let keeper = FakeKeeper::spawn(&temp.dir.join("run"), &id, KeeperAfter::Answer);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let outcome = join(stop_async(&hub));
@@ -552,9 +552,9 @@ fn keeper_line_after_the_stop_write_is_not_a_confirmation() {
 #[test]
 fn abort_before_any_listing_names_keeper_held_ids_with_the_keeper_part() {
     let temp = Temp::new("ss-abort-keeper");
-    let live = SessionId(testkit::id(12));
+    let live = SessionId::parse((testkit::id(12)).as_str()).expect("canonical session ID");
     let _held = UnixListener::bind(temp.run(&live)).unwrap();
-    let keeper = SessionId(testkit::id(13));
+    let keeper = SessionId::parse((testkit::id(13)).as_str()).expect("canonical session ID");
     hold_keeper_label(&temp, &keeper);
     let _keeper_socket = UnixListener::bind(temp.run(&keeper)).unwrap();
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
@@ -573,7 +573,7 @@ fn abort_before_any_listing_names_keeper_held_ids_with_the_keeper_part() {
 fn rescan_stops_a_keeper_started_mid_run() {
     let temp = Temp::new("ss-keeper-rescan");
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
-    let id = SessionId(testkit::id(11));
+    let id = SessionId::parse((testkit::id(11)).as_str()).expect("canonical session ID");
     let run = temp.dir.join("run");
     let hooked = id.clone();
     *lock(&hub.on_scan_listed) = Some(Box::new(move || {
@@ -711,7 +711,7 @@ fn a_refused_socket_is_skipped() {
     let live = start(&starter, 1);
     // A listener dropped without unlinking: the path refuses, as a dead
     // session's socket does.
-    let stale = SessionId(testkit::id(2));
+    let stale = SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID");
     let stale_listener = UnixListener::bind(temp.run(&stale)).unwrap();
     drop(stale_listener);
     let hub = temp.hub(starter);
@@ -727,7 +727,7 @@ fn a_session_that_exits_between_enumeration_and_connect_is_skipped() {
     let temp = Temp::new("ss-exit");
     let starter = FakeStarter::exit_on_close(&temp.dir);
     let live = start(&starter, 1);
-    let gone = SessionId(testkit::id(2));
+    let gone = SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID");
     // Held open so the listing finds a live path; the hook exits it
     // after the enumeration, before any connect.
     let _held = UnixListener::bind(temp.run(&gone)).unwrap();
@@ -748,7 +748,7 @@ fn a_session_started_mid_scan_is_shut_down_by_the_rescan() {
     let starter = Arc::new(FakeStarter::exit_on_close(&temp.dir));
     let first = start(&starter, 1);
     let hub = temp.hub((*starter).clone());
-    let second = SessionId(testkit::id(2));
+    let second = SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID");
     let for_hook = Arc::clone(&starter);
     let second_for_hook = second.clone();
     *lock(&hub.on_scan_listed) = Some(Box::new(move || {
@@ -759,6 +759,7 @@ fn a_session_started_mid_scan_is_shut_down_by_the_rescan() {
                 &second_for_hook,
                 Path::new("/w"),
                 None,
+                &[],
                 &[],
                 false,
                 None,
@@ -826,9 +827,9 @@ fn abort_mid_fan_out_names_the_session_still_running() {
 #[test]
 fn abort_in_the_first_zero_wait_probes_without_waiting() {
     let temp = Temp::new("ss-abort-wait");
-    let live = SessionId(testkit::id(1));
+    let live = SessionId::parse((testkit::id(1)).as_str()).expect("canonical session ID");
     let _held = UnixListener::bind(temp.run(&live)).unwrap();
-    let stale = SessionId(testkit::id(2));
+    let stale = SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID");
     let stale_listener = UnixListener::bind(temp.run(&stale)).unwrap();
     drop(stale_listener);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
@@ -994,7 +995,7 @@ fn await_reset(client: &TcpStream) {
 fn a_reset_after_the_close_ack_still_confirms() {
     let temp = Temp::new("ss-reset-after-close");
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
-    let id = SessionId(testkit::id(7));
+    let id = SessionId::parse((testkit::id(7)).as_str()).expect("canonical session ID");
     let listener = UnixListener::bind(temp.run(&id)).unwrap();
     thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -1571,9 +1572,9 @@ fn stop_keepers_confirms_an_eof_keeper_leaves_a_live_session_and_skips_a_gone_on
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let probe = starter.clone();
     let live = start(&starter, 1);
-    let keeper = SessionId(testkit::id(2));
+    let keeper = SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID");
     let fake = FakeKeeper::spawn(&temp.dir.join("run"), &keeper, KeeperAfter::Stop);
-    let gone = SessionId(testkit::id(3));
+    let gone = SessionId::parse((testkit::id(3)).as_str()).expect("canonical session ID");
     let hub = temp.hub(starter);
     let outcome = join_keepers(keepers_async(
         &hub,
@@ -1598,9 +1599,9 @@ fn stop_keepers_confirms_an_eof_keeper_leaves_a_live_session_and_skips_a_gone_on
 #[test]
 fn stop_keepers_confirms_sibling_keepers_in_the_same_run() {
     let temp = Temp::new("ss-keepers-siblings");
-    let first = SessionId(testkit::id(4));
+    let first = SessionId::parse((testkit::id(4)).as_str()).expect("canonical session ID");
     let _first = FakeKeeper::spawn(&temp.dir.join("run"), &first, KeeperAfter::Stop);
-    let second = SessionId(testkit::id(5));
+    let second = SessionId::parse((testkit::id(5)).as_str()).expect("canonical session ID");
     let _second = FakeKeeper::spawn(&temp.dir.join("run"), &second, KeeperAfter::Stop);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let outcome = join_keepers(keepers_async(&hub, vec![second.clone(), first.clone()]));
@@ -1612,7 +1613,7 @@ fn stop_keepers_confirms_sibling_keepers_in_the_same_run() {
 #[test]
 fn stop_keepers_leaves_a_wedged_keeper_unconfirmed_past_the_bound() {
     let temp = Temp::new("ss-keepers-wedged");
-    let wedged = SessionId(testkit::id(6));
+    let wedged = SessionId::parse((testkit::id(6)).as_str()).expect("canonical session ID");
     let _held = FakeKeeper::spawn(&temp.dir.join("run"), &wedged, KeeperAfter::Wedged);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     // The hook records the serving thread before the bound is reached,

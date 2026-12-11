@@ -12,15 +12,16 @@ use contract::events::EventKind;
 
 /// One hub line named `hub-{seq}`.
 fn hub(seq: u64) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::Unknown(format!("hub-{seq}")),
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(seq)),
-        payload: serde_json::Map::new(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::Unknown(format!("hub-{seq}")),
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(seq)),
+            serde_json::Map::new(),
+        )
     }))
 }
 

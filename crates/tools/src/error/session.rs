@@ -33,10 +33,10 @@ impl SessionListError {
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SessionMessageError {
     /// No running session has the id.
-    #[error("No running session has the id {}.", id.0)]
+    #[error("No running session has the id {id}.")]
     Unreachable {
         /// The target session's id, as the call named it.
-        id: SessionId,
+        id: String,
     },
     /// The target answered `command_rejected`: its code and message reach
     /// `Output.error` unchanged, with no retry or provider carried over.
@@ -44,7 +44,7 @@ pub(crate) enum SessionMessageError {
     #[error("{}", .0.message)]
     Rejected(Failure),
     /// The message could not be sent.
-    #[error("Could not message session {}: {message}", id.0)]
+    #[error("Could not message session {}: {message}", id.as_str())]
     Io {
         /// The target session's id, as the call named it.
         id: SessionId,

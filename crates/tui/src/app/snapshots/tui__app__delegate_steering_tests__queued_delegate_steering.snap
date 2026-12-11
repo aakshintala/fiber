@@ -3,7 +3,7 @@ source: crates/tui/src/app/delegate_steering_tests.rs
 assertion_line: 83
 expression: shown
 ---
-  Delegate  ◆ task j_1                                               Esc returns
+  Delegate  ◆ task j_1
  fix the parser › ◆ task j_1
  harness fiber · model test/model
  0 calls · elapsed 0s · session s_dddddddddddddddd
@@ -12,7 +12,7 @@ expression: shown
 
 
 
-
+ Esc close
  ● task j_1
 ⋮  fiber · test/model
 ⋮▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -21,7 +21,7 @@ expression: shown
  ▌ ⌥↑ edit · ⌥↓ next · ⌥X drop · click a row to edit, ✕ to drop
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- ▌ › █                                               steering goes to ◆ task j_1
+ ▌ ›                                                 steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
  ▌0 waiting

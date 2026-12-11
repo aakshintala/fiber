@@ -109,7 +109,7 @@ groups, then the flags and examples.
 
 | Command | What it does |
 |---|---|
-| `fiber [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
+| `fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
 | `ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
 | `resume [<id>] [--credential <label>]` | Opens a session in the terminal, resuming it if it has exited. With no id, opens home at the session list (`docs/tui.md`, "The session list"). |
 | `continue [--hub <name>]` | Opens the most recent session in this project, the launch directory's own outside a git repository, live or exited, never an archived one ("Archiving"), in the terminal. With `--hub`, it asks for `active: true` and opens the entry with the greatest (`active`, `id`) among entries whose `active` is not `null` across every project, since a client has no launch directory there; with no eligible entry it is the same usage error as an empty hub. With none, it is a usage error naming `fiber`. |
@@ -171,30 +171,30 @@ credential a session uses"). A new session takes its label from
 | `help [<command>]` | Prints the menu, or a command's help. |
 | `version` | Prints the version. |
 
-`doctor` prints the version, the default model and the provider it needs, each
-installed provider with one line per credential label and where its key comes
-from, the selected label marked, the permission mode, the
-number of MCP servers, and whether the hub is running. When it is, `doctor`
-also prints the environment its sessions get: the `PATH`, the names of the
-other variables and whether the login-shell capture succeeded ("A session's
-environment"). A line that stops a
-session from starting carries its fix, such as
-`` no key for openrouter: run `fiber login openrouter` ``. A provider whose
-data declares `credential_label` (`docs/model-routing.md`, "What a provider
-extension declares") has one line, for its selected label, naming what that
-label reads, such as `` * work  AWS profile work, read by credential() (not
-checked) ``: doctor runs no extension code, so the line never stops a session
-from starting, and no file stored under that provider is listed, since it
-reads none. It also names each
-secret an enabled extension declares that is not stored, with the
-`fiber login <name>` that stores it; a missing secret does not stop a
-session from starting. It exits non-zero
-when a session cannot start. It also prints where the diagnostic logs are, the
-newest line at `error` level among them, and the newest crash file, with its
-age (`docs/state.md`, "What each part holds"). When `docs/` is missing from
-Fiber home, it says `` user guide not installed: run `fiber update` ``
-(`docs/releasing.md`). It never touches the network, so it does not check that
-a key is valid.
+`doctor` builds one structured startup report. It prints that report as plain text.
+The `/doctor` view draws the same facts from the report, without parsing the
+printed output. Both begin with a ready or blocked verdict. A blocked verdict
+is followed directly by each startup blocker and its fix. The remaining groups
+appear in this order: Fiber, Model, Providers, Extensions, Hub and Logs.
+Extensions appears only when an enabled extension declares a missing or
+unreadable secret. Each secret row gives the `fiber login <name>` command.
+
+Fiber reports the version and commit, permission mode, MCP server count and a
+guide-install command when Fiber home has no `docs/` directory. Model reports
+the default model, its provider, selected credential label and source.
+Providers report each credential label and source, never its value. The
+provider used by the default model appears first. Other providers are ordered
+by readiness: key found, not checked, then no key. Names are alphabetical
+within each readiness class. An environment variable counts as present only
+when it is set and non-empty.
+
+Hub reports whether the local hub is running. When available, it reports the
+hub's environment source, PATH and names of other variables. Logs reports the
+log directory, newest error and newest crash with their ages. Doctor may query
+the local hub socket, but it never contacts credential providers, validates a
+key over the network, runs a credential command or runs extension code. Its
+exit status is unchanged: 0 when a session can start, 1 for a startup blocker,
+and the existing nonzero codes for other failures.
 
 `fiber feedback` takes its description as `fiber ask` takes its prompt
 ("Getting a prompt in"): the argument is the description, else stdin, and `-`
@@ -267,7 +267,6 @@ prints each such notice.
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
 | `mcp login <server>` | Logs in to a server that needs OAuth. |
 | `mcp logout <server>` | Deletes a server's stored token. |
-| `mcp serve` | The stdio MCP server a delegate on another harness uses to send session messages (`docs/delegates.md`). Not built yet: see #600. |
 
 **Configuration.** `fiber config` reads and writes configuration
 (`docs/configuration.md`, "When Fiber writes").
@@ -381,6 +380,9 @@ The closed set a driver may send. Every command is answered with exactly one
 ephemeral `command_accepted` or `command_rejected` echoing the command's id;
 acknowledgements carry no `seq`, so they never reach the log.
 
+Commands held for the next turn boundary apply there in the order they arrived,
+so the last model switch wins.
+
 ### The command line
 
 One JSON object per line. Its keys follow the rules of `docs/events.md`,
@@ -409,12 +411,26 @@ session it wants to move. If the resolved path names the current workspace,
 the session answers `command_rejected` without changing state
 (`docs/events.md`, `command_rejected`).
 
+A client forks a read-only session with a hub command. Its `session_id` names
+the source session, and `workspace` is the selected absolute path on the
+hub's machine:
+
+```text
+{"id":"c_fork","command":"fork","session_id":"source-session-id","args":{"workspace":"/work/new"}}
+```
+
+The hub answers with `command_accepted` carrying `result.new_session_id`,
+the new child's id. The source remains unchanged; the child continues its
+history from the source's last durable line (`docs/events.md`, "Rewind").
+
 A line that is not a JSON object, has no string `id` or `command`, has
 `args` of the wrong type, or has a key not in this table, is rejected
 `malformed`. A client line longer than the framing cap (64 MiB) closes the
 connection with no answer. `args` with a missing key, a key of the wrong type or a
 key the command does not take is rejected `invalid_arguments`, so an older
-Fiber says no to a newer client's key instead of ignoring it.
+Fiber says no to a newer client's key instead of ignoring it. On the hub port,
+an authenticated WebSocket text message above the same cap closes with code
+1009 and no answer.
 
 A session remembers the id of every command it accepted for as long as its
 process runs, and rejects a second command with the same id
@@ -496,9 +512,9 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `offered_file` | Reads one file listed by the pending repository offer and answers with its full UTF-8 `text`, with no size cap. The connection's reader answers it at once, even while a turn streams. Rejected `stale_request` when the offer is no longer pending or the session has no repository code; `closing` when its log is gone; `invalid_arguments` when the path is not exactly listed, resolves outside the workspace, is not a regular file, or is not UTF-8 text; and `io_failed` when it cannot be opened or read. A filesystem refusal names the path. |
 | `tools` | Answers with every declared tool: its source, whether it is full, deferred or loaded, and its approximate size (`docs/tools.md`, "Seeing the tools"). |
 | `hooks` | Answers with every hook and watcher the session registered: hooks first in hook-point table order and run order, then watchers in registration order. For a hook its extension, its entry when declared, its point, its `on_failure` and its phase when declared; for a watcher its extension, its entry when declared and its kinds. The terminal's `/hooks` view reads it (`docs/tui.md`, "Swapped views"). |
-| `mcp_servers` | Answers with every configured MCP server: its name, the layer that declares it (`global`, `project` or `repository`), its state (`not-started`, `ready`, `failed` or `needs-login`), the failure's sentence when it failed, its tool count, and for a repository's server whether it is approved (`docs/mcp.md`, "Servers, their state and the per-server commands"). The terminal's `/mcp` view reads it (`docs/tui.md`, "Swapped views"). |
+| `mcp_servers` | Answers with every configured MCP server: its name, the layer that declares it (`global`, `project` or `repository`), its state (`not-started`, `starting`, `ready`, `failed` or `needs-login`), the failure's sentence when it failed, its tool count, and for a repository's server whether it is approved (`docs/mcp.md`, "Servers, their state and the per-server commands"). The terminal's `/mcp` view reads it (`docs/tui.md`, "Swapped views"). |
 | `mcp_login` | Runs for one MCP server the login `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it opens the browser and waits for the loopback callback, then stores the token and starts the server. Accepted at once and answered when the login ends. Rejected `invalid_arguments` for a server nothing declares, `mcp_server_unapproved` for a repository's server nobody approved, `busy` when a login for that server is already in flight, and `authentication_failed` when the login fails, storing nothing. |
-| `mcp_reconnect` | Restarts one MCP server and answers with its outcome (`docs/mcp.md`, "Servers, their state and the per-server commands"). Restarts only the server it names. Rejected `busy` while a turn runs, `invalid_arguments` for a server nothing declares, and `mcp_server_unapproved` for a repository's server nobody approved. |
+| `mcp_reconnect` | Restarts one MCP server and answers with its outcome (`docs/mcp.md`, "Servers, their state and the per-server commands"). Restarts only the server it names. Rejected `busy` while a turn runs, `invalid_arguments` for a server nothing declares or when session-start MCP startup has not joined yet, and `mcp_server_unapproved` for a repository's server nobody approved. |
 | `skills` | Answers with every skill discovery found (`docs/system-prompt.md`, "Skills"), including those `skills.disabled` switches off and those another skill shadows, which `commands` leaves out: in discovery order, each skill followed by the skills it shadows. Each entry is the skill's name, its description, the path of its `SKILL.md`, its source and, for an extension's skill, the extension's name, whether its header and place let the model load it, whether `skills.disabled` switches it off, the paths of the skills it shadows, and, on a shadowed skill, the path of the skill that wins. The model can load a skill only when its header and place allow it, it is not switched off and no skill shadows it. A skill whose header is invalid is left out, as discovery leaves it out. The list is fixed when the session starts, again when an offer's approval loads extensions with no `reloaded` (`docs/events.md`, "`extensions_loaded`"), and again when it reloads. The terminal's `/skills` view reads it (`docs/tui.md`, "Swapped views"). |
 | `quota` | Without `fetch`, answers at once with every provider credential label's cached quota and `quota.notice_at`. The first command starts loading quota providers off the request path; later commands read the same caches (`docs/tools.md`, "Fetching"). With `fetch: true`, starts a fetch for every label whose key read succeeded, whatever the cache's age, and answers once every fetch it started has ended. Each fetch keeps the 8 s timeout, so the answer comes within 8 s of the fetches starting, plus loading. A label whose fetch failed or timed out answers `unreachable`. A fetch already in flight for a label is shared (`docs/tools.md`, "Fetching"). |
 | `credentials` | Answers at once with the provider a `credential` command would switch now, the queued model's when a model switch is queued, else the session model's; the credential labels it has, as a `credential_missing` names them; and the label it uses now (`docs/model-routing.md`, "Which credential a session uses"). A scripted session answers with no labels and no label. The terminal's credential picker reads it. |
@@ -759,6 +775,17 @@ repository: "<path> no longer exists". A recorded Fiber worktree whose
 repository still exists is made again, as "Isolation" says. A live session
 is attached as before, without the check.
 
+**A resume refuses a workspace that now holds a different repository.** When
+a session has `workspace_identified` roots, `fiber resume`,
+`fiber ask --resume` and a hub resume compare those roots with the repository
+at the recorded path. If the existing path is no longer a Git repository, or
+its root commits share none with the recorded roots, the resume is refused
+`io_failed` with "<path> now holds a different repository". Fiber checks
+whether the path exists first, so a missing path keeps the "<path> no longer
+exists" refusal. Sessions without recorded roots keep legacy resume behavior.
+Start a new session, or use `change_workspace` ("Change workspace") to
+continue in the other repository.
+
 **A session whose workspace is gone and cannot be made again is still
 readable.** A `full` `subscribe` for it is not refused: the hub replays its
 log instead, as for a finished delegate. `command_accepted` carries
@@ -866,18 +893,19 @@ rationale and the rejected layouts are
 - **Every session is one process**, running a command that hosts a session in
   that process: the internal `session` command, in-process `ask`, or the case
   runner's `extension-case` child. The hub starts one for a client; a parent
-  starts one for each Fiber delegate. Each session starts its own MCP servers
+  starts one for each delegate. Each session starts its own MCP servers
   and process extensions, so nothing is shared between sessions
   (`docs/mcp.md`, `docs/extensions.md`).
 - **No session has a pipe driver.** Every driver is a client over the
   session's socket. `fiber ask`'s stdout is a watcher.
-- **A Fiber delegate is a child process of its parent's keeper.** The parent
-  is an ordinary client over the delegate's socket. The keeper holds a pipe to
-  the delegate's stdin that it never writes to: end of file on it means the
-  keeper is gone, and the delegate shuts down ("Shutdown"). A dropped socket
-  connection is only a client leaving; the parent reconnects. Delegates on
-  other harnesses are child processes of the keeper too (`docs/delegates.md`;
-  `docs/tools.md`, "The keeper").
+- **A delegate is a child process of its parent's keeper.** The parent
+  is an ordinary client over the delegate's socket. The keeper creates a Unix
+  socketpair for the delegate's stdin lifeline. It sends no delegate input on
+  that socketpair, but answers the delegate's fixed peer query from the live
+  session-control connection; a valid reply is still checked against the
+  delegate's current parent pid. End of file or a read error means the keeper
+  is gone, and the delegate shuts down ("Shutdown"). A dropped socket
+  connection is only a client leaving; the parent reconnects.
 - **An image child is a short-lived process, one per image or PDF.** The session
   starts it by running `fiber` again with an internal command, not a door,
   so the child always matches its parent's version. The session process
@@ -967,6 +995,11 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
 - Every extension callback in flight ends, and every `host.exec` process
   group it started gets SIGTERM with the rest: a group still alive 800 ms
   later gets SIGKILL, as a tool call's does.
+- Startup Git commands, including `git worktree add` and its hooks, run among
+  the startup reads and stop with them. Other Git commands are short local
+  reads in their own process group; shutdown does not signal them, so they may
+  finish or fail after Fiber exits. The separate group also means terminal
+  Ctrl-C does not reach a running Git command.
 - A Fiber delegate is a session process, and SIGTERM starts its own shutdown.
   Its parent waits for it to exit, up to the bound, rather than sending
   SIGKILL at 800 ms, so the delegate stops its own commands and writes its
@@ -1041,13 +1074,10 @@ every job's real result. Fiber never signals a process by a recorded process
 group or start time, because neither can prove the process is still the one
 recorded: it reaches its jobs only through the keeper.
 
-A Fiber delegate whose parent died carries on and finishes its task, and its
+A delegate whose parent died carries on and finishes its task, and its
 own log is complete. The resumed parent reads that delegate's log, writes its
 `delegate_finished` if the keeper wrote its end, and writes any
 `usage_recorded` lines it is missing (`docs/loop.md`, "Spending budget").
-
-A delegate on another harness is kept the same way, and its end reaches the
-log by the rule in `docs/tools.md`, "The keeper".
 
 If the keeper itself dies, a command whose output goes to a pipe the keeper
 held dies at its next write, and anything else keeps running unwatched
@@ -1106,10 +1136,16 @@ Every client reaches sessions through the hub, the local terminal included.
 - **A client starts it** when none is running. That hub listens on its local
   socket only, and exits once no client has been connected for
   `hub.idle_exit_ms` (`docs/configuration.md`).
+- **At start it raises its open-file soft limit to the hard limit** (capped at
+  `kern.maxfilesperproc` on macOS), so sessions and tool commands inherit more
+  than a login service's 256.
 - **`fiber hub install` registers it as a login service** (launchd on macOS,
   systemd on Linux) that never exits for being idle. With `--port`, it also
   listens on that port of `127.0.0.1`, and on no other address. `fiber update`
   restarts it through the service manager (`docs/releasing.md`).
+  Each `launchctl` or `systemctl` command that install, uninstall and
+  restart run is given 10 s; past that its process group is killed and the
+  command fails, naming the manager program.
   The service is named after Fiber home's path, at
   `~/Library/LaunchAgents/<name>.plist` on macOS and
   `~/.config/systemd/user/<name>.service` on Linux, so each Fiber home has
@@ -1148,11 +1184,13 @@ websocket for everything it does.
   `fiber stop` restarts it on the next launch for a hub on this machine, and
   `fiber stop --hub <name>` stops a listed hub (`docs/tui.md`, "Notices"). It stays connected when it can read the hub's
   `schema_version`.
-- **A command with a `session_id` is for that session.** The hub passes it to
-  the session's socket and passes back what the session sends, starting the
-  session first when it has exited, as "Lifecycle" describes. A session never
-  knows whether a line came over a websocket. Events already name their
-  session, so one connection carries several sessions' streams.
+- **A command with a `session_id` is for that session, except `fork`, which is
+  for the hub.** The hub passes other commands to the session's socket and
+  passes back what the session sends, starting the session first when it has
+  exited, as "Lifecycle" describes. A `fork` names its source session in
+  `session_id` and is handled by the hub. A session never knows whether a line
+  came over a websocket. Events already name their session, so one connection
+  carries several sessions' streams.
 - **Commands keep their order.** The hub passes one connection's commands to
   a session in the order it read them, including commands it re-routes to a
   resumed session after a `closing` answer, and the session's
@@ -1249,7 +1287,8 @@ answers each command it read exactly once. `Exited`: its log ends in
   the hub sends the rest of the fold from the run's log. An unreadable log, a
   gap before `last_seq`, or a log that ends before `last_seq` sends the readable
   prefix, then `stream_closed`.
-- **A command without one is for the hub.** These are the hub's commands:
+- **A command without one is for the hub.** These are the hub's commands,
+  along with `fork`, which names its source session in `session_id`:
 
 | Hub command | `args` | What it does |
 |---|---|---|
@@ -1260,6 +1299,7 @@ answers each command it read exactly once. `Exited`: its log ends in
 | `recent` | `before` (string, optional), `project` (string, optional), `archived` (boolean, optional) | Answers with a page of exited sessions from `recent.jsonl`, newest first, skipping delegates, whose row's `status` carries `parent` (`docs/state.md`), and archived sessions, or with `archived` true only archived ones ("Archiving"), and `total`, the number of rows the pages list for `project` (every project when absent), whatever `before` and the page hold. `project` is the project's key, the name of its `projects/<key>/` directory. |
 | `sessions` | `project` (string, optional), `active` (boolean, optional), `archived` (boolean, optional) | Answers once with the latest `session_status` of every running top-level session and the `recent.jsonl` row of every exited one, newest first, delegates skipped, each session once. With `active` true, each entry carries `active`: the `ts` of the session log's last line, its opening `ts` when the last line has none, or `null` when neither can be read. Without it, no session log is opened. `project` keeps only that project's sessions, as for `recent`, and `archived` (boolean, optional) chooses archived sessions as it does there. A hub that has just started answers once it has read `run/` and each session it found there has sent its `session_status` or closed; a session that stays silent holds it for at most one rescan past the read. A session started since the hub last read `run/` can be missing, as it is from the feed. |
 | `start` | `workspace` (string), `model` (string, optional), `overrides` (array of strings, optional), `worktree` (boolean, optional), `continues` (string, optional), `content` (optional), `supervised` (boolean, optional) | Starts a session in the workspace, any absolute path, and answers with its `session_id`. With `supervised` true, the session is driven by a program, a supervisor outside Fiber, and `session_started` records it: it follows the delegate rules (`docs/permissions.md`, "Supervised sessions") and stays top-level, in the feed. Each of `overrides` is a `key=value` passed to the session as `-c` ("Commands and flags"). With `worktree` true, the session runs in a new worktree of the workspace ("Isolation"). With `continues` naming a session id, the session runs in that session's worktree instead of a new one, and the workspace must be that worktree's path ("Isolation"). An unknown session, a missing log, or a removed worktree refuses `session_not_found`; `continues` with `worktree` true, a named session with no worktree, and a workspace that is not the worktree refuse `invalid_arguments`. With `content`, the hub sends it as the session's first prompt after answering: once the session has accepted a `full` `subscribe` for the new session from the connection that sent `start`, at once when that connection closes first, or 1 second after the answer when neither has happened. A client that subscribes `full` when it reads the answer is connected when the session takes the prompt, so it can answer the repository's offer (`docs/extensions.md`, "Code a repository ships"); for a connection that never subscribes `full`, such as a script's, the session takes the prompt after the bound, and it decides with nobody to answer unless another `full` client is connected by then. A `content` that does not fit `prompt`'s `args` is rejected `invalid_arguments` before any session starts. A rejection of the first prompt after the answer is logged, not answered: the hub writes the session id, the `start` command id and the code to `logs/hub.log`, and no client is told. |
+| `fork` | `workspace` (absolute string); `session_id` names the source | Starts a new session in the selected workspace, continuing the source session's history, and answers with the child's `session_id`. The source stays unchanged. |
 | `archive` | `session` (string) | Archives an exited session ("Archiving"). Refused `session_held` while another process holds the session's lock. An archived session is accepted, and its log is not written again; when its newest `recent.jsonl` row lacks `archived`, as after an archive that failed partway, that row is appended again with `archived` true. Every archived session is told to every feed subscriber as `session_archived`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). A retry that writes nothing still tells every feed subscriber. |
 | `import` | `source` (string, optional), `claude-code` or `codex`; absent means both sources | Runs the same one-time import `fiber import` runs (`docs/configuration.md`, "Importing"), and reports the same imported and left-behind lists. |
 | `delete` | `session` (string), `cascade` (boolean, optional), `expect` (array of strings, optional), `dry_run` (boolean, optional) | Deletes an exited session ("Deleting and pruning"). With `cascade`, `expect` is the sessions the person confirmed; the delete is rejected `stale_request` when the sessions it would remove differ. With `dry_run`, it answers `sessions`, the ids it would remove, and `held`, those of them that another process holds right now, and deletes nothing. A real delete refused `session_held` also carries `held`, the busy ids in check order. On a rejection, this field appears only on that delete refusal. Its `message` stays ``Session `<id>` is held by another process.``, with `<id>` replaced by the first held id. If a later lock probe fails, the refusal is `io_failed` and nothing is deleted. Every removed session is told to every feed subscriber as `session_deleted`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). With `cascade`, the lines arrive in removal order, each dependent before the session it continues. |
@@ -1531,20 +1571,33 @@ bare one, and a hub a terminal started inherits that terminal's.
   hub uses the environment it inherited instead, with `FIBER_HOME` set the
   same way. `fiber doctor` says so, and
   every session started from it says so when it starts.
-- **A session's environment is fixed when the session starts.** A tool
-  installed into a directory already on `PATH` is found without a rebuild.
-  A session the hub resumes gets the hub's environment at the resume.
-  A changed `PATH` in a startup file reaches new sessions after
-  `fiber hub refresh` rebuilds the hub's environment.
+- **A session's environment is fixed when the session starts.** The hub builds
+  a baseline from its login-shell capture, then overlays the `start` request's
+  `env` pairs. `FIBER_SESSION_ID` is set after those pairs, so it always names
+  the session. A tool installed into a directory already on `PATH` is found
+  without a rebuild. A changed `PATH` in a startup file reaches new sessions
+  after `fiber hub refresh` rebuilds the hub's environment.
+- **A resume uses a fresh baseline and restores the saved pairs.** The hub's
+  environment at resume is the baseline; the original `session_started.env`
+  pairs overlay it, then `FIBER_SESSION_ID` is set last.
 - **A delegate gets its parent's environment**, and a session started by
   `fiber ask` gets its caller's.
 - **Every command a session's tools run for it—shell calls, background and
-  detached jobs, and monitors—gets `FIBER_SESSION_ID` set to that session's
-  id, replacing any inherited value.** A delegate's tools get the delegate's
-  own id.
+  detached jobs, and monitors—gets `FIBER_SESSION_ID` set after the client
+  pairs, replacing any inherited value.** A delegate's tools get the
+  delegate's own id.
 - **Fiber reads no per-directory environment**, such as direnv's `.envrc`.
   A tool that reads its own per-directory file, such as Bazel's `.bazelrc`,
   works unchanged, because a command runs in its working directory.
+- **`start.env` applies only to model-shell command children.** Each item is a
+  `NAME=value` string split at its first `=`; empty values are allowed. A
+  missing `=`, empty name, NUL in a name or value, or duplicate name rejects
+  the whole start with `invalid_arguments`. The refusal names a duplicate
+  variable when relevant but never echoes a value or raw pair. The list affects
+  foreground, background, detached and monitored shell commands, not the hub,
+  provider requests, driver shell or MCP server processes.
+- **The log records the client pairs in plain text.** `session_started.env`
+  stores the exact ordered list for resume. Do not use it for secrets.
 - **The log records the variables without their secrets.** `session_started`
   carries `variables`: the `PATH`, the names of the other variables, never
   their values, and whether the login-shell capture succeeded
@@ -1573,7 +1626,11 @@ git library is linked in. `git worktree add` runs the repository's hooks, so
 a `post-checkout` hook can set up the new tree. Every other git command the
 `worktree` module runs, including those of `fiber sessions prune`, runs with
 the repository's hooks off (`-c core.hooksPath=/dev/null`), so removing a
-worktree can't hang on a hook. Every git `fiber sessions prune` runs, discovery
+worktree can't hang on a hook. Every git command the `worktree` module runs, `git worktree add`
+included, gets 120 seconds. Past that, Fiber kills the command's process group
+and the step fails with the command named, so a stuck hook or `git` fails one
+delegate start, session end or prune instead of holding it. A removal cut
+short leaves its worktree and lock file for `fiber sessions prune` to finish. Every git `fiber sessions prune` runs, discovery
 and worktree reads alike, carries the scrubbed environment as well:
 `core.fsmonitor` off (`-c core.fsmonitor=false`), `GIT_OPTIONAL_LOCKS` and
 `GIT_TERMINAL_PROMPT` pinned to `0`, and `GIT_DIR`, `GIT_WORK_TREE`,
@@ -1642,12 +1699,13 @@ session:
 - **A running session is refused** with `session_held`, as is any session
   whose lock another process holds; the refusal lists every held session in
   `held` (`docs/errors.md`).
-- The terminal's `/delete` asks before stopping. After confirmation it closes
-  the live sessions in the confirmed set, waits for fresh `session_left`
-  `exited` evidence only for held sessions the feed represents (delegates are
-  absent from the feed and shut down with their parent), then sends one delete
-  with the exact set as `expect` on the current connection. It does not retry
-  or reconnect. The Hub's `session_held` refusal is the backstop for any lock
+- The terminal's `/delete` asks before stopping. After confirmation, it sends
+  each live session in the confirmed set `close` with `now` (`Shutdown`). It
+  then waits for fresh `session_left` `exited` evidence only for held sessions
+  the feed represents (delegates are absent from the feed and shut down with
+  their parent). It sends one delete with the exact set as `expect` on the
+  current connection. It does not retry or reconnect. The Hub's `session_held`
+  refusal is the backstop for any lock
   still held. That refusal checks the whole set before removing anything; a
   later filesystem error can still leave a partially removed set. If a
   session becomes held, only this delete refusal carries `held` ids: the

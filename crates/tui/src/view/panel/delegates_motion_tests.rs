@@ -10,7 +10,6 @@ use serde_json::json;
 
 use super::{ask, rows};
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use crate::motion::SPINNER;
 use crate::view::{render, text};
@@ -22,16 +21,23 @@ const CARDS: [&str; 5] = ["session", "changed_files", "delegates", "jobs", "quot
 /// An app with home state, attached, at `width` by `height`.
 fn attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -40,15 +46,16 @@ fn attached(width: u16, height: u16) -> App {
 
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -115,15 +122,16 @@ fn subscribe(app: &mut App, job: &str, state: serde_json::Value) {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }));
 }
 

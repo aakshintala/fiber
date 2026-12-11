@@ -61,7 +61,7 @@ fn tool(sessions: Arc<FakeSessions>) -> SessionMessage {
 fn tool_with_parent(sessions: Arc<FakeSessions>, parent: Option<SessionId>) -> SessionMessage {
     SessionMessage::new(
         sessions,
-        SessionId("s_own".into()),
+        SessionId::parse("s_0000000000000001").expect("valid session ID"),
         Arc::new(move || parent.clone()),
     )
 }
@@ -126,7 +126,10 @@ fn effects_reject_what_does_not_fit_the_schema() {
 
 #[test]
 fn run_sends_the_readers_parent_as_the_hooks_parent() {
-    for parent in [Some(SessionId("s_parent".into())), None] {
+    for parent in [
+        Some(SessionId::parse("s_0000000000000002").expect("valid session ID")),
+        None,
+    ] {
         let sessions = fake(Ok(()));
         let output = tool_with_parent(Arc::clone(&sessions), parent.clone()).run(
             &arguments(json!({"id": "s_0000000000000001", "text": "hi"})),
@@ -156,8 +159,14 @@ fn run_sends_from_the_calling_session_and_answers_delivered() {
     assert_eq!(output.error, None);
     let calls = sessions.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].to, SessionId("s_0000000000000001".into()));
-    assert_eq!(calls[0].from, SessionId("s_own".into()));
+    assert_eq!(
+        calls[0].to,
+        SessionId::parse("s_0000000000000001").expect("valid session ID")
+    );
+    assert_eq!(
+        calls[0].from,
+        SessionId::parse("s_0000000000000001").expect("valid session ID")
+    );
     assert_eq!(calls[0].parent, None);
     assert_eq!(calls[0].text, "the parser is fixed");
     assert!(!calls[0].cancelled);
@@ -165,9 +174,10 @@ fn run_sends_from_the_calling_session_and_answers_delivered() {
 
 #[test]
 fn run_passes_its_own_id_through_unchanged() {
+    let id = "s_0000000000000001";
     let sessions = fake(Ok(()));
     let output = tool(Arc::clone(&sessions)).run(
-        &arguments(json!({"id": "s_own", "text": "to myself"})),
+        &arguments(json!({"id": id, "text": "to myself"})),
         &CancelToken::new(),
         &Recorder::default(),
     );
@@ -175,24 +185,64 @@ fn run_passes_its_own_id_through_unchanged() {
     assert_eq!(output.error, None);
     let calls = sessions.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].to, SessionId("s_own".into()));
-    assert_eq!(calls[0].from, SessionId("s_own".into()));
+    assert_eq!(calls[0].to, SessionId::parse(id).expect("valid session ID"));
+    assert_eq!(
+        calls[0].from,
+        SessionId::parse(id).expect("valid session ID")
+    );
     assert_eq!(calls[0].text, "to myself");
 }
 
 #[test]
 fn unreachable_names_the_target_id() {
+    let id = "s_0000000000000123";
     let sessions = fake(Err(MessageError::Unreachable));
     let output = tool(Arc::clone(&sessions)).run(
-        &arguments(json!({"id": "s_0123", "text": "hi"})),
+        &arguments(json!({"id": id, "text": "hi"})),
         &CancelToken::new(),
         &Recorder::default(),
     );
     let failure = output.error.as_ref().unwrap();
     assert_eq!(failure.code, ErrorCode::Unreachable);
-    assert_eq!(failure.message, "No running session has the id s_0123.");
-    assert_eq!(text(&output), "No running session has the id s_0123.\n");
+    assert_eq!(
+        failure.message,
+        format!("No running session has the id {id}.")
+    );
+    assert_eq!(
+        text(&output),
+        format!("No running session has the id {id}.\n")
+    );
     assert_eq!(sessions.calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_invalid_target_id_is_unreachable_without_contacting_sessions() {
+    for id in [
+        "fix the parser",
+        "s_0123",
+        "hub",
+        "s_0123456789ABCDEF",
+        "../x",
+        "",
+        "s_0123456789abcde",
+        "s_0123456789abcdefg",
+    ] {
+        let sessions = fake(Ok(()));
+        let output = tool(Arc::clone(&sessions)).run(
+            &arguments(json!({"id": id, "text": "hi"})),
+            &CancelToken::new(),
+            &Recorder::default(),
+        );
+        let message = format!("No running session has the id {id}.");
+        let failure = output.error.as_ref().unwrap();
+        assert_eq!(failure.code, ErrorCode::Unreachable, "id {id:?}");
+        assert_eq!(failure.message, message, "id {id:?}");
+        assert_eq!(text(&output), format!("{message}\n"), "id {id:?}");
+        assert!(
+            sessions.calls.lock().unwrap().is_empty(),
+            "id {id:?} never reaches Sessions::message"
+        );
+    }
 }
 
 #[test]

@@ -92,14 +92,16 @@ fn a_compaction_carries_two_reply_pairs_a_loaded_skill_and_labelled_new_input() 
         .iter()
         .find(|line| line["kind"] == "reviewer_kept")
         .expect("the reviewer selected messages");
-    // `docs/permissions.md`, "At a compaction": "The reviewer answers with a selection of messages" — the selection keeps the two answers.
+    // `docs/permissions.md`, "At a compaction": the headless run keeps its
+    // first person message as well as the two selected answers.
     assert_eq!(
         kept["payload"]["kept"],
         json!([
+            {"seq": color_seq, "item": 0},
             {"seq": blue_seq, "item": 0},
             {"seq": seven_seq, "item": 0}
         ]),
-        "the selection keeps the two answers, not the questions"
+        "the first person message and selected answers remain bound"
     );
     assert_ne!(color_seq, blue_seq);
     let loaded = lines
@@ -164,16 +166,21 @@ fn a_compaction_carries_two_reply_pairs_a_loaded_skill_and_labelled_new_input() 
         .iter()
         .filter(|text| text.contains("The person's earlier message:"))
         .collect();
-    // `docs/compaction.md`, "What the model sees after a compaction", item 4: "each in its own labelled block" — two kept answers, two blocks.
-    assert_eq!(earlier.len(), 2, "each kept answer has its own block");
+    // `docs/compaction.md`, "What the model sees after a compaction", item 4: "each in its own labelled block" — the first person message and two selected answer pairs each have a block.
+    assert_eq!(earlier.len(), 3, "each kept message has its own block");
+    let first_prompt = "The person's earlier message:\nThe person: Which color?";
     let pair_one =
         "The person's earlier message:\nThe agent: Which color should I use?\nThe person: Blue.";
     let pair_two =
         "The person's earlier message:\nThe agent: Which number should I use?\nThe person: Seven.";
     // `docs/compaction.md`, "What the model sees after a compaction", item 4: "oldest first".
-    assert_eq!(earlier[0].as_str(), pair_one);
-    // `docs/compaction.md`, "What the model sees after a compaction", item 4: "oldest first".
-    assert_eq!(earlier[1].as_str(), pair_two);
+    assert_eq!(
+        earlier
+            .iter()
+            .map(|message| message.as_str())
+            .collect::<Vec<_>>(),
+        [first_prompt, pair_one, pair_two]
+    );
     let current = "The person's new message:\nPlease compact now.";
     let note = "The compaction note.";
     let skill = &resent["payload"]["skills"][0];

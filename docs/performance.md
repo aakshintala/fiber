@@ -67,6 +67,7 @@ a 20-thousand-token one fit the same ceiling.
 | Terminal, idle | 20,088 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Session, busy or resumed | 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Keeper, one running job | 13,760 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
+| Keeper, one running job, private dirty | 2,568 KiB `Private_Dirty` | Linux x86_64 | measured | — | — | — | — | — |
 | `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Idle CPU, session and terminal | zero context switches in the idle window, on every thread | Linux x86_64 | exact | — | — | — | — | — |
 | Threads, idle headless session | 5, plus 2 per client, plus 1 per Lua extension in use | Linux x86_64 | exact | — | — | — | — | — |
@@ -102,10 +103,20 @@ query, so they can answer for a previously queued model switch. Label
 enumeration is on demand; no picker or additional reader thread runs in a
 headless session.
 
-The keeper ceiling is 13,760 KiB of peak RSS with one running job. The
-benchmark has never run on main, so the figure is the median of its five
-runs on the pull request that added it, 6,880 KiB, doubled per Basis below
+The keeper's 13,760 KiB peak-RSS ceiling was set to twice the five-run
+median of 6,880 KiB on the pull request that added the benchmark
 (run 42137584416, which failed elsewhere with its benchmark job green).
+
+The release-size change measured stripped x86_64 musl binaries from the
+base commit and this change with five runs each. Median keeper peak RSS fell
+from 7,200 KiB to 1,296 KiB; its anon/file diagnostics changed from
+1,000/12 KiB to 136/12 KiB. Median `Private_Dirty` was 1,312 KiB before and
+1,284 KiB after. The new 2,568 KiB private-dirty ceiling is twice the
+post-change median; it gates the same one-job keeper workload. The stripped
+binaries measured 27,659,272 bytes for `fiber` and 1,811,360 bytes for
+`fiber-keeper`. `fiber` keeps its separate 30 MiB cap; `fiber-keeper` is
+capped at 3,622,720 bytes, twice its measured size. `scripts/release-size`
+checks each executable against its own cap, not the combined pair.
 
 Basis says where a number came from:
 
@@ -137,17 +148,21 @@ Basis says where a number came from:
   benchmark replaces a "from components" or "picked" number with its measured
   one only where the measurement exceeds that number. Every other ceiling stays
   as it is, and a ceiling the measurement does not exceed keeps its basis. A
-  ceiling given as a formula stays picked. Attaching's first-frame ceiling
-  stays at the approved flat 50 ms for both own-log fixtures.
+  ceiling given as a formula stays picked. The keeper's private-dirty ceiling
+  is twice the post-change five-run median on the x86_64 musl release build.
+  Attaching's first-frame ceiling stays at the approved flat 50 ms for both
+  own-log fixtures.
 
 The class columns hold the timing gates per runner speed class, keyed by CPU
 model strings matched case-insensitively. A model's class is the slowest
 cluster its stored runs reach. The fast class is `AMD EPYC 9V45 96-Core
 Processor`, which gates; the middle class is `Intel(R) Xeon(R)
 Platinum 8370C CPU @ 2.80GHz`, which stays advisory; the slow class is
-`AMD EPYC 7763 64-Core Processor`, which gates, and `AMD EPYC 9V74
-80-Core Processor`, which stays advisory. `INTEL(R) XEON(R) PLATINUM 8573C`
-has no class, and any other model, an empty string or a missing
+`AMD EPYC 7763 64-Core Processor`, which gates; `AMD EPYC 9V74
+80-Core Processor`, which stays advisory; and `Intel(R) Xeon(R) 6975P-C` gates on non-attach rows except session start and the new-session terminal's first
+frame while #5169 and #5170 remain open; attach rows stay advisory until #5132. #5125 will remeasure the two timing
+rows after both issues land and remove this exception. `INTEL(R) XEON(R)
+PLATINUM 8573C` has no class, and any other model, an empty string or a missing
 CPU is unknown: all stay advisory, and the comment says why. A model gates
 only with at least 5 stored files; turning another model on later is a pull
 request that adds its rows. Rows that are not absolute timings carry `—` in these
@@ -169,7 +184,10 @@ plain-number samples of the fast class's stored files
 cells and their tolerances are pinned by a test against the full-precision
 samples of the class's stored files
 (`xtask/tests/class_data/9v45-sessions-list.json` and
-`xtask/tests/class_data/slow-sessions-list.json`); each entry carries the
+`xtask/tests/class_data/slow-sessions-list.json`); 6975P-C samples are pinned
+separately in `xtask/tests/class_data/6975p-session-list.json` and
+`xtask/tests/class_data/6975p-sessions-list.json`, so they do not move these
+slow cells or the two timing rows pinned separately. Each entry carries the
 run's CPU model string as `cpu`, and the slow tolerance uses the 7763-cpu
 medians only, so the advisory 9V74 never widens it. `scripts/class-data`
 regenerates these files from the `benchmarks-<sha>` artifacts of `main`
@@ -214,10 +232,12 @@ seconds on a pull request, the "Release build and size" job included, and 60
 in the release workflow (`docs/releasing.md`). A truly idle process switches
 zero times in either. The idle-session and idle-terminal benchmarks also report
 RssAnon and RssFile from `/proc/<pid>/status` at the end of the idle window, as
-diagnostics; the budget stays on peak RSS. fsyncs are the session's `fdatasync` calls, counted
+diagnostics; the budget stays on peak RSS. The keeper benchmark likewise reports
+RssAnon and RssFile with peak RSS as non-gating diagnostics. fsyncs are the session's `fdatasync` calls, counted
 with strace in one more run of the busy turn, which is never a timing or
 memory sample, and log bytes are the size of `events.jsonl`, so both are
-exact.
+exact. Each busy turn carries one background compaction note after its context
+enters the background window, and the row checks count that note separately.
 
 Linux x86_64 gates every pull request, and the backstop on `main` measures
 the same benchmarks. On a pull request the head and base binaries run only
@@ -279,10 +299,10 @@ between internal draw completion and the external PTY reader's observation.
 The paging jig's `hub_replay`, `parse`, `fold` and frame timings remain
 comparators, not summands.
 
-The harness also runs each timing workload and each busy workload once more,
-in a home of its own whose `diagnostics.level` is `"debug"`, on the head
-binary and only with `--only all`. It does not rerun the fsyncs pass, and this
-run is never a timing or memory sample. It records, per workload, the run's
+The harness also runs each timing workload, each busy workload and the
+streaming workload once more, in a home of its own whose `diagnostics.level`
+is `"debug"`, on the head binary and only with `--only all`. It does not
+rerun the fsyncs pass, and this run is never a timing or memory sample. It records, per workload, the run's
 wall-clock time, each `op_timing` operation in the run's `logs/` files with its
 count and total `ms`, and `http_request`'s count and total `total_ms`
 (`docs/state.md`), as `op_breakdown`. The `bench-report`
@@ -306,6 +326,16 @@ and in one turn with a reply of 150 list items preceding an opened `read`
 of 300 lines, of which Fiber draws the first 20 lines, and time each report
 from its write to the frame showing the scrolled rows; each row holds the
 slowest report's ms.
+The streaming row replays one controlled long reply through the current
+renderer: the fake provider serves 50 text deltas of 2,048 bytes through a
+pacing relay at about 5,000 body bytes per second, while an attached
+`fiber resume` terminal on a 160 by 48 pty renders them live. Each run
+records the attached terminal's CPU ticks from its tick reading past the
+first-run offer through the reply's tail plus a 3 s settle, the tick window
+in milliseconds, the CPU rate over that window, and the pty bytes the
+terminal drew. `FIBER_BENCH_STREAM_WRAP=strace` reports the per-write byte
+distribution instead of CPU timing, and `=callgrind` profiles the terminal's
+functions; a wrapped run is a diagnostic, never a CPU comparison.
 
 Two opt-in profiling builds report memory per operation, and neither
 number is a budget. `cargo build --features alloc-stats` counts every
@@ -377,6 +407,7 @@ A benchmark's own self-check failing is a failed run, not a slow sample.
 
 At each release, every ceiling more than twice its measured value drops to
 measured times two. Ceilings never rise at release; only a pull request
-raises one.
+raises one. The measured value is the backstop's run at the release commit
+(`docs/ci.md`, 'The backstop on `main`'); with no such run, no ceiling drops.
 
 Comparisons with other tools, and the owner's usage, behind this area's rules: [research/reference-comparisons/README.md](../research/reference-comparisons/README.md#from-docsperformancemd).

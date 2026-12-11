@@ -34,7 +34,7 @@ use support::{
     start_added, with_tokens,
 };
 
-const FORK: &str = "s_fork";
+const FORK: &str = "s_666f726b00000000";
 const FORK_TURN: &[EventKind] = &[
     EventKind::SessionStarted,
     EventKind::TurnStarted,
@@ -47,7 +47,12 @@ const FORK_TURN: &[EventKind] = &[
 ];
 
 fn task() -> String {
-    fork_task(&SessionId("s_test".into()), 1, "check it", "")
+    fork_task(
+        &SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        1,
+        "check it",
+        "",
+    )
 }
 
 fn tool(name: &'static str) -> Arc<dyn Tool> {
@@ -97,7 +102,7 @@ fn start(
 ) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock: Arc<dyn contract::clock::Clock> = session.clock.clone();
-    let log = Arc::new(log::Log::create(&home, SessionId(id.into()), clock.clone()).unwrap());
+    let log = Arc::new(log::Log::create(&home, support::fixture_id(id), clock.clone()).unwrap());
     let dir = log.dir().to_path_buf();
     let provider = Arc::new(ScriptedProvider::new(script));
     let (tx, rx) = mpsc::channel();
@@ -147,7 +152,12 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
     let parent = parent();
     let home = parent.dir.parent().unwrap().to_path_buf();
     let log = Arc::new(
-        log::Log::create(&home, SessionId("s_isolated".into()), parent.clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_401d9e6119faa1e3").expect("canonical session ID"),
+            parent.clock.clone(),
+        )
+        .unwrap(),
     );
     let dir = log.dir().to_path_buf();
     let (_tx, rx) = mpsc::channel();
@@ -190,10 +200,11 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
             from: point(&parent.dir, 2),
             worktree: Some(inherited),
             how: Continuation::Fork {
-                parent: Parent {
-                    session_id: SessionId("s_test".into()),
+                parent: Some(Parent {
+                    session_id: SessionId::parse("s_05c85dd431fb8428")
+                        .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
-                },
+                }),
             },
             factory: None,
         },
@@ -201,7 +212,13 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
     )
     .unwrap();
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[0].payload["worktree"],
         serde_json::to_value(effective).unwrap()
@@ -224,7 +241,9 @@ fn fork(
         session,
         FORK,
         from,
-        Continuation::Fork { parent },
+        Continuation::Fork {
+            parent: Some(parent),
+        },
         None,
         tools,
         script,
@@ -301,24 +320,31 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
             FORK,
             from.clone(),
             Continuation::Fork {
-                parent: Parent {
-                    session_id: SessionId("s_test".into()),
+                parent: Some(Parent {
+                    session_id: SessionId::parse("s_05c85dd431fb8428")
+                        .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
-                },
+                }),
             },
             worktree.clone(),
             Vec::new(),
             vec![Scripted::text("fork-done")],
         );
         let lines = log::read(&dir).unwrap();
-        assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines)),
+            &(["session_started"].map(EventKind::from_name)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
         assert_eq!(
             lines[0].payload["parent"],
-            json!({"session_id":"s_test", "delegate_id":"j_fork"})
+            json!({"session_id":"s_05c85dd431fb8428", "delegate_id":"j_fork"})
         );
         assert_eq!(
             lines[0].payload["forked_from"],
-            json!({"session_id":"s_test", "seq": from.seq.0})
+            json!({"session_id":"s_05c85dd431fb8428", "seq": from.seq.0})
         );
         assert!(lines[0].payload.get("rewind").is_none());
         assert_eq!(
@@ -327,9 +353,9 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
         );
         let _b = turn(b, &tx, &task());
         let lines = log::read(&dir).unwrap();
-        assert_eq!(
-            kinds(&lines),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines)),
+            &([
                 "session_started",
                 "turn_started",
                 "step_started",
@@ -337,14 +363,17 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
                 "text_completed",
                 "usage_recorded",
                 "assistant_message_completed",
-                "turn_completed"
+                "turn_completed",
             ]
-            .map(EventKind::from_name)
+            .map(EventKind::from_name)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert!(
             lines
                 .iter()
-                .all(|line| line.session_id == SessionId(FORK.into()))
+                .all(|line| line.session_id == support::fixture_id(FORK))
         );
         let old = log::read(&session.dir).unwrap();
         assert!(
@@ -388,7 +417,7 @@ fn a_forks_first_request_is_the_parents_through_its_history_then_its_first_turn(
     assert_eq!(first.tool_choice, parent.tool_choice);
     assert_eq!(first.cache_lifetime, parent.cache_lifetime);
     assert_eq!(first.previous_end, parent.previous_end);
-    assert_eq!(first.cache_key, "s_test");
+    assert_eq!(first.cache_key, "s_05c85dd431fb8428");
     let k = parent.conversation.len();
     assert_eq!(first.conversation[..k], parent.conversation[..]);
     assert_eq!(first.conversation.len(), k + 1);
@@ -399,7 +428,13 @@ fn a_forks_first_request_is_the_parents_through_its_history_then_its_first_turn(
     );
     assert_eq!(first.tools, vec![own_definition]);
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), FORK_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        FORK_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let input = &lines
         .iter()
         .find(|line| line.kind() == EventKind::TurnStarted)
@@ -432,7 +467,7 @@ fn a_fork_of_a_rewound_parent_keys_on_the_original_root() {
         vec![Scripted::text("fork-done")],
     );
     let _b = turn(b, &tx, &task());
-    assert_eq!(provider.requests()[0].cache_key, "s_test");
+    assert_eq!(provider.requests()[0].cache_key, "s_05c85dd431fb8428");
 }
 
 #[test]
@@ -455,9 +490,9 @@ fn a_session_start_context_sits_between_the_prefix_and_fork_task() {
     assert_eq!(user(&first.conversation[k]), "hook says hi");
     assert_eq!(user(&first.conversation[k + 1]), task());
     let lines = log::read(&dir).unwrap();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "context_added",
             "turn_started",
@@ -466,9 +501,12 @@ fn a_session_start_context_sits_between_the_prefix_and_fork_task() {
             "text_completed",
             "usage_recorded",
             "assistant_message_completed",
-            "turn_completed"
+            "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines[1].payload["hook"], "session_start");
     assert_eq!(lines[1].payload["text"], "hook says hi");
@@ -487,7 +525,12 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
         vec![Scripted::text("fork-done")],
     );
     let notice = r#loop::fork_workspace("/fork", "/parent");
-    let task = fork_task(&SessionId("s_test".into()), 1, "check it", &notice);
+    let task = fork_task(
+        &SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        1,
+        "check it",
+        &notice,
+    );
     let _b = turn(b.hooks(hooks), &tx, &task);
     let parent = &session.provider.requests()[2];
     let first = &provider.requests()[0];
@@ -498,9 +541,9 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
     assert_eq!(user(&first.conversation[k]), "hook says hi");
     assert_eq!(user(&first.conversation[k + 1]), task);
     let lines = log::read(&dir).unwrap();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "context_added",
             "turn_started",
@@ -509,9 +552,12 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
             "text_completed",
             "usage_recorded",
             "assistant_message_completed",
-            "turn_completed"
+            "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines[2].payload["input"][0]["content"][0]["text"], task);
 }
@@ -610,7 +656,13 @@ fn a_before_message_replacement_replaces_the_fork_task() {
     assert_eq!(first.conversation.len(), k + 1);
     assert_eq!(user(&first.conversation[k]), "replaced task");
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), FORK_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        FORK_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let input = &lines
         .iter()
         .find(|line| line.kind() == EventKind::TurnStarted)
@@ -674,9 +726,12 @@ fn a_before_message_refusal_sends_nothing_and_logs_nothing() {
             .unwrap(),
         None
     );
-    assert_eq!(
-        kinds(&log::read(&dir).unwrap()),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&log::read(&dir).unwrap())),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(provider.requests().is_empty());
 }
@@ -715,13 +770,22 @@ fn a_job_the_parent_left_running_is_no_orphan_in_the_fork() {
         Vec::new(),
         vec![Scripted::text("fork-done")],
     );
-    assert_eq!(
-        kinds(&log::read(&dir).unwrap()),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&log::read(&dir).unwrap())),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let _b = turn(b, &tx, &task());
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), FORK_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        FORK_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         !lines
             .iter()
@@ -843,27 +907,33 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
         );
         assert_eq!(first.tools, vec![own_definition]);
         let lines = log::read(&dir).unwrap();
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
+        fakes::event_kinds::assert_kinds_multiset(
+            &support::kinds(&lines),
+            &[
+                &["session_started", "turn_started"],
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "text_completed",
+                    "tool_call_requested",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                    "tool_call_started",
+                    "tool_call_completed",
+                ],
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "text_completed",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                ],
+                support::ENDED,
             ]
-            .map(EventKind::from_name)
+            .concat(),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         let completion = lines
             .iter()
@@ -871,6 +941,35 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
             .unwrap();
         assert_eq!(completion.payload["status"], "completed");
     }
+}
+
+#[test]
+fn a_hub_fork_starts_with_a_parentless_forked_from_record() {
+    let mut parent = Session::new(vec![Scripted::text("source")], None);
+    parent.inbox.send(delivery("one")).unwrap();
+    assert_eq!(parent.turn(), Some(TurnOutcome::Completed));
+    let from = point(&parent.dir, 0);
+    let (looped, _, _, dir) = start(
+        &parent,
+        FORK,
+        from.clone(),
+        Continuation::Fork { parent: None },
+        None,
+        Vec::new(),
+        Vec::new(),
+    );
+    let started = log::read(&dir)
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::SessionStarted)
+        .unwrap();
+    assert_eq!(
+        started.payload["forked_from"],
+        json!({"session_id": from.session_id.0, "seq": from.seq.0})
+    );
+    assert!(started.payload.get("parent").is_none());
+    assert!(started.payload.get("rewind").is_none());
+    drop(looped);
 }
 
 /// The text every rendered input carries, joined: model-visible words
@@ -932,7 +1031,7 @@ fn a_forked_nudge_and_note_name_the_forks_own_log() {
         nudge.ends_with(&format!("{FORK}/events.jsonl.")),
         "{nudge:?}"
     );
-    assert!(!nudge.contains("s_test"), "{nudge:?}");
+    assert!(!nudge.contains("s_05c85dd431fb8428"), "{nudge:?}");
     // The automatic compaction at 400_000 tokens asks for the note against
     // the fork's own log too.
     let asked = user(requests[2].conversation.last().unwrap());

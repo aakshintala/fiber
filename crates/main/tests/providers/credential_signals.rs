@@ -56,14 +56,14 @@ fn temp_root() -> fakes::TempDir {
     root
 }
 
-/// Warms the built `fiber` before a PTY test's deadline starts: these
-/// tests exec `CARGO_BIN_EXE_fiber` itself through `Run::spawn`, and a
+/// Warms the selected `fiber` before a PTY test's deadline starts: these
+/// tests exec it through `Run::spawn`, and a
 /// first exec can stall for seconds on macOS before `main` runs
 /// (`docs/testing.md`, "Waits and timeouts"). `-V` is rejected by the
 /// usage path before anything reads home or config, and exits 2. The
 /// stall lands in the warm-up's own `START_BOUND`.
 fn warm_built_fiber() {
-    fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["-V"], 2);
+    fakes::warm_up(&crate::support::fiber_release_binary(), &["-V"], 2);
 }
 
 impl Setup {
@@ -82,7 +82,7 @@ impl Setup {
         let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         fs::create_dir(&bin).unwrap();
         let exe = bin.join("fiber");
-        if let Err(err) = fs::hard_link(env!("CARGO_BIN_EXE_fiber"), &exe) {
+        if let Err(err) = fs::hard_link(crate::support::fiber_release_binary(), &exe) {
             panic!("hard-linking `fiber` to {}: {err}", exe.display());
         }
         // The first exec of a fresh path can stall on macOS before `main`

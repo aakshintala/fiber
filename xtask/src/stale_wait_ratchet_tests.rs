@@ -367,9 +367,20 @@ fn shape_ephemeral_and_summary_pass() {
     // reads no log at all.
     let resumed_probe = "fn flow(client: &Socket, session: &str) {\n    support::subscribe(&client, &session);\n    let resumed_ack = recv_answer(&client, \"c_p2\", \"the resumed prompt acknowledgement\");\n    client.send(&format!(\"{{\\\"id\\\":\\\"c_p2\\\",\\\"session_id\\\":\\\"{session}\\\",\\\"command\\\":\\\"prompt\\\",\\\"args\\\":{{}}}}\"));\n    until(&client, \"the resumed probe\", |line| {\n        line[\"kind\"] == \"extension_ui\"\n    });\n}\n";
     let summary = "fn flow(client: &Socket, session: &str) {\n    client.send(&format!(\"{{\\\"id\\\":\\\"c_sub\\\",\\\"session_id\\\":\\\"{session}\\\",\\\"command\\\":\\\"subscribe\\\",\\\"args\\\":{{\\\"level\\\":\\\"summary\\\"}}}}\"));\n    let resumed_ack = recv_answer(&client, \"c_p2\", \"the resumed prompt acknowledgement\");\n    client.send(&format!(\"{{\\\"id\\\":\\\"c_p2\\\",\\\"session_id\\\":\\\"{session}\\\",\\\"command\\\":\\\"prompt\\\",\\\"args\\\":{{}}}}\"));\n    until(&client, \"the resumed turn to complete\", |line| {\n        line[\"kind\"] == \"turn_completed\"\n    });\n}\n";
+    let multiline_summary = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"id\":\"c_sub\",\"session_id\":\"{session}\",\"command\":\"subscribe\",\
+        \"args\":{{\"level\":\"summary\"}}}}"));
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\",\"args\":{{}}}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
     let cases: &[(&str, &str)] = &[
         (resumed_probe, "ephemeral-kind wait"),
         (summary, "summary subscribe"),
+        (multiline_summary, "multiline summary subscribe"),
     ];
     for (source, what) in cases {
         assert_eq!(count_stale(source), 0, "{what}");
@@ -1133,4 +1144,76 @@ fn aliases_wait_for_the_closing_brace() {
         aliases.subscribe,
         std::collections::BTreeSet::from(["sub".to_owned()])
     );
+}
+
+#[test]
+fn shape_json_keys_and_indexes_named_subscribe_are_not_wire_commands() {
+    let json_key = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"command\":\"prompt\",\"args\":{{\"subscribe\":\"{session}\"}}}}"));
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    let index_expression = r#"fn flow(client: &Socket, session: &str, answers: &Value) {
+    client.send(answers["subscribe"]);
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    for (source, what) in [
+        (json_key, "JSON object key"),
+        (index_expression, "JSON index expression"),
+    ] {
+        assert_eq!(count_stale(source), 0, "{what}");
+    }
+}
+
+#[test]
+fn shape_wire_summary_is_scoped_to_its_object_and_exact_level() {
+    let unrelated_summary = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"id\":\"c_sub\",\"session_id\":\"{session}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}")); let _other = "{\"level\":\"summary\"}";
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    let non_summary_level = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"id\":\"c_sub\",\"session_id\":\"{session}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"summary_extra\"}}}}"));
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    for (source, what) in [
+        (unrelated_summary, "summary in another JSON object"),
+        (non_summary_level, "non-summary level"),
+    ] {
+        assert_eq!(count_stale(source), 1, "{what}");
+    }
+}
+
+#[test]
+fn shape_wire_subscribe_decodes_escaped_command_value() {
+    // serde_json resolves JSON Unicode escapes before the command value is compared.
+    let source = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"id\":\"c_sub\",\"session_id\":\"{session}\",\"command\":\"subscr\\u0069be\",\"args\":{{\"level\":\"full\"}}}}"));
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_rew\",\"session_id\":\"{session}\",\"command\":\"rewind\"}}"));
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    assert_eq!(count_stale(source), 1, "escaped subscribe command value");
 }

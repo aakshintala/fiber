@@ -7,8 +7,7 @@ use crate::app::panel::Spot;
 use crate::app::testkit::{self, SESSION, attached};
 use crate::ext::tests::{SlotRenderer, SlotScript};
 use crate::ext::{Decision, KeyOutcome, Renderer, SessionCtx};
-use crate::home::Launch;
-use crate::keys::{Button, Mouse, MouseKind};
+use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::mouse::{Pointer, Target as Hit, TargetId};
 use contract::SessionId;
 use ratatui::layout::{Position, Rect};
@@ -90,6 +89,120 @@ fn clicked_app(clicked: &Rc<Clicked>) -> (App, crate::ext::cache::ClickKey) {
     (app, key)
 }
 
+#[derive(Debug, Default)]
+struct ClosingSurfaceClick {
+    calls: RefCell<Vec<(String, String)>>,
+}
+
+impl Renderer for ClosingSurfaceClick {
+    fn name(&self) -> &str {
+        "click-owner"
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        false
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: &crate::ext::Input<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
+    ) -> Decision {
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn on_click_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        id: &str,
+    ) -> crate::ext::HandlerResult {
+        self.calls
+            .borrow_mut()
+            .push((slot.to_owned(), id.to_owned()));
+        crate::ext::HandlerResult::Close {
+            extension: "acme".to_owned(),
+        }
+    }
+}
+
+fn surface_click_app(
+    extension: &str,
+    slot: &str,
+) -> (App, crate::ext::cache::ClickKey, Rc<ClosingSurfaceClick>) {
+    let mut app = attached(80, 24);
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        serde_json::json!({"title": "Inspector"}),
+    ));
+    let renderer = Rc::new(ClosingSurfaceClick::default());
+    app.install_renderer(renderer.clone());
+    let key = app.screen.pages().ext.cache.intern_click(
+        &SessionId(SESSION.to_owned()),
+        extension,
+        slot,
+        "dismiss",
+    );
+    (app, key, renderer)
+}
+
+#[test]
+fn extension_click_closes_only_the_surface_that_owns_its_result() {
+    let value = serde_json::json!({"title": "Inspector"});
+    let (mut different_extension, key, renderer) = surface_click_app("other", "view:inspector");
+    assert_eq!(
+        different_extension.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (false, Effect::None)
+    );
+    assert_eq!(
+        renderer.calls.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "dismiss".to_owned())]
+    );
+    assert_eq!(
+        different_extension.top_surface(),
+        crate::app::Surface::ExtensionView
+    );
+    assert_eq!(
+        different_extension.extension_surface().unwrap().value,
+        value
+    );
+
+    let (mut different_slot, key, _) = surface_click_app("acme", "view:other");
+    assert_eq!(
+        different_slot.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (false, Effect::None)
+    );
+    assert_eq!(
+        different_slot.top_surface(),
+        crate::app::Surface::ExtensionView
+    );
+    assert_eq!(different_slot.extension_surface().unwrap().value, value);
+
+    let (mut matching, key, _) = surface_click_app("acme", "view:inspector");
+    assert_eq!(
+        matching.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (true, Effect::None)
+    );
+    assert_eq!(matching.extension_surface(), None);
+    assert_eq!(matching.top_surface(), crate::app::Surface::Draft);
+}
+
 /// A jobs panel target under an extension target sharing its cells:
 /// the fallback toggles the jobs panel, which a consumed click never
 /// reaches.
@@ -141,15 +254,22 @@ fn click_at(
 #[test]
 fn extension_layout_uses_its_conversation_rect_for_mouse_hit_testing() {
     let mut app = attached(160, 40);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".into(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     let renderer = Rc::new(SlotRenderer::filling(
         &["layout"],
@@ -161,6 +281,31 @@ fn extension_layout_uses_its_conversation_rect_for_mouse_hit_testing() {
     assert!(app.over_conversation(Position::new(31, 10)));
     // Column 25 held the conversation before the layout replacement.
     assert!(!app.over_conversation(Position::new(25, 10)));
+}
+
+#[test]
+fn a_stale_completion_slab_does_not_swallow_the_wheel_after_close() {
+    let mut app = attached(80, 24);
+    assert_eq!(
+        app.on_key(Key::Char('@'), testkit::now()),
+        Effect::ListFiles
+    );
+    let generation = app.generation();
+    app.on_files(generation, Ok(vec!["alpha.rs".to_owned()]));
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    assert_eq!(app.top_surface(), crate::app::Surface::Completion);
+    let slab = app
+        .frames()
+        .slab_of(crate::app::Surface::Completion)
+        .expect("the completion slab is drawn");
+    let at = Position::new(slab.x, slab.y);
+
+    assert_eq!(app.on_key(Key::Esc, testkit::now()), Effect::None);
+    assert_ne!(app.top_surface(), crate::app::Surface::Completion);
+    assert_eq!(app.wheel_swapped(false, at), None);
 }
 
 #[test]

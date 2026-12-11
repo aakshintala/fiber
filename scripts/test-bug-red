@@ -16,6 +16,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 top=$PWD
+unset GITHUB_EVENT_PATH
 
 tmp=$(mktemp -d)
 # mktemp keeps the logical spelling of a symlinked TMPDIR while git
@@ -113,11 +114,82 @@ git -C "$repo2" commit -q -m later
 base2=$(git -C "$repo2" rev-parse HEAD~2)
 cd "$repo2"
 head2=$(git rev-parse HEAD)
+printf '{"pull_request":{"body":"ordinary pull request body"}}\n' >"$tmp/event-missing.json"
 rc=0
-"$bug_red" "$base2" "$head2" >"$tmp/out2.txt" 2>&1 || rc=$?
+GITHUB_EVENT_PATH="$tmp/event-missing.json" "$bug_red" "$base2" "$head2" >"$tmp/out2.txt" 2>&1 || rc=$?
 cd "$top"
 [ "$rc" -eq 1 ] || { cat "$tmp/out2.txt" >&2; fail "no-test red commit exited $rc, want 1"; }
-grep -Fq "changes no test file" "$tmp/out2.txt" || { cat "$tmp/out2.txt" >&2; fail "no-test red commit names no missing test file"; }
+grep -Fq "no main-only proof section" "$tmp/out2.txt" || { cat "$tmp/out2.txt" >&2; fail "no-test red commit does not name the missing main-only proof section"; }
+
+# A well-formed main-only marker is reported as evidence without invoking
+# the GitHub CLI. Restrict PATH to the commands this branch needs and install
+# a gh stub that records any attempted call.
+mkdir -p "$tmp/bin-main"
+for tool in bash git grep jq mkdir mktemp rm sed; do
+  tool_path=$(command -v "$tool") || fail "cannot find $tool for the main-only PATH"
+  ln -s "$tool_path" "$tmp/bin-main/$tool"
+done
+ln -s "$tmp/bin/cargo" "$tmp/bin-main/cargo"
+cat >"$tmp/bin-main/gh" <<EOF
+#!/bin/bash
+: >"$tmp/gh-called"
+EOF
+chmod +x "$tmp/bin-main/gh"
+printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=123 head-comment=456 -->"}}\n' >"$tmp/event-main.json"
+: >"$tmp/github-output-main.txt"
+cd "$repo2"
+GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-main.txt" 2>&1 || {
+  cat "$tmp/out-main.txt" >&2
+  fail "well-formed main-only proof was rejected"
+}
+[ ! -e "$tmp/gh-called" ] || fail "main-only proof invoked gh"
+grep -Fxq 'status=main-only' "$tmp/github-output-main.txt" || fail "main-only proof was not reported"
+grep -Fq 'main-only job Release build; base run 123; head comment 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its job, base run and head comment"; }
+"$bug_red" --collect main-only main-only >"$tmp/out-collect-main.txt" 2>&1 || { cat "$tmp/out-collect-main.txt" >&2; fail "agreed main-only results were rejected"; }
+grep -Fq 'both legs confirm a well-formed main-only marker; the reviewer checks the failed base run and head comment' "$tmp/out-collect-main.txt" || { cat "$tmp/out-collect-main.txt" >&2; fail "main-only collector claims to have checked the evidence"; }
+rc=0
+"$bug_red" --collect main-only 0 >"$tmp/out-collect-main-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-main-mixed.txt" >&2; fail "disagreeing main-only results exited $rc, want 1"; }
+for malformed_marker in \
+  '<!-- fiber-main-only-job: job="Release build" base-run=bad head-comment=456 -->' \
+  '<!-- fiber-main-only-job: job="Release build" base-run=123 head-comment=bad -->' \
+  '<!-- fiber-main-only-job: job="Release build" base-run=123 head-run=456 -->'; do
+  jq -n --arg body "$malformed_marker" '{"pull_request":{"body":$body}}' >"$tmp/event-main-malformed.json"
+  rc=0
+  GITHUB_EVENT_PATH="$tmp/event-main-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-main-malformed.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof exited $rc, want 1"; }
+  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-main-malformed.txt" || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed or legacy main-only proof does not name the expected marker shape"; }
+done
+
+# A well-formed live-sweep marker reports its model and both comments without
+# fetching or judging the comments. The collector requires both legs to agree.
+printf '{"pull_request":{"body":"<!-- fiber-live-sweep: model=\\\"codex/gpt-6-luna\\\" base-comment=123 head-comment=456 -->"}}\n' >"$tmp/event-live.json"
+: >"$tmp/github-output-live.txt"
+cd "$repo2"
+GITHUB_EVENT_PATH="$tmp/event-live.json" GITHUB_OUTPUT="$tmp/github-output-live.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-live.txt" 2>&1 || {
+  cat "$tmp/out-live.txt" >&2
+  fail "well-formed live-sweep proof was rejected"
+}
+[ ! -e "$tmp/gh-called" ] || fail "live-sweep proof invoked gh"
+grep -Fxq 'status=live-sweep' "$tmp/github-output-live.txt" || fail "live-sweep proof was not reported"
+grep -Fq 'live sweep model=codex/gpt-6-luna; base comment 123; head comment 456' "$tmp/out-live.txt" || { cat "$tmp/out-live.txt" >&2; fail "live-sweep success does not name its model and both comments"; }
+"$bug_red" --collect live-sweep live-sweep >"$tmp/out-collect-live.txt" 2>&1 || { cat "$tmp/out-collect-live.txt" >&2; fail "agreed live-sweep results were rejected"; }
+grep -Fq 'both legs confirm a well-formed live-sweep marker; the reviewer checks the comments' "$tmp/out-collect-live.txt" || { cat "$tmp/out-collect-live.txt" >&2; fail "live-sweep collector claims to have checked the comments"; }
+rc=0
+"$bug_red" --collect live-sweep docs >"$tmp/out-collect-live-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-live-mixed.txt" >&2; fail "disagreeing live-sweep results exited $rc, want 1"; }
+grep -Fq 'live-sweep result disagrees between legs' "$tmp/out-collect-live-mixed.txt" || { cat "$tmp/out-collect-live-mixed.txt" >&2; fail "disagreeing live-sweep results lack the disagreement message"; }
+
+for malformed_marker in \
+  '<!-- fiber-live-sweep: model="codex/gpt-6-luna" base-comment=bad head-comment=456 -->' \
+  '<!-- fiber-live-sweep: base-comment=123 head-comment=456 -->'; do
+  jq -n --arg body "$malformed_marker" '{"pull_request":{"body":$body}}' >"$tmp/event-live-malformed.json"
+  rc=0
+  GITHUB_EVENT_PATH="$tmp/event-live-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-live-malformed.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof exited $rc, want 1"; }
+  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-live-malformed.txt" || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof does not name the expected marker shape"; }
+done
+cd "$top"
 
 # Every other nextest exit code fails with its own message: the stub
 # selects the code with BUG_RED_NEXTEST_STATUS, defaulting to 100, so a
@@ -650,3 +722,57 @@ run_seed "$seed_none" "$tmp/out-seed-none.txt" "$tmp/record-seed-none.txt"
 if grep -q '^bug-red: seed copy' "$tmp/out-seed-none.txt"; then
   fail "no restored target/debug case printed a seed copy timing line"
 fi
+
+# A red-commit scripts/test-* self-test runs from the red tree. A failing
+# self-test proves the bug; a passing self-test does not. Report and collector
+# keep this result distinct from nextest's numeric statuses.
+repo_script="$tmp/repo-script"
+new_repo "$repo_script"
+mkdir -p "$repo_script/scripts"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$repo_script/scripts/test-regression"
+git -C "$repo_script" add scripts/test-regression
+git -C "$repo_script" commit -q -m red
+printf '#!/usr/bin/env bash\nexit 0\n' >"$repo_script/scripts/test-regression"
+git -C "$repo_script" add scripts/test-regression
+git -C "$repo_script" commit -q -m fix
+base_script=$(git -C "$repo_script" rev-parse HEAD~2)
+head_script=$(git -C "$repo_script" rev-parse HEAD)
+: >"$tmp/github-output-script.txt"
+cd "$repo_script"
+GITHUB_OUTPUT="$tmp/github-output-script.txt" "$bug_red" --report "$base_script" "$head_script" >"$tmp/out-script-failed.txt" 2>&1 || {
+  cat "$tmp/out-script-failed.txt" >&2
+  fail "failing red-commit self-test was rejected"
+}
+cd "$top"
+grep -Fxq 'status=script-failed' "$tmp/github-output-script.txt" || fail "failing script self-test did not report script-failed"
+grep -Fq 'running script self-test scripts/test-regression at' "$tmp/out-script-failed.txt" || fail "script self-test did not run from red commit"
+"$bug_red" --collect script-failed script-failed >"$tmp/out-collect-script-failed.txt" 2>&1 || {
+  cat "$tmp/out-collect-script-failed.txt" >&2
+  fail "agreeing failing script statuses were rejected"
+}
+repo_script_pass="$tmp/repo-script-pass"
+new_repo "$repo_script_pass"
+mkdir -p "$repo_script_pass/scripts" "$repo_script_pass/crates/a/tests"
+printf '// regression test\n' >"$repo_script_pass/crates/a/tests/red.rs"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
+git -C "$repo_script_pass" add scripts/test-regression crates/a/tests/red.rs
+git -C "$repo_script_pass" commit -q -m red-passes
+printf '#!/usr/bin/env bash\n# fixed\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
+git -C "$repo_script_pass" add scripts/test-regression
+git -C "$repo_script_pass" commit -q -m fix
+base_script_pass=$(git -C "$repo_script_pass" rev-parse HEAD~2)
+head_script_pass=$(git -C "$repo_script_pass" rev-parse HEAD)
+: >"$tmp/github-output-script-pass.txt"
+cd "$repo_script_pass"
+GITHUB_OUTPUT="$tmp/github-output-script-pass.txt" "$bug_red" --report "$base_script_pass" "$head_script_pass" >"$tmp/out-script-passed.txt" 2>&1 || {
+  cat "$tmp/out-script-passed.txt" >&2
+  fail "passing red-commit self-test report failed"
+}
+cd "$top"
+grep -Fxq 'status=100' "$tmp/github-output-script-pass.txt" || fail "passing script self-test did not preserve the failing nextest result"
+grep -Fq 'every red-commit script self-test passes at the red commit' "$tmp/out-script-passed.txt" || fail "mixed case did not run the passing script self-test"
+rc=0
+"$bug_red" --collect script-failed 100 >"$tmp/out-collect-script-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-mixed.txt" >&2; fail "script-failed and nextest result disagreement exited $rc, want 1"; }
+
+echo "scripts/test-bug-red: all cases passed"

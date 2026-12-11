@@ -30,7 +30,12 @@ fn fork_workspace_is_the_exact_paragraph_and_does_not_refill_paths() {
         "Your workspace is /fork/{parent_workspace}, a worktree of /parent/{workspace}. Paths above under /parent/{workspace} are at the same place under yours; work only in yours."
     );
     let notice = fork_workspace("/fork", "/parent");
-    let task = fork_task(&SessionId("s_parent".into()), 1, "check it", &notice);
+    let task = fork_task(
+        &SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
+        1,
+        "check it",
+        &notice,
+    );
     assert!(
         task.contains(&format!("\n\n{notice}\n\nNobody is present")),
         "{task}"
@@ -42,23 +47,33 @@ fn fork_workspace_is_the_exact_paragraph_and_does_not_refill_paths() {
 #[test]
 fn fork_task_is_the_ruled_message_with_the_unattended_paragraph() {
     assert_eq!(
-        fork_task(&SessionId("s_parent00000001".into()), 1, "check it", ""),
-        "Fiber: you are a fork of session s_parent00000001, started at delegate depth 1. The conversation above is your parent's, up to the point where it called `delegate_fork`. From here you work alone, and your final message goes back to your parent. Jobs started above belong to your parent, not to you.\n\nNobody is present to answer questions in this session. Work through to the end on your own judgment, and state every assumption you made in your final reply. Ask with `ask_user` only when you cannot go on without an answer: asking ends the run, and the caller answers by resuming the session.\n\nYour task:\n\ncheck it"
+        fork_task(
+            &SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
+            1,
+            "check it",
+            ""
+        ),
+        "Fiber: you are a fork of session s_1488584fef15f5d5, started at delegate depth 1. The conversation above is your parent's, up to the point where it called `delegate_fork`. From here you work alone, and your final message goes back to your parent. Jobs started above belong to your parent, not to you.\n\nNobody is present to answer questions in this session. Work through to the end on your own judgment, and state every assumption you made in your final reply. Ask with `ask_user` only when you cannot go on without an answer: asking ends the run, and the caller answers by resuming the session.\n\nYour task:\n\ncheck it"
     );
 }
 
 #[test]
 fn fork_task_names_its_depth() {
     assert!(
-        fork_task(&SessionId("s_parent".into()), 2, "check it", "")
-            .contains("started at delegate depth 2.")
+        fork_task(
+            &SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
+            2,
+            "check it",
+            ""
+        )
+        .contains("started at delegate depth 2.")
     );
 }
 
 #[test]
 fn fork_task_leaves_braces_in_the_prompt_alone() {
     let text = fork_task(
-        &SessionId("s_parent".into()),
+        &SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         1,
         "use {depth} and {unattended} and {prompt}",
         "",
@@ -102,7 +117,7 @@ fn started(effects: Vec<Effect>, paths: Option<Vec<&str>>, arguments: Option<Val
 fn envelope(seq: u64, action: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId("s_1".to_owned()),
+        session_id: SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -141,17 +156,19 @@ fn log_with(dir: &Path, calls: &[Call<'_>]) {
         0,
         "a_0",
         &Event::SessionStarted(contract::events::SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: contract::events::Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: contract::events::VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                contract::events::Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: contract::events::VariablesSource::Inherited,
+                },
+            )
         }),
     )];
     for (index, (action, name, arguments, effects, paths, ran)) in calls.iter().enumerate() {
@@ -168,7 +185,7 @@ fn log_with(dir: &Path, calls: &[Call<'_>]) {
 
 fn note_for(calls: &[Call<'_>]) -> String {
     let home = fakes::TempDir::new("loop-rewind-note");
-    let dir = home.path().join("s_1");
+    let dir = home.path().join("s_77ceec1a9c3f6d4a");
     log_with(&dir, calls);
     rewind_note(&dir, Seq(100)).unwrap()
 }
@@ -312,7 +329,7 @@ fn hook_rewritten_arguments_win_over_the_requested_ones() {
 #[test]
 fn a_call_before_the_point_is_not_listed() {
     let home = fakes::TempDir::new("loop-rewind-note-point");
-    let dir = home.path().join("s_1");
+    let dir = home.path().join("s_77ceec1a9c3f6d4a");
     log_with(
         &dir,
         &[(
@@ -338,11 +355,11 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
     };
     let root = fakes::TempDir::new("loop-rewound-trigger");
     let home = root.path().to_path_buf();
-    let parent = home.join("s_parent00000001");
+    let parent = home.join("s_1488584fef15f5d5");
     std::fs::create_dir_all(&parent).unwrap();
     let line = |kind: &str, seq: u64, event: &Event| Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_parent00000001".to_owned()),
+        session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -368,17 +385,19 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();
@@ -388,7 +407,12 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
     std::fs::write(parent.join("events.jsonl"), text).unwrap();
     let clock = fakes::clock::FakeClock::new();
     let log = std::sync::Arc::new(
-        log::Log::create(&home, SessionId("s_child00000001".into()), clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
     );
     let dir = log.dir().to_path_buf();
     let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
@@ -425,7 +449,7 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_parent00000001".to_owned()),
+                session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(1),
                 project: None,
             },
@@ -455,11 +479,11 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
     };
     let root = fakes::TempDir::new("loop-rewound-credential");
     let home = root.path().to_path_buf();
-    let parent = home.join("s_parent00000001");
+    let parent = home.join("s_1488584fef15f5d5");
     std::fs::create_dir_all(&parent).unwrap();
     let line = |kind: &str, seq: u64, event: &Event| Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_parent00000001".to_owned()),
+        session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -500,17 +524,19 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();
@@ -522,7 +548,12 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
     std::fs::write(parent.join("events.jsonl"), text).unwrap();
     let clock = fakes::clock::FakeClock::new();
     let log = std::sync::Arc::new(
-        log::Log::create(&home, SessionId("s_child00000001".into()), clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
     );
     let dir = log.dir().to_path_buf();
     let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
@@ -559,7 +590,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_parent00000001".to_owned()),
+                session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(2),
                 project: None,
             },
@@ -594,14 +625,16 @@ fn rewound_from_parent(
     events: Vec<(&str, Event)>,
     point_seq: u64,
 ) -> (std::path::PathBuf, Loop) {
-    let parent = home.join(parent_id);
+    let parent_id = crate::test_world::fixture_id(parent_id);
+    let child_id = crate::test_world::fixture_id(child_id);
+    let parent = home.join(parent_id.as_str());
     std::fs::create_dir_all(&parent).unwrap();
     let mut text = String::new();
     for (index, (kind, event)) in events.iter().enumerate() {
         let seq = u64::try_from(index).unwrap();
         let line = Envelope {
             kind: EventKind::from_name(kind),
-            session_id: SessionId(parent_id.to_owned()),
+            session_id: parent_id.clone(),
             ts: 1_759_150_000_000 + seq,
             schema_version: SCHEMA_VERSION,
             turn_id: None,
@@ -616,9 +649,7 @@ fn rewound_from_parent(
     // The copy under test: the parent's latest name rides the start.
     let name = latest_name(&parent);
     let clock = fakes::clock::FakeClock::new();
-    let log = std::sync::Arc::new(
-        log::Log::create(home, SessionId(child_id.to_owned()), clock.clone()).unwrap(),
-    );
+    let log = std::sync::Arc::new(log::Log::create(home, child_id, clock.clone()).unwrap());
     let dir = log.dir().to_path_buf();
     let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
     let mut prompt = crate::PromptInputs::new(
@@ -654,7 +685,7 @@ fn rewound_from_parent(
         Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId(parent_id.to_owned()),
+                session_id: parent_id,
                 seq: Seq(point_seq),
                 project: None,
             },
@@ -673,17 +704,19 @@ fn rewound_from_parent(
 fn parent_started() -> Event {
     use contract::events::{SessionStarted, Variables, VariablesSource};
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -816,7 +849,7 @@ fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
 fn latest_name_reads_the_latest_session_named_past_other_lines() {
     use contract::events::NamedBy;
     let root = fakes::TempDir::new("loop-latest-name");
-    let dir = root.path().join("s_1");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
     write_log(
         &dir,
         &[
@@ -841,7 +874,7 @@ fn latest_name_reads_the_latest_session_named_past_other_lines() {
 #[test]
 fn latest_name_is_none_without_a_session_named() {
     let root = fakes::TempDir::new("loop-latest-no-name");
-    let dir = root.path().join("s_1");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
     write_log(
         &dir,
         &[
@@ -889,7 +922,7 @@ fn compaction_envelope(
 ) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId(session.to_owned()),
+        session_id: SessionId::parse((session.to_owned()).as_str()).expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: turn.map(|turn| TurnId(turn.to_owned())),
@@ -901,21 +934,24 @@ fn compaction_envelope(
 
 fn compaction_session_started(from: Option<(&str, u64)>) -> Event {
     Event::SessionStarted(contract::events::SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: from.map(|(session, seq)| Point {
-            session_id: SessionId(session.to_owned()),
+            session_id: SessionId::parse((session.to_owned()).as_str())
+                .expect("canonical session ID"),
             seq: Seq(seq),
             project: None,
         }),
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -929,6 +965,7 @@ fn compaction_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -1041,7 +1078,7 @@ fn folded_at(sessions: &Path, at: u64) -> (crate::resume::Resumed, Vec<contract:
     let folded = crate::history::forked(&sessions.join(HB), Seq(0)).unwrap();
     let log = log::Log::open(
         sessions,
-        SessionId(HB.to_owned()),
+        SessionId::parse((HB.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1054,10 +1091,13 @@ fn folded_at(sessions: &Path, at: u64) -> (crate::resume::Resumed, Vec<contract:
 /// `events.jsonl`, built the one way the log crate allows (`SessionDir`),
 /// never a hardcoded string.
 fn own_log(sessions: &Path, session: &str) -> String {
-    log::SessionDir::new(sessions, &SessionId(session.to_owned()))
-        .events()
-        .display()
-        .to_string()
+    log::SessionDir::new(
+        sessions,
+        &SessionId::parse((session.to_owned()).as_str()).expect("canonical session ID"),
+    )
+    .events()
+    .display()
+    .to_string()
 }
 
 /// The seed a resume window starts from when the parent segments held the
@@ -1189,7 +1229,7 @@ fn the_command_door_refuses_the_compactions_completion_line() {
     let dir = sessions.join(HA);
     let lines = log::read(&dir).unwrap();
     let target = Target {
-        session: SessionId(HA.to_owned()),
+        session: SessionId::parse((HA.to_owned()).as_str()).expect("canonical session ID"),
         dir: dir.clone(),
         bound: None,
     };
@@ -1263,7 +1303,7 @@ fn a_compaction_started_with_no_completion_does_not_apply() {
     );
     let log = log::Log::open(
         &sessions,
-        SessionId(HB.to_owned()),
+        SessionId::parse((HB.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1333,7 +1373,7 @@ fn a_compaction_with_another_outcome_does_not_apply() {
     );
     let log = log::Log::open(
         &sessions,
-        SessionId(HB.to_owned()),
+        SessionId::parse((HB.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1414,7 +1454,7 @@ fn folded_chain(
     let folded = crate::history::forked(&sessions.join(HC), Seq(0)).unwrap();
     let log = log::Log::open(
         sessions,
-        SessionId(HC.to_owned()),
+        SessionId::parse((HC.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1529,7 +1569,7 @@ fn of_two_compactions_only_the_one_at_or_before_the_point_applies() {
     assert_eq!(folded.seed, seeded(&["one"], &own_log(&sessions, HB)));
     let log = log::Log::open(
         &sessions,
-        SessionId(HB.to_owned()),
+        SessionId::parse((HB.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1617,7 +1657,7 @@ fn folded_hook_context(sessions: &Path, at: u64) -> Vec<contract::provider::Inpu
     assert_eq!(folded.seed, seeded(&["one"], &own_log(sessions, HB)));
     let log = log::Log::open(
         sessions,
-        SessionId(HB.to_owned()),
+        SessionId::parse((HB.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1672,11 +1712,11 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
     };
     let root = fakes::TempDir::new("loop-rewound-credential");
     let home = root.path().to_path_buf();
-    let parent = home.join("s_parent00000001");
+    let parent = home.join("s_1488584fef15f5d5");
     std::fs::create_dir_all(&parent).unwrap();
     let line = |kind: &str, seq: u64, event: &Event| Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_parent00000001".to_owned()),
+        session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -1717,17 +1757,19 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();
@@ -1739,7 +1781,12 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
     std::fs::write(parent.join("events.jsonl"), text).unwrap();
     let clock = fakes::clock::FakeClock::new();
     let log = std::sync::Arc::new(
-        log::Log::create(&home, SessionId("s_child00000001".into()), clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
     );
     let dir = log.dir().to_path_buf();
     let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
@@ -1776,16 +1823,17 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_parent00000001".to_owned()),
+                session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(2),
                 project: None,
             },
             worktree: None,
             how: Continuation::Fork {
-                parent: contract::events::Parent {
-                    session_id: SessionId("s_parent00000001".into()),
+                parent: Some(contract::events::Parent {
+                    session_id: SessionId::parse("s_1488584fef15f5d5")
+                        .expect("canonical session ID"),
                     delegate_id: contract::JobId("j_fork".into()),
-                },
+                }),
             },
         },
     )
@@ -1823,11 +1871,13 @@ fn rewound_payload(new: &str, from: Option<&str>) -> serde_json::Value {
 
 #[test]
 fn rewound_from_reads_the_old_session_and_its_seq() {
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-    let new = SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
+    let new =
+        SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID");
     assert_eq!(
         rewound_from(
-            Some(last_line_of("rewound", rewound_payload(&new.0, None))),
+            Some(last_line_of("rewound", rewound_payload(new.as_str(), None))),
             &new,
             &old
         )
@@ -1845,14 +1895,17 @@ fn rewound_from_reads_the_old_session_and_its_seq() {
 
 #[test]
 fn rewound_from_reads_the_ancestor_an_ancestor_point_names() {
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-    let ancestor = SessionId("s_cccccccccccccccc".to_owned());
-    let new = SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
+    let ancestor =
+        SessionId::parse(("s_cccccccccccccccc".to_owned()).as_str()).expect("canonical session ID");
+    let new =
+        SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID");
     assert_eq!(
         rewound_from(
             Some(last_line_of(
                 "rewound",
-                rewound_payload(&new.0, Some(&ancestor.0))
+                rewound_payload(new.as_str(), Some(ancestor.as_str()))
             )),
             &new,
             &old
@@ -1871,9 +1924,11 @@ fn rewound_from_reads_the_ancestor_an_ancestor_point_names() {
 
 #[test]
 fn rewound_from_reads_the_summary_for_the_restarted_process() {
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".into());
-    let new = SessionId("s_bbbbbbbbbbbbbbbb".into());
-    let mut payload = rewound_payload(&new.0, None);
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
+    let new =
+        SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID");
+    let mut payload = rewound_payload(new.as_str(), None);
     payload["summary"] = "Tried X.\nReverted it.".into();
     assert_eq!(
         rewound_from(Some(last_line_of("rewound", payload)), &new, &old).unwrap(),
@@ -1890,9 +1945,12 @@ fn rewound_from_reads_the_summary_for_the_restarted_process() {
 
 #[test]
 fn rewound_from_refuses_anything_but_a_rewound_naming_this_session() {
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-    let new = SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
-    let other = SessionId("s_dddddddddddddddd".to_owned());
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
+    let new =
+        SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID");
+    let other =
+        SessionId::parse(("s_dddddddddddddddd".to_owned()).as_str()).expect("canonical session ID");
     let cases: Vec<(&str, Option<Envelope>)> = vec![
         ("an empty log", None),
         (
@@ -1901,11 +1959,17 @@ fn rewound_from_refuses_anything_but_a_rewound_naming_this_session() {
         ),
         (
             "a rewound naming another session",
-            Some(last_line_of("rewound", rewound_payload(&other.0, None))),
+            Some(last_line_of(
+                "rewound",
+                rewound_payload(other.as_str(), None),
+            )),
         ),
         (
             "a rewound whose payload does not parse",
-            Some(last_line_of("rewound", json!({"new_session_id": new.0}))),
+            Some(last_line_of(
+                "rewound",
+                json!({"new_session_id": new.as_str()}),
+            )),
         ),
     ];
     for (what, last) in cases {
@@ -1914,7 +1978,7 @@ fn rewound_from_refuses_anything_but_a_rewound_naming_this_session() {
                 assert_eq!(error.code(), ErrorCode::InvalidArguments, "{what}");
                 let message = error.to_string();
                 assert!(
-                    message.contains(&old.0) && message.contains(&new.0),
+                    message.contains(old.as_str()) && message.contains(new.as_str()),
                     "{what}: {message}"
                 );
             }

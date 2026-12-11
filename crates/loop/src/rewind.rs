@@ -47,10 +47,11 @@ pub enum Continuation {
         /// The latest name and pin, copied after `session_started`.
         name: Option<SessionNamed>,
     },
-    /// A delegate's fork (`docs/delegates.md`, "Forks").
+    /// A fork continues another session's history from a point. `None`
+    /// is a hub-started fork; `Some` is a delegate fork.
     Fork {
-        /// The parent session and its delegate job.
-        parent: Parent,
+        /// The delegate parent, absent for a hub-started fork.
+        parent: Option<Parent>,
     },
 }
 
@@ -84,13 +85,11 @@ impl Loop {
                 contract::hook::StartReason::Rewind,
             ),
             Continuation::Fork { parent } => {
-                (Some(parent), None, None, contract::hook::StartReason::Fork)
+                (parent, None, None, contract::hook::StartReason::Fork)
             }
         };
         session.log.append(
             &Event::SessionStarted(SessionStarted {
-                workspace: session.permissions.workspace.clone(),
-                variables: variables(),
                 parent,
                 forked_from: Some(start.from),
                 rewind,
@@ -98,6 +97,7 @@ impl Loop {
                 // A rewind or fork starts a new session: it is never a
                 // supervised resume of the old one.
                 supervised: false,
+                ..SessionStarted::new(session.permissions.workspace.clone(), variables())
             }),
             None,
             None,
@@ -199,7 +199,7 @@ pub fn fork_task(
     fill(
         message("fork-task"),
         &[
-            ("parent_session_id", &parent.0),
+            ("parent_session_id", parent.as_str()),
             ("depth", &depth.to_string()),
             ("workspace", ""),
             ("fork_workspace", &notice),

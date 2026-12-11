@@ -160,13 +160,15 @@ the person, and holds, in order:
 2. The instruction files.
 3. The extension sections.
 4. The skills listing.
+5. Any added folders.
 
 It is written at session start and again after every completed compaction, and
 logged as `opening_message`.
 
 ### Environment
 
-- the date, without the time
+- the date in the session's local time zone, without the time; `TZ` is
+  honored as it is by the session machine's `date` command
 - the operating system and architecture
 - the shell
 - the workspace
@@ -273,11 +275,12 @@ system prompt does not change.
 
 ### Skills listing
 
-The listing sits last in the opening message. It has one entry per skill the
-model may load, which leaves out a skill switched off in `skills.disabled`
-("Skills"): the skill's name, its description and the path of its
-`SKILL.md`. Every name and every description is sent in full. The model loads a
-skill with the `skill` tool (`docs/tools.md`, "Skills").
+The skills listing comes after the extension sections and before any added
+folders. It has one entry per skill the model may load, which leaves out a
+skill switched off in `skills.disabled` ("Skills"): the skill's name, its
+description and the path of its `SKILL.md`. Every name and every description
+is sent in full. The model loads a skill with the `skill` tool
+(`docs/tools.md`, "Skills").
 
 ### Skills
 
@@ -310,8 +313,8 @@ Fiber finds skills in these places, read once at session start and checked again
 
 | Source | Where |
 |---|---|
-| Repository | `.fiber/skills/` and `.agents/skills/` at the top of the git repository, or in the workspace outside git |
-| Personal | `skills/` in Fiber home, and `~/.agents/skills/` |
+| Repository | `.agents/skills/` at the top of the git repository, or in the workspace outside git |
+| Personal | `~/.agents/skills/` |
 | Extension | each installed extension's `skills/` and `prompts/` directories (`docs/extensions.md`, "What a package holds") |
 | Built-in | `docs/skills/` in Fiber home, from the docs archive (`docs/releasing.md`), such as the recipe that recommends `cache.warm_cap` from the person's own sessions (`docs/prompt-cache.md`) |
 
@@ -319,6 +322,13 @@ Each place holds one directory per skill, at a fixed depth. Fiber never walks
 the tree below it, so the cost does not grow with the repository.
 `~/.agents/skills/` is the directory pi reads, so skills shared with pi and
 Claude Code need no copy.
+
+Fiber raises a `skill_dir_ignored` notice for a directory with `SKILL.md`
+under `.fiber/skills/` or `skills/` in Fiber home. The notice names its path
+and destination. Fiber groups several such directories into one notice and
+raises it once per session while they remain. Fiber checks the Fiber-home
+skills place only when the prompt inputs name it. Without that input, Fiber
+does not inspect the place or raise a notice for it.
 
 When two skills share a name, the more specific source wins: the repository,
 then personal, then an extension, then built-in. One `skill_shadowed` notice
@@ -436,8 +446,9 @@ line with its new description, or in the next opening message after a compaction
 
 ### The date
 
-When a turn starts on a later date than the model was last given, Fiber appends
-one line with the new date.
+When a turn starts on a later local date than the model was last given, Fiber appends
+one line with the new date, using the session machine's time zone and honoring
+`TZ`.
 
 ## After a compaction
 

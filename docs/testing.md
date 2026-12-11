@@ -11,9 +11,7 @@ are `docs/architecture.md`. Which CI jobs run on which runners is
 storage budgets are
 `docs/performance.md`. No
 test asserts a performance timing or sleeps to get a correct result. A wait's
-deadline ("Waits and timeouts") is a hang guard, not a timing assertion; a
-test of how much work something does counts the work, such as scans or
-opens.
+deadline ("Waits and timeouts") is a hang guard, not a timing assertion.
 
 Parts. Read the part a job needs:
 
@@ -21,6 +19,11 @@ Parts. Read the part a job needs:
 - `docs/testing/fakes.md`: model calls, fakes, testing an extension, jigs, and live calls and evals.
 - `docs/testing/running.md`: running the suite, and working a flaky test.
 - `docs/testing/mutants.md`: proving a test bites.
+
+## Work counts
+
+A test of how much work something does counts the work, such as scans or
+opens.
 
 ## Levels
 
@@ -255,7 +258,7 @@ product timer would clear, such as a notice that clears after 10 s, freezes the 
 the timer cannot fire during the test. The test's own `fakes::Deadline` still bounds every
 wait, and a test that needs the timer to fire advances the clock under the rules below.
 
-A test receives from a channel through `fakes::Deadline`, never with a raw `recv_timeout`: `recv` takes what remains of the deadline, and `recv_or_fail` fails naming what the test waited for, at the caller's line, as does any helper that fails a test on a receive. A wait's deadline is made once, before its first receive. A loop that takes the parts of one wait, consecutive receives that drain one stream, and a helper that receives on its caller's behalf all take that one deadline, never a fresh one per receive. Receives separated by an action whose answer the next one awaits are separate waits. Each such wait gets its own bound, made when it starts; one slow step does not use up a later step's time. The test's overall budget is only the guard against a hang under nextest's kill. A poll pause inside a loop is not a deadline. `clippy.toml` disallows `std::sync::mpsc::Receiver::recv_timeout`; product code whose receive is bounded by an injected clock's wait, or is a poll pause, turns the lint off for that statement with its reason (`docs/code-quality.md`, "Lints").
+A test receives from a channel through a `Deadline`, never with a raw `recv_timeout`: `fakes::Deadline` re-exports `support::deadline::Deadline`, which tests in `support` and `contract` use directly. `recv` takes what remains of the deadline, and `recv_or_fail` fails naming what the test waited for, at the caller's line, as does any helper that fails a test on a receive. A wait's deadline is made once, before its first receive. A loop that takes the parts of one wait, consecutive receives that drain one stream, and a helper that receives on its caller's behalf all take that one deadline, never a fresh one per receive. Receives separated by an action whose answer the next one awaits are separate waits. Each such wait gets its own bound, made when it starts; one slow step does not use up a later step's time. The test's overall budget is only the guard against a hang under nextest's kill. A poll pause inside a loop is not a deadline. `clippy.toml` disallows `std::sync::mpsc::Receiver::recv_timeout`; product code whose receive is bounded by an injected clock's wait, or is a poll pause, turns the lint off for that statement with its reason (`docs/code-quality.md`, "Lints").
 
 A test advances a fake clock only after a signal that the code under test is
 waiting on that clock (past its own clock check); a parked caller alone is not

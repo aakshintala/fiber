@@ -45,7 +45,7 @@ use crate::SessionError;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use support::{DEADLINE, Opened, close_within, subscribe_line};
+use support::{DEADLINE, Opened, close_within, connect_and_subscribe, subscribe_line};
 
 struct FailedStdout(io::ErrorKind);
 
@@ -62,7 +62,7 @@ impl Write for FailedStdout {
 #[test]
 fn stdout_copy_preserves_the_writer_error_kind() {
     let clock = FakeClock::new();
-    let session = contract::SessionId("s_0123456789abcdef".to_owned());
+    let session = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     let line = super::envelope(
         &session,
         clock.as_ref(),
@@ -106,7 +106,7 @@ fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session()
             .expect("the session log remains usable after its copy fails");
         opened
             .session
-            .close(opened.log)
+            .close(opened.log, support::ignore_directory_decision)
             .expect("the session closes normally after the copy fails");
     }
 }
@@ -232,6 +232,8 @@ pub(crate) enum Probe {
     /// The writer reached past the log's end and reads its next line
     /// there: after this point a pushed line arrives past the end.
     WriterPastEnd,
+    /// `close` unlinked the socket path and is about to drop its listener.
+    SocketUnlinkedBeforeListenerDrop,
     /// `close` has queued its `STOP` for the printer.
     PrinterStopQueued,
     /// A wait for the driver shells is about to block on one still running.
@@ -292,7 +294,6 @@ pub(crate) fn wait_switch_waiting() {
 /// through the gate seam. Refusals answer synchronously; the allowed cases
 /// assert that nothing is rejected.
 mod refusal_tests {
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use super::{Gate, reset};
@@ -309,54 +310,7 @@ mod refusal_tests {
 
     /// Scripted kernel reads: the refusal paths answer from these tables,
     /// and a missing entry reads as unreadable.
-    #[derive(Default)]
-    struct Script {
-        current: support::peer::EffectiveUid,
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-    }
-
-    impl ::support::peer::ProcessRead for Script {
-        fn current_euid(
-            &self,
-        ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-            Ok(self.current)
-        }
-
-        fn euid(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(::support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<::support::peer::Pid, ::support::peer::ReadError> {
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(::support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<Vec<Vec<u8>>, ::support::peer::ReadError> {
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(::support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
-    }
+    type Script = fakes::process_read::ScriptedReads;
 
     /// The target's walk with no session above it: the target session
     /// itself decides. The target is always this test process.
@@ -379,6 +333,7 @@ mod refusal_tests {
             argvs: [(::support::peer::Pid(1), vec![b"/sbin/init".to_vec()])]
                 .into_iter()
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -418,11 +373,12 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
+            ..Default::default()
         }
     }
 
-    /// The target's readable walk with the peer as its kernel parent: the
-    /// direct-parent exception admits every command but an approval answer.
+    /// The target's direct parent is the peer, but a bare shell parent
+    /// does not satisfy the keeper parent-of-parent exception.
     fn parent_target() -> Script {
         let own = ::support::peer::Pid(std::process::id());
         Script {
@@ -446,6 +402,7 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
+            ..Default::default()
         }
     }
 
@@ -528,7 +485,9 @@ mod refusal_tests {
     }
 
     fn scripted(gate: &Arc<Gate>, script: Script) {
-        *::support::lock(&gate.test_read) = Some(Arc::new(script));
+        *::support::lock(&gate.test_read) = Some(Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(script),
+        ));
     }
 
     fn rejected(answer: contract::inbox::Answer) -> contract::inbox::Rejection {
@@ -592,7 +551,7 @@ mod refusal_tests {
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::FromSession);
         assert!(
-            rejection.message.contains(&target.0),
+            rejection.message.contains(target.as_str()),
             "{}",
             rejection.message
         );
@@ -628,6 +587,7 @@ mod refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
@@ -659,7 +619,7 @@ mod refusal_tests {
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::FromSession);
         assert!(
-            rejection.message.contains(&target.0),
+            rejection.message.contains(target.as_str()),
             "{}",
             rejection.message
         );
@@ -667,7 +627,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_despite_an_incomplete_walk() {
+    fn the_direct_parent_is_refused_despite_an_incomplete_walk() {
         reset();
         let opened = super::support::Opened::open(Vec::new());
         let gate = Arc::clone(&opened.session.gate);
@@ -676,14 +636,73 @@ mod refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
-        // The exception allowed the steer: without a running loop the idle
-        // inbox ends delivery `Closing`, never `from_session`.
         let answer = Deadline::after(super::support::DEADLINE)
             .recv(&rx)
-            .expect("delivery ends the command");
+            .expect("the refusal is answered");
+        let rejection = rejected(answer);
+        assert_eq!(rejection.code, ErrorCode::FromSession);
+        super::support::close_within(opened.session, opened.log);
+    }
+
+    #[test]
+    fn incomplete_attribution_with_the_keeper_grandparent_peer_is_admitted() {
+        reset();
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = Arc::clone(&opened.session.gate);
+        let own = support::peer::Pid(std::process::id());
+        let keeper = support::peer::Pid(554);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (own, keeper),
+                (keeper, PEER),
+                (PEER, HOST),
+                (HOST, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (own, support::peer::EffectiveUid(1000)),
+                (keeper, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (keeper, vec![b"/path/fiber-keeper".to_vec()]),
+                (
+                    PEER,
+                    ["/path/fiber", "session", "--id=s_0123456789abcdef"]
+                        .iter()
+                        .map(|part| part.as_bytes().to_vec())
+                        .collect(),
+                ),
+                (HOST, vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        scripted(&gate, script);
+        let attribution = crate::client::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(UNREADABLE),
+            peer_error: None,
+            walk: None,
+        };
+        let (mut conn, rx) = attributed(&gate, attribution);
+        crate::client::dispatch(&mut conn, steered("c_1"), "steer");
+        let answer = Deadline::after(super::support::DEADLINE)
+            .recv(&rx)
+            .expect("delivery ends the admitted command");
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::Closing);
         super::support::close_within(opened.session, opened.log);
@@ -780,8 +799,7 @@ fn many_connections_leave_nothing_held() {
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
             let before = descriptors();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_live", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_live", "full", |_, _| ());
             let _ack = recv(&client);
             {
                 assert!(
@@ -819,8 +837,7 @@ fn close_joins_a_reader_that_is_still_connected() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             let _ack = recv(&client);
             tx.send(client).unwrap();
             Ok(())
@@ -834,7 +851,9 @@ fn close_joins_a_reader_that_is_still_connected() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     {
@@ -939,8 +958,7 @@ fn a_lagging_connection_does_not_hide_the_latest_from_a_subscriber() {
             }
             log.append(&status("newest"), None, None).unwrap();
             log.append(&extensions(), None, None).unwrap();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sum", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sum", "summary", |_, _| ());
             assert_eq!(recv(&client)["payload"]["command_id"], "c_sum");
             let status_line = recv(&client);
             assert_eq!(status_line["kind"], "session_status");
@@ -1152,7 +1170,7 @@ fn a_disconnect_stops_a_writer_whose_queue_is_full() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1194,7 +1212,7 @@ fn an_acknowledgement_survives_a_lagged_queue() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1264,7 +1282,9 @@ fn a_blocked_writer_holds_close_until_the_grace_passes() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -1603,7 +1623,7 @@ fn a_full_subscribers_latest_status_survives_a_queue_saturated_after_registratio
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1658,12 +1678,12 @@ fn resume_keeps_the_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::resume(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1689,12 +1709,12 @@ fn open_deletes_a_new_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1718,13 +1738,13 @@ fn resume_replaces_a_stale_socket_file() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
-    let socket = home.join("run").join(&id.0);
+    let dir = sessions.join(id.as_str());
+    let socket = home.join("run").join(id.as_str());
     fs::create_dir_all(socket.parent().unwrap()).unwrap();
     fs::write(&socket, "stale").unwrap();
 
@@ -1743,14 +1763,15 @@ fn open_refuses_a_socket_a_live_session_holds() {
     let socket = opened.socket.clone();
     // The same id in another project: its own new directory, the shared
     // socket the live session owns.
-    let id = contract::SessionId(socket.file_name().unwrap().to_string_lossy().into_owned());
+    let id = contract::SessionId::parse(socket.file_name().unwrap().to_string_lossy().as_ref())
+        .expect("valid session ID");
     let home = opened.home.clone();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1794,14 +1815,15 @@ fn open_leaves_a_live_socket_it_cannot_connect_to() {
     assert_connect_denied(&socket);
     // The same id in another project: its own new directory, the hidden
     // socket the live session owns.
-    let id = contract::SessionId(socket.file_name().unwrap().to_string_lossy().into_owned());
+    let id = contract::SessionId::parse(socket.file_name().unwrap().to_string_lossy().as_ref())
+        .expect("valid session ID");
     let home = opened.home.clone();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1837,15 +1859,15 @@ fn open_leaves_a_symlink_to_a_live_socket_it_cannot_connect_to() {
     // Another session's path is a symlink to the hidden live socket: it is
     // no regular file, so nothing proves it stale.
     let home = opened.home.clone();
-    let id = contract::SessionId(crate::mint("s_"));
-    let link = home.join("run").join(&id.0);
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
+    let link = home.join("run").join(id.as_str());
     std::os::unix::fs::symlink(&live, &link).unwrap();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1877,12 +1899,12 @@ fn close_after_resume_keeps_a_session_that_has_turns() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
     log.append(
         &Event::TurnStarted(TurnStarted {
             input: vec![InputItem::Message {
@@ -1892,6 +1914,7 @@ fn close_after_resume_keeps_a_session_that_has_turns() {
                     command_id: Some(CommandId("c_1".into())),
                 },
                 changed_by: None,
+                git: None,
             }],
         }),
         Some(contract::TurnId("t_1".into())),
@@ -2049,7 +2072,9 @@ fn a_shell_registered_after_close_is_cancelled() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2696,8 +2721,7 @@ fn running_shell(
     let session = &opened.session;
     session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(r#"{"id":"c_shell","command":"shell","args":{"command":"sleep 60"}}"#)
@@ -2805,7 +2829,9 @@ fn close_cancels_a_running_driver_shell_and_waits_for_its_answer() {
     let (done_tx, done) = mpsc::channel();
     let gate = Arc::clone(&session.gate);
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2854,8 +2880,7 @@ fn a_driver_shell_started_after_the_stopper_is_cancelled_and_waited_for() {
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
             (opened.session.stopper())();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(r#"{"id":"c_shell","command":"shell","args":{"command":"sleep 60"}}"#)
@@ -2912,15 +2937,15 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
         | Probe::CloseLocked
         | Probe::CommandReserved
         | Probe::WriterParkedAtStop
-        | Probe::WriterPastEnd => {}
+        | Probe::WriterPastEnd
+        | Probe::SocketUnlinkedBeforeListenerDrop => {}
     }));
     let socket = opened.socket.clone();
     let mut connected = None;
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -2931,7 +2956,9 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     Deadline::after(DEADLINE)
@@ -3033,8 +3060,7 @@ fn after_quiesce_a_client_leaving_writes_no_clients_line() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3105,8 +3131,7 @@ fn after_quiesce_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answ
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3150,8 +3175,7 @@ fn after_quiesce_a_late_connection_closed_before_its_timeout_accepts_invalid_inp
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3299,16 +3323,18 @@ fn busy() -> contract::inbox::Rejection {
 fn a_served_session_appends_each_accepted_prompt_in_order() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
-    let session_id = opened.session.gate.session_id.0.clone();
+    let session_id = opened.session.gate.session_id.as_str().to_owned();
     let ts = contract::clock::wall_ms(opened.clock.wall());
     let watched = file.clone();
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             (next_prompt(&inbox).0)(Ok(None));
@@ -3343,14 +3369,16 @@ fn a_served_session_appends_each_accepted_prompt_in_order() {
 fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
         .session
         .serve(Some("own".into()), Arc::new(|| false), |inbox| {
             (next_prompt(&inbox).0)(Ok(None));
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_busy", "prompt", "rejected");
             (next_prompt(&inbox).0)(Err(busy()));
@@ -3377,6 +3405,9 @@ fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
 fn an_ask_session_appends_no_prompt_even_one_a_client_sends() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
@@ -3387,8 +3418,7 @@ fn an_ask_session_appends_no_prompt_even_one_a_client_sends() {
                 panic!("ask queues close after its prompt");
             };
             (close.0)(Ok(None));
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "attached");
             let rejected = answer_of(&client, "c_1");
@@ -3445,14 +3475,16 @@ impl Drop for CallOnDrop {
 fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             let (id, ack) = prompt_parts(&inbox);
@@ -3476,6 +3508,9 @@ fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
 fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3485,8 +3520,7 @@ fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             // A prompt rejected after its rewrite leaves no line.
             send_text(&client, "c_1", "prompt", "one");
@@ -3513,14 +3547,16 @@ fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
 fn a_dropped_prompt_leaves_no_pending_rewrite() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "same");
             let (id, ack) = prompt_parts(&inbox);
@@ -3656,7 +3692,7 @@ fn history_append_failure_is_logged_without_prompt_text() {
         opened
             .home
             .join("logs")
-            .join(format!("session-{}.log", opened.id.0)),
+            .join(format!("session-{}.log", opened.id.as_str())),
     )
     .unwrap();
     assert!(diagnostic.contains("io_failed"), "{diagnostic}");
@@ -3712,7 +3748,7 @@ fn rejected_and_dropped_prompts_write_no_history_diagnostic() {
         opened
             .home
             .join("logs")
-            .join(format!("session-{}.log", opened.id.0)),
+            .join(format!("session-{}.log", opened.id.as_str())),
     )
     .unwrap_or_default();
     assert!(!diagnostic.contains("io_failed"), "{diagnostic}");
@@ -3752,8 +3788,7 @@ fn a_full_subscriber_sees_the_kept_ui_line_before_a_later_one() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             // The reader parks at the probe; it holds no test assertion yet.
             Deadline::after(DEADLINE)
                 .recv(&parked)
@@ -3803,8 +3838,7 @@ fn full_subscriptions_name_the_opening_boundary_and_summary_does_not() {
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), move |_| {
-                let full = Client::connect(&socket).unwrap();
-                full.send(&subscribe_line("c_full", "full")).unwrap();
+                let (full, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
                 let answer = recv(&full);
                 assert_eq!(answer["kind"], "command_accepted");
                 assert_eq!(answer["payload"]["command_id"], "c_full");
@@ -3871,8 +3905,7 @@ fn a_full_subscribe_is_counted_before_its_acknowledgement() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let counted = Deadline::after(DEADLINE)
                 .recv(&count)
                 .expect("the subscribe was acknowledged");
@@ -3902,12 +3935,14 @@ fn send_bare(client: &Client, id: &str, command: &str) {
 fn a_rejected_command_id_may_be_sent_again() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_r", "prompt", "one");
             (next_prompt(&inbox).0)(Err(busy()));
@@ -3929,8 +3964,7 @@ fn a_repeated_subscribe_id_is_a_duplicate_not_an_invalid_argument() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             client.send(&subscribe_line("c_sub", "summary")).unwrap();
             let repeat = answer_of(&client, "c_sub");
@@ -3945,12 +3979,14 @@ fn a_repeated_subscribe_id_is_a_duplicate_not_an_invalid_argument() {
 fn a_prompt_id_sent_again_while_the_first_is_unanswered_is_not_applied_twice() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             let held = next_prompt(&inbox);
@@ -3974,8 +4010,7 @@ fn a_malformed_line_does_not_free_an_accepted_id() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_bare(&client, "c_t", "tools");
             assert_eq!(answer_of(&client, "c_t")["kind"], "command_accepted");
@@ -4001,11 +4036,11 @@ fn kept_after_close(events: Vec<Event>) -> bool {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
     for event in events {
         log.append(&event, None, None).unwrap();
     }
@@ -4034,6 +4069,210 @@ fn close_keeps_a_session_whose_log_holds_an_offer_and_no_turn() {
     });
     assert!(kept_after_close(vec![offered]));
     assert!(!kept_after_close(Vec::new()));
+}
+
+const SESSION_SOCKET_ORDER_DOC: &str = concat!(
+    "`docs/state.md`, \"Sockets\": At exit, `Session::close` in the same file runs the ",
+    "caller's step under `session.lock`, then releases the lock, stops readers, unlinks ",
+    "the socket path and drops its listener.",
+);
+
+fn assert_close_order(doc_line: &str, holds: bool, fact: &str) {
+    assert!(holds, "{doc_line}: {fact}");
+}
+
+#[test]
+fn close_step_runs_after_keep_decision_under_lock_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    opened
+        .log
+        .append(
+            &Event::TurnStarted(contract::events::TurnStarted { input: Vec::new() }),
+            None,
+            None,
+        )
+        .unwrap();
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let lock_busy = matches!(::log::try_hold(&callback_dir), Ok(::log::Hold::Busy));
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                lock_busy,
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(step.0, "the prompted directory is kept");
+    assert!(step.1, "the directory remains when the step runs");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.2,
+        "the session socket remains when the caller step runs",
+    );
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.3,
+        "the session lock is held while the caller step runs",
+    );
+    assert!(matches!(::log::try_hold(&dir), Ok(::log::Hold::Held(_))));
+    assert!(!socket.exists(), "the socket closes after the step");
+}
+
+#[test]
+fn close_step_reports_an_unprompted_directory_removed_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let recent = opened.home.join("recent.jsonl");
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let callback_recent = recent.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                callback_recent.exists(),
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(!step.0, "the unprompted directory is removed");
+    assert!(!step.1, "the directory is gone when the step runs");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.2,
+        "the socket remains until after the caller step",
+    );
+    assert!(!step.3, "the removed session has no recent row");
+    assert!(!dir.exists());
+    assert!(!recent.exists());
+    assert!(!socket.exists());
+}
+
+#[test]
+fn close_unlinks_before_listener_drop_and_preserves_a_replacement_session() {
+    let opened = Opened::open(Vec::new());
+    keep_dir(&opened.log);
+    let home = opened.home.clone();
+    let id = opened.id.clone();
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let gate = Arc::clone(&opened.session.gate);
+    let (unlinked_tx, unlinked_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    *super::lock(&gate.probe) = Some(Arc::new(move |point| {
+        if point != Probe::SocketUnlinkedBeforeListenerDrop {
+            return;
+        }
+        if let Ok(()) = unlinked_tx.send(()) {}
+        released(&release_rx, "the socket-unlinked close probe");
+    }));
+
+    let (closed_tx, closed_rx) = mpsc::channel();
+    let old_session = opened.session;
+    let old_log = opened.log;
+    let closer = thread::spawn(move || {
+        let result = old_session.close(old_log, support::ignore_directory_decision);
+        if let Ok(()) = closed_tx.send(result) {}
+    });
+    Deadline::after(DEADLINE)
+        .recv(&unlinked_rx)
+        .expect("close unlinks the socket before dropping its listener");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        !socket.exists(),
+        "the old socket path is gone before the old listener is dropped",
+    );
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        matches!(log::try_hold(&dir), Ok(log::Hold::Held(_))),
+        "the log lock is released before the socket is unlinked",
+    );
+
+    let replacement_sessions = home.join("replacement-sessions");
+    let replacement_dir = replacement_sessions.join(id.as_str());
+    let replacement_clock = FakeClock::new();
+    let replacement_timed: Arc<dyn Clock> = replacement_clock;
+    let replacement_log = Arc::new(
+        Log::create(
+            &replacement_sessions,
+            id.clone(),
+            Arc::clone(&replacement_timed),
+        )
+        .unwrap(),
+    );
+    let replacement = Session::open(
+        &home,
+        &replacement_dir,
+        &replacement_log,
+        Arc::clone(&replacement_timed),
+        Vec::new(),
+        Box::new(io::sink()),
+    )
+    .unwrap();
+    assert!(
+        socket.exists(),
+        "the replacement session binds the same path"
+    );
+
+    release_tx.send(()).unwrap();
+    Deadline::after(DEADLINE)
+        .recv(&closed_rx)
+        .expect("the old close resumes and returns")
+        .expect("the old close succeeds");
+    closer.join().expect("the old close thread exits");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        socket.exists(),
+        "the old close leaves the replacement socket untouched",
+    );
+
+    replacement
+        .run(Vec::new(), Arc::new(|| false), |_inbox| {
+            let (_client, answer) =
+                connect_and_subscribe(&socket, "c_replacement", "full", |client, id| {
+                    support::response(client, id)
+                });
+            assert_eq!(support::kind(&answer), "command_accepted", "{answer}");
+            Ok(())
+        })
+        .expect("the replacement session runs");
+    close_within(replacement, replacement_log);
 }
 
 fn tool_info(name: &str, bytes: u64) -> contract::events::ToolInfo {
@@ -4080,8 +4319,7 @@ fn the_declarer_changes_the_tools_answer() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             declare("web_search", Some(tool_info("web_search", 52)));
             assert_eq!(
@@ -4174,8 +4412,7 @@ fn the_state_setter_changes_only_the_named_rows_state() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             state("edit", ToolState::Deferred);
             assert_eq!(
@@ -4273,7 +4510,9 @@ fn the_state_setter_does_nothing_once_close_begins() {
     let log = opened.log;
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         let _ignored = done_tx.send(());
     });
     Deadline::after(DEADLINE)
@@ -4363,15 +4602,10 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
 
     let started = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
@@ -4381,6 +4615,14 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
             }),
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4418,21 +4660,24 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
 
     let started = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4457,17 +4702,19 @@ fn close_keeps_an_unprompted_session_ending_moved() {
 
     let plain = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4477,7 +4724,7 @@ fn close_keeps_an_unprompted_session_ending_moved() {
         })
     };
     let moved = Event::Moved(Moved {
-        new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+        new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb").expect("valid session ID"),
         seq: contract::Seq(5),
         workspace: "/target".into(),
     });
@@ -4510,7 +4757,7 @@ fn print_ends_at_rewound_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4518,24 +4765,28 @@ fn print_ends_at_rewound_while_the_log_is_held() {
     // Seeded after the watch starts, as the printer sees them live.
     for event in [
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         Event::Rewound(Rewound {
-            new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+            new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")
+                .expect("valid session ID"),
             seq: contract::Seq(5),
             from_session_id: None,
             summary: None,
@@ -4589,7 +4840,7 @@ fn print_ends_at_moved_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd-moved");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4597,24 +4848,28 @@ fn print_ends_at_moved_while_the_log_is_held() {
     // Seeded after the watch starts, as the printer sees them live.
     for event in [
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         Event::Moved(Moved {
-            new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+            new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")
+                .expect("valid session ID"),
             seq: contract::Seq(5),
             workspace: "/target".into(),
         }),
@@ -4694,13 +4949,12 @@ fn delegate_admission_closes_on_completion_and_refuses_later_messages() {
                     panic!("the delegate starts with its prompt only");
                 };
                 prompt_ack.0(Ok(None));
-                let client = Client::connect(&socket).unwrap();
-                client.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _subscribed = support::response(&client, "c_sub");
                 assert!(!(attended)(), "a delegate one-turn run is unattended");
 
                 client
-                    .send(r#"{"id":"c_before","command":"message","args":{"from_session_id":"s_sender","text":"before"}}"#)
+                    .send(r#"{"id":"c_before","command":"message","args":{"from_session_id":"s_0000000000000001","text":"before"}}"#)
                     .unwrap();
                 let Delivery::Message(_, message_ack) = Deadline::after(DEADLINE)
                     .recv(&inbox)
@@ -4714,7 +4968,7 @@ fn delegate_admission_closes_on_completion_and_refuses_later_messages() {
 
                 opened_log_append_completion(&log);
                 client
-                    .send(r#"{"id":"c_after","command":"message","args":{"from_session_id":"s_sender","text":"after"}}"#)
+                    .send(r#"{"id":"c_after","command":"message","args":{"from_session_id":"s_0000000000000001","text":"after"}}"#)
                     .unwrap();
                 let after = support::response(&client, "c_after");
                 assert_eq!(support::kind(&after), "command_rejected", "{after}");
@@ -4862,6 +5116,7 @@ fn keep_dir(log: &Arc<Log>) {
                     command_id: Some(CommandId("c_1".into())),
                 },
                 changed_by: None,
+                git: None,
             }],
         }),
         Some(contract::TurnId("t_1".into())),
@@ -5053,8 +5308,8 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -5094,7 +5349,9 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let (done_tx, done_rx) = mpsc::channel();
     let closing = Arc::clone(&log);
     thread::spawn(move || {
-        session.close(closing).unwrap_or(());
+        session
+            .close(closing, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     drop(log);
@@ -5154,6 +5411,8 @@ fn a_prompt_read_after_close_is_rejected_closing() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let clock = Arc::clone(&opened.clock);
     let armed = Arc::new(AtomicBool::new(false));
     let probe_armed = Arc::clone(&armed);
@@ -5173,8 +5432,7 @@ fn a_prompt_read_after_close_is_rejected_closing() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             assert_eq!(support::kind(&recv(&client)), "command_accepted");
             client.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
             let Delivery::Close(ack) = Deadline::after(DEADLINE)
@@ -5284,25 +5542,24 @@ fn message_and_close_race_in_both_lock_orders() {
             | Probe::SubscribeSeeded
             | Probe::SubscribeAcknowledged
             | Probe::WriterParkedAtStop
-            | Probe::WriterPastEnd => {}
+            | Probe::WriterPastEnd
+            | Probe::SocketUnlinkedBeforeListenerDrop => {}
         }));
         let socket = opened.socket.clone();
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), |inbox| {
-                let first = Client::connect(&socket).unwrap();
-                first.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _ack = recv(&first);
                 first
                     .send(
-                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                     )
                     .unwrap();
                 Deadline::after(DEADLINE)
                     .recv(&entered)
                     .expect("the message holds the lock");
-                let second = Client::connect(&socket).unwrap();
-                second.send(&subscribe_line("c_two", "full")).unwrap();
+                let (second, ()) = connect_and_subscribe(&socket, "c_two", "full", |_, _| ());
                 let _ack = recv(&second);
                 second.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
                 release_tx.send(()).unwrap();
@@ -5376,25 +5633,24 @@ fn message_and_close_race_in_both_lock_orders() {
             | Probe::SubscribeSeeded
             | Probe::SubscribeAcknowledged
             | Probe::WriterParkedAtStop
-            | Probe::WriterPastEnd => {}
+            | Probe::WriterPastEnd
+            | Probe::SocketUnlinkedBeforeListenerDrop => {}
         }));
         let socket = opened.socket.clone();
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), |inbox| {
-                let first = Client::connect(&socket).unwrap();
-                first.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _ack = recv(&first);
                 first.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
                 Deadline::after(DEADLINE)
                     .recv(&entered)
                     .expect("the close holds the lock");
-                let second = Client::connect(&socket).unwrap();
-                second.send(&subscribe_line("c_two", "full")).unwrap();
+                let (second, ()) = connect_and_subscribe(&socket, "c_two", "full", |_, _| ());
                 let _ack = recv(&second);
                 second
                     .send(
-                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                     )
                     .unwrap();
                 release_tx.send(()).unwrap();
@@ -5441,12 +5697,11 @@ fn message_and_close_race_in_both_lock_orders() {
                 Arc::new(|| false),
                 |inbox| {
                     taken_tx.send(()).unwrap();
-                    let first = Client::connect(&socket).unwrap();
-                    first.send(&subscribe_line("c_sub", "full")).unwrap();
+                    let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                     let _ack = recv(&first);
                     first
                         .send(
-                            r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                            r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                         )
                         .unwrap();
                     let refused = support::response(&first, "c_m1");
@@ -5561,6 +5816,9 @@ fn a_first_subscribe_with_a_label_waits_for_the_switch_before_its_acceptance() {
 fn a_first_subscribe_with_an_unknown_label_is_accepted_then_noticed() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     opened
         .log
         .append(&Event::StepStarted(contract::events::Empty {}), None, None)
@@ -5727,8 +5985,7 @@ fn a_same_level_label_bearing_subscribe_sends_no_switch() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "full", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "work"))
@@ -5816,6 +6073,9 @@ fn a_closing_session_cancels_a_pending_label_switch() {
 fn a_closing_session_cancels_a_pending_label_switch_despite_a_held_acknowledgement() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let (held_tx, held_rx) = mpsc::channel();
     opened
@@ -5886,8 +6146,7 @@ fn a_level_change_with_a_label_waits_for_the_switch() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "summary", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "work"))
@@ -5928,8 +6187,7 @@ fn a_level_change_with_a_failing_label_notices_before_new_history() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "summary", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "nope"))
@@ -6195,8 +6453,7 @@ fn subscribed_client(opened: &Opened) -> Client {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             let _ack = recv(&client);
             tx.send(client).unwrap();
             Ok(())
@@ -6233,7 +6490,9 @@ fn acks_for<'a>(lines: &'a [Value], id: &str) -> Vec<&'a Value> {
 fn close_on_thread(session: Session, log: Arc<Log>) -> (thread::ThreadId, mpsc::Receiver<()>) {
     let (done_tx, done) = mpsc::channel();
     let closer = thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     (closer.thread().id(), done)
@@ -6478,6 +6737,9 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
+    let gate = Arc::clone(&opened.session.gate);
     let (settle_tx, settle) = mpsc::channel();
     let (hold_settle_tx, hold_settle) = mpsc::channel::<()>();
     let hold_settle = Mutex::new(hold_settle);
@@ -6508,7 +6770,8 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
         | Probe::MessageLocked
         | Probe::CloseLocked
         | Probe::WriterParkedAtStop
-        | Probe::WriterPastEnd => {}
+        | Probe::WriterPastEnd
+        | Probe::SocketUnlinkedBeforeListenerDrop => {}
     }));
     let clock = Arc::clone(&opened.clock);
     // The fake clock never moves before the reader finishes, so this is
@@ -6881,6 +7144,9 @@ fn a_subscribe_while_closing_is_answered_and_close_returns() {
 fn a_prompt_after_the_loop_returned_is_answered_closing_before_end_of_file() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let (hold, entered) = Dispatch::new();
     wire_quota(&opened.session, &hold);
     let client = subscribed_client(&opened);
@@ -7295,8 +7561,11 @@ fn a_reader_held_past_the_close_grace_is_detached_and_close_returns() {
     let acks = acks_for(&lines, "c_q");
     assert_eq!(acks.len(), 1, "one answer before end of file: {lines:?}");
     assert_eq!(acks[0]["payload"]["code"], "indeterminate", "{lines:?}");
-    let diag = fs::read_to_string(home.join("logs").join(format!("session-{}.log", id.0)))
-        .expect("the close wrote its diagnostic line");
+    let diag = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", id.as_str())),
+    )
+    .expect("the close wrote its diagnostic line");
     let written: Vec<Value> = diag
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -7304,7 +7573,7 @@ fn a_reader_held_past_the_close_grace_is_detached_and_close_returns() {
     assert_eq!(written.len(), 1, "{diag}");
     assert_eq!(written[0]["level"], "warn", "{diag}");
     assert_eq!(written[0]["process"], "session", "{diag}");
-    assert_eq!(written[0]["session_id"], id.0.as_str(), "{diag}");
+    assert_eq!(written[0]["session_id"], id.as_str(), "{diag}");
     assert_eq!(written[0]["code"], "timeout", "{diag}");
     let count = keep.count();
     // The detached reader dispatches its buffered `steer`, then enters the
@@ -7752,8 +8021,7 @@ fn process_calls_on_an_ordinary_connection_are_rejected() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "full", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             for (id, line) in [
                 (
@@ -7790,6 +8058,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let temp = fakes::TempDir::new("already-read-check");
     let fiber_home = temp.path().join("fiber-home");
     let source_home = temp.path().join("source");
+    let skills_dir = temp.path().join("person/.agents/skills");
     fs::create_dir_all(source_home.join("skills/review")).unwrap();
     fs::write(
         source_home.join("skills/review/SKILL.md"),
@@ -7820,6 +8089,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let report = config::import_source(
         &fiber_home,
         &source_home,
+        &skills_dir,
         config::ImportSource::ClaudeCode,
         check.as_ref(),
         clock.as_ref(),
@@ -7835,7 +8105,8 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
         entry.reason, "already read from /person/.agents/skills/review/SKILL.md",
         "{report:?}"
     );
-    assert!(!fiber_home.join("skills/review/SKILL.md").exists());
+    assert!(!fiber_home.join("skills").exists());
+    assert!(!skills_dir.join("review/SKILL.md").exists());
     close_within(opened.session, opened.log);
 }
 
@@ -8041,8 +8312,7 @@ fn a_sent_driver_shell_waits_for_its_start_line_then_streams_to_every_client() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(
@@ -8127,11 +8397,9 @@ fn a_show_only_driver_shell_streams_to_its_sender_only_and_logs_nothing() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let sender = Client::connect(&socket).unwrap();
-            sender.send(&subscribe_line("c_sender", "full")).unwrap();
+            let (sender, ()) = connect_and_subscribe(&socket, "c_sender", "full", |_, _| ());
             let _ack = recv(&sender);
-            let other = Client::connect(&socket).unwrap();
-            other.send(&subscribe_line("c_other", "full")).unwrap();
+            let (other, ()) = connect_and_subscribe(&socket, "c_other", "full", |_, _| ());
             let _ack = recv(&other);
             counted.0 = log.count();
             sender

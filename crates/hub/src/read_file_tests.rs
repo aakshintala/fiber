@@ -54,7 +54,11 @@ impl Temp {
     }
 
     fn dir_of(&self, project: &str, n: u64) -> PathBuf {
-        log::session_dir(&self.dir, project, &SessionId(id(n)))
+        log::session_dir(
+            &self.dir,
+            project,
+            &SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+        )
     }
 
     /// Session `n` in `project`: its log, `artifacts/` and an unheld lock

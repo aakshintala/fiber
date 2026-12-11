@@ -2,17 +2,17 @@
 source: crates/tui/src/view/model_picker_tests.rs
 expression: text
 ---
-                       Models  /model                                                                                  Esc returns
-                                                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                       Models  /model
+                               ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-                                                    › qqq█
-                                                     0 of 4 models · 0 marked
-                                                    No models match
+                                 › qqq
+                                  0 of 4 models · 0 marked
+                                 No models match
 
-                                                    ↑↓ move · Enter toggle · Ctrl+S save · Esc close
+                                 ↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase · Ctrl+S save
+                                 Ctrl+R refresh · Esc close
 
-                                                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-
+                               ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
 
 

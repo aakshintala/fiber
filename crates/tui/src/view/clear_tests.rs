@@ -2,8 +2,8 @@
 //! choices with Enter's focused, and their clicks.
 
 use super::draw;
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect};
-use crate::home::Launch;
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Pointer, TargetId};
@@ -17,22 +17,29 @@ use std::path::PathBuf;
 /// An app on home at `width` by `height`, attached to `session`.
 fn home(width: u16, height: u16, session: &str) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app.on_line(Line::Hub(contract::HubLine {
@@ -47,28 +54,29 @@ fn home(width: u16, height: u16, session: &str) -> App {
 
 /// A `session_status` for `session` waiting on an approval.
 fn waiting(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "review #688", "workspace": "/w", "project": "-w",
-            "state": "waiting",
-            "waiting": {"request_id": "r_1", "kind": "approval",
-                "summary": "npm test"},
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "name": "review #688", "workspace": "/w", "project": "-w",
+                "state": "waiting",
+                "waiting": {"request_id": "r_1", "kind": "approval",
+                    "summary": "npm test"},
+                "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -87,13 +95,6 @@ fn screen(app: &App, width: u16, height: u16) -> String {
     let mut buf = Buffer::empty(area);
     crate::view::render(app, area, &mut buf, None);
     crate::view::text(&buf)
-}
-
-/// The drawn rows of `buf`, and whether each non-blank cell is `modifier`.
-fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
-    (0..width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
 }
 
 /// Enter is the single focused choice (`docs/tui.md`, "Clearing").
@@ -117,11 +118,11 @@ fn clear_names_the_approval_wait_with_enter_barred() {
     assert!(shown.contains("click a choice"), "{shown}");
     // The wait line stays dim.
     let wait = (0..24)
-        .map(|y| row_text(&buf, y, 80))
+        .map(|y| row_text(&buf, y))
         .find(|row| row.contains("waits on an approval"))
         .expect("the wait line draws");
     let y = (0..24)
-        .find(|y| row_text(&buf, *y, 80).contains("waits on an approval"))
+        .find(|y| row_text(&buf, *y).contains("waits on an approval"))
         .expect("the wait line draws");
     assert!(
         (0..80)
@@ -133,7 +134,7 @@ fn clear_names_the_approval_wait_with_enter_barred() {
     // choice reads dim.
     let mut barred = 0;
     for y in 0..24 {
-        let row = row_text(&buf, y, 80);
+        let row = row_text(&buf, y);
         if row.contains("› ") {
             barred += 1;
             assert!(row.contains("Enter"), "{row}");
@@ -233,9 +234,9 @@ fn clear_wait_text_can_be_drag_selected_and_copied() {
     let mut initial = Buffer::empty(area);
     let targets = crate::view::render(&app, area, &mut initial, None);
     let row = (0..24)
-        .find(|y| row_text(&initial, *y, 80).contains(text))
+        .find(|y| row_text(&initial, *y).contains(text))
         .expect("the Clear wait text is drawn");
-    let line = row_text(&initial, row, 80);
+    let line = row_text(&initial, row);
     let col =
         u16::try_from(line.find(text).expect("the wait text column")).expect("a screen column");
     let end = col.saturating_add(u16::try_from(text.len()).expect("text width")) - 1;

@@ -23,20 +23,9 @@ use fakes::Deadline;
 /// timeouts").
 const JIG_DEADLINE: Duration = Duration::from_secs(50);
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/pin_check`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("pin_check"), &["x"], 2)
-}
-
 #[track_caller]
 fn pin_check(files: &str, bytes: &str) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("pin_check", &["x"], 2);
     let child = Command::new(warmed.path())
         .args([files, bytes])
         .stdout(Stdio::piped())

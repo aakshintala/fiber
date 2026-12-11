@@ -85,7 +85,7 @@ pub(crate) fn ms(clock: &dyn Clock, since: Instant) -> Value {
     json!(clock.now().saturating_duration_since(since).as_secs_f64() * 1000.0)
 }
 fn start_session(ctx: &Ctx<'_>) -> Result<(Session, String), String> {
-    let id = doors::mint("s_");
+    let id = support::mint("s_");
     let workspace = ctx.home.workspace();
     let mut command = run::command(
         ctx.home.fiber(),
@@ -148,6 +148,15 @@ fn measure_session(
         READY,
         "models.dev refresh thread to exit",
         || linux::threads(pid).map(|threads| !linux::has_thread_named(&threads, "models.dev")),
+    )
+    .inspect_err(|error| {
+        notes.push(error.clone());
+    })?;
+    run::poll(
+        ctx.clock,
+        READY,
+        "workspace-identity thread to exit",
+        || linux::threads(pid).map(|threads| !linux::has_thread_named(&threads, "fiber-workspace")),
     )
     .inspect_err(|error| {
         notes.push(error.clone());
@@ -333,7 +342,7 @@ const SEED: Fixture = Fixture {
 /// Runs and closes one prompted session in `home`, checking that its
 /// `recent.jsonl` row was written and its session socket was removed.
 fn seed(ctx: &Ctx<'_>, home: &Home, notes: &mut Vec<String>) -> Result<(), String> {
-    let id = doors::mint("s_");
+    let id = support::mint("s_");
     resume::generate(ctx, home, &SEED, &id, notes)?;
     // The script ends with the reply to a resumed run's prompt, which the
     // seed never sends.

@@ -269,10 +269,10 @@ fn durable_kinds(session: &Session) -> Vec<EventKind> {
         .collect()
 }
 
-/// The ordered kinds under test, with the lines the contract writes on
-/// their own trigger set aside (`docs/testing.md`, "Event streams"):
-/// `clients`, `session_status` and `attention`.
-fn ordered(kinds: impl IntoIterator<Item = EventKind>) -> Vec<EventKind> {
+/// The event kinds under test, with the lines the contract writes on their
+/// own trigger set aside (`docs/testing.md`, "Event streams"): `clients`,
+/// `session_status` and `attention`.
+fn without_set_aside(kinds: impl IntoIterator<Item = EventKind>) -> Vec<EventKind> {
     kinds
         .into_iter()
         // No event is named `attention`; compare by name to keep the guard.
@@ -307,9 +307,9 @@ fn an_approved_extension_installs_before_the_preamble() {
     // The log order: the resolved offer, the late set, then the first
     // preamble; no `reloaded` anywhere. The prepared notice is
     // ephemeral, so it is pinned on the watcher's lines below.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -323,23 +323,17 @@ fn an_approved_extension_installs_before_the_preamble() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    // The prepared notice lands between the late set and the preamble.
-    let watched: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    let set = watched
-        .iter()
-        .position(|kind| *kind == EventKind::ExtensionsLoaded)
-        .unwrap();
-    let notice = watched
-        .iter()
-        .position(|kind| *kind == EventKind::Notice)
-        .unwrap();
-    let built = watched
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(set < notice && notice < built, "{watched:?}");
+    fakes::event_kinds::assert_order(
+        &lines.iter().map(|line| line.kind()).collect::<Vec<_>>(),
+        ("extensions_loaded", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "Written at each process start, a resume included, before the first model request; again before the process's first `preamble_built` when its offer approved an extension, which then loads in that process, with no `reloaded` (`docs/extensions.md`, \"Code a repository ships\"); and again after every `reload`, following `reloaded`. (`docs/events.md`, \"Extensions\")",
+    );
     // `extensions_loaded` carries the prepared set.
     let loaded = of_kind(&lines, "extensions_loaded");
     assert_eq!(loaded.len(), 1);
@@ -389,9 +383,9 @@ fn approving_only_a_hook_or_a_server_installs_nothing() {
     ended(&finished).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 0, "no preparation");
     assert_eq!(installed.load(Ordering::SeqCst), 0, "no installation");
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -404,7 +398,10 @@ fn approving_only_a_hook_or_a_server_installs_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -520,13 +517,16 @@ fn a_rejected_late_preparation_fails_the_run() {
     assert_eq!(installed.load(Ordering::SeqCst), 0, "no installation");
     assert!(session.provider.requests().is_empty(), "no model request");
     // The failing late step writes nothing: no preamble, no turn.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -621,9 +621,9 @@ fn a_reload_before_the_first_prompt_builds_twice_around_the_late_step() {
     assert_eq!(installed.load(Ordering::SeqCst), 1, "one late installation");
     // The reload's build, then the offer, then the late set and a second
     // build before the turn. The late notice is ephemeral, pinned below.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::Reloaded,
             EventKind::ExtensionsLoaded,
@@ -640,22 +640,17 @@ fn a_reload_before_the_first_prompt_builds_twice_around_the_late_step() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let watched: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    let set = watched
-        .iter()
-        .position(|kind| *kind == EventKind::ExtensionsLoaded)
-        .unwrap();
-    let notice = watched
-        .iter()
-        .position(|kind| *kind == EventKind::Notice)
-        .unwrap();
-    let built = watched
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(set < notice && notice < built, "{watched:?}");
+    fakes::event_kinds::assert_order(
+        &lines.iter().map(|line| line.kind()).collect::<Vec<_>>(),
+        ("extensions_loaded", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "Written at each process start, a resume included, before the first model request; again before the process's first `preamble_built` when its offer approved an extension, which then loads in that process, with no `reloaded` (`docs/extensions.md`, \"Code a repository ships\"); and again after every `reload`, following `reloaded`. (`docs/events.md`, \"Extensions\")",
+    );
     let requests = session.provider.requests();
     assert_eq!(requests.len(), 1);
     assert!(
@@ -690,7 +685,14 @@ fn start_rewound(
 ) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::create(&home, SessionId("s_late".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_9cb89e833c4968f2").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let provider = Arc::new(ScriptedProvider::new(script));
     let (tx, rx) = mpsc::channel();
@@ -726,7 +728,7 @@ fn start_rewound(
         r#loop::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: from,
                 project: None,
             },
@@ -797,9 +799,9 @@ fn a_rewound_loop_drops_its_logged_preamble_for_the_late_step() {
         .into_iter()
         .map(|line| line.kind())
         .collect();
-    assert_eq!(
-        ordered(kinds.iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(kinds.iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -812,22 +814,17 @@ fn a_rewound_loop_drops_its_logged_preamble_for_the_late_step() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let watched: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    let set = watched
-        .iter()
-        .position(|kind| *kind == EventKind::ExtensionsLoaded)
-        .unwrap();
-    let notice = watched
-        .iter()
-        .position(|kind| *kind == EventKind::Notice)
-        .unwrap();
-    let built = watched
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(set < notice && notice < built, "{watched:?}");
+    fakes::event_kinds::assert_order(
+        &lines.iter().map(|line| line.kind()).collect::<Vec<_>>(),
+        ("extensions_loaded", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "Written at each process start, a resume included, before the first model request; again before the process's first `preamble_built` when its offer approved an extension, which then loads in that process, with no `reloaded` (`docs/extensions.md`, \"Code a repository ships\"); and again after every `reload`, following `reloaded`. (`docs/events.md`, \"Extensions\")",
+    );
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     assert!(
@@ -884,9 +881,9 @@ fn a_post_offer_server_load_comes_before_the_late_step() {
     assert_eq!(installed.load(Ordering::SeqCst), 1, "one late installation");
     // The post-offer load's events come before the late set. The late
     // notice is ephemeral, pinned below.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -901,20 +898,15 @@ fn a_post_offer_server_load_comes_before_the_late_step() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let watched: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    let set = watched
-        .iter()
-        .position(|kind| *kind == EventKind::ExtensionsLoaded)
-        .unwrap();
-    let notice = watched
-        .iter()
-        .position(|kind| *kind == EventKind::Notice)
-        .unwrap();
-    let built = watched
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(set < notice && notice < built, "{watched:?}");
+    fakes::event_kinds::assert_order(
+        &lines.iter().map(|line| line.kind()).collect::<Vec<_>>(),
+        ("extensions_loaded", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "Written at each process start, a resume included, before the first model request; again before the process's first `preamble_built` when its offer approved an extension, which then loads in that process, with no `reloaded` (`docs/extensions.md`, \"Code a repository ships\"); and again after every `reload`, following `reloaded`. (`docs/events.md`, \"Extensions\")",
+    );
 }

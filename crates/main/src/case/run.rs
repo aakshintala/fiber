@@ -8,6 +8,10 @@ use extensions::case::{Case, CaseRun, Input, SessionCase, Verdict, run_call};
 use serde_json::Value;
 
 /// Runs one case file and prints its child verdict.
+#[allow(
+    clippy::expect_used,
+    reason = "support::mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+)]
 pub(crate) fn extension_case(path: PathBuf, process: &crate::startup::Process) -> i32 {
     let process_clock = Arc::clone(&process.clock);
     let fallback_name = path
@@ -62,8 +66,10 @@ pub(crate) fn extension_case(path: PathBuf, process: &crate::startup::Process) -
         Err(error) => return report(&name, &[format!("case signals: {error}")]),
     };
     let result = crate::session_command::new_session(
-        contract::SessionId(doors::mint("s_")),
+        contract::SessionId::parse(&support::mint("s_"))
+            .expect("support::mint creates a valid session id"),
         crate::per_run(Some("scripted/script.json".to_owned()), Vec::new()),
+        Vec::new(),
         prompt,
         false,
         false,

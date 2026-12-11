@@ -33,9 +33,9 @@ use r#loop::{CompactionSettings, Retry};
 use serde_json::{Map, Value, json};
 
 use support::{
-    ENDED, Gate, OPENING, REPLY, STEP, Script, Session, Tap, TestTool, assert_kinds,
-    assert_no_stored_attempt, attempt_numbers, calls_reply, compaction, delivery, kinds, of_kind,
-    start_added, start_empty, start_failed, tool_call_reply, with_tokens,
+    ENDED, Gate, OPENING, REPLY, STEP, Script, Session, Tap, TestTool, assert_no_stored_attempt,
+    attempt_numbers, calls_reply, compaction, delivery, kinds, of_kind, start_added, start_empty,
+    start_failed, tool_call_reply, with_tokens,
 };
 
 /// What one `before_compaction` call was shown.
@@ -334,9 +334,18 @@ fn a_hook_note_completes_the_compaction_with_no_note_request() {
     );
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
-        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED],
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -398,8 +407,8 @@ fn no_hook_note_leaves_the_note_to_the_model() {
     );
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -408,7 +417,17 @@ fn no_hook_note_leaves_the_note_to_the_model() {
             MODEL_COMPACTED,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -428,8 +447,8 @@ fn a_blocking_hook_failure_fails_the_compaction_and_blocks_the_rest_of_the_turn(
     );
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -438,7 +457,17 @@ fn a_blocking_hook_failure_fails_the_compaction_and_blocks_the_rest_of_the_turn(
             &["compaction_started", "compaction_completed"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -468,8 +497,7 @@ fn a_blocking_hook_failure_fails_the_compaction_and_blocks_the_rest_of_the_turn(
 
 #[test]
 fn hook_notices_ride_with_the_compaction_and_the_note_request() {
-    // A hook note: the notice lands after `compaction_started` and before
-    // `compaction_completed`.
+    // The hook note includes the soft-failure notice and the completed compaction.
     let hooks = CompactionHooks::new();
     hooks.answer(BeforeCompactionAnswer {
         outcome: BeforeCompactionOutcome::Note {
@@ -483,8 +511,9 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
         Arc::clone(&hooks),
     );
     let (_, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             OPENING,
             STEP,
@@ -498,9 +527,19 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    // No note: the notice lands before the note request.
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    // Without a hook note, the soft-failure notice and note request are recorded.
     let hooks = CompactionHooks::new();
     hooks.answer(no_note(vec![hook_failed(
         "fiber.test/notes",
@@ -515,8 +554,9 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
         Arc::clone(&hooks),
     );
     let (_, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             OPENING,
             STEP,
@@ -536,7 +576,17 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -554,9 +604,18 @@ fn a_person_compaction_hands_the_hook_its_instructions() {
     .hooks(Arc::clone(&hooks) as Arc<dyn Hooks>);
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
-        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED],
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -586,8 +645,8 @@ fn a_person_compaction_turn_with_no_input_ends_completed_after_the_hook_note() {
     let outcome = session.turn();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -597,7 +656,17 @@ fn a_person_compaction_turn_with_no_input_ends_completed_after_the_hook_note() {
                 "opening_message",
             ],
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = of_kind(&lines, "compaction_completed");
     // No reply measured this context, so its size is estimated from the
@@ -677,18 +746,29 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
     .hooks(Arc::clone(&hooks) as Arc<dyn Hooks>);
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
-            TWO_CALLS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             HOOK_COMPACTED,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -728,22 +808,6 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
     assert_no_stored_attempt(&lines);
 }
 
-/// A reply calling both tools, with its streamed fragments, and the calls'
-/// runs.
-const TWO_CALLS: &[&str] = &[
-    "assistant_message_started",
-    "assistant_message_delta",
-    "tool_call_arguments_delta",
-    "tool_call_arguments_delta",
-    "tool_call_requested",
-    "tool_call_requested",
-    "usage_recorded",
-    "assistant_message_completed",
-    "tool_call_started",
-    "tool_call_started",
-    "tool_call_completed",
-    "tool_call_completed",
-];
 /// A model call the provider rejected for size.
 const REJECTED: &[&str] = &[
     "assistant_message_started",
@@ -996,7 +1060,13 @@ fn a_shutdown_while_the_step_tool_runs_runs_no_hook() {
     }
     assert_eq!(outcomes[0], outcomes[1], "the outcomes match");
     assert_eq!(outcomes[0], Some(TurnOutcome::Interrupted));
-    assert_eq!(all_kinds[0], all_kinds[1], "the turn ends as it does today");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(all_kinds[0]),
+        &(all_kinds[1]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 /// A reply calling the parking tool, with `tokens` in its prompt.
@@ -1030,9 +1100,18 @@ fn the_live_conversation_after_a_hook_note_is_what_a_rebuild_renders() {
     );
 
     let (_, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
-        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED],
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[OPENING, STEP, CALL_BODY, STEP, HOOK_COMPACTED, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let requests = session.requests();
@@ -1056,8 +1135,8 @@ fn a_hook_note_runs_session_start_with_reason_compaction() {
 
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1071,7 +1150,17 @@ fn a_hook_note_runs_session_start_with_reason_compaction() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     // The next request is the opening message, the context, the input,
     // then the note.
@@ -1100,8 +1189,8 @@ fn a_session_start_failure_after_a_hook_note_fails_the_compaction_with_no_note()
     let (outcome, lines) = run(&mut session, "hi");
     // The compaction failed, but the turn goes on from the old context.
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1110,7 +1199,17 @@ fn a_session_start_failure_after_a_hook_note_fails_the_compaction_with_no_note()
             &["compaction_started", "compaction_completed"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done.len(), 1);

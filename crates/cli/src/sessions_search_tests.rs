@@ -40,7 +40,7 @@ fn event(kind: &str, payload: Value) -> Event {
     };
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s".to_owned()),
+        session_id: SessionId::parse("s_0000000000000001").expect("valid session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -93,7 +93,12 @@ fn tool_output() -> (Event, Vec<u8>) {
 fn session(sessions: &Path, id: &str, workspace: &Path, events: &[Event]) -> PathBuf {
     let clock = FakeClock::new();
     let clock_dyn: Arc<dyn contract::clock::Clock> = clock.clone();
-    let log = log::Log::create(sessions, SessionId(id.to_owned()), clock_dyn).unwrap();
+    let log = log::Log::create(
+        sessions,
+        SessionId::parse(id).expect("valid session ID"),
+        clock_dyn,
+    )
+    .unwrap();
     log.append(&started(workspace), None, None).unwrap();
     for event in events {
         // No code under test waits on the clock here; it stamps the wall time the log appends (ruling 6179406086).
@@ -127,10 +132,10 @@ fn identity(main: &Path, wt: &Path, common: &Path) -> log::Identity {
     })
 }
 
-/// A Fiber home with four matching sessions: `s_main` (a message, a tool
-/// input and a tool-output artifact hit) and `s_wt` recorded in the own
-/// project, `s_same` under the same key recorded in another project, and
-/// `s_far` under another key.
+/// A Fiber home with four matching sessions: `s_0000000000000001` (a message, a tool
+/// input and a tool-output artifact hit) and `s_0000000000000002` recorded in the own
+/// project, `s_0000000000000003` under the same key recorded in another project, and
+/// `s_0000000000000004` under another key.
 struct Fixtures {
     #[allow(dead_code, reason = "the home is removed when the fixtures drop")]
     root: fakes::TempDir,
@@ -154,7 +159,7 @@ impl Fixtures {
         let (completed, bytes) = tool_output();
         let past = session(
             &own_sessions,
-            "s_main",
+            "s_0000000000000001",
             &main,
             &[
                 event(
@@ -167,17 +172,22 @@ impl Fixtures {
             ],
         );
         artifact(&past, &bytes);
-        session(&own_sessions, "s_wt", &wt, &[message("wt retry budget")]);
         session(
             &own_sessions,
-            "s_same",
+            "s_0000000000000002",
+            &wt,
+            &[message("wt retry budget")],
+        );
+        session(
+            &own_sessions,
+            "s_0000000000000003",
             &out,
             &[message("same retry budget")],
         );
         let far = PathBuf::from("/elsewhere/far");
         session(
             &log::sessions_dir(&home, &far),
-            "s_far",
+            "s_0000000000000004",
             &far,
             &[message("far retry budget")],
         );
@@ -237,25 +247,53 @@ fn ids(out: &str) -> BTreeSet<String> {
 fn the_scope_is_the_terminal_session_list_scope() {
     let fixtures = Fixtures::write();
     for (workspace, in_repository, all, expected) in [
-        (&fixtures.main, true, false, ["s_main", "s_wt"].as_slice()),
-        (&fixtures.wt, true, false, ["s_main", "s_wt"].as_slice()),
+        (
+            &fixtures.main,
+            true,
+            false,
+            ["s_0000000000000001", "s_0000000000000002"].as_slice(),
+        ),
+        (
+            &fixtures.wt,
+            true,
+            false,
+            ["s_0000000000000001", "s_0000000000000002"].as_slice(),
+        ),
         (
             &fixtures.main,
             true,
             true,
-            ["s_main", "s_wt", "s_same", "s_far"].as_slice(),
+            [
+                "s_0000000000000001",
+                "s_0000000000000002",
+                "s_0000000000000003",
+                "s_0000000000000004",
+            ]
+            .as_slice(),
         ),
         (
             &fixtures.out,
             false,
             false,
-            ["s_main", "s_wt", "s_same", "s_far"].as_slice(),
+            [
+                "s_0000000000000001",
+                "s_0000000000000002",
+                "s_0000000000000003",
+                "s_0000000000000004",
+            ]
+            .as_slice(),
         ),
         (
             &fixtures.out,
             false,
             true,
-            ["s_main", "s_wt", "s_same", "s_far"].as_slice(),
+            [
+                "s_0000000000000001",
+                "s_0000000000000002",
+                "s_0000000000000003",
+                "s_0000000000000004",
+            ]
+            .as_slice(),
         ),
     ] {
         let (ran, out, err) = searching(&fixtures, workspace, in_repository, all, true);
@@ -269,7 +307,7 @@ fn the_scope_is_the_terminal_session_list_scope() {
     }
 }
 
-/// A Fiber home with one matching session `s_main`: a message, a tool
+/// A Fiber home with one matching session `s_0000000000000001`: a message, a tool
 /// input and a tool-output artifact hit, named "retry work".
 struct Single {
     #[allow(dead_code, reason = "the home is removed when the fixtures drop")]
@@ -291,7 +329,7 @@ impl Single {
         let (completed, bytes) = tool_output();
         let past = session(
             &sessions,
-            "s_main",
+            "s_0000000000000001",
             &workspace,
             &[
                 event(
@@ -338,11 +376,11 @@ fn text_prints_a_header_then_one_block_per_hit_best_first() {
         out,
         format!(
             "3 of 3 hits for \"retry budget\", best first.\n\
-             1. tool_input, session s_main \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
+             1. tool_input, session s_0000000000000001 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
              \x20  grep -n \"retry budget\"\n\
-             2. message, session s_main \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
+             2. message, session s_0000000000000001 \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
              \x20  We keep the Retry Budget at 3\n\
-             3. tool_output, session s_main \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
+             3. tool_output, session s_0000000000000001 \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
              \x20  artifact {artifact}\n\
              \x20  full output: RETRY BUDGET exhausted\n",
             artifact = artifact.display(),
@@ -360,7 +398,7 @@ fn no_hits_names_the_scope_and_json_prints_nothing() {
     let own_sessions = log::sessions_dir(&home, &common);
     session(
         &own_sessions,
-        "s_old",
+        "s_0000000000000005",
         &workspace,
         &[message("nothing matching here")],
     );
@@ -419,7 +457,7 @@ fn the_header_counts_hits_past_the_shared_limit() {
     let events: Vec<Event> = (0..LIMIT + 5)
         .map(|n| message(&format!("retry budget {n}")))
         .collect();
-    session(&sessions, "s_many", &workspace, &events);
+    session(&sessions, "s_0000000000000006", &workspace, &events);
     let mut out = Vec::new();
     let mut err = Vec::new();
     run(
@@ -488,7 +526,7 @@ fn json_lines_carry_every_key_in_order_with_original_strings() {
         assert!(at.is_sorted(), "{line}");
         assert_eq!(row.as_object().unwrap().len(), 8, "{line}");
     }
-    assert_eq!(rows[0]["session_id"], json!("s_main"));
+    assert_eq!(rows[0]["session_id"], json!("s_0000000000000001"));
     assert_eq!(rows[0]["name"], json!("retry work"));
     assert_eq!(rows[0]["seq"], json!(3u64));
     assert_eq!(rows[0]["ts"], json!(1_700_000_003_000u64));
@@ -521,7 +559,7 @@ fn json_keeps_control_characters_the_text_maps() {
     let sessions = log::sessions_dir(&home, &common);
     session(
         &sessions,
-        "s_ctl",
+        "s_0000000000000007",
         &workspace,
         &[
             event(
@@ -549,7 +587,7 @@ fn json_keeps_control_characters_the_text_maps() {
     assert_eq!(
         text,
         "1 of 1 hits for \"retry budget\", best first.\n\
-         1. message, session s_ctl \"two lines here\", seq 2, 2023-11-14T22:13:22Z\n\
+         1. message, session s_0000000000000007 \"two lines here\", seq 2, 2023-11-14T22:13:22Z\n\
          \x20  a b c retry budget\n"
     );
     let mut out = Vec::new();
@@ -573,16 +611,26 @@ fn control_characters_in_paths_stay_on_their_lines() {
     let sessions = log::sessions_dir(&home, &common);
     let dir = session(
         &sessions,
-        "s_\nctl\u{1b}",
+        "s_0000000000000008",
         &workspace,
-        &[message("retry budget")],
+        &[
+            event(
+                "session_named",
+                json!({"name": "s_\nctl\u{1b}", "by": "person"}),
+            ),
+            message("retry budget"),
+        ],
     );
     let (completed, bytes) = tool_output();
     {
         let clock = FakeClock::new();
         let clock_dyn: Arc<dyn contract::clock::Clock> = clock.clone();
-        let log =
-            log::Log::open(&sessions, SessionId("s_\nctl\u{1b}".to_owned()), clock_dyn).unwrap();
+        let log = log::Log::open(
+            &sessions,
+            SessionId::parse("s_0000000000000008").expect("valid session ID"),
+            clock_dyn,
+        )
+        .unwrap();
         // No code under test waits on the clock here; it stamps the wall time the log appends (ruling 6179406086).
         #[allow(
             clippy::disallowed_methods,
@@ -603,7 +651,10 @@ fn control_characters_in_paths_stay_on_their_lines() {
     // Every block is exactly its lines: the header, then a two-line
     // message block and a three-line artifact block.
     assert_eq!(out.lines().count(), 1 + 2 + 3, "{out:?}");
-    assert!(out.contains("session s_ ctl  "), "{out:?}");
+    assert!(
+        out.contains("session s_0000000000000008 \"s_ ctl \""),
+        "{out:?}"
+    );
 }
 
 fn linked_home(links: usize) -> (fakes::TempDir, PathBuf) {
@@ -615,7 +666,7 @@ fn linked_home(links: usize) -> (fakes::TempDir, PathBuf) {
     for n in 0..links {
         symlink(
             Path::new("/elsewhere"),
-            sessions.join(format!("s_link_{n:02}")),
+            sessions.join(format!("s_{n:016x}")),
         )
         .unwrap();
     }
@@ -711,7 +762,7 @@ fn a_crlf_pair_in_a_snippet_prints_as_one_space() {
     let sessions = log::sessions_dir(&home, &common);
     session(
         &sessions,
-        "s_crlf",
+        "s_0000000000000009",
         &workspace,
         &[
             event(

@@ -131,6 +131,7 @@ fn ask(
 ) -> Option<BTreeMap<String, String>> {
     let Ok(mut request) = serde_json::to_vec(&HubCommandLine {
         id: CommandId(ENV_ID.to_owned()),
+        session_id: None,
         command: HubCommand::PlaceholderEnv(PlaceholderEnvArgs {
             names: names.to_vec(),
         }),

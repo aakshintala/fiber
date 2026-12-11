@@ -31,6 +31,7 @@ impl Setup {
         Self {
             deadline,
             root: fakes::TempDir::new("fri"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -38,7 +39,7 @@ impl Setup {
     /// [`Deadline`].
     #[track_caller]
     fn run_in_root(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path())

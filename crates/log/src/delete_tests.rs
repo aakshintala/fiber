@@ -21,8 +21,12 @@ fn session_dir_joins_home_projects_key_sessions_and_id() {
     let home = fakes::TempDir::new("log-delete-dir");
     let home = home.path();
     assert_eq!(
-        super::super::session_dir(home, "-p", &SessionId("s_1".to_owned())),
-        home.join("projects/-p/sessions/s_1")
+        super::super::session_dir(
+            home,
+            "-p",
+            &SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID")
+        ),
+        home.join("projects/-p/sessions/s_77ceec1a9c3f6d4a")
     );
 }
 

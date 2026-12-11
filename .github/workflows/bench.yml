@@ -1,0 +1,66 @@
+name: Linux arm64 benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to build and benchmark.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  APT_OPTS: -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  benchmark:
+    name: Benchmarks (Linux arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .bench-action
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: release
+          save-if: false
+      - name: Install the musl target, GNU time and strace
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
+        timeout-minutes: 5
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools time strace
+      - name: Build the Linux arm64 release binary
+        env:
+          FIBER_RELEASE_BUILD: "1"
+        run: cargo build --locked --release --target aarch64-unknown-linux-musl -p main --bin fiber --bin fiber-keeper
+      - name: Record the checked-out commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: ./.bench-action/.github/actions/linux-arm64-bench
+        with:
+          fiber-path: target/aarch64-unknown-linux-musl/release/fiber
+          label: ${{ steps.commit.outputs.sha }}

@@ -26,6 +26,75 @@ fn runtime(
 }
 
 #[test]
+fn lifeline_query_answers_only_while_the_active_control_is_live() {
+    let temp = fakes::TempDir::new("keeper-lifeline-query");
+    let (control_peer, control) = UnixStream::pair().expect("control pair");
+    let (done, _ending) = mpsc::channel();
+    let runtime = runtime(temp.path(), control, done);
+    let (keeper_lifeline, mut delegate_lifeline) = UnixStream::pair().expect("lifeline pair");
+    runtime.watch_lifeline(keeper_lifeline);
+
+    delegate_lifeline
+        .write_all(contract::keeper::LIFELINE_QUERY)
+        .expect("query write");
+    let mut reply = [0; contract::keeper::LIFELINE_REPLY_LEN];
+    delegate_lifeline
+        .read_exact(&mut reply)
+        .expect("live reply");
+    assert_eq!(reply[0], b'P');
+    assert_eq!(
+        u32::from_le_bytes(reply[1..].try_into().expect("pid bytes")),
+        support::peer::peer_pid(&control_peer).unwrap().0
+    );
+
+    drop(control_peer);
+    assert!(
+        runtime.control_active.load(Ordering::Acquire),
+        "dead flag stays clear"
+    );
+    delegate_lifeline
+        .write_all(contract::keeper::LIFELINE_QUERY)
+        .expect("second query write");
+    delegate_lifeline
+        .read_exact(&mut reply)
+        .expect("dead reply");
+    assert_eq!(reply, [b'N', 0, 0, 0, 0]);
+}
+
+#[test]
+fn socket_pair_stdin_reaches_the_child_and_keeps_the_peer_in_the_spawn_result() {
+    let spec = Spawn {
+        id: "delegate".into(),
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "read value; printf '%s' \"$value\"".into()],
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        stdin: HostStdin::SocketPair,
+        timeout_ms: None,
+        output_cap: 1024,
+        sandbox: None,
+    };
+    let (mut child, listing, mut streams) = tools::keeper_spawn(&spec).expect("spawn delegate");
+    let mut lifeline = streams
+        .lifeline
+        .take()
+        .expect("keeper owns socketpair peer");
+    lifeline
+        .write_all(b"ready\n")
+        .expect("write through lifeline");
+    drop(lifeline);
+    let mut output = String::new();
+    streams
+        .read
+        .read_to_string(&mut output)
+        .expect("read child output");
+    let status = child.wait().expect("wait for child");
+    assert!(status.success());
+    assert_eq!(output, "ready");
+    support::group::live().unlist(listing);
+}
+
+#[test]
 fn accept_error_keeps_acceptor_alive() {
     use std::os::unix::net::UnixListener;
     use std::sync::Mutex;
@@ -207,6 +276,7 @@ fn keeper_disconnected_started_reply_does_not_abort_control_drain() {
         send.send(runtime.send(FromKeeper::Started {
             id: "queued".into(),
             pgid: 4242,
+            start_time: 123,
         }))
         .expect("reply result");
     });
@@ -1121,6 +1191,7 @@ fn start_shell<'a>(keeper: &Keeper, call: &str, shell: impl Into<ShellStart<'a>>
             FromKeeper::Started {
                 id: started_id,
                 pgid: started_pgid,
+                ..
             } if started_id == call => {
                 if let Some(watchdogs) = shell.watchdogs.as_deref_mut() {
                     watchdogs.push(fakes::Watchdog::group(started_pgid));
@@ -1816,6 +1887,54 @@ fn keeper_no_job_crash_spawns_no_watcher() {
 }
 
 #[test]
+fn tool_call_stops_before_lock_wait() {
+    use std::sync::Mutex;
+
+    let id = SessionId("s_7123456789abcdef".into());
+    let clock = fakes::clock::FakeClock::new();
+    let (open_tx, open_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let hooks = super::Hooks {
+        before_open: Some(Box::new(move || {
+            open_tx.send(()).expect("notify before lock open");
+            Deadline::after(Duration::from_secs(30)).recv_or_fail(
+                &release_rx.lock().expect("pause lock"),
+                "release lock-open pause",
+            );
+        })),
+        ..super::Hooks::default()
+    };
+    let (mut keeper, _) = serve_keeper_with(
+        "keeper-tool-call-before-lock",
+        id.clone(),
+        clock.clone(),
+        hooks,
+        None,
+    );
+    let adopted_pgid = start_shell(&keeper, "job", "sleep 60");
+    let _adopted_watchdog = fakes::Watchdog::group(adopted_pgid);
+    adopt_call(&keeper, "job", "j_job");
+    let tool_call_pgid = start_shell(&keeper, "call", "sleep 60");
+    let tool_call_watchdog = fakes::Watchdog::group(tool_call_pgid);
+    let predecessor = log::Log::open_as(&keeper.sessions, id, clock, "predecessor")
+        .expect("predecessor holds session lock");
+
+    crash(&mut keeper);
+    Deadline::after(Duration::from_secs(10)).recv_or_fail(&open_rx, "takeover before lock open");
+    // A command not yet a job ends with the crash (`docs/tools.md`, "The keeper"); because `Log::open_as_takeover` can wait up to `TAKEOVER_LOCK_WAIT` (5 seconds), stop it before that wait or the tool call can outlive the crash.
+    let tool_call_stopped =
+        fakes::group_empties(tool_call_pgid, Deadline::after(Duration::from_secs(10)));
+    release_tx.send(()).expect("release lock-open pause");
+    drop(predecessor);
+    tool_call_watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
+    assert!(
+        tool_call_stopped,
+        "tool-call process group is stopped before takeover waits on the lock"
+    );
+}
+
+#[test]
 fn keeper_waits_for_dying_session_lock() {
     let id = SessionId("s_5123456789abcdef".into());
     let clock = fakes::clock::FakeClock::new();
@@ -2299,15 +2418,16 @@ fn malformed_oversized_and_torn_candidates_leave_the_keeper_alone() {
         }
     });
     assert_eq!(hear(&flood, "the oversize rejection").map(|_| ()), None);
-    // The keeper already refused the oversized line and closed its end, so
-    // on macOS this shutdown fails with `NotConnected` (errno 57); any
-    // other error is still a failure.
-    match flood.writer.shutdown(std::net::Shutdown::Both) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotConnected => {}
-        Err(error) => panic!("end of the flood: {error:?}"),
-    }
-    assert!(sender.join().is_ok());
+    // `hear` observed the keeper's close; bound the sender's write loop while
+    // it sees that close.
+    assert!(
+        fakes::within(
+            "the flood sender to finish",
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            move || sender.join(),
+        )
+        .is_ok()
+    );
     // The keeper still holds the log and still answers a real candidate.
     assert!(lock_holder(&keeper).is_some_and(|label| label.starts_with("keeper ")));
     let mut real = connect(&keeper);

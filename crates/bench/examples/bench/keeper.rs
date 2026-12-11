@@ -1,8 +1,8 @@
 //! The keeper's peak-RSS workload (`docs/performance.md`, "Budgets"): a
 //! session running one long shell job, measuring the keeper process's peak
-//! RSS on Linux x86_64. The keeper is the session's own process, started in
-//! a session of its own, so the workload finds it by its `keeper --id <id>`
-//! command line and reads the kernel's peak RSS for its pid.
+//! RSS and private dirty memory on Linux x86_64. The keeper is the session's
+//! own process, started in a session of its own, so the workload finds it by
+//! its `fiber-keeper <id>` command line.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,19 +79,29 @@ fn poll_keeper(
     keeper.ok_or_else(|| "the keeper poll ended with no keeper".to_owned())
 }
 
-/// The keeper's peak RSS: settles its threads, then reads the kernel's peak
-/// resident set size from its status text. A missing field, or a keeper
-/// gone during the wait, is an error, never 0: a zero would pass an exact
-/// budget.
+/// The keeper's peak RSS and private dirty memory: settles its threads,
+/// then reads the kernel's peak resident set size, its anon/file split and
+/// private dirty pages. A missing peak or private-dirty field is an error,
+/// never 0: a zero would pass a budget.
 fn keeper_rss_kib(
     clock: &dyn Clock,
     within: Duration,
     mut read: impl FnMut() -> Result<BTreeMap<u32, Counts>, String>,
     read_status: impl FnOnce() -> Result<String, String>,
+    read_private_dirty: impl FnOnce() -> Result<u64, String>,
 ) -> Result<Samples, String> {
     idle::settle(clock, within, &mut read)?;
-    let rss = linux::vm_hwm_kib(&read_status()?)?;
-    Ok(vec![("keeper_rss_kib", json!(rss))])
+    let status = read_status()?;
+    let rss = linux::vm_hwm_kib(&status)?;
+    let split = linux::rss_split_kib(&status).ok();
+    let private_dirty = read_private_dirty()?;
+    let mut samples = vec![("keeper_rss_kib", json!(rss))];
+    if let Some((anon, file)) = split {
+        samples.push(("keeper_rss_anon_kib", json!(anon)));
+        samples.push(("keeper_rss_file_kib", json!(file)));
+    }
+    samples.push(("keeper_private_dirty_kib", json!(private_dirty)));
+    Ok(samples)
 }
 
 /// Ends the session gracefully: `close` with `now` starts a shutdown
@@ -139,12 +149,12 @@ fn keeper_peak(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String
     let script = keeper_script();
     busy::in_home(ctx.home.child(script)?, |home| {
         write_rule(home)?;
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let session = Session::spawn(
             &mut busy::session(ctx, home, &id, &["--prompt", KEEPER_PROMPT]),
             ctx.clock,
         )?;
-        let pattern = format!("keeper --id {id}");
+        let pattern = format!("fiber-keeper {id}");
         let measured = (|| {
             busy::until_stdout(ctx, &session, "job_started", busy::READY)?;
             let keeper = poll_keeper(ctx.clock, busy::READY, || {
@@ -156,6 +166,7 @@ fn keeper_peak(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String
                 busy::READY,
                 || linux::threads(keeper),
                 || status_text(keeper),
+                || linux::process_private_dirty_kib(keeper),
             )
             .map(|samples| (keeper, samples))
         })();

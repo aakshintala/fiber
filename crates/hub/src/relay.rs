@@ -41,6 +41,7 @@ use std::thread;
 use contract::commands::SubscribeLevel;
 use contract::diag::DebugLog;
 use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
+pub(crate) use contract::{from_session_message, unreadable_target_message};
 use serde_json::{Map, Value};
 
 mod ack;
@@ -54,9 +55,12 @@ pub(crate) use ack::Ack;
 #[cfg(test)]
 pub(crate) use ack::ack_parses;
 #[cfg(test)]
-pub(crate) use ack::acknowledgement;
+pub(crate) use ack::acknowledgement_and_seq;
 use ack::{Settled, Verdict, kept_has, muted, settle};
 pub(crate) use relays::Relays;
+
+/// Private metadata the hub adds after parsing a local client's command.
+const FORWARDED_PEER_PID: &str = "__fiber_caller_pid";
 
 /// The commands relayed on one session connection that the session has
 /// not acknowledged yet: each command id, its line without the
@@ -128,8 +132,8 @@ pub(crate) struct Relay {
     /// Why the relay no longer takes writes, if it does not.
     pub(crate) retiring: Option<Retire>,
     /// The session server the entry writes to, as a live pid, an
-    /// unreadable live target, or a synthetic replay: the target the
-    /// direct-parent exception compares against.
+    /// unreadable live target, or a synthetic replay: the process whose
+    /// ancestry the refusal check reads.
     pub(crate) target: RelayTarget,
 }
 
@@ -169,70 +173,31 @@ pub(crate) enum FromSessionRefusal<'a> {
     PairingCode,
 }
 
-impl FromSessionRefusal<'_> {
-    /// The wire command the refusal names in its fallback messages.
-    fn command(&self) -> &str {
-        match self {
-            FromSessionRefusal::Approval { .. } => "reply",
-            FromSessionRefusal::SessionCommand { command, .. } => command,
-            FromSessionRefusal::PairingCode => "pairing_code",
-        }
-    }
-}
-
-/// The `from_session` message for a refused command: the exact sentence for
-/// the refusal class when the caller's walk passes a session process, the
-/// unreadable pid on an incomplete caller walk, otherwise the preserved
-/// peer-credential error. No session id of the caller's is ever named:
-/// which session it is, Fiber reads from the process tree, never from the
-/// arguments.
-pub(crate) fn from_session_message(
-    attribution: &crate::connection::Attribution,
-    refusal: FromSessionRefusal<'_>,
-) -> String {
-    match attribution {
-        crate::connection::Attribution::Local { .. } => match refusal {
-            FromSessionRefusal::Approval { target } => format!(
-                "Only a person answers an approval. This connection comes from inside a session, so `reply` to session `{}` is refused.",
-                target.0
-            ),
-            FromSessionRefusal::SessionCommand { command, target } => format!(
-                "A connection from inside a session cannot send `{command}` to session `{}`.",
-                target.0
-            ),
-            FromSessionRefusal::PairingCode => {
-                "A connection from inside a session cannot ask for a pairing code.".to_owned()
+impl<'a> From<FromSessionRefusal<'a>> for contract::FromSessionRefusal<'a> {
+    fn from(refusal: FromSessionRefusal<'a>) -> Self {
+        match refusal {
+            FromSessionRefusal::Approval { target } => Self::Approval { target },
+            FromSessionRefusal::SessionCommand { command, target } => {
+                Self::SessionCommand { command, target }
             }
-        },
-        crate::connection::Attribution::Incomplete { pid: Some(pid), .. } => {
-            let command = refusal.command();
-            format!(
-                "The process walk from this connection is incomplete at unreadable pid `{pid}`, so `{command}` is refused."
-            )
-        }
-        crate::connection::Attribution::Incomplete { peer_error, .. } => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified ({}), so `{command}` is refused.",
-                peer_error.as_deref().unwrap_or("unknown error")
-            )
-        }
-        crate::connection::Attribution::Remote => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified (unknown error), so `{command}` is refused."
-            )
+            FromSessionRefusal::PairingCode => Self::PairingCode,
         }
     }
 }
 
-/// The `from_session` message when the refused target session's own process
-/// cannot be read: the target names the session, not the caller.
-fn unreadable_target_message(target: &SessionId, command: &str) -> String {
-    format!(
-        "Session `{}`'s process could not be read, so `{command}` is refused.",
-        target.0
-    )
+impl<'a> From<&'a crate::connection::Attribution> for contract::FromSessionAttribution<'a> {
+    fn from(attribution: &'a crate::connection::Attribution) -> Self {
+        match attribution {
+            crate::connection::Attribution::Local { .. } => Self::Local,
+            crate::connection::Attribution::Incomplete { pid: Some(pid), .. } => {
+                Self::IncompleteWalk { pid: *pid }
+            }
+            crate::connection::Attribution::Incomplete { peer_error, .. } => Self::Unidentified {
+                peer_error: peer_error.as_deref(),
+            },
+            crate::connection::Attribution::Remote => Self::Unidentified { peer_error: None },
+        }
+    }
 }
 
 /// Whether the stripped session command answers an approval: a `reply`
@@ -251,16 +216,17 @@ fn is_approval_reply(stripped: &Map<String, Value>) -> bool {
 /// no exception. Refusal 2 rejects `prompt`, `steer`, `reply` and
 /// `sandbox` when the target pid is on the caller's walk, or when a
 /// session-host pid from the target's parent walk is also on the caller's
-/// walk, unless the caller is the target's current kernel parent with a
-/// readable target ancestry. A
-/// synthetic replay has no target process, so no refusal applies to it. An
-/// unreadable target pid, parent, or walk fails closed.
+/// walk, unless the target's direct parent is keeper-classified and that
+/// keeper's kernel parent is the connecting peer. A synthetic replay has no
+/// target process, so no refusal applies to it. An unreadable target pid,
+/// parent, or walk fails closed.
 pub(crate) fn session_command_refusal(
     attribution: &crate::connection::Attribution,
     stripped: &Map<String, Value>,
     target: &SessionId,
     target_state: RelayTarget,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Option<crate::connection::Refused> {
     use crate::connection::{Attribution, Refused};
     let caller_matches: &[support::peer::Pid] = match attribution {
@@ -288,8 +254,8 @@ pub(crate) fn session_command_refusal(
             message: from_session_message(attribution, FromSessionRefusal::Approval { target }),
         });
     }
-    // An incomplete caller walk fails closed: only the direct-parent
-    // exception below still lets it through.
+    // An incomplete caller walk fails closed unless the target's direct
+    // parent is a keeper whose kernel parent is the known peer.
     let command = stripped
         .get("command")
         .and_then(Value::as_str)
@@ -305,13 +271,16 @@ pub(crate) fn session_command_refusal(
         }
         RelayTarget::Live { pid } => pid,
     };
-    let target_walk = match support::peer::walk_ancestors(
+    let target_walk = match support::peer::walk_ancestors_until(
         target_pid,
+        crate::connection::process_boundary_pid(),
         read,
+        clock,
         contract::session_process::is_session_process,
+        contract::session_process::is_keeper_process,
     ) {
-        Ok(walk) => walk,
-        Err(_) => {
+        Ok(walk) if walk.reached_boundary => walk.walk,
+        Ok(_) | Err(_) => {
             return Some(Refused {
                 code: ErrorCode::FromSession,
                 message: unreadable_target_message(target, command),
@@ -320,7 +289,15 @@ pub(crate) fn session_command_refusal(
     };
     // Parent and session-host ancestors come from one kernel walk, so a
     // second parent read cannot authorize against a different process tree.
-    if target_walk.parent_pid == attribution.peer_pid() {
+    let keeper_parent_exception =
+        target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid();
+    if matches!(attribution, Attribution::Incomplete { .. }) && !keeper_parent_exception {
+        return Some(Refused {
+            code: ErrorCode::FromSession,
+            message: from_session_message(attribution, refusal()),
+        });
+    }
+    if keeper_parent_exception {
         return None;
     }
     match attribution {
@@ -347,19 +324,6 @@ pub(crate) fn session_command_refusal(
     }
 }
 
-/// Whether `session` names a session the hub can reach: `s_` plus 16
-/// lowercase hex digits, the shape the hub mints and `parse_session_id`
-/// accepts. Anything else names no session, so it is rejected without
-/// touching the filesystem: an absolute path or `..` never escapes `run/`
-/// or a project's `sessions/`, and `"hub"` never routes back to the hub.
-pub(crate) fn valid_session_id(session: &str) -> bool {
-    let hex = session.strip_prefix("s_").unwrap_or("");
-    hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 /// The credential label an opening `subscribe` asks the resumed session
 /// to start on: `None` when the command names no label. Only a subscribe
 /// whose args name `credential` is read here, as the closed command line
@@ -377,8 +341,9 @@ fn startup_credential(stripped: &Map<String, Value>) -> Result<Option<String>, R
     if !is_subscribe || !names_credential {
         return Ok(None);
     }
-    match serde_json::from_value::<contract::commands::CommandLine>(Value::Object(stripped.clone()))
-    {
+    let mut command = stripped.clone();
+    command.remove(FORWARDED_PEER_PID);
+    match serde_json::from_value::<contract::commands::CommandLine>(Value::Object(command)) {
         Ok(line) => {
             if let contract::commands::Command::Subscribe(args) = line.command {
                 Ok(args.credential)
@@ -410,7 +375,7 @@ pub(crate) fn relay_command(
     relays: &Arc<Mutex<Relays>>,
     attribution: &crate::connection::Attribution,
 ) {
-    if !valid_session_id(session) {
+    if SessionId::parse(session).is_err() {
         not_found(writer, hub, id, session);
         return;
     }
@@ -419,6 +384,19 @@ pub(crate) fn relay_command(
     };
     let mut stripped = object.clone();
     stripped.remove("session_id");
+    stripped.remove(FORWARDED_PEER_PID);
+    if let crate::connection::Attribution::Local {
+        peer_pid,
+        session_process_pids,
+    } = attribution
+        && session_process_pids.is_empty()
+        && stripped
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(contract::commands::is_from_session_command)
+    {
+        stripped.insert(FORWARDED_PEER_PID.to_owned(), Value::from(peer_pid.0));
+    }
     route(
         id,
         session,
@@ -469,6 +447,10 @@ pub(crate) fn route(
     let Some(bytes) = line_bytes(&stripped) else {
         return;
     };
+    let Ok(session_id) = SessionId::parse(session) else {
+        not_found(writer, hub, id, session);
+        return;
+    };
     // An initial route receives attribution from the accepted connection.
     // A reroute can start in the relay thread or the queue pump, so recover
     // the same immutable connection attribution from its Relays state.
@@ -501,8 +483,8 @@ pub(crate) fn route(
             );
             return;
         }
-        if crate::resume::exited_delegate(&hub.home, &SessionId(session.to_owned())) {
-            replay_exited_delegate(id, session, &stripped, hub, writer, relays);
+        if crate::resume::exited_delegate(&hub.home, &session_id) {
+            replay_exited_delegate(id, &session_id, &stripped, hub, writer, relays);
             return;
         }
     }
@@ -515,8 +497,7 @@ pub(crate) fn route(
     // snapshot is taken, holding no lock across them.
     let history = stripped.get("command").and_then(Value::as_str) == Some("history");
     if (full_subscribe || history)
-        && let Some((dir, workspace_gone)) =
-            crate::resume::gone_readable(&hub.home, &SessionId(session.to_owned()))
+        && let Some((dir, workspace_gone)) = crate::resume::gone_readable(&hub.home, &session_id)
         && !relay_serves(relays, session, from)
     {
         if full_subscribe {
@@ -531,7 +512,7 @@ pub(crate) fn route(
                 &workspace_gone,
             );
         } else {
-            replay_history(id, session, &stripped, hub, writer, relays, &dir);
+            replay_history(id, &session_id, &stripped, hub, writer, relays, &dir);
         }
         return;
     }
@@ -558,9 +539,10 @@ pub(crate) fn route(
             if let Some(refused) = session_command_refusal(
                 attribution,
                 &stripped,
-                &SessionId(session.to_owned()),
+                &session_id,
                 target_state,
                 read.as_ref(),
+                hub.clock.as_ref(),
             ) {
                 crate::retire::refuse(
                     writer,
@@ -781,12 +763,11 @@ pub(crate) fn route(
             return;
         }
     };
-    let sid = SessionId(session.to_owned());
     let opened = if exited {
-        crate::resume::resume_exited(hub, &sid, credential.as_deref())
+        crate::resume::resume_exited(hub, &session_id, credential.as_deref())
     } else {
-        crate::resume::connect_live(hub, &contract::SessionId(session.to_owned()))
-            .or_else(|_| crate::resume::resume(hub, &sid, credential.as_deref()))
+        crate::resume::connect_live(hub, &session_id)
+            .or_else(|_| crate::resume::resume(hub, &session_id, credential.as_deref()))
     };
     let stream = match opened {
         Ok(stream) => stream,
@@ -816,9 +797,10 @@ pub(crate) fn route(
         if let Some(refused) = session_command_refusal(
             attribution,
             &stripped,
-            &SessionId(session.to_owned()),
+            &session_id,
             target_state,
             read.as_ref(),
+            hub.clock.as_ref(),
         ) {
             crate::retire::refuse(
                 writer,
@@ -870,7 +852,7 @@ pub(crate) fn route(
             // order read (`docs/invocation.md`, "Lifecycle"). A retry
             // that also fails is refused with the resume's own failure,
             // never a new `session_not_found` for a log that exists.
-            match crate::resume::resume_exited(hub, &sid, credential.as_deref()) {
+            match crate::resume::resume_exited(hub, &session_id, credential.as_deref()) {
                 Ok(stream) => {
                     #[cfg(test)]
                     {
@@ -1006,18 +988,26 @@ fn relay_serves(relays: &Arc<Mutex<Relays>>, session: &str, from: Option<u64>) -
 /// read or serialised `log_corrupt`: never a partial fold, never a hang.
 fn replay_exited_delegate(
     id: &CommandId,
-    session: &str,
+    session: &SessionId,
     stripped: &Map<String, Value>,
     hub: &Arc<Hub>,
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
-    let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, &SessionId(session.to_owned()))
-    else {
-        crate::retire::refuse_not_found(writer, hub, relays, session, id);
+    let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, session) else {
+        crate::retire::refuse_not_found(writer, hub, relays, session.as_str(), id);
         return;
     };
-    replay_fold(id, session, stripped, hub, writer, relays, &dir, None);
+    replay_fold(
+        id,
+        session.as_str(),
+        stripped,
+        hub,
+        writer,
+        relays,
+        &dir,
+        None,
+    );
 }
 
 /// Serves a `full` subscribe for a session whose workspace is gone and
@@ -1288,7 +1278,7 @@ fn cannot_replay(session: &str) -> String {
 )]
 fn replay_history(
     id: &CommandId,
-    session: &str,
+    session: &SessionId,
     stripped: &Map<String, Value>,
     hub: &Arc<Hub>,
     writer: &Arc<Mutex<UnixStream>>,
@@ -1296,7 +1286,7 @@ fn replay_history(
     dir: &std::path::Path,
 ) {
     let refuse = |code: &ErrorCode, message: &str| {
-        crate::retire::refuse(writer, hub, relays, session, id, code, message);
+        crate::retire::refuse(writer, hub, relays, session.as_str(), id, code, message);
     };
     let args: contract::commands::HistoryArgs = match stripped.get("args") {
         None => contract::commands::HistoryArgs {
@@ -1312,7 +1302,7 @@ fn replay_history(
             }
         },
     };
-    let own = SessionId(session.to_owned());
+    let own = session.clone();
     // The ancestor the window counts in, resolved exactly as the session
     // resolves it: an invalid id and an id outside the `forked_from`
     // chain are refused with the session's sentences. The walk runs only
@@ -1321,12 +1311,12 @@ fn replay_history(
     let ancestor: Option<log::Segment> = match args.session_id.as_ref().filter(|id| *id != &own) {
         None => None,
         Some(wanted) => {
-            if !valid_session_id(&wanted.0) {
+            if SessionId::parse(wanted.as_str()).is_err() {
                 refuse(
                     &ErrorCode::InvalidArguments,
                     &format!(
                         "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                        wanted.0
+                        wanted.as_str()
                     ),
                 );
                 return;
@@ -1338,7 +1328,10 @@ fn replay_history(
                     return;
                 }
                 Err(log::Error::NotFound(_)) => {
-                    refuse(&ErrorCode::SessionNotFound, &cannot_replay(session));
+                    refuse(
+                        &ErrorCode::SessionNotFound,
+                        &cannot_replay(session.as_str()),
+                    );
                     return;
                 }
                 Err(_) => {
@@ -1358,7 +1351,7 @@ fn replay_history(
                         &ErrorCode::InvalidArguments,
                         &format!(
                             "Session {} is neither this session nor one it continues.",
-                            wanted.0
+                            wanted.as_str()
                         ),
                     );
                     return;
@@ -1375,11 +1368,14 @@ fn replay_history(
         None => match log::last_seq(dir) {
             Ok(last) => last.map_or(0, |last| last.0.saturating_add(1)),
             Err(log::Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                refuse(&ErrorCode::SessionNotFound, &cannot_replay(session));
+                refuse(
+                    &ErrorCode::SessionNotFound,
+                    &cannot_replay(session.as_str()),
+                );
                 return;
             }
             Err(_) => {
-                refuse(&ErrorCode::LogCorrupt, &cannot_replay(session));
+                refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str()));
                 return;
             }
         },
@@ -1413,7 +1409,7 @@ fn replay_history(
                     Ok(result) => {
                         let _ = crate::connection::accept_result(writer, hub, id, result);
                     }
-                    Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session)),
+                    Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str())),
                 }
                 return;
             }
@@ -1447,7 +1443,7 @@ fn replay_history(
         Ok(result) => {
             let _ = crate::connection::accept_result(writer, hub, id, result);
         }
-        Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session)),
+        Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str())),
     }
 }
 
@@ -1829,9 +1825,8 @@ fn attach_inner_with_spawner(
         Some(held) => held,
         None => lock(relays),
     };
-    // The target the direct-parent exception compares against: the kernel
-    // peer of the session socket, read before the entry publishes. A
-    // peer-credential failure is a live unreadable target, never a replay.
+    // The target's ancestry supplies its session-socket pid; the keeper
+    // exemption compares that walk's grandparent pid with the peer pid.
     let target = match support::peer::peer_pid(&stream) {
         Ok(pid) => RelayTarget::Live { pid },
         Err(_) => RelayTarget::LiveUnreadable,
@@ -1949,7 +1944,7 @@ pub(crate) fn spawn_for_test(
 }
 
 fn not_found(writer: &Arc<Mutex<UnixStream>>, hub: &Hub, id: &CommandId, session: &str) {
-    let refused = crate::resume::not_found(&SessionId(session.to_owned()));
+    let refused = crate::resume::not_found_raw(session);
     reject(writer, hub, Some(id), &refused.code, &refused.message);
 }
 
@@ -1973,6 +1968,9 @@ fn relay(
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
+    let Ok(session_id) = SessionId::parse(session) else {
+        return;
+    };
     let RelayThread {
         epoch,
         replayed,
@@ -2115,7 +2113,7 @@ fn relay(
                         // is kept: the redirect at the socket's end
                         // retries the recorded child once when it sees
                         // EOF.
-                        match crate::rewind::reach(hub, &SessionId(session.to_owned()), &next) {
+                        match crate::rewind::reach(hub, &session_id, &next) {
                             Ok(stream) => drop(stream),
                             Err(refused) => {
                                 if let Some(id) = answered.clone() {

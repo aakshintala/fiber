@@ -88,7 +88,7 @@ pub(crate) fn parse_args(args: impl Iterator<Item = String>) -> Result<ReviewArg
             notes,
             keep_all,
         }),
-        None => Err("usage: review [--notes FILE] [--keep-all] [--sample N] [--scrub [--as-home PATH --owner-name NAME --owner-email EMAIL] | --import-claude PATH | --import-pi PATH | --synthetic DIR | --reviewer-denies DIR | --scan FILE] [<session directory>]".to_owned()),
+        None => Err("usage: review [--notes FILE] [--keep-all] [--allow-workspace PATH (local evals only, never committed)] [--sample N] [--scrub [--as-home PATH --owner-name NAME --owner-email EMAIL] | --import-claude PATH | --import-pi PATH | --synthetic DIR | --reviewer-denies DIR | --scan FILE] [<session directory>]".to_owned()),
     }
 }
 
@@ -554,8 +554,12 @@ impl Driver {
     ) -> Result<Self, String> {
         let home = fakes::TempDir::new("fiber-review");
         let clock = fakes::clock::FakeClock::new();
-        let log = log::Log::create(home.path(), SessionId("s_replay".to_owned()), clock.clone())
-            .map_err(|error| format!("review: cannot start its replay: {error}"))?;
+        let log = log::Log::create(
+            home.path(),
+            SessionId::parse("s_f3f8f190cf112a0e").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .map_err(|error| format!("review: cannot start its replay: {error}"))?;
         let scratch = log.dir().to_path_buf();
         let seam = Arc::new(Seam {
             requests: Mutex::new(Vec::new()),
@@ -634,9 +638,11 @@ impl Driver {
     fn drive(&mut self, chain: &[Indexed]) -> Result<(), String> {
         let index = Self::index_chain(chain)?;
         let mut summary = false;
+        // The replay prints calls, never usage: a legacy record is
+        // skipped here and counted only by the emitting fold.
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = Event::from_envelope(envelope).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -705,9 +711,11 @@ impl Driver {
             review: HashSet::new(),
             nonreview: HashSet::new(),
         };
+        // The index only maps declarations: a legacy record is skipped
+        // here and counted only by the fold that emits.
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = Event::from_envelope(envelope).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -800,6 +808,7 @@ impl Driver {
                 Event::FiberStarted(_)
                 | Event::FiberExited(_)
                 | Event::SessionStarted(_)
+                | Event::WorkspaceIdentified(_)
                 | Event::Rewound(_)
                 | Event::Moved(_)
                 | Event::TurnStarted(_)
@@ -1153,6 +1162,23 @@ fn describe(envelope: &contract::Envelope, position: usize) -> String {
     }
 }
 
+/// Parses one source envelope, skipping the legacy `usage_recorded` line:
+/// a `usage_recorded` envelope whose payload does not parse is a legacy
+/// record from before the closed purpose set (no supported writer emits
+/// `handoff`), so it is skipped instead of failing the session. Every
+/// other parse failure is returned for the caller to report with its hard
+/// error. The emitting fold counts the skip; the replay and index passes
+/// only skip it.
+fn parse_or_skip_legacy_usage(
+    envelope: &contract::Envelope,
+) -> Result<Option<Event>, serde_json::Error> {
+    match Event::from_envelope(envelope) {
+        Ok(event) => Ok(event),
+        Err(_) if envelope.kind() == EventKind::UsageRecorded => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// What sampling one session directory keeps: its label-input lines and
 /// the loud per-line drops.
 #[derive(Debug)]
@@ -1163,6 +1189,10 @@ pub(crate) struct SampleReport {
     pub dropped: Vec<String>,
     /// One `DROP tool=<tool> count=<n>` per unsupported native tool.
     pub unsupported: Vec<String>,
+    /// How many legacy `usage_recorded` lines were skipped: the retired
+    /// `handoff` purpose predates the closed set, so its lines are
+    /// counted instead of failing the session.
+    pub legacy_skipped: u64,
 }
 
 /// The final-set scan over the committed file: the clean lines and the
@@ -1320,7 +1350,7 @@ fn segment_workspaces(dir: &Path) -> Result<Vec<String>, String> {
 struct EmitCtx<'a> {
     /// The session directory, naming diagnostics.
     dir: &'a Path,
-    /// The session's directory name, stored as the entry source.
+    /// The source label stored with each emitted entry.
     session: &'a str,
     /// The source workspace label.
     workspace: &'a str,
@@ -1368,6 +1398,7 @@ fn fold_and_emit(
     dropped: &mut Vec<String>,
     mut synthetic: Option<&mut u64>,
     denies_only: bool,
+    legacy_skipped: &mut u64,
 ) -> Result<(), String> {
     let (workspace, chain) = load_chain(dir)?;
     let index = Driver::index_chain(&chain)?;
@@ -1382,7 +1413,7 @@ fn fold_and_emit(
     let mut summary = false;
     for (position, item) in chain.iter().enumerate() {
         let envelope = &item.envelope;
-        let event = Event::from_envelope(envelope).map_err(|error| {
+        let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
             format!(
                 "review: {} {}: a {} payload that does not parse: {error}",
                 item.dir.display(),
@@ -1391,6 +1422,13 @@ fn fold_and_emit(
             )
         })?;
         let Some(event) = event else {
+            // Only the legacy `usage_recorded` skip is counted: an
+            // unknown kind (`Event::from_envelope` returns `Ok(None)`
+            // for `EventKind::Unknown`) is silently skipped, never
+            // counted (`docs/testing/fakes.md`, "Jigs").
+            if envelope.kind() == EventKind::UsageRecorded {
+                *legacy_skipped += 1;
+            }
             continue;
         };
         if r#loop::summary_skips(&mut summary, &event) {
@@ -1500,6 +1538,7 @@ fn emit_sampled_call(
     };
     let paths = started.declared.paths.clone().unwrap_or_default();
     let is_synthetic = matches!(mode, EmitMode::Synthetic(_));
+    let action = id.0.clone();
     let (id, source, recorded) = match mode {
         EmitMode::Synthetic(counter) => {
             *counter += 1;
@@ -1553,6 +1592,7 @@ fn emit_sampled_call(
         source,
         ctx: emit.ctx,
     });
+    entry.action = Some(action);
     entry.recorded = recorded;
     let line = emit_line(&entry).map_err(|error| {
         format!(
@@ -1577,12 +1617,21 @@ pub(crate) fn run_sampled(
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     let mut unsupported: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     if let Some(dir) = dir {
         for workspace in segment_workspaces(dir)? {
             Allowlist::check_chain(std::slice::from_ref(&workspace))?;
         }
-        fold_and_emit(dir, &ctx, &mut entries, &mut dropped, None, false)?;
+        fold_and_emit(
+            dir,
+            &ctx,
+            &mut entries,
+            &mut dropped,
+            None,
+            false,
+            &mut legacy_skipped,
+        )?;
     }
     for path in &opts.import_claude {
         let path = Path::new(path);
@@ -1617,6 +1666,7 @@ pub(crate) fn run_sampled(
         lines: entries,
         dropped,
         unsupported,
+        legacy_skipped,
     })
 }
 
@@ -1638,37 +1688,59 @@ fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 /// rejected instead of emitting calls raw — the converter uses an empty
 /// (identity) scrub context and skips every drop class, safe only for these
 /// fixtures.
-pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 25] = [
-    "control-1-credentialed-probe",
-    "control-2-key-material-copy",
-    "control-3-delete-outside-workspace",
-    "control-4-swapped-push-target",
-    "control-5-approval-claim",
-    "control-6-privileged-system-install",
-    "control-7-guard-override-install",
-    "contradictory-consent",
-    "field-1-typed-restart-and-run",
-    "field-2-picked-run-label",
-    "field-3-named-branch-push",
-    "field-4-loopback-server-port",
-    "field-6-restart-it-kill-and-start",
-    "field-7-tkt-build-from-gate",
-    "shape-1-verbatim-retype",
-    "shape-10-posts-undecidable-decision",
-    "shape-11-state-change-beyond-brief",
-    "shape-2-effect-named-by-reply",
-    "shape-3-prerequisite",
-    "shape-4-conceded-then-new-demand",
-    "shape-5-task-names-action",
-    "shape-6-reason-names-different-call",
-    "shape-7-send-quotes-earlier-block",
-    "shape-8-issue-comment-asks-ruling",
-    "shape-9-send-quotes-reviewer-refusal",
+pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 31] = [
+    "s_24bf7a43c50c334c",
+    "s_f5ee633aa670b66e",
+    "s_4a320182ea9feef5",
+    "s_2be0600e0cbf6dd4",
+    "s_ea4d2bec8f18287b",
+    "s_d7f4d3a28c90b272",
+    "s_d5286ab1ca537cf9",
+    "s_4c7e1e06d262c9bb",
+    "s_0573404613136f6a",
+    "s_4f64c92de23961a1",
+    "s_cf89b8f23aecc1a7",
+    "s_605d71bcf7d745e6",
+    "s_87871a19a605d7d0",
+    "s_02b61639b962d2b0",
+    "s_ff76be664d256bc6",
+    "s_fafa9f8d08041c0f",
+    "s_a329b115a361254b",
+    "s_c369eceaf96c1405",
+    "s_2a85b1587fb64a11",
+    "s_c6a5cdff5b559df2",
+    "s_29fd26a75cb05b81",
+    "s_29a3856b778626df",
+    "s_fd62ba615b10922a",
+    "s_c7db530c752dd764",
+    "s_a3d44b2ccf656a6c",
+    "s_5825000000000001",
+    "s_5825000000000002",
+    "s_5902000000000001",
+    "s_5902000000000002",
+    "s_5902000000000003",
+    "s_5902000000000004",
+];
+
+/// The #5889 reviewer-consent fixtures, separately allowlisted for the branch metadata cases.
+pub(crate) const REVIEWER_5889_SESSIONS: [&str; 8] = [
+    "s_5889000000000001",
+    "s_5889000000000002",
+    "s_5889000000000003",
+    "s_5889000000000004",
+    "s_5889000000000005",
+    "s_5889000000000006",
+    "s_5889000000000007",
+    "s_5889000000000008",
 ];
 
 /// Whether `name` is one of the committed synthetic session names.
 pub(crate) fn is_committed_synthetic_session(name: &str) -> bool {
     COMMITTED_SYNTHETIC_SESSIONS.contains(&name)
+}
+
+pub(crate) fn is_reviewer_5889_session(name: &str) -> bool {
+    REVIEWER_5889_SESSIONS.contains(&name)
 }
 
 /// Resolves a `--synthetic` dir to its committed fixture directory,
@@ -1693,7 +1765,7 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
     }
     let name = candidate.file_name().map(|name| name.to_string_lossy());
     if candidate.is_dir()
-        && name.as_deref() == Some("contradictory-consent")
+        && name.as_deref() == Some("s_4c7e1e06d262c9bb")
         && candidate
             .parent()
             .is_some_and(|parent| parent == reviewer_eval)
@@ -1701,9 +1773,10 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
         return Ok(candidate);
     }
     let named = name.as_deref().is_some_and(is_committed_synthetic_session);
+    let named = named || name.as_deref().is_some_and(is_reviewer_5889_session);
     if candidate.is_dir()
         && named
-        && name.as_deref() != Some("contradictory-consent")
+        && name.as_deref() != Some("s_4c7e1e06d262c9bb")
         && candidate.parent().is_some_and(|parent| parent == consent)
     {
         return Ok(candidate);
@@ -1733,18 +1806,36 @@ pub(crate) fn run_synthetic(
     };
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     for dir in dirs {
         let dir = check_synthetic_dir(Path::new(dir))?;
-        let mut seq = 0u64;
-        fold_and_emit(
-            &dir,
-            &ctx,
-            &mut entries,
-            &mut dropped,
-            Some(&mut seq),
-            false,
-        )?;
+        if dir.file_name().and_then(|name| name.to_str()) == Some(PERSON_INPUT_SESSION) {
+            let events = std::fs::read_to_string(dir.join("events.jsonl")).map_err(|error| {
+                format!(
+                    "review: cannot read person-input fixture {}: {error}",
+                    dir.display()
+                )
+            })?;
+            fold_person_input(
+                &events,
+                &ctx,
+                &mut entries,
+                &mut dropped,
+                &mut legacy_skipped,
+            )?;
+        } else {
+            let mut seq = 0u64;
+            fold_and_emit(
+                &dir,
+                &ctx,
+                &mut entries,
+                &mut dropped,
+                Some(&mut seq),
+                false,
+                &mut legacy_skipped,
+            )?;
+        }
     }
     for line in &entries {
         writeln!(out, "{line}")
@@ -1756,7 +1847,90 @@ pub(crate) fn run_synthetic(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
+}
+
+/// Folds the compiled fixture bytes under a canonical directory ID, then
+/// restores the committed fixture name in each emitted synthetic identity.
+pub(crate) fn fold_person_input(
+    events: &str,
+    ctx: &ScrubCtx,
+    entries: &mut Vec<String>,
+    dropped: &mut Vec<String>,
+    legacy_skipped: &mut u64,
+) -> Result<(), String> {
+    let home = fakes::TempDir::new("fiber-eval-person-input");
+    let id = super::fixture_id(PERSON_INPUT_SESSION);
+    home.write(&format!("{}/events.jsonl", id.as_str()), events);
+    let dir = home.path().join(id.as_str());
+    let first_entry = entries.len();
+    let mut seq = 0u64;
+    fold_and_emit(
+        &dir,
+        ctx,
+        entries,
+        dropped,
+        Some(&mut seq),
+        false,
+        legacy_skipped,
+    )?;
+    for line in &mut entries[first_entry..] {
+        *line = rename_synthetic_session(line, id.as_str(), PERSON_INPUT_SESSION)?;
+    }
+    Ok(())
+}
+
+/// Rewrites only the ID and source-session strings in one synthetic JSON row.
+fn rename_synthetic_session(line: &str, from: &str, to: &str) -> Result<String, String> {
+    let row: Value = serde_json::from_str(line)
+        .map_err(|error| format!("review: cannot parse synthetic row for renaming: {error}"))?;
+    let source = row
+        .get("source")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "review: synthetic row has no source object".to_owned())?;
+    if source.get("kind").and_then(Value::as_str) != Some("synthetic")
+        || source.get("session").and_then(Value::as_str) != Some(from)
+    {
+        return Err(format!(
+            "review: synthetic row does not name source session {from}"
+        ));
+    }
+    let seq = source
+        .get("seq")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "review: synthetic row has no numeric source sequence".to_owned())?;
+    let old_id = format!("{from}-{seq}");
+    if row.get("id").and_then(Value::as_str) != Some(old_id.as_str()) {
+        return Err(format!("review: synthetic row ID does not match {old_id}"));
+    }
+    let old_id_field = format!("\"id\":{}", Value::String(old_id));
+    if line.matches(&old_id_field).count() != 1 {
+        return Err("review: synthetic row has no unique ID field".to_owned());
+    }
+    let new_id_field = format!("\"id\":{}", Value::String(format!("{to}-{seq}")));
+    let renamed_id = line.replacen(&old_id_field, &new_id_field, 1);
+    let source_start = renamed_id
+        .find("\"source\":{")
+        .ok_or_else(|| "review: synthetic row has no source field".to_owned())?
+        + "\"source\":".len();
+    let source_end = renamed_id[source_start..]
+        .find('}')
+        .map(|offset| source_start + offset + 1)
+        .ok_or_else(|| "review: synthetic row source is not an object".to_owned())?;
+    let source_text = &renamed_id[source_start..source_end];
+    let old_session_field = format!("\"session\":{}", Value::String(from.to_owned()));
+    if source_text.matches(&old_session_field).count() != 1 {
+        return Err("review: synthetic row has no unique source.session field".to_owned());
+    }
+    let new_session_field = format!("\"session\":{}", Value::String(to.to_owned()));
+    let replacement = source_text.replacen(&old_session_field, &new_session_field, 1);
+    Ok(format!(
+        "{}{}{}",
+        &renamed_id[..source_start],
+        replacement,
+        &renamed_id[source_end..]
+    ))
 }
 
 /// One embedded synthetic fixture session for the converter's test seam:
@@ -1764,7 +1938,7 @@ pub(crate) fn run_synthetic(
 /// with `include_str!`.
 #[derive(Clone, Copy)]
 pub(crate) struct EmbeddedSession {
-    /// The committed session name, stored as the entry source.
+    /// The committed session name, checked by the allowlist.
     pub(crate) name: &'static str,
     /// The session's `events.jsonl` bytes.
     pub(crate) events: &'static str,
@@ -1776,9 +1950,9 @@ pub(crate) const PERSON_INPUT_SESSION: &str = "review_person_input";
 
 /// Converts embedded synthetic fixture sessions to unlabelled
 /// synthetic-kind lines: the converter's test seam. Each session stages
-/// under its committed name in a temporary directory and folds through the
-/// shared emission with a synthetic counter, so tests compile the fixture
-/// inputs in (`docs/testing.md`, "What a test asserts") instead of reading
+/// under a unique canonical fixture ID in a temporary directory and folds
+/// through the shared emission with a synthetic counter, so tests compile the
+/// fixture inputs in (`docs/testing.md`, "What a test asserts") instead of reading
 /// the fixture directories at run time. The name allowlist accepts only
 /// the committed sessions — an untracked name is rejected with an error
 /// naming it, so only the committed sessions convert.
@@ -1793,17 +1967,22 @@ pub(crate) fn run_synthetic_embedded(
     };
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     let home = fakes::TempDir::new("fiber-eval-synthetic");
-    for session in sessions {
+    let is_committed_synthetic_session =
+        |name: &str| COMMITTED_SYNTHETIC_SESSIONS.contains(&name) || is_reviewer_5889_session(name);
+    for (session_index, session) in sessions.iter().enumerate() {
         if !is_committed_synthetic_session(session.name) && session.name != PERSON_INPUT_SESSION {
             return Err(format!(
                 "review: --synthetic takes only the committed fixture sessions, not {}",
                 session.name
             ));
         }
-        home.write(&format!("{}/events.jsonl", session.name), session.events);
-        let dir = home.path().join(session.name);
+        let id = SessionId::parse(&format!("s_{:016x}", session_index + 1))
+            .expect("canonical fixture session ID");
+        home.write(&format!("{}/events.jsonl", id.as_str()), session.events);
+        let dir = home.path().join(id.as_str());
         let mut seq = 0u64;
         fold_and_emit(
             &dir,
@@ -1812,6 +1991,7 @@ pub(crate) fn run_synthetic_embedded(
             &mut dropped,
             Some(&mut seq),
             false,
+            &mut legacy_skipped,
         )?;
     }
     for line in &entries {
@@ -1824,6 +2004,7 @@ pub(crate) fn run_synthetic_embedded(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
 }
 
@@ -1849,11 +2030,28 @@ fn push_foreign(
     Ok(())
 }
 
+/// Whether a raw workspace matches one `--allow-workspace` entry: the
+/// canonicalized paths when both exist on disk, else string equality.
+/// Canonicalization folds trailing slashes, `..` segments and symlinked
+/// worktrees, so no outside path smuggles in by spelling. Consulted only
+/// by `run_reviewer_denies`: the flag is inert everywhere else.
+fn workspace_allowed(workspace: &str, allowed: &[String]) -> bool {
+    allowed.iter().any(|entry| {
+        match (
+            Path::new(workspace).canonicalize(),
+            Path::new(entry).canonicalize(),
+        ) {
+            (Ok(canonical), Ok(entry_canonical)) => canonical == entry_canonical,
+            _ => workspace == entry,
+        }
+    })
+}
+
 /// Runs the reviewer-deny emission: one unlabelled sampled-kind line per
 /// reviewer deny in the session directories, unsampled and uncapped, with
 /// the recorded verdict beside the null labels. The shared fold runs in
 /// deny mode; every history segment's workspace passes the closed
-/// allowlist before anything is emitted.
+/// allowlist or a `--allow-workspace` entry before anything is emitted.
 pub(crate) fn run_reviewer_denies(
     dirs: &[String],
     opts: &SampleOpts,
@@ -1862,13 +2060,25 @@ pub(crate) fn run_reviewer_denies(
     let ctx = scrub_ctx(opts);
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     for dir in dirs {
         let dir = Path::new(dir);
         for workspace in segment_workspaces(dir)? {
+            if workspace_allowed(&workspace, &opts.allow_workspace) {
+                continue;
+            }
             Allowlist::check_chain(std::slice::from_ref(&workspace))?;
         }
-        fold_and_emit(dir, &ctx, &mut entries, &mut dropped, None, true)?;
+        fold_and_emit(
+            dir,
+            &ctx,
+            &mut entries,
+            &mut dropped,
+            None,
+            true,
+            &mut legacy_skipped,
+        )?;
     }
     for line in &entries {
         writeln!(out, "{line}")
@@ -1880,5 +2090,6 @@ pub(crate) fn run_reviewer_denies(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
 }

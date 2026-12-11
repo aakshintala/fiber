@@ -47,6 +47,10 @@ impl Loop {
     /// `moved`, sets the continuation guard, drains what came after, and
     /// only then accepts, so the acknowledgement is sent after `moved` is
     /// written. The child continues from that point with no summary.
+    #[allow(
+        clippy::expect_used,
+        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+    )]
     pub(crate) fn take_change_workspace(
         &mut self,
         _id: CommandId,
@@ -106,7 +110,8 @@ impl Loop {
         self.close_admission();
         self.close_extension_starts();
         self.stop_jobs_for_move()?;
-        let new_session_id = SessionId(crate::mint("s_"));
+        let new_session_id =
+            SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id");
         // The point is the last durable line before `moved`: the count
         // read fresh after settlement, never a cached pre-stop count.
         let point = self

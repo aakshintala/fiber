@@ -1,9 +1,10 @@
 ---
 source: crates/main/tests/screens/journeys.rs
-expression: "grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids)"
+expression: "fold_home_banner_version(&grid_text(&pasted.rows, pasted.cursor,
+pasted.hide_cursor, &ids), env!(\"CARGO_PKG_VERSION\"))"
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
-▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.0
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   [version]
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
 
@@ -29,9 +30,9 @@ expression: "grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids)"
 
 
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-  › [Image #1] what is this█
+  › [Image #1] what is this
 
   [w]  [fake/m]  [thinking: default]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-     Enter opens the focused session, or starts one from the box · ↑↓ move · F1 the key map · Ctrl+C twice to quit
+                            Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit
 cursor=(27,27)

@@ -1347,7 +1347,7 @@ fn loop_tool_names_allows_only_the_four_known_label_contexts() {
         file("loop", "src/opening.rs", "fn render() { let row = (\"shell\", environment.shell.as_str()); }".to_owned()),
         file("loop", "src/status.rs", "fn key() { let key = match state { SessionState::Jobs => (\"jobs\", None) }; }".to_owned()),
         file("loop", "src/skills.rs", "fn commands() { let tag = if skill.model_invocable { \"skill\" } else { \"template\" }; }".to_owned()),
-        file("loop", "src/compaction/carry.rs", "fn restart() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; }".to_owned()),
+        file("loop", "src/compaction/carry.rs", "fn restart_from() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; }".to_owned()),
     ];
     let mut files = vec![tools];
     files.extend(labels);
@@ -1382,7 +1382,7 @@ fn loop_tool_label_exceptions_allow_zero_or_one_use_but_not_two() {
         ),
         (
             "src/compaction/carry.rs",
-            "restart",
+            "restart_from",
             "jobs",
             "let args = &[(\"jobs\", listed.join(\"\\\\n\").as_str())];",
         ),
@@ -1468,7 +1468,7 @@ fn loop_tool_label_exceptions_do_not_exempt_other_uses_in_the_same_files() {
         file("loop", "src/opening.rs", "fn render() { let row = (\"shell\", environment.shell.as_str()); let name = \"shell\"; }".to_owned()),
         file("loop", "src/status.rs", "fn key() { let key = SessionState::Jobs => (\"jobs\", None); let name = \"jobs\"; }".to_owned()),
         file("loop", "src/skills.rs", "fn commands() { let tag = if skill.model_invocable { \"skill\" } else { \"template\" }; let name = \"skill\"; }".to_owned()),
-        file("loop", "src/compaction/carry.rs", "fn restart() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; let name = \"jobs\"; }".to_owned()),
+        file("loop", "src/compaction/carry.rs", "fn restart_from() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; let name = \"jobs\"; }".to_owned()),
     ];
     let failures = loop_tool_names(&files);
     assert_eq!(failures.len(), 4, "{failures:?}");
@@ -2058,7 +2058,7 @@ fn scanner_bound_probe() {
                 file("loop", "src/opening.rs", r#"fn render() { let row = ("shell", environment.shell.as_str()); }"#.to_owned()),
                 file("loop", "src/status.rs", r#"fn key() { let key = match state { SessionState::Jobs => ("jobs", None) }; }"#.to_owned()),
                 file("loop", "src/skills.rs", r#"fn commands() { let tag = if skill.model_invocable { "skill" } else { "template" }; }"#.to_owned()),
-                file("loop", "src/compaction/carry.rs", r#"fn restart() { let args = &[("jobs", listed.join("\n").as_str())]; }"#.to_owned()),
+                file("loop", "src/compaction/carry.rs", r#"fn restart_from() { let args = &[("jobs", listed.join("\n").as_str())]; }"#.to_owned()),
             ];
             let mut files = vec![tools];
             files.extend(labels);
@@ -2945,9 +2945,9 @@ fn each_label_context_requires_every_neighbour_token() {
         ),
         (
             file("loop", "src/compaction/carry.rs", String::new()),
-            "fn restart() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; }",
+            "fn restart_from() { let args = &[(\"jobs\", listed.join(\"\\n\").as_str())]; }",
             "jobs",
-            "restart",
+            "restart_from",
             "fills the compaction template",
             &[
                 (-1, SourceKind::Punct('!')),

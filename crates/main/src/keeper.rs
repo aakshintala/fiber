@@ -14,12 +14,23 @@ use std::time::Duration;
 use base64::Engine as _;
 use contract::clock::{Clock, Wake};
 use contract::keeper::{
-    CommandHost, FromKeeper, HostError, HostEvent, KeptJob, Spawn, Started, ToKeeper,
+    CommandHost, FromKeeper, HostError, HostEvent, KeptJob, LIFELINE_QUERY_BOUND, Spawn, Started,
+    ToKeeper,
 };
 use contract::{JobId, SessionId};
 use support::peer::Pid;
 
 pub(crate) const KEEPER_START: Duration = Duration::from_millis(5000);
+
+/// Duplicates fd 0 as a query writer only when it is a local socket with a
+/// kernel-reported peer. Ordinary stdin pipes and terminals have no query.
+pub(crate) fn lifeline_writer() -> Option<Box<dyn Write + Send>> {
+    let fd = rustix::io::dup(std::io::stdin()).ok()?;
+    let stream = UnixStream::from(fd);
+    support::peer::peer_pid(&stream).ok()?;
+    stream.set_write_timeout(Some(LIFELINE_QUERY_BOUND)).ok()?;
+    Some(Box::new(stream))
+}
 type Spawner = Arc<dyn Fn() -> io::Result<Connection> + Send + Sync>;
 struct Connection {
     stream: UnixStream,
@@ -93,9 +104,6 @@ struct Client {
     adopted: Mutex<HashMap<JobId, String>>,
     changed: Arc<support::clock::Parker>,
     dead: AtomicBool,
-    /// The kernel's answer for the process on the other end, for a keeper
-    /// that handed its jobs over; never read from arguments or the wire.
-    peer: Option<Pid>,
     /// Where `adopt_done` goes: set only on a client that took a handover.
     done: Mutex<Option<mpsc::Sender<()>>>,
 }
@@ -135,6 +143,10 @@ pub(crate) fn read_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<Vec<u8
 }
 
 /// The next request a candidate sends the keeper.
+#[allow(
+    dead_code,
+    reason = "the standalone keeper binary reads requests through the shared session transport module"
+)]
 pub(crate) fn read_request<R: BufRead>(reader: &mut R) -> io::Result<Option<ToKeeper>> {
     read_frame(reader)?
         .map(|line| serde_json::from_slice(&line).map_err(io::Error::from))
@@ -261,18 +273,24 @@ impl Host {
         id: SessionId,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
+        let keeper = fiber.with_file_name("fiber-keeper");
         Self::new(
             Arc::new(move || {
                 let (stream, child_end) = UnixStream::pair()?;
-                let mut command = Command::new(&fiber);
+                let mut command = Command::new(&keeper);
                 command
-                    .args(["keeper", "--id", &id.0])
+                    .arg(&id.0)
                     .env("FIBER_HOME", &home)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::from(std::os::fd::OwnedFd::from(child_end)))
                     .stderr(Stdio::null());
                 support::group::detach(&mut command, false);
-                let mut child = command.spawn()?;
+                let mut child = command.spawn().map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("fiber-keeper at {}: {error}; run `fiber update` again, or `install.sh`", keeper.display()),
+                    )
+                })?;
                 let Some(lifeline) = child.stdin.take() else {
                     match child.kill() {
                         Ok(()) | Err(_) => {}
@@ -327,15 +345,17 @@ impl Host {
     /// The kernel's process ids for the keepers that handed their jobs over
     /// and still hold some, for a permission check to attribute a socket to
     /// them (#4042). The ids come from the connection, never from arguments.
-    #[allow(
-        dead_code,
-        reason = "the permission check of the session sockets reads the credential; only tests do yet"
-    )]
     pub(crate) fn handover_peers(&self) -> Vec<Pid> {
-        lock(&self.retained)
+        let retained = lock(&self.retained).clone();
+        retained
             .iter()
-            .filter(|client| !client.dead.load(Ordering::Acquire))
-            .filter_map(|client| client.peer)
+            .filter_map(|client| {
+                if client.dead.load(Ordering::Acquire) {
+                    return None;
+                }
+                let peer = support::peer::peer_pid(&lock(&client.writer)).ok()?;
+                (!client.dead.load(Ordering::Acquire)).then_some(peer)
+            })
             .collect()
     }
     /// Takes over the connection of a keeper that handed its jobs over. The
@@ -346,8 +366,8 @@ impl Host {
         let Handover {
             stream,
             reader,
-            pid,
             running,
+            ..
         } = handover;
         let mut waiters = HashMap::new();
         let mut adopted = HashMap::new();
@@ -374,7 +394,6 @@ impl Host {
                 reader,
                 lifeline: Box::new(()),
                 child: None,
-                peer: Some(pid),
                 waiters,
                 adopted,
                 done: Some(done),
@@ -511,7 +530,6 @@ struct Parts {
     reader: BufReader<UnixStream>,
     lifeline: Box<dyn Send + Sync>,
     child: Option<Child>,
-    peer: Option<Pid>,
     waiters: HashMap<String, mpsc::SyncSender<HostEvent>>,
     adopted: HashMap<JobId, String>,
     done: Option<mpsc::Sender<()>>,
@@ -528,7 +546,6 @@ impl Client {
                 reader,
                 lifeline: connection.lifeline,
                 child: connection.child,
-                peer: None,
                 waiters: HashMap::new(),
                 adopted: HashMap::new(),
                 done: None,
@@ -543,7 +560,6 @@ impl Client {
             mut reader,
             lifeline,
             child,
-            peer,
             waiters,
             adopted,
             done,
@@ -561,7 +577,6 @@ impl Client {
             adopted: Mutex::new(adopted),
             changed,
             dead: AtomicBool::new(false),
-            peer,
             done: Mutex::new(done),
         });
         #[cfg(test)]
@@ -636,7 +651,11 @@ impl Client {
     }
     fn reply(&self, reply: FromKeeper) -> io::Result<()> {
         match reply {
-            FromKeeper::Started { id, pgid } => self.retire(&id, Ok(Started { pgid })),
+            FromKeeper::Started {
+                id,
+                pgid,
+                start_time,
+            } => self.retire(&id, Ok(Started { pgid, start_time })),
             FromKeeper::Failed { id, error: failure } => self.retire(&id, Err(error(&id, failure))),
             FromKeeper::Output { id, stream, bytes } => {
                 let bytes = base64::engine::general_purpose::STANDARD
@@ -697,6 +716,17 @@ pub(crate) struct Handover {
 }
 
 impl Handover {
+    /// Builds an empty handover for a test from one end of a Unix socket pair.
+    #[cfg(test)]
+    pub(crate) fn empty_for_test(stream: UnixStream) -> Self {
+        Self {
+            reader: BufReader::new(stream.try_clone().expect("socket pair can be cloned")),
+            stream,
+            pid: Pid(std::process::id()),
+            running: Vec::new(),
+        }
+    }
+
     /// The jobs the keeper still runs, each with its files.
     pub(crate) fn running(&self) -> &[KeptJob] {
         &self.running

@@ -5,7 +5,9 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+#[cfg(any(target_os = "macos", test))]
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -21,7 +23,7 @@ use crate::clock::SystemClock;
 use crate::deadline::Deadline;
 use crate::process_group::{pid_alive, pids_exit, stop_closed};
 
-/// The marker naming the process that created a temporary directory.
+/// The suffix of the sibling marker naming a temporary directory's owner.
 const OWNER_MARKER: &str = ".fiber-owner-pid";
 
 /// How many names [`TempDir::new`] tries before giving up.
@@ -35,6 +37,8 @@ const COMMAND_LINE_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
+// debt: ceiling two TempDir implementations, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// A temporary directory, owned by the caller.
 ///
 /// Drop removes it, including a nested directory left mode `0o000` or
@@ -56,14 +60,29 @@ fn creating_thread_name() -> Option<String> {
 }
 
 impl TempDir {
-    /// Creates `<temp>/<prefix>-<8 lowercase hex digits>` without an owner
-    /// marker or sibling sweep.
+    /// Creates `<temp>/<prefix>-<8 lowercase hex digits>` and records its
+    /// creating process in sibling `<dir>.fiber-owner-pid`. Before creation,
+    /// matching directories and markers owned by this uid are removed when
+    /// their owner has exited and no process holds the directory.
     ///
-    /// The directory did not exist: `create_dir` fails when the path is
-    /// taken, and another suffix is drawn. Panics if creating the directory
-    /// fails for any other reason, or after [`ATTEMPTS`] names were taken.
+    /// # Panics
+    ///
+    /// When the system temporary directory cannot be read for the sweep or
+    /// the marker cannot be written, as well as when creating the directory
+    /// fails.
+    #[allow(
+        clippy::panic,
+        reason = "a directory without its owner marker cannot be safely returned"
+    )]
     pub fn new(prefix: &str) -> Self {
-        let path = create(&std::env::temp_dir(), prefix, std::iter::from_fn(suffix));
+        let parent = std::env::temp_dir();
+        sweep(&parent, prefix);
+        let path = create(&parent, prefix, std::iter::from_fn(suffix));
+        let marker = owner_marker_path(&path);
+        if let Err(error) = fs::write(&marker, std::process::id().to_string()) {
+            remove_owned(&path);
+            panic!("writing {}: {error}", marker.display());
+        }
         Self {
             path,
             owner: creating_thread_name(),
@@ -71,10 +90,10 @@ impl TempDir {
     }
 
     /// Creates `<parent>/<prefix>-<8 lowercase hex digits>` and records its
-    /// creating process in `.fiber-owner-pid`. Before creation, matching
-    /// siblings with a marker for an exited process are removed; siblings
-    /// without a readable marker or with a live process are left alone. Root
-    /// a directory that holds a socket or a Fiber home a `fiber` process runs
+    /// creating process in sibling `<dir>.fiber-owner-pid`. Before creation,
+    /// matching directories and markers owned by this uid are removed when
+    /// their owner has exited and no process holds the directory. Put a
+    /// directory that holds a socket or a Fiber home a `fiber` process runs
     /// in under a short parent such as `/tmp`: socket paths are limited to
     /// SUN_LEN bytes.
     ///
@@ -89,9 +108,9 @@ impl TempDir {
     pub fn under(parent: &Path, prefix: &str) -> Self {
         sweep(parent, prefix);
         let path = create(parent, prefix, std::iter::from_fn(suffix));
-        let marker = path.join(OWNER_MARKER);
+        let marker = owner_marker_path(&path);
         if let Err(error) = fs::write(&marker, std::process::id().to_string()) {
-            remove(&path);
+            remove_owned(&path);
             panic!("writing {}: {error}", marker.display());
         }
         Self {
@@ -129,7 +148,7 @@ impl Drop for TempDir {
         // A drop while unwinding never waits and never panics: the original
         // failure is already on its way out, so this only tries to remove.
         if thread::panicking() {
-            remove(&self.path);
+            remove_owned(&self.path);
             return;
         }
         let clock = SystemClock;
@@ -137,21 +156,57 @@ impl Drop for TempDir {
         if !holders.is_empty() {
             fail_on_holders(&self.path, self.owner.as_deref(), &holders);
         }
-        remove(&self.path);
+        remove_owned(&self.path);
     }
 }
 
+/// The owner marker beside `path`, with the suffix appended without converting
+/// a potentially non-UTF-8 parent path.
+fn owner_marker_path(path: &Path) -> PathBuf {
+    let mut marker = path.as_os_str().to_os_string();
+    marker.push(OWNER_MARKER);
+    PathBuf::from(marker)
+}
+
 /// Removes `path`, making a read-only tree writable first. A directory the
-/// test already removed makes the second removal a no-op. Failure is
-/// ignored: only a live holder fails the drop.
-fn remove(path: &Path) {
-    if fs::remove_dir_all(path).is_ok() {
-        return;
+/// test already removed makes the second removal a no-op.
+fn remove(path: &Path) -> bool {
+    match remove_directory(path) {
+        Ok(()) => true,
+        Err(_) => {
+            restore_modes(path);
+            remove_directory(path).is_ok()
+        }
     }
-    restore_modes(path);
+}
+
+fn remove_directory(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// Removes a directory's marker only after the directory is gone.
+fn remove_owned(path: &Path) -> bool {
+    if !remove(path) {
+        return false;
+    }
+    match remove_marker(&owner_marker_path(path)) {
         Ok(()) | Err(_) => {}
     }
+    true
+}
+
+fn remove_marker(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn same_euid(owner_uid: u32, current_uid: u32) -> bool {
+    owner_uid == current_uid
 }
 
 /// Panics naming the directory, the test that created it and every holder
@@ -265,8 +320,19 @@ fn restore_modes(path: &Path) {
 /// expired bound returns the first scan at once, so a post-bound fake clock
 /// never waits.
 fn wait_for_holders(path: &Path, clock: &dyn Clock, start: Instant, bound: Duration) -> Vec<u32> {
+    wait_for_holders_with_scan(path, clock, start, bound, holder_pids)
+}
+
+fn wait_for_holders_with_scan(
+    path: &Path,
+    clock: &dyn Clock,
+    start: Instant,
+    bound: Duration,
+    mut scan_holders: impl FnMut(&Path) -> io::Result<Vec<u32>>,
+) -> Vec<u32> {
     loop {
-        let holders = holder_pids(path);
+        // A failed scan still means nothing to wait for on drop.
+        let holders = scan_holders(path).unwrap_or_default();
         if holders.is_empty() {
             return holders;
         }
@@ -295,13 +361,11 @@ fn pause() {
 /// working directory, executable image or (Linux only) open file resolves
 /// under it. Vanished or unreadable processes are skipped, so a process
 /// that exits mid-scan never fails it.
-fn holder_pids(path: &Path) -> Vec<u32> {
-    let Ok(dir) = fs::canonicalize(path) else {
-        return Vec::new();
-    };
+fn holder_pids(path: &Path) -> io::Result<Vec<u32>> {
+    let dir = fs::canonicalize(path)?;
     let own = std::process::id();
     let mut holders = Vec::new();
-    for pid in candidate_pids() {
+    for pid in candidate_pids()? {
         if !scanned_pid(pid, own) {
             continue;
         }
@@ -310,7 +374,7 @@ fn holder_pids(path: &Path) -> Vec<u32> {
         }
     }
     holders.sort();
-    holders
+    Ok(holders)
 }
 
 /// Whether `pid` is even a scan candidate: an id of 1 or less reaches
@@ -322,17 +386,16 @@ fn scanned_pid(pid: u32, own: u32) -> bool {
 
 /// Every pid the scan filters: the `/proc` entries naming one.
 #[cfg(target_os = "linux")]
-fn candidate_pids() -> Vec<u32> {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return Vec::new();
-    };
+fn candidate_pids() -> io::Result<Vec<u32>> {
+    let entries = fs::read_dir("/proc")?;
     let mut pids = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry?;
         if let Some(pid) = parse_pid(&entry.file_name()) {
             pids.push(pid);
         }
     }
-    pids
+    Ok(pids)
 }
 
 /// The pid a `/proc` entry names: all digits, fitting in a pid.
@@ -367,12 +430,160 @@ fn holds(dir: &Path, pid: u32) -> bool {
     false
 }
 
+/// Every pid the kernel lists right now, best-effort: whatever
+/// `proc_listallpids` reports, skipping nothing. The holder scan filters and
+/// matches these; it never kills.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_listallpids into a caller-sized pid buffer: the size probe passes no buffer, and the fill passes a buffer the probe sized"
+)]
+#[must_use]
+fn all_pids() -> Vec<u32> {
+    // SAFETY: the size probe passes a null buffer with no room, so the
+    // kernel writes nothing and reports how many pids it holds.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut buffer: Vec<libc::pid_t> = vec![0; count];
+    let Ok(size) = libc::c_int::try_from(buffer.len() * std::mem::size_of::<libc::pid_t>()) else {
+        return Vec::new();
+    };
+    // SAFETY: `buffer` is `count` whole pids alive for the call, and `size`
+    // is its whole length; the kernel fills it or fails.
+    let filled =
+        unsafe { libc::proc_listallpids(buffer.as_mut_ptr().cast::<libc::c_void>(), size) };
+    let Ok(filled) = usize::try_from(filled) else {
+        return Vec::new();
+    };
+    buffer.truncate(filled.min(buffer.len()));
+    buffer
+        .into_iter()
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect()
+}
+
+/// The current directory and executable image of one macOS process,
+/// best-effort: whatever the kernel reports, skipping what it does not, so a
+/// vanished or foreign-owned process contributes nothing. The holder scan
+/// matches these against the directory; it never kills.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[must_use]
+fn dirs_of(pid: support::peer::Pid) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = current_dir_of(pid) {
+        dirs.push(dir);
+    }
+    if let Some(image) = image_of(pid) {
+        dirs.push(image);
+    }
+    dirs
+}
+
+/// The current directory of one macOS process from its vnode info, or
+/// nothing when the kernel does not report it.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidinfo PROC_PIDVNODEPATHINFO into a caller-sized proc_vnodepathinfo: the pid converts losslessly, the flavor and zero arg are fixed, and the buffer is exactly one structure the kernel fills or fails"
+)]
+fn current_dir_of(pid: support::peer::Pid) -> Option<PathBuf> {
+    let pid_arg = libc::c_int::try_from(pid.0).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_vnodepathinfo>()).ok()?;
+    // SAFETY: `pid_arg` is the wanted pid, the flavor and zero arg select
+    // the vnode-path info of that pid, and `info` with `size` is one whole
+    // `proc_vnodepathinfo` of plain integers the kernel fills or fails.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid_arg,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            info.as_mut_ptr().cast::<libc::c_void>(),
+            size,
+        )
+    };
+    if read != size {
+        return None;
+    }
+    // SAFETY: the call above filled every byte or failed, and the size
+    // check holds a whole structure.
+    let info = unsafe { info.assume_init() };
+    // SAFETY: `vip_path` is one contiguous kernel-filled path of plain
+    // bytes; reading it never outruns the structure.
+    let raw = unsafe {
+        std::slice::from_raw_parts(
+            info.pvi_cdir.vip_path.as_ptr().cast::<u8>(),
+            std::mem::size_of_val(&info.pvi_cdir.vip_path),
+        )
+    };
+    path_from_cstr(raw)
+}
+
+/// The executable image of one macOS process from `proc_pidpath`, or nothing
+/// when the kernel does not report it.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidpath into a caller-sized byte buffer: the pid converts losslessly, the buffer is MAXPATHLEN zeroed bytes alive for the call, and the size is its whole length"
+)]
+fn image_of(pid: support::peer::Pid) -> Option<PathBuf> {
+    let pid_arg = libc::c_int::try_from(pid.0).ok()?;
+    let length = usize::try_from(libc::MAXPATHLEN).ok()?;
+    let mut buffer: Vec<libc::c_char> = vec![0; length];
+    let Ok(size) = u32::try_from(buffer.len()) else {
+        return None;
+    };
+    // SAFETY: `buffer` is `length` whole bytes alive for the call, and
+    // `size` is its whole length; the kernel fills it or fails.
+    let read =
+        unsafe { libc::proc_pidpath(pid_arg, buffer.as_mut_ptr().cast::<libc::c_void>(), size) };
+    if read < 0 {
+        return None;
+    }
+    // SAFETY: the buffer was zeroed and the kernel filled at most `length`
+    // bytes, so a NUL ends it; reading to that NUL never outruns it.
+    let raw = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len()) };
+    path_from_cstr(raw)
+}
+
+/// The path the kernel wrote into a NUL-terminated byte buffer: the bytes up
+/// to the first NUL, never an empty path.
+#[cfg(any(target_os = "macos", test))]
+fn path_from_cstr(bytes: &[u8]) -> Option<PathBuf> {
+    let end = bytes.iter().position(|byte| *byte == 0)?;
+    let path = bytes.get(..end)?;
+    if path.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(path)))
+}
+
 /// Every pid the scan filters: whatever the kernel lists.
 #[cfg(target_os = "macos")]
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
-fn candidate_pids() -> Vec<u32> {
-    support::peer::all_pids()
+fn candidate_pids() -> io::Result<Vec<u32>> {
+    let pids = all_pids();
+    if pids.is_empty() {
+        // macOS always has at least PID 1; all_pids uses an empty list for
+        // syscall failures, so it cannot be a complete scan.
+        Err(io::Error::other("macOS process scan returned no pids"))
+    } else {
+        Ok(pids)
+    }
 }
 
 /// Whether `pid` holds `dir`: its working directory or executable image
@@ -381,7 +592,7 @@ fn candidate_pids() -> Vec<u32> {
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
 fn holds(dir: &Path, pid: u32) -> bool {
-    support::peer::dirs_of(support::peer::Pid(pid))
+    dirs_of(support::peer::Pid(pid))
         .iter()
         .any(|candidate| support::peer::within_dir(dir, candidate))
 }
@@ -394,10 +605,9 @@ fn suffix() -> Option<String> {
     Some(format!("{hash:08x}"))
 }
 
-/// Removes each matching sibling directory whose owner marker names an
-/// exited process. Siblings without a readable marker or with a live owner
-/// are left alone. A parent that cannot be read fails the sweep rather than
-/// creating a directory without checking its siblings.
+/// Removes matching directories and orphan markers owned by this process's
+/// effective uid when their owner has exited and no process holds the directory.
+/// Entries with missing or unreadable markers are left alone.
 #[allow(
     clippy::panic,
     reason = "a sweep that cannot inspect siblings must not return a new directory unchecked"
@@ -407,6 +617,7 @@ fn sweep(parent: &Path, prefix: &str) {
         panic!("reading {} for stale temp dirs: {error}", parent.display())
     });
     let sibling_prefix = format!("{prefix}-");
+    let current_uid = rustix::process::geteuid().as_raw();
     for entry in entries {
         let entry = entry.unwrap_or_else(|error| {
             panic!(
@@ -418,30 +629,115 @@ fn sweep(parent: &Path, prefix: &str) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if !name.starts_with(&sibling_prefix) || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-        {
+        if !name.starts_with(&sibling_prefix) {
             continue;
         }
-        let path = entry.path();
-        let marker = path.join(OWNER_MARKER);
-        if !fs::symlink_metadata(&marker).is_ok_and(|metadata| metadata.is_file()) {
+        if let Some(target_name) = name.strip_suffix(OWNER_MARKER) {
+            sweep_orphan_marker(&parent.join(target_name), &entry.path(), current_uid);
             continue;
         }
-        let Ok(owner) = fs::read_to_string(&marker) else {
-            continue;
-        };
-        let Ok(pid) = owner.trim().parse::<u32>() else {
-            continue;
-        };
-        if pid > 1 && i32::try_from(pid).is_ok() && !pid_alive(pid) {
-            remove(&path);
-            assert!(
-                !path.exists(),
-                "could not remove stale temp dir {}",
-                path.display()
-            );
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            sweep_directory(&entry.path(), current_uid);
         }
     }
+}
+
+fn sweep_directory(path: &Path, current_uid: u32) {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if !metadata.is_dir() {
+        return;
+    }
+    let marker = owner_marker_path(path);
+    let Ok(marker_metadata) = fs::symlink_metadata(&marker) else {
+        return;
+    };
+    sweep_directory_with_uids(
+        path,
+        &marker,
+        current_uid,
+        metadata.uid(),
+        marker_metadata.uid(),
+    );
+}
+
+fn sweep_directory_with_uids(
+    path: &Path,
+    marker: &Path,
+    current_uid: u32,
+    directory_uid: u32,
+    marker_uid: u32,
+) {
+    sweep_directory_with_uids_and_scan(
+        path,
+        marker,
+        current_uid,
+        directory_uid,
+        marker_uid,
+        holder_pids,
+    );
+}
+
+fn sweep_directory_with_uids_and_scan(
+    path: &Path,
+    marker: &Path,
+    current_uid: u32,
+    directory_uid: u32,
+    marker_uid: u32,
+    scan_holders: impl FnOnce(&Path) -> io::Result<Vec<u32>>,
+) {
+    if !same_euid(directory_uid, current_uid) || !same_euid(marker_uid, current_uid) {
+        return;
+    }
+    let Some(pid) = owner_pid(marker, current_uid) else {
+        return;
+    };
+    if sweep_must_keep_directory(pid_alive(pid), || {
+        scan_holders(path).map_or(true, |holders| !holders.is_empty())
+    }) {
+        return;
+    }
+    if remove(path) {
+        match remove_marker(marker) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+}
+
+fn sweep_orphan_marker(target: &Path, marker: &Path, current_uid: u32) {
+    let Err(error) = fs::symlink_metadata(target) else {
+        return;
+    };
+    if error.kind() != io::ErrorKind::NotFound {
+        return;
+    }
+    let Some(pid) = owner_pid(marker, current_uid) else {
+        return;
+    };
+    if !pid_alive(pid) {
+        match remove_marker(marker) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+}
+
+fn owner_pid(marker: &Path, current_uid: u32) -> Option<u32> {
+    let metadata = fs::symlink_metadata(marker).ok()?;
+    if !metadata.is_file() || !same_euid(metadata.uid(), current_uid) {
+        return None;
+    }
+    let owner = fs::read_to_string(marker).ok()?;
+    let pid = owner.trim().parse::<u32>().ok()?;
+    if pid > 1 && i32::try_from(pid).is_ok() {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+fn sweep_must_keep_directory(owner_alive: bool, has_holders: impl FnOnce() -> bool) -> bool {
+    owner_alive || has_holders()
 }
 
 /// Creates `parent`/`prefix`-`suffix` with `create_dir`. An existing path,

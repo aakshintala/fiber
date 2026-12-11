@@ -655,7 +655,7 @@ fn device_on_a_declared_secret_is_a_usage_error() {
     );
     let error = result.unwrap_err();
     assert!(
-        matches!(error, CliError::DeviceNeedsBrowserProvider),
+        matches!(error, CliError::DeviceNeedsBrowserProvider { .. }),
         "{error:?}"
     );
 }
@@ -893,9 +893,10 @@ fn device_on_a_key_provider_is_a_usage_error() {
             clock: setup.clock(),
         },
     );
+    assert!(err.is_empty());
     let error = result.unwrap_err();
     assert!(
-        matches!(error, CliError::DeviceNeedsBrowserProvider),
+        matches!(error, CliError::DeviceNeedsBrowserProvider { .. }),
         "{error:?}"
     );
 }

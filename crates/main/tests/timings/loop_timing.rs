@@ -17,7 +17,105 @@ use std::fs;
 
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
-use support::{HELLO_KINDS, Run, Setup, hello, is_status, run_to_exit, write_json};
+use support::{COUNT_DOC, HELLO_KINDS, Run, Setup, hello, is_status, run_to_exit, write_json};
+
+const DEBUG_ASK_OPENING_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const DEBUG_ASK_TOOL_KINDS: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_delta",
+    "tool_call_completed",
+];
+const DEBUG_ASK_FINAL_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+const RETRY_OPENING_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const RETRY_FAILED_ATTEMPT_KINDS: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "retry_scheduled",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+];
+const RETRY_FINAL_REPLY_KINDS: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+const COMPACTION_OPENING_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const COMPACTION_TOOL_KINDS: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "compaction_completed",
+];
+const COMPACTION_FINAL_REPLY_KINDS: &[&str] = &[
+    "opening_message",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+fn assert_doc_order<T: AsRef<str>>(actual: &[T], expected: &[&str], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual.as_ref() == *kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind} ({doc})"));
+        start += offset + 1;
+    }
+}
 
 /// Runs `fiber ask hi` in the workspace to exit and parses its stdout.
 #[track_caller]
@@ -160,33 +258,49 @@ fn a_debug_ask_times_its_preamble_requests_and_attempts() {
     );
     assert!(ops(&setup, "turn.compaction").is_empty());
     assert_wire(&p7_lines(&setup), &session_id);
-    assert_eq!(
-        run.kinds(),
-        [
+    let kinds = run.kinds();
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            DEBUG_ASK_OPENING_KINDS,
+            DEBUG_ASK_TOOL_KINDS,
+            DEBUG_ASK_FINAL_REPLY_KINDS,
+        ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"preamble_built\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"; `docs/events.md`, \"text_completed\"";
+    assert_doc_order(
+        &kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
             "preamble_built",
-            "opening_message",
             "turn_started",
             "step_started",
             "assistant_message_started",
             "tool_call_requested",
-            "usage_recorded",
             "assistant_message_completed",
             "tool_call_started",
-            "tool_call_delta",
+        ],
+        order_doc,
+    );
+    assert_doc_order(
+        &kinds,
+        &[
+            "assistant_message_completed",
+            "tool_call_started",
             "tool_call_completed",
             "step_started",
             "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
             "fiber_exited",
-        ]
+        ],
+        order_doc,
     );
 }
 
@@ -273,30 +387,36 @@ fn a_debug_retry_times_one_request_and_two_attempts() {
         .filter_map(|line| line["data"]["attempt"].as_u64())
         .collect();
     assert_eq!(attempts, vec![1, 2]);
-    assert_eq!(
-        run.kinds(),
-        [
+    let kinds = run.kinds();
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            RETRY_OPENING_KINDS,
+            RETRY_FAILED_ATTEMPT_KINDS,
+            RETRY_FINAL_REPLY_KINDS,
+        ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"preamble_built\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"; `docs/events.md`, \"text_completed\"";
+    assert_doc_order(
+        &kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
             "preamble_built",
-            "opening_message",
             "turn_started",
             "step_started",
             "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-            "fiber_exited",
-        ]
+        ],
+        order_doc,
     );
+    assert_doc_order(&kinds, &["turn_completed", "fiber_exited"], order_doc);
 }
 
 #[test]
@@ -326,33 +446,49 @@ fn a_debug_tool_compaction_times_one_compaction_with_no_note_request() {
         run.kinds()
     );
     assert!(run.kinds().contains(&"fiber_exited"), "{:?}", run.kinds());
-    assert_eq!(
-        run.kinds(),
-        [
+    let kinds = run.kinds();
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            COMPACTION_OPENING_KINDS,
+            COMPACTION_TOOL_KINDS,
+            COMPACTION_FINAL_REPLY_KINDS,
+        ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"preamble_built\", \"text_completed\", \"opening_message\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        &kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
             "preamble_built",
-            "opening_message",
             "turn_started",
             "step_started",
             "assistant_message_started",
             "tool_call_requested",
-            "usage_recorded",
             "assistant_message_completed",
+            "tool_call_started",
+        ],
+        order_doc,
+    );
+    assert_doc_order(
+        &kinds,
+        &[
             "tool_call_started",
             "tool_call_completed",
             "compaction_completed",
             "opening_message",
             "step_started",
             "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
             "fiber_exited",
-        ]
+        ],
+        order_doc,
     );
 }

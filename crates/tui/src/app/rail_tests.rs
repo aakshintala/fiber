@@ -23,17 +23,24 @@ const CARDS: [&str; 5] = ["session", "changed_files", "delegates", "jobs", "quot
 
 /// The home launch at 200x40, drawing the default card list.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     }
 }
 
@@ -68,27 +75,11 @@ fn linked(app: &mut App) -> (String, String) {
 /// A live `session_status` for `session`, idle unless `fields` say
 /// otherwise.
 fn live(session: &str, fields: Value) -> Line {
-    let mut payload = json!({
-        "name": "fix the parser", "workspace": "/w", "project": "-w",
-        "state": "idle", "started": 0, "calls": 0, "since": 0,
-        "spend": {"tokens": {"input": 1, "cache_read": 0,
-            "cache_write": {}, "output": 2},
-            "cost": 0.0, "subscription_cost": 0.0},
-        "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-    });
+    let mut status = crate::app::testkit::status_with_state(session, "idle");
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
-        payload[key] = value;
+        status.payload.insert(key, value);
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(status)
 }
 
 /// A hub `session_left` for `session`, ended `how`.
@@ -135,11 +126,18 @@ fn with(sessions: &[&str]) -> App {
 #[test]
 fn remote_rail_has_no_launch_project() {
     let mut app = home_with(200, 40, launch());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     linked(&mut app);
     app.on_line(live(A, json!({"project":"other"})));
@@ -434,38 +432,26 @@ fn press(app: &mut App, key: Key) -> Effect {
 
 /// The lines an effect sends, parsed; none for any other effect.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => commands(lines),
-        Effect::SendTracked(sents) => commands(sents.into_iter().map(|sent| sent.line).collect()),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| commands(lines.into_iter().map(|(_, line)| line).collect()))
+        .unwrap_or_default()
 }
 
 /// A session `command_accepted` for `id` from `session`.
 fn accepted(session: &str, id: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": id})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     })
 }
 
@@ -639,19 +625,20 @@ fn a_click_on_the_session_on_screen_does_nothing() {
 
 /// A `permission_requested` from `session` for `request`.
 fn permission(session: &str, request: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::PermissionRequested,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: json!({"request_id": request, "effects": ["executes"],
-            "reversible": true, "step": "review"})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::PermissionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            json!({"request_id": request, "effects": ["executes"],
+                        "reversible": true, "step": "review"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -1103,19 +1090,20 @@ fn put_aside(app: &mut App) {
 
 /// An `interaction_requested` form from `session` for `request`.
 fn question(session: &str, request: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::InteractionRequested,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"request_id": request, "kind": "form", "action_ids": ["a_1"],
-            "fields": [{"header": "Name", "question": "What name?"}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::InteractionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"request_id": request, "kind": "form", "action_ids": ["a_1"],
+                        "fields": [{"header": "Name", "question": "What name?"}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -1139,18 +1127,19 @@ fn alt_a_reopens_a_put_aside_offer_first() {
     let mut app = two_waiting();
     let items = [json!({"kind": "mcp_server", "name": "a", "hash": "h",
         "required": false, "summary": "MCP server: a"})];
-    app.on_line(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::RepositoryCodeOffered,
-        session_id: contract::SessionId(A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"request_id": "r_o", "items": items})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::RepositoryCodeOffered,
+            contract::SessionId(A.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"request_id": "r_o", "items": items})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }));
     assert!(app.offer_open());
     press(&mut app, Key::Esc);
@@ -2179,15 +2168,16 @@ fn two_projects() -> App {
 
 /// A session envelope of `kind` for `session` with a JSON `payload`.
 fn turn(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

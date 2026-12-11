@@ -5,7 +5,6 @@ use super::super::{cursor, render, text};
 use crate::app::App;
 use crate::ext::tests::{SlotRenderer, SlotScript};
 use crate::ext::{RawRect, Renderer};
-use crate::home::Launch;
 use crate::link::Line;
 use contract::clock::Clock;
 use contract::events::EventKind;
@@ -19,22 +18,29 @@ const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 /// `on_home`.
 fn app(width: u16, height: u16, on_home: bool) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     if !on_home {
         app.attach(contract::SessionId(SESSION.to_owned()));
@@ -45,15 +51,16 @@ fn app(width: u16, height: u16, on_home: bool) -> App {
 
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -67,25 +74,26 @@ fn named(app: &mut App, name: &str) {
 
 /// A `session_status` line for `session` named `name`.
 fn status(session: &str, name: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": name, "workspace": "/w", "project": "-w", "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "name": name, "workspace": "/w", "project": "-w", "state": "idle",
+                "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -546,22 +554,29 @@ fn the_rail_and_panel_regions_take_the_panel_tint() {
     use crate::theme::Role;
     use ratatui::style::Color;
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = vec!["session".to_owned()];
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(160, 40);

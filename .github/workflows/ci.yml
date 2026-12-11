@@ -50,6 +50,7 @@ jobs:
       packages: ${{ steps.select.outputs.packages }}
       package_specs: ${{ steps.select.outputs.package_specs }}
       jobs: ${{ steps.plan.outputs.jobs }}
+      test_runners: ${{ steps.plan.outputs.test_runners }}
       shards: ${{ steps.plan.outputs.shards }}
       shard_total: ${{ steps.plan.outputs.shard_total }}
       shard_timeout: ${{ steps.plan.outputs.shard_timeout }}
@@ -115,6 +116,9 @@ jobs:
 
       - name: Dependency list
         run: cargo xtask dependency-list
+
+      - name: Crate edges
+        run: cargo xtask crate-edges
 
       - name: Read the ticket's labels
         id: ticket
@@ -200,7 +204,37 @@ jobs:
               --runs "$runs_file" --jobs "$jobs_dir")
           fi
           args+=(--lookup-ok "$lookup_ok" --pr-body "$PR_BODY")
-          cargo xtask plan "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+          # Add three minutes for Part 1's Linux provisioning while respecting
+          # GitHub's 360-minute job limit. Check ordinary, boundary and capped
+          # inputs so a change to this branch cannot silently break the bound.
+          add_part1_timeout() {
+            local minutes="$1"
+            minutes=$((minutes + 3))
+            if (( minutes > 360 )); then
+              minutes=360
+            fi
+            printf '%s\n' "$minutes"
+          }
+          add_plan_timeout() {
+            local line="$1"
+            if [[ "$line" == shard_timeout=* ]]; then
+              local minutes="${line#shard_timeout=}"
+              line="shard_timeout=$(add_part1_timeout "$minutes")"
+            fi
+            printf '%s' "$line"
+          }
+          adjust_plan() {
+            while IFS= read -r line; do
+              printf '%s\n' "$(add_plan_timeout "$line")"
+            done <<< "$1"
+          }
+          [[ "$(add_part1_timeout 40)" == 43 ]]
+          [[ "$(add_part1_timeout 357)" == 360 ]]
+          [[ "$(add_part1_timeout 358)" == 360 ]]
+          [[ "$(add_part1_timeout 360)" == 360 ]]
+          [[ "$(adjust_plan $'mode=docs\nshard_timeout=40')" == $'mode=docs\nshard_timeout=43' ]]
+          plan=$(cargo xtask plan "${args[@]}")
+          adjust_plan "$plan" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Linux x86_64 checks
@@ -220,6 +254,27 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-deny,cargo-about
+      # No install-action tool installs ShellCheck, so this downloads the release,
+      # checks its digest, and puts the pinned binary first on PATH for the shared
+      # check and actionlint steps (`docs/ci.md`, "On every pull request that changes code").
+      - name: shellcheck, pinned
+        env:
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "$SHELLCHECK_SHA256  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          bindir="$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}"
+          echo "$bindir" >>"$GITHUB_PATH"
+          # GITHUB_PATH applies to later steps only, so export the directory here
+          # before logging the version, and record it in GITHUB_ENV so later steps
+          # see the pinned binary first on PATH.
+          export PATH="$bindir:$PATH"
+          echo "PATH=$PATH" >>"$GITHUB_ENV"
+          shellcheck --version
       - name: scripts/check, the platform-independent checks
         run: scripts/check --base "$BASE" --shared-only
       - name: alloc-stats profiling build
@@ -273,7 +328,11 @@ jobs:
     # list and the rerun; the bound is twice that cold total, rounded up
     # (docs/ci.md, "Job time limits"). Interim until the new steps have
     # twenty runs of history behind them.
-    timeout-minutes: 80
+    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
+    # twice that duration, rounded up (RULING-4481-7).
+    # debt: 83-minute ceiling; trigger: twenty runs with the added setup, then
+    # retune to twice its measured cold total, rounded up.
+    timeout-minutes: 83
     env:
       BASE: ${{ needs.select.outputs.base }}
     # Whether the leg's final list is non-empty; flake_decide downloads
@@ -283,6 +342,7 @@ jobs:
       has_flakes: ${{ steps.has_flakes.outputs.has_flakes }}
       collection_complete: ${{ steps.collection.outputs.complete }}
       touched_failed: ${{ steps.touched_retries.outcome == 'failure' }}
+      mutants_eligible: ${{ steps.mutants_input.outputs.eligible }}
     steps: &test-steps
       - *checkout-full
       - &reclaim-disk
@@ -350,6 +410,55 @@ jobs:
       - name: Install fish
         if: runner.os == 'macOS'
         run: brew install fish
+      # A test whose Deadline::recv_or_fail times out appends the stuck
+      # process's stack to its panic (docs/testing/running.md, "Timeout
+      # stack traces"). Linux samples with gdb, installed here if the image
+      # lacks it; macOS uses /usr/bin/sample, which ships with the OS.
+      - name: Turn on timeout stack traces
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = Linux ] && ! command -v gdb > /dev/null; then
+            read -r -a apt_opts <<< "$APT_OPTS"
+            sudo apt-get "${apt_opts[@]}" update
+            sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends gdb
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then gdb --version | head -1; fi
+          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
+      - &older-key
+        name: Key the Part 1 binary cache
+        id: older-key
+        run: |
+          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - &older-restore
+        name: Restore the Part 1 binary
+        id: older-cache
+        if: steps.older-key.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - &older-build
+        name: Build Part 1 binary for cross-version test
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
+          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          mkdir -p "$RUNNER_TEMP/older-bin"
+          cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
+          git worktree remove "$RUNNER_TEMP/older-source"
+      - &older-save
+        name: Save the Part 1 binary
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - &older-export
+        name: Export the Part 1 binary
+        if: steps.older-key.outcome == 'success'
+        run: |
+          test -x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
       - name: Build the whole workspace
         id: build
         if: github.event_name == 'push'
@@ -721,12 +830,26 @@ jobs:
                       continue
                   handle.write(f'{classname} {name}\n')
           PYEOF
-      # The four files travel to the verdict step: the head's failed ids
-      # plus the base test list, failures and executions, which the verdict
-      # classifies in tested code. A missing file fails closed here, never
-      # in the verdict.
+      - name: Plan the mutant tests for a base-red failure
+        id: mutants_input
+        if: always() && github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        env:
+          HEAD_FAILURES: ${{ runner.temp }}/new-breaks/head-failures.txt
+          BASE_LIST: ${{ runner.temp }}/new-breaks/base-ids.txt
+          BASE_FAILED: ${{ runner.temp }}/new-breaks/base-failed.txt
+          BASE_EXECUTED: ${{ runner.temp }}/new-breaks/base-executed.txt
+          TOUCHED_FAILED: ${{ steps.touched_retries.outcome == 'failure' }}
+          MUTANTS_FILTER_OUT: ${{ runner.temp }}/new-breaks/mutants-nextest.toml
+        run: |
+          mkdir -p "$RUNNER_TEMP/new-breaks"
+          : >"$MUTANTS_FILTER_OUT"
+          cargo xtask verdict --mutants-input | tee -a "$GITHUB_OUTPUT"
+      # The files travel to the verdict step: the head's failed ids plus the
+      # base test list, failures and executions, which the verdict classifies
+      # in tested code. Mutants also downloads its exact nextest filter. A
+      # missing file fails closed here, never in the verdict.
       - name: Upload the head-vs-base break data
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new-breaks
@@ -735,11 +858,11 @@ jobs:
             ${{ runner.temp }}/new-breaks/base-ids.txt
             ${{ runner.temp }}/new-breaks/base-failed.txt
             ${{ runner.temp }}/new-breaks/base-executed.txt
+            ${{ runner.temp }}/new-breaks/mutants-nextest.toml
           if-no-files-found: error
           retention-days: 7
 
-  # Linux arm64 and macOS. The plan runs it only on the backstop, never on a
-  # pull request (docs/ci.md).
+  # A target_os pull request runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
     name: Tests (${{ matrix.runner }})
     needs: select
@@ -747,11 +870,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, macos-26]
+        # The selector chooses the runners (`docs/ci.md`, "Runners").
+        runner: ${{ fromJSON(needs.select.outputs.test_runners) }}
     runs-on: ${{ matrix.runner }}
     # Backstop medians 21m on arm64 and 36m on macOS over the recent runs;
     # twice each, rounded up (docs/ci.md, "Job time limits").
-    timeout-minutes: ${{ matrix.runner == 'macos-26' && 72 || 45 }}
+    # The Linux arm64 bound adds 3 minutes for twice the Part 1 cache miss
+    # (81 s, run 47045235513), rounded up.
+    # The macOS Part 1 cache-miss build took 2m33s (run 47256975562);
+    # twice that is 5.1m, rounded up to 6 minutes.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 78 || 48 }}
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps: *test-steps
@@ -822,7 +950,11 @@ jobs:
     # Too little history for the twice-the-median rule: a generous bound
     # (docs/ci.md, "Job time limits"); the pilot's recorded times set the
     # real bound.
-    timeout-minutes: 45
+    # Part 1's Linux cache-miss build took 81 s (run 47045235513); add twice
+    # that duration, rounded up (RULING-4481-7).
+    # debt: 48-minute ceiling; trigger: twenty runs with Part 1 provisioning,
+    # then retune to twice the measured median, rounded up.
+    timeout-minutes: 48
     permissions:
       contents: read
       issues: read
@@ -844,6 +976,11 @@ jobs:
       - *shell-debs-key
       - *shell-debs-restore
       - *install-shells
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - name: Find the touched tests
         id: plan
         env:
@@ -1046,7 +1183,7 @@ jobs:
         with:
           name: flaky-tests-ubuntu-24.04
           path: ${{ runner.temp }}/flaky
-      # Each two-leg test matrix leg always uploads its list, including
+      # Each selected test matrix leg always uploads its list, including
       # an empty one: an empty file is a complete empty list, while a
       # missing artifact is reported as partial by the collate.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1069,6 +1206,7 @@ jobs:
           LINUX_FLAKES: ${{ needs.test_linux.outputs.has_flakes }}
           LINUX_COMPLETE: ${{ needs.test_linux.outputs.collection_complete }}
           TEST_SELECTED: ${{ fromJSON(needs.select.outputs.jobs).test }}
+          TEST_RUNNERS: ${{ join(fromJSON(needs.select.outputs.test_runners), ' ') }}
         run: |
           fail_closed() {
             echo "$1" >> "$GITHUB_STEP_SUMMARY"
@@ -1092,7 +1230,8 @@ jobs:
           first_no_report=""
           partial_reports=""
           any_feeds=false
-          for runner in ubuntu-24.04-arm macos-26 ubuntu-24.04; do
+          read -r -a test_runners <<< "$TEST_RUNNERS"
+          for runner in "${test_runners[@]}" ubuntu-24.04; do
             if [ "$runner" = ubuntu-24.04 ]; then
               [ "$LINUX_SELECTED" = true ] || continue
               expected=false
@@ -1267,8 +1406,12 @@ jobs:
 
   mutants:
     name: Mutants (shard ${{ matrix.shard }}, base ${{ needs.select.outputs.base }})
+    # A base-red-only test failure can start shards; every selected shard
+    # still gates CI, and its nextest filter excludes those exact test ids.
     needs: [select, test_linux]
-    if: fromJSON(needs.select.outputs.jobs).mutants
+    if: >-
+      always() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).mutants &&
+      (needs.test_linux.result == 'success' || needs.test_linux.outputs.mutants_eligible == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -1279,6 +1422,11 @@ jobs:
     # the 16-shard cap makes, gets 40 minutes per 15 of its mutants, rounded
     # up, at most 360 minutes, GitHub's limit for a job. The selection
     # computes it (`cargo xtask plan`).
+    # Each Linux shard adds 3 minutes for twice Part 1's measured cache miss
+    # (81 s, run 47045235513), rounded up. At 358 minutes or more, retain
+    # GitHub's 360-minute job limit.
+    # debt: current shard-timeout ceiling; trigger: twenty runs with Part 1
+    # provisioning, then retune the shard limits from their measured durations.
     timeout-minutes: ${{ fromJSON(needs.select.outputs.shard_timeout || '40') }}
     env:
       BASE: ${{ needs.select.outputs.base }}
@@ -1298,6 +1446,17 @@ jobs:
       - *shell-debs-restore
       - *install-shells
       - *shell-debs-save
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
+      - name: Download the base-red nextest filter
+        if: needs.test_linux.result == 'failure' && needs.test_linux.outputs.mutants_eligible == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new-breaks
+          path: ${{ runner.temp }}/new-breaks
       - name: cargo mutants --in-diff
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
@@ -1337,6 +1496,9 @@ jobs:
             --shard "$SHARD/$SHARD_TOTAL"
             --sharding round-robin
           )
+          if [ -s "$RUNNER_TEMP/new-breaks/mutants-nextest.toml" ]; then
+            mutant_args+=(--cargo-test-arg=--tool-config-file "--cargo-test-arg=fiber-mutants:$RUNNER_TEMP/new-breaks/mutants-nextest.toml")
+          fi
           # 12 GiB is ample above a normal nextest run and leaves 4 GiB of the 16 GiB runner for the host.
           # OOMPolicy=kill fails the whole scope instead of letting nextest count a killed test as caught.
           run_log=/dev/shm/mutants-run-$SHARD.log
@@ -1381,7 +1543,11 @@ jobs:
     # 2026-11-14): 10m24s in run 42546310961 (median 4.6 min). Run
     # 42403359939's ten-package red commit took 10m48s; about twice that
     # is 25 minutes.
-    timeout-minutes: 25
+    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
+    # twice that duration, rounded up (RULING-4481-7).
+    # debt: 28-minute ceiling; trigger: twenty runs with Part 1 provisioning,
+    # then retune to twice the slowest red-commit leg, rounded up.
+    timeout-minutes: 28
     outputs:
       status: ${{ steps.red.outputs.status }}
     env:
@@ -1394,6 +1560,11 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - id: red
         run: scripts/bug-red --report "$BASE" "$HEAD_SHA"
 
@@ -1405,7 +1576,9 @@ jobs:
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
     # that is 45 minutes.
-    timeout-minutes: 45
+    # The Part 1 cache-miss build took 2m33s (run 47256975562); twice that
+    # is 5.1m, rounded up to 6 minutes. Shared cache key with test (macos-26).
+    timeout-minutes: 51
     outputs:
       status: ${{ steps.red.outputs.status }}
     env:
@@ -1418,6 +1591,11 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - id: red
         run: scripts/bug-red --report "$BASE" "$HEAD_SHA"
 
@@ -1522,7 +1700,7 @@ jobs:
       # commit hash, so a prefix match is an exact one and the nearest stored
       # ancestor wins. cache-hit is true only for the base's own key;
       # cache-matched-key names the key that matched.
-      - name: Restore the base binary the backstop stored
+      - name: Restore the base binary pair the backstop stored
         if: github.event_name == 'pull_request'
         id: stored
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1542,7 +1720,7 @@ jobs:
       - name: Build the paging jig
         run: scripts/paging-jig
       # Only the backstop saves, so a pull request's base comes from main.
-      - name: Store this commit's binary
+      - name: Store this commit's binary pair
         if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1765,8 +1943,8 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
-      # The release job stored this commit's stripped binary under this key;
-      # the suite drives that exact binary.
+      # The release job stored this commit's stripped binary pair under this
+      # key; the suite drives fiber with its colocated keeper.
       - name: Restore the release binary the release job stored
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1779,6 +1957,8 @@ jobs:
           FAILURES: ${{ runner.temp }}/journey-report/journey-failures.txt
         run: |
           [ -x "$BIN" ] || { printf 'journey: %s\n' "FIBER_JOURNEY_BIN is not executable: $BIN (the release job's stored binary is missing)." >&2; exit 1; }
+          keeper="${BIN%/*}/fiber-keeper"
+          [ -x "$keeper" ] || { printf 'journey: %s\n' "the release job's stored fiber-keeper is missing: $keeper." >&2; exit 1; }
           mkdir -p "$(dirname "$FAILURES")"
           : > "$FAILURES" || { printf 'journey: %s\n' "cannot write FIBER_JOURNEY_FAILURES at $FAILURES." >&2; exit 1; }
           CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS NEXTEST_TEST_THREADS=$NEXTEST_TEST_THREADS CARGO_INCREMENTAL=0 cargo clippy -p main --test main_journeys -- -D warnings
@@ -1900,7 +2080,7 @@ jobs:
 
   backstop_report:
     name: Report a failed backstop
-    needs: [select, lint, test_linux, test, mutants, release]
+    needs: [select, lint, test_linux, test, mutants, release, stress]
     if: failure() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     # No history: it makes only gh calls.
@@ -2250,10 +2430,51 @@ jobs:
               esac
             done < "$CLASSES"
 
+  arm64_static_pie:
+    name: Linux arm64 static PIE launch
+    needs: select
+    if: fromJSON(needs.select.outputs.jobs).arm64_static_pie
+    runs-on: ubuntu-24.04-arm
+    # No history yet: a generous bound, retuned to twice the median after
+    # twenty runs (docs/ci.md, "Job time limits").
+    timeout-minutes: 60
+    env:
+      # The Rust linker and static-PIE flags are shared in .cargo/config.toml.
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install the musl target and tools
+        timeout-minutes: 5
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          scripts/install-shells "$RUNNER_TEMP/musl-debs" musl-tools binutils time strace
+      - name: Build the arm64 release binary
+        env:
+          FIBER_RELEASE_BUILD: "1"
+        run: cargo build --locked --release --target aarch64-unknown-linux-musl -p main --bin fiber
+      - name: Verify the arm64 static PIE and launch
+        run: |
+          binary=target/aarch64-unknown-linux-musl/release/fiber
+          readelf -hW "$binary" | grep -F 'Type:' | grep -F 'DYN'
+          if readelf -lW "$binary" | grep -F 'INTERP'; then
+            echo 'the static PIE has a PT_INTERP program header' >&2
+            exit 1
+          fi
+          "$binary" --version
+      - name: Build and run the arm64 paging jig
+        run: |
+          cargo build -p bench --example bench
+          cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
+          target/debug/examples/bench --fiber target/aarch64-unknown-linux-musl/release/fiber --out "$RUNNER_TEMP/paging.json" --only wheel --paging target/aarch64-unknown-linux-musl/release/examples/paging --idle-secs 60
+
   ci:
     # On a draft the required `CI` check stays pending, so a draft's partial run never satisfies it.
     name: ${{ github.event.pull_request.draft && 'CI (draft)' || 'CI' }}
-    needs: [select, lint, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress]
+    needs: [select, lint, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
     if: always()
     runs-on: ubuntu-24.04
     # Median 46 s; floor.

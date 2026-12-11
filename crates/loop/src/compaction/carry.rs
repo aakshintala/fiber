@@ -1,6 +1,6 @@
 //! Owns the render state a compaction reads and the restart conversation.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use contract::ActionId;
 use contract::events::{
@@ -27,6 +27,12 @@ pub(crate) struct Carry {
     /// applied, in log order. A compaction labels a copy, leaving this source
     /// untouched for ordinary rendering.
     pub(crate) input: Vec<Input>,
+    /// The conversation positions of this turn's inputs, matching `input`.
+    pub(crate) input_positions: Vec<usize>,
+    /// Tail inputs held until the new opening, hook contexts and skills render.
+    pub(crate) pending_tail: Vec<Input>,
+    /// Conversation positions at recorded background-note coverage boundaries.
+    pub(crate) coverage_positions: HashMap<u64, usize>,
     /// The jobs started and not completed, in start order, as
     /// `(job id, description)`.
     pub(crate) jobs: Vec<(String, String)>,
@@ -105,6 +111,7 @@ impl Carry {
     pub(crate) fn close_summary(&mut self, conversation: &mut Vec<Input>) {
         if let Some(at) = self.summary.take() {
             conversation.truncate(at);
+            self.truncate_inputs(at);
         }
     }
 
@@ -142,10 +149,31 @@ impl Carry {
     /// The opening message rendered: the next `session_start` context
     /// goes right after it, at index 1.
     pub(crate) fn opened(&mut self) {
+        self.inserted(0);
         self.after_opening = Some(1);
         if let Some(at) = &mut self.input_at {
             *at += 1;
         }
+    }
+
+    /// Opens a context and appends the tail once its standard opening content
+    /// has been rendered.
+    pub(crate) fn open_with_tail(&mut self, conversation: &mut Vec<Input>) {
+        self.opened();
+        conversation.append(&mut self.pending_tail);
+    }
+
+    /// Keeps input positions aligned when a rendered message is inserted.
+    pub(crate) fn inserted(&mut self, at: usize) {
+        for position in &mut self.input_positions {
+            if *position >= at {
+                *position += 1;
+            }
+        }
+    }
+
+    fn truncate_inputs(&mut self, at: usize) {
+        self.input_positions.retain(|position| *position < at);
     }
 
     /// Where a `context_added` with hook `hook` goes given the taken
@@ -234,8 +262,40 @@ impl Carry {
     /// The conversation after a completed compaction: the carried input, the
     /// note, a line for the jobs still running and, when tools set the note,
     /// the other calls of that step with their results.
+    #[cfg(test)]
     pub(crate) fn restart(&mut self, done: &CompactionCompleted) -> Vec<Input> {
+        self.restart_from(done, &[], None)
+    }
+
+    /// Rebuilds the new context and stages a referenced background tail for
+    /// after its opening content has been rendered.
+    pub(crate) fn restart_from(
+        &mut self,
+        done: &CompactionCompleted,
+        previous: &[Input],
+        window_end: Option<usize>,
+    ) -> Vec<Input> {
         let mut conversation = self.input.clone();
+        self.input_positions = (0..conversation.len()).collect();
+        self.pending_tail = match &done.note {
+            Some(Note::Background { tail, .. }) => {
+                let start = self
+                    .coverage_positions
+                    .remove(&tail.covered_through.0)
+                    .unwrap_or(tail.starts_at);
+                let excluded: HashSet<usize> = tail.carried_inputs.iter().copied().collect();
+                let end = window_end.unwrap_or(previous.len()).min(previous.len());
+                previous
+                    .get(start..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                    .filter(|(offset, _)| !excluded.contains(offset))
+                    .map(|(_, input)| input.clone())
+                    .collect()
+            }
+            Some(Note::Actions { .. } | Note::Hook { .. }) | None => Vec::new(),
+        };
         for input in &mut conversation {
             if let Input::User { text, .. } = input {
                 let labelled = fill(message("compaction-new"), &[("message", text.as_str())]);
@@ -250,12 +310,12 @@ impl Carry {
         // sees after a compaction").
         self.resend = std::mem::take(&mut self.skills);
         let ids: &[ActionId] = match &done.note {
-            Some(Note::Actions { note }) => note,
+            Some(Note::Actions { note } | Note::Background { note, .. }) => note,
             Some(Note::Hook { .. }) | None => &[],
         };
         let note = match &done.note {
             Some(Note::Hook { note_text, .. }) => note_text.clone(),
-            Some(Note::Actions { .. }) | None => ids
+            Some(Note::Actions { .. } | Note::Background { .. }) | None => ids
                 .iter()
                 .map(|id| {
                     let parts: Vec<&str> = texts
@@ -327,8 +387,10 @@ impl Carry {
                 .take(self.turn_from)
             {
                 if kept.contains(&key) {
+                    let insert_at = at.min(conversation.len());
+                    self.inserted(insert_at);
                     conversation.insert(
-                        at.min(conversation.len()),
+                        insert_at,
                         Input::User {
                             text: fill(
                                 message("compaction-earlier"),
@@ -337,7 +399,7 @@ impl Carry {
                             images: Vec::new(),
                         },
                     );
-                    at += 1;
+                    at = insert_at + 1;
                 }
             }
         }
@@ -422,6 +484,7 @@ impl Carry {
     pub(crate) fn close_window(&mut self, conversation: &mut Vec<Input>) {
         if let Some(length) = self.window.take() {
             conversation.truncate(length);
+            self.truncate_inputs(length);
         }
     }
 

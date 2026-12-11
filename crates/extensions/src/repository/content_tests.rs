@@ -5,12 +5,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
+use contract::ErrorCode;
 use contract::events::OfferedKind;
 use serde_json::{Value, json};
 
 use super::content::hash_paths;
 use super::declared_tests::Repo;
 use super::{Index, RepoItem, hash};
+use crate::Error;
 
 fn server(repo: &Repo, args: &[&str]) -> RepoItem {
     repo.config(&json!({"mcp": {"servers": {"db": {"command": "scripts/run.sh", "args": args}}}}));
@@ -32,6 +34,88 @@ fn set_mtime(path: &Path, seconds: u64) {
     let file = File::options().write(true).open(path).unwrap();
     file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
         .unwrap();
+}
+
+fn hash_while_open_paused(
+    item: &RepoItem,
+    path: &Path,
+    swap: impl FnOnce(),
+) -> Result<String, Error> {
+    let item = item.clone();
+    super::content::run_while_repository_paused(
+        path,
+        super::content::set_repository_open_pause,
+        move || hash(&mut Index::scratch(), &item),
+        swap,
+    )
+}
+
+#[test]
+fn swapped_file_for_outside_symlink_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/run.sh", "outside\n");
+    let item = server(&repo, &[]);
+    let path = item.files[0].path.clone();
+    let error = hash_while_open_paused(&item, &path, || {
+        fs::remove_file(&path).unwrap();
+        repo.link("scripts/run.sh", &outside);
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&path.display().to_string()),
+        "{error}"
+    );
+}
+
+#[test]
+fn swapped_parent_for_outside_symlink_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/scripts/run.sh", "outside\n");
+    let outside_parent = outside.parent().unwrap().to_owned();
+    let item = server(&repo, &[]);
+    let path = item.files[0].path.clone();
+    let error = hash_while_open_paused(&item, &path, || {
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(path.parent().unwrap()).unwrap();
+        repo.link("scripts", &outside_parent);
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&path.display().to_string()),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_file_path_outside_the_repository_root_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/run.sh", "outside\n");
+
+    let mut item = server(&repo, &[]);
+    item.files[0].path = repo.root().join("../elsewhere/run.sh");
+    assert!(matches!(
+        hash(&mut Index::scratch(), &item),
+        Err(Error::Pin { item, .. }) if item == "db"
+    ));
+
+    item.files[0].path = outside;
+    assert!(matches!(
+        hash(&mut Index::scratch(), &item),
+        Err(Error::Pin { item, .. }) if item == "db"
+    ));
 }
 
 #[test]
@@ -212,20 +296,61 @@ fn the_hash_is_framed_so_neighbouring_fields_cannot_run_together() {
 }
 
 #[test]
-fn an_unchanged_file_is_not_read_again() {
+fn a_symlink_replacement_does_not_use_an_index_hit() {
     let repo = Repo::new();
     repo.write("scripts/run.sh", "echo");
+    let outside = repo.elsewhere("elsewhere/run.sh", "echo");
+    let source = repo.root().join("scripts/run.sh");
+    set_mtime(&source, 1_000_000);
+    set_mtime(&outside, 1_000_000);
     let mut index = Index::load(&repo.home());
     let item = server(&repo, &[]);
-    let first = hash(&mut index, &item).unwrap();
+    hash(&mut index, &item).unwrap();
     index.save().unwrap();
-    // A file the person can no longer read still has its recorded hash.
-    let file = repo.root().join("scripts/run.sh");
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-    let mut index = Index::load(&repo.home());
+    fs::remove_file(&source).unwrap();
+    repo.link("scripts/run.sh", &outside);
+    let error = hash(&mut index, &item).unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&source.display().to_string()),
+        "{error}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_index_hit_hashes_a_file_that_becomes_unreadable() {
+    assert!(
+        !rustix::process::geteuid().is_root(),
+        "run tests as a non-root user: root bypasses file modes"
+    );
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "echo");
+    repo.executable("scripts/run.sh");
     let item = server(&repo, &[]);
-    let second = hash(&mut index, &item);
-    assert_eq!(second.unwrap(), first);
+    let file = repo.root().join("scripts/run.sh");
+    let mut index = Index::load(&repo.home());
+    let executable_hash = hash(&mut index, &item).unwrap();
+    index.save().unwrap();
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o0)).unwrap();
+    let mut index = Index::load(&repo.home());
+    let unreadable_hash = hash(&mut index, &item).unwrap();
+
+    assert_eq!(
+        unreadable_hash,
+        expected(
+            r#"{"entry":{"args":[],"command":"scripts/run.sh"},"name":"db"}"#,
+            "scripts/run.sh",
+            false,
+            "echo",
+        )
+    );
+    assert_ne!(unreadable_hash, executable_hash);
 }
 
 #[test]

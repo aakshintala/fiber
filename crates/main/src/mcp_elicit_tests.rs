@@ -256,8 +256,14 @@ fn an_unanswered_elicitation_is_declined_at_the_calls_deadline_then_the_call_tim
         Scripted::text("done."),
     ]));
     let sessions = root.path().join("sessions");
-    let log =
-        Arc::new(Log::create(&sessions, SessionId("s_elicit".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &sessions,
+            SessionId("s_2cc5d3ebe0be4183".into()),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let home = root.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let credentials = root.path().join("credentials");
@@ -279,7 +285,7 @@ fn an_unanswered_elicitation_is_declined_at_the_calls_deadline_then_the_call_tim
                     home,
                     "/bin/sh".into(),
                     sessions
-                        .join("s_elicit")
+                        .join("s_2cc5d3ebe0be4183")
                         .join("events.jsonl")
                         .display()
                         .to_string(),

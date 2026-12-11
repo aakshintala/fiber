@@ -7,6 +7,7 @@
 //! with `App`, which owns the queue, the offer, the phase and the draft.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use contract::commands::hub::{HubCommand, HubCommandLine};
 use contract::commands::{Command, CommandLine, HistoryArgs, ImportSource, SubscribeLevel};
@@ -202,6 +203,19 @@ pub(crate) struct Kept {
     pub(crate) line: String,
 }
 
+/// Startup MCP progress polling for one newly started session.
+#[derive(Debug)]
+pub(crate) struct StartupMcp {
+    /// The session queried while its first prompt waits for MCP startup.
+    pub(crate) session: SessionId,
+    /// The last count of servers still starting; `None` until its first answer.
+    pub(crate) starting: Option<usize>,
+    /// The one status query waiting on its answer, if any.
+    pub(crate) request: Option<String>,
+    /// The next acknowledged-tick deadline for another query.
+    pub(crate) next_poll: Option<Instant>,
+}
+
 /// The link, the commands with no answer yet, the lines held until the
 /// hub connects, and the written lines a reconnect sends again.
 /// `pending` holds every command made through the outbox with no answer
@@ -236,6 +250,8 @@ pub(crate) struct Outbox {
     /// Session commands written and not yet answered, in the order they
     /// went out; no id appears twice.
     pub(crate) kept: Vec<Kept>,
+    /// The first-turn MCP progress poller, while its startup query settles.
+    pub(crate) startup_mcp: Option<StartupMcp>,
 }
 
 impl Outbox {
@@ -442,6 +458,7 @@ impl Outbox {
 pub(crate) fn hub_line(id: &CommandId, command: HubCommand) -> String {
     serde_json::to_value(HubCommandLine {
         id: id.clone(),
+        session_id: None,
         command,
     })
     .unwrap_or(Value::Null)

@@ -30,9 +30,167 @@ use contract::{ActionId, CommandId, SessionId, TurnId};
 use fakes::{ProviderServer, Request, Response};
 use serde_json::{Value, json};
 use support::{
-    Deadline, KillGroup, Setup, first_line, function_call, hello_inline_completed as hello,
-    is_status, spawn_watched, stream, text_reply,
+    Deadline, KillGroup, KindName, Setup, first_line, function_call,
+    hello_inline_completed as hello, is_status, spawn_watched, stream, text_reply,
 };
+
+const FRESH_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const RESUMED_PROCESS_START: &[&str] = &["fiber_started", "extensions_loaded", "preamble_built"];
+const RESUMED_MODEL_SWITCH_START: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+];
+const OPENING_MESSAGE: &[&str] = &["opening_message"];
+const TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const QUIET_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const FIRST_SESSION_TEXT_TURN: &[&[&str]] = &[FRESH_SESSION_START, TEXT_TURN, PROCESS_EXIT];
+const RESUMED_TEXT_TURN: &[&[&str]] = &[RESUMED_PROCESS_START, TEXT_TURN, PROCESS_EXIT];
+const RESUMED_OPENING_TEXT_TURN: &[&[&str]] = &[
+    RESUMED_PROCESS_START,
+    OPENING_MESSAGE,
+    TEXT_TURN,
+    PROCESS_EXIT,
+];
+const RESUMED_SWITCHED_OPENING_TEXT_TURN: &[&[&str]] = &[
+    RESUMED_MODEL_SWITCH_START,
+    OPENING_MESSAGE,
+    TEXT_TURN,
+    PROCESS_EXIT,
+];
+const RESUMED_SWITCHED_TEXT_TURN: &[&[&str]] =
+    &[RESUMED_MODEL_SWITCH_START, TEXT_TURN, PROCESS_EXIT];
+const HAND_BUILT_OLD_TOOL_HISTORY: &[&str] = &[
+    "session_started",
+    "turn_started",
+    "tool_call_requested",
+    "tool_call_started",
+    "tool_call_requested",
+];
+const HAND_BUILT_RESUME_LOG: &[&[&str]] = &[
+    HAND_BUILT_OLD_TOOL_HISTORY,
+    RESUMED_PROCESS_START,
+    OPENING_MESSAGE,
+    QUIET_TURN,
+    PROCESS_EXIT,
+];
+const MODEL_SWITCHED_LIVE_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+    "opening_message",
+];
+const MODEL_SWITCHED_LIVE_SESSION_TURN: &[&[&str]] =
+    &[MODEL_SWITCHED_LIVE_SESSION_START, QUIET_TURN];
+const RESUMED_APPROVAL_RESULT: &[&str] = &[
+    "opening_message",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+];
+const RESUMED_APPROVAL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RESUMED_NEXT_PROMPT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN: &[&[&str]] = &[
+    RESUMED_PROCESS_START,
+    RESUMED_APPROVAL_RESULT,
+    RESUMED_APPROVAL_REPLY,
+    RESUMED_NEXT_PROMPT_TURN,
+    PROCESS_EXIT,
+];
+const SESSION_FIRST_DOC: &str =
+    r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#;
+const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#;
+const PROCESS_END_DOC: &str =
+    r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
+
+#[track_caller]
+fn assert_session_order(lines: &[Value]) {
+    let position = |kind: &str| lines.iter().position(|line| line["kind"] == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, `Session and turn`)",
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            lines.len() - 1,
+            "`fiber_exited` must be last (`docs/events.md`, `Process boundary`)",
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` precedes `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
+fn assert_flat_kinds(lines: &[Value], expected: &[impl KindName]) {
+    let without_identity = support::workspace_identity::without_optional_workspace_identity(lines);
+    support::assert_kinds_multiset(&without_identity, expected, &[], None, support::COUNT_DOC);
+    assert_session_order(lines);
+}
+
+fn assert_expected_kinds(lines: &[Value], segments: &[&[&str]]) {
+    assert_flat_kinds(lines, &segments.concat());
+}
 
 impl Setup {
     fn new_with_fa_root() -> Self {
@@ -40,7 +198,11 @@ impl Setup {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs a provider `fake` with `models` on `openai-responses` at the
@@ -73,13 +235,35 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn resume_run_in_workspace(&self, args: &[&str]) -> RawRun {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        self.resume_run_in_workspace_with_env(args, &[])
+    }
+
+    /// Runs `fiber` with additional environment entries for a process-level fake.
+    #[track_caller]
+    fn resume_run_in_workspace_with_env(
+        &self,
+        args: &[&str],
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun {
+        let workspace = self.workspace();
+        self.resume_run_from_with_env(args, &workspace, extra_env)
+    }
+
+    #[track_caller]
+    fn resume_run_from_with_env(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun {
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
-            .current_dir(self.workspace())
+            .current_dir(cwd)
             .env_clear()
             .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(extra_env.iter().copied())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
@@ -175,7 +359,7 @@ impl RawRun {
 /// The one line stdout holds when the process failed before any session.
 fn assert_pre_session(run: &RawRun, exit: i32, code: &str) {
     assert_eq!(run.code, Some(exit), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ["fiber_exited"]);
+    assert_flat_kinds(&run.lines, &["fiber_exited"]);
     let line = run.last();
     assert_eq!(line.get("session_id"), None);
     assert_eq!(line["payload"]["exit_code"], exit);
@@ -195,20 +379,22 @@ fn hand_built(setup: &Setup, id: &str, events: Vec<(Event, Option<TurnId>, Optio
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: fs::canonicalize(setup.workspace())
-                .unwrap()
-                .display()
-                .to_string(),
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                fs::canonicalize(setup.workspace())
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -227,6 +413,7 @@ fn turn_started(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -273,26 +460,7 @@ fn a_second_ask_with_a_unique_prefix_continues_the_session() {
 
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     let prefix = &id[..8];
 
@@ -302,24 +470,7 @@ fn a_second_ask_with_a_unique_prefix_continues_the_session() {
     assert_eq!(second.lines[0]["payload"]["resumed"], true);
     // No `session_started`: the session keeps its first line. No
     // `opening_message` either: the log already holds one.
-    assert_eq!(
-        second.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
 
     // Stdout's durable lines are the log's tail, byte for byte, and `seq`
     // continues across the two processes.
@@ -352,7 +503,7 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_fixed1",
+        "s_8594f72ac76a7064",
         vec![
             (turn_started("one"), Some(t()), None),
             (requested("search"), Some(t()), Some(a("a_1"))),
@@ -361,29 +512,11 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
         ],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_fixed1", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_8594f72ac76a7064", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_fixed1");
+    assert_eq!(run.session_id(), "s_8594f72ac76a7064");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
 
     let requests = server.requests();
     assert_eq!(requests.len(), 1);
@@ -399,40 +532,25 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     let log = fs::read_to_string(
         setup
             .resume_sessions()
-            .join("s_fixed1")
+            .join("s_8594f72ac76a7064")
             .join("events.jsonl"),
     )
     .unwrap();
-    let kinds: Vec<String> = log
-        .lines()
-        .map(|l| {
-            serde_json::from_str::<Value>(l).unwrap()["kind"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "turn_started",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_requested",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let log_lines = support::complete_lines(&log);
+    support::assert_kinds_multiset(
+        &log_lines,
+        &HAND_BUILT_RESUME_LOG.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_session_order(&log_lines);
+    support::assert_session_process_boundaries(
+        &log_lines,
+        "s_8594f72ac76a7064",
+        SESSION_FIRST_DOC,
+        PROCESS_START_DOC,
+        PROCESS_END_DOC,
     );
 }
 
@@ -449,7 +567,7 @@ fn resume_flag_beats_the_logs_last_model() {
     // recorded reference itself.
     hand_built(
         &setup,
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         vec![
             (
                 Event::PreambleBuilt(contract::events::PreambleBuilt {
@@ -493,29 +611,16 @@ fn resume_flag_beats_the_logs_last_model() {
         ],
     );
 
-    let run = setup
-        .resume_run_in_workspace(&["ask", "--resume", "s_model1", "--model", "fake/m1", "two"]);
+    let run = setup.resume_run_in_workspace(&[
+        "ask",
+        "--resume",
+        "s_14f487c4b8ffdcdc",
+        "--model",
+        "fake/m1",
+        "two",
+    ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let changed = run
         .lines
         .iter()
@@ -549,32 +654,14 @@ fn resume_without_flag_keeps_recorded_model() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     // The session used `fake/m2` before the crash.
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_model1", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_14f487c4b8ffdcdc", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // A resume that switches nothing records nothing: no `model_changed`.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -593,39 +680,20 @@ fn resume_with_c_model_beats_the_logs_last_model() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     // The session used `fake/m2` before the crash.
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "-c",
         "model=fake/m1",
         "two",
     ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -644,17 +712,17 @@ fn resume_with_an_unknown_model_fails_before_any_session_line() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     let events = setup
         .resume_sessions()
-        .join("s_model1")
+        .join("s_14f487c4b8ffdcdc")
         .join("events.jsonl");
     let before = fs::read(&events).unwrap();
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/nope",
         "two",
@@ -769,38 +837,19 @@ fn resume_with_a_model_level_suffix_applies_it_for_the_session() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/m1:high",
         "two",
     ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -815,18 +864,18 @@ fn resume_with_a_level_the_new_model_does_not_declare_fails_first() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
     let events = setup
         .resume_sessions()
-        .join("s_model1")
+        .join("s_14f487c4b8ffdcdc")
         .join("events.jsonl");
     let before = fs::read(&events).unwrap();
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/m1:max",
         "two",
@@ -849,24 +898,7 @@ fn resume_without_a_suffix_keeps_the_recorded_thinking_choice() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     // The first run already wrote the opening message, so the resume
     // writes none.
-    assert_eq!(
-        second.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
     let built = second
         .lines
         .iter()
@@ -949,25 +981,7 @@ fn resume_with_model_to_a_new_provider_keeps_or_asks_the_label() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // The first run already wrote the opening message, so the resume
     // writes none.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -984,7 +998,7 @@ fn resume_failures_end_stdout_with_a_pre_session_fiber_exited() {
     setup.provider(&server);
     // Two sessions sharing the prefix `s_`: the id is `s_` plus hex, so a
     // manual pair under it is ambiguous.
-    for id in ["s_aaa", "s_aab"] {
+    for id in ["s_aaaaaaaaaaaaaaa1", "s_aaaaaaaaaaaaaaa2"] {
         hand_built(&setup, id, vec![]);
     }
 
@@ -1000,10 +1014,18 @@ fn resume_failures_end_stdout_with_a_pre_session_fiber_exited() {
         "usage",
     );
     // An ambiguous prefix is a usage error naming the matches.
-    let ambiguous = setup.resume_run_in_workspace(&["ask", "--resume", "s_aa", "x"]);
+    let ambiguous = setup.resume_run_in_workspace(&["ask", "--resume", "s_aaaaaaaaaaaaaaa", "x"]);
     assert_pre_session(&ambiguous, 2, "usage");
-    assert!(ambiguous.stderr.contains("s_aaa"), "{}", ambiguous.stderr);
-    assert!(ambiguous.stderr.contains("s_aab"), "{}", ambiguous.stderr);
+    assert!(
+        ambiguous.stderr.contains("s_aaaaaaaaaaaaaaa1"),
+        "{}",
+        ambiguous.stderr
+    );
+    assert!(
+        ambiguous.stderr.contains("s_aaaaaaaaaaaaaaa2"),
+        "{}",
+        ambiguous.stderr
+    );
     // An unknown id is `session_not_found`.
     assert_pre_session(
         &setup.resume_run_in_workspace(&["ask", "--resume", "s_nope", "x"]),
@@ -1020,26 +1042,7 @@ fn a_held_session_fails_session_held() {
     setup.provider(&server);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     assert_eq!(server.requests().len(), 1);
 
@@ -1064,26 +1067,7 @@ fn a_failure_before_the_session_leaves_the_log_untouched() {
     setup.provider(&server);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     let events = setup.resume_sessions().join(&id).join("events.jsonl");
     let before = fs::read(&events).unwrap();
@@ -1118,9 +1102,9 @@ fn a_failed_resumed_turn_prints_its_error_on_stderr() {
 
     let run = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
+    assert_flat_kinds(
+        &run.lines,
+        &[
             "fiber_started",
             "extensions_loaded",
             "preamble_built",
@@ -1131,7 +1115,7 @@ fn a_failed_resumed_turn_prints_its_error_on_stderr() {
             "assistant_message_completed",
             "turn_completed",
             "fiber_exited",
-        ]
+        ],
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);
@@ -1192,6 +1176,374 @@ fn preamble_label(run: &RawRun) -> Value {
 }
 
 #[test]
+fn a_fresh_session_records_its_workspace_identity_once() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    fakes::git::git(&workspace, &["add", "root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "root"]);
+    let root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    server.hold();
+
+    let running = start(&setup, &["ask", "one"]);
+    let started = first_line(setup.deadline, &running.stdout, None);
+    assert_eq!(started["kind"], "session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the held response was requested"
+    );
+
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&running.stdout)
+            .expect("waited for workspace_identified while the session was alive");
+        let line: Value = serde_json::from_str(&line).unwrap();
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    assert_eq!(identified["payload"]["root_commits"], json!([root]));
+    server.release();
+    finish(running);
+
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+    let events = fs::read_to_string(events).unwrap();
+    let identified: Vec<Value> = events
+        .lines()
+        .filter_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line["kind"] == "workspace_identified").then_some(line)
+        })
+        .collect();
+    assert_eq!(identified.len(), 1, "{events}");
+    assert_eq!(identified[0]["payload"]["root_commits"], json!([root]));
+}
+
+#[test]
+fn a_blocked_identity_read_is_cancelled_before_a_clean_worktree_is_removed() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("first.txt"), "first").unwrap();
+    fakes::git::git(&workspace, &["add", "first.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "first root"]);
+
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let real_git = std::env::split_paths(&path)
+        .map(|directory| directory.join("git"))
+        .find(|candidate| candidate.is_file())
+        .and_then(|candidate| candidate.canonicalize().ok())
+        .expect("the test environment has Git");
+    // The checked-in fixture stays on PATH as committed, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let fixture_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../worktree/tests/fixtures/fake-git-hang");
+    let fake_path =
+        std::env::join_paths(std::iter::once(fixture_dir).chain(std::env::split_paths(&path)))
+            .unwrap();
+    let pid_file = setup.root.path().join("identity-git.pid");
+
+    let server = ProviderServer::start([hello()]).unwrap();
+    server.hold();
+    setup.provider(&server);
+    let mut command = Command::new(crate::support::fiber_release_binary());
+    command
+        .args(["ask", "--worktree", "one"])
+        .current_dir(&workspace)
+        .env_clear()
+        .envs(fakes::child_env())
+        .env("PATH", fake_path)
+        .env("HOME", setup.root.path())
+        .env("FIBER_HOME", setup.home())
+        .env("FIBER_TEST_FAKE_KEY", "sk-test")
+        .env("FIBER_FAKE_GIT_REAL", real_git)
+        .env("FIBER_FAKE_GIT_ROOTS_PID_FILE", &pid_file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the one-turn prompt reached the held provider"
+    );
+    let blocked_pid_file = pid_file.clone();
+    fakes::wait_until(
+        "the identity Git process to block",
+        setup.deadline,
+        move || blocked_pid_file.is_file(),
+    );
+    let git_pid = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+    server.release();
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(
+            setup.deadline,
+            group,
+            &finished,
+            "the one-turn session to cancel its blocked identity read",
+        ),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "the session process group exited"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+
+    let run = RawRun::from(output);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        fakes::pids_exit(&[git_pid], setup.deadline),
+        "the blocked fake Git process was reaped"
+    );
+    let started = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the one-turn session started");
+    let worktree = PathBuf::from(started["payload"]["worktree"]["path"].as_str().unwrap());
+    assert!(!worktree.exists(), "the clean worktree was removed");
+
+    let session = run.session_id();
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(session)
+        .join("events.jsonl");
+    assert!(
+        fs::read_to_string(events).unwrap().lines().all(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|event| event["kind"] != "workspace_identified")
+        }),
+        "the cancelled identity read wrote no event"
+    );
+}
+
+#[test]
+fn a_resume_with_an_identity_and_missing_workspace_keeps_no_longer_exists() {
+    let setup = Setup::new_with_fa_root();
+    let repository = setup.workspace();
+    fakes::git::git(&repository, &["init", "--quiet"]);
+    fs::write(repository.join("root.txt"), "root").unwrap();
+    fakes::git::git(&repository, &["add", "root.txt"]);
+    fakes::git::git(&repository, &["commit", "--quiet", "-m", "root"]);
+    let workspace = repository.join("nested");
+    fs::create_dir(&workspace).unwrap();
+    let root = fakes::git::git(&repository, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    server.hold();
+
+    let running = start_in(&setup, &workspace, &["ask", "one"]);
+    let started = first_line(setup.deadline, &running.stdout, None);
+    assert_eq!(started["kind"], "session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first prompt reached the held provider"
+    );
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&running.stdout)
+            .expect("waited for workspace_identified while the session was alive");
+        let line: Value = serde_json::from_str(&line).unwrap();
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    assert_eq!(identified["payload"]["root_commits"], json!([root]));
+    server.release();
+    finish(running);
+
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+    let before = fs::read(&events).unwrap();
+    fs::remove_dir_all(&workspace).unwrap();
+    let resumed =
+        setup.resume_run_from_with_env(&["ask", "--resume", &id, "two"], &repository, &[]);
+    assert_pre_session(&resumed, 1, "io_failed");
+    assert!(
+        resumed
+            .stderr
+            .contains(&format!("{} no longer exists", workspace.display())),
+        "stderr: {}",
+        resumed.stderr
+    );
+    assert_eq!(server.requests().len(), 1, "the refused prompt never ran");
+    assert_eq!(
+        fs::read(&events).unwrap(),
+        before,
+        "the refusal wrote nothing"
+    );
+}
+
+#[test]
+fn a_resume_with_a_matching_repository_root_is_allowed() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("first.txt"), "first").unwrap();
+    fakes::git::git(&workspace, &["add", "first.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "first root"]);
+    let root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+    let session_dir = log::sessions_dir(&setup.home(), &worktree::project(&workspace)).join(&id);
+    let events = session_dir.join("events.jsonl");
+
+    fs::write(workspace.join("second.txt"), "second").unwrap();
+    fakes::git::git(&workspace, &["add", "second.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "second commit"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_flat_kinds(&resumed.lines, &ask_kinds(true));
+    assert!(
+        resumed
+            .lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "a resume writes no workspace identity event"
+    );
+    let logged: Vec<Value> = fs::read_to_string(events)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line["kind"] == "workspace_identified").then_some(line)
+        })
+        .collect();
+    assert_eq!(logged.len(), 1, "resume did not append a second identity");
+    assert_eq!(logged[0]["payload"]["root_commits"], json!([root]));
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed prompt reached the provider"
+    );
+}
+
+#[test]
+fn a_resume_without_recorded_identity_keeps_legacy_behavior() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first
+            .lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "an empty repository has no identity event"
+    );
+    let id = first.session_id().to_owned();
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    fakes::git::git(&workspace, &["add", "root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "root"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_flat_kinds(&resumed.lines, &ask_kinds(true));
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed prompt reached the provider"
+    );
+    let after = fs::read_to_string(&events).unwrap();
+    assert!(
+        after.lines().all(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|event| event["kind"] != "workspace_identified")
+        }),
+        "legacy session remains without a workspace identity event"
+    );
+}
+
+#[test]
+fn a_resume_refuses_a_workspace_with_no_recorded_repository_roots() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("old-root.txt"), "old").unwrap();
+    fakes::git::git(&workspace, &["add", "old-root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "old root"]);
+    let recorded_root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+    let session_dir = log::sessions_dir(&setup.home(), &worktree::project(&workspace)).join(&id);
+    let events = session_dir.join("events.jsonl");
+    let before = fs::read(&events).unwrap();
+    let identified: Vec<Value> = first
+        .lines
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .cloned()
+        .collect();
+    assert_eq!(identified.len(), 1, "the fresh session identified once");
+    assert_eq!(
+        identified[0]["payload"]["root_commits"],
+        json!([recorded_root])
+    );
+
+    fs::remove_dir_all(workspace.join(".git")).unwrap();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("new-root.txt"), "new").unwrap();
+    fakes::git::git(&workspace, &["add", "new-root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "new root"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_pre_session(&resumed, 1, "io_failed");
+    assert!(
+        resumed.stderr.contains(&format!(
+            "{} now holds a different repository",
+            workspace.display()
+        )),
+        "stderr: {}",
+        resumed.stderr
+    );
+    assert_eq!(
+        server.requests().len(),
+        1,
+        "the refused prompt never reached the provider"
+    );
+    assert_eq!(
+        fs::read(events).unwrap(),
+        before,
+        "the refused resume wrote nothing"
+    );
+}
+
+#[test]
 fn a_new_session_uses_and_records_the_label_the_configuration_names() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
@@ -1200,7 +1552,7 @@ fn a_new_session_uses_and_records_the_label_the_configuration_names() {
 
     let run = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ask_kinds(false));
+    assert_flat_kinds(&run.lines, &ask_kinds(false));
     assert_eq!(preamble_label(&run), "work");
     let requests = server.requests();
     assert_eq!(
@@ -1217,7 +1569,7 @@ fn a_session_with_no_label_set_uses_the_default_label() {
 
     let run = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ask_kinds(false));
+    assert_flat_kinds(&run.lines, &ask_kinds(false));
     assert_eq!(preamble_label(&run), "default");
     assert_eq!(
         server.requests()[0].header("authorization"),
@@ -1238,8 +1590,8 @@ fn a_resumed_session_keeps_its_label_when_the_configuration_changes() {
     labels(&setup, "other", &[]);
     let second = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(first.kinds(), ask_kinds(false));
-    assert_eq!(second.kinds(), ask_kinds(true));
+    assert_flat_kinds(&first.lines, &ask_kinds(false));
+    assert_flat_kinds(&second.lines, &ask_kinds(true));
     assert_eq!(preamble_label(&second), "work");
     let requests = server.requests();
     assert_eq!(
@@ -1256,7 +1608,7 @@ fn a_resume_whose_label_no_longer_exists_fails_before_the_session() {
     labels(&setup, "work", &["work", "other"]);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(first.kinds(), ask_kinds(false));
+    assert_flat_kinds(&first.lines, &ask_kinds(false));
     let id = first.session_id().to_owned();
     let events = setup.resume_sessions().join(&id).join("events.jsonl");
     let before = fs::read(&events).unwrap();
@@ -1292,10 +1644,16 @@ struct Running {
 /// runs it, but returns before it exits.
 #[track_caller]
 fn start(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let workspace = setup.workspace();
+    start_in(setup, &workspace, args)
+}
+
+#[track_caller]
+fn start_in(setup: &Setup, cwd: &Path, args: &[&str]) -> Running {
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
-        .current_dir(setup.workspace())
+        .current_dir(cwd)
         .env_clear()
         .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -1652,7 +2010,7 @@ fn a_suspended_approval_is_refused_then_the_prompt_runs_next() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_susp1",
+        "s_ab366bf75fb0f0b9",
         vec![
             (turn_started("one"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1662,45 +2020,19 @@ fn a_suspended_approval_is_refused_then_the_prompt_runs_next() {
             (fiber_exit(Some("r_9")), None, None),
         ],
     );
-    let events = setup.resume_sessions().join("s_susp1").join("events.jsonl");
+    let events = setup
+        .resume_sessions()
+        .join("s_ab366bf75fb0f0b9")
+        .join("events.jsonl");
     let before = fs::read(&events).unwrap().len();
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_susp1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_ab366bf75fb0f0b9", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_susp1");
+    assert_eq!(run.session_id(), "s_ab366bf75fb0f0b9");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN);
 
     // The re-raised `request_id` matches the original, on both lines.
     let raised = run
@@ -1735,7 +2067,7 @@ fn a_suspended_review_request_is_denied_by_cancel_on_resume() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_susp2",
+        "s_82fe456b1c0d8e0b",
         vec![
             (turn_started("one"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1745,45 +2077,19 @@ fn a_suspended_review_request_is_denied_by_cancel_on_resume() {
             (fiber_exit(Some("r_9")), None, None),
         ],
     );
-    let events = setup.resume_sessions().join("s_susp2").join("events.jsonl");
+    let events = setup
+        .resume_sessions()
+        .join("s_82fe456b1c0d8e0b")
+        .join("events.jsonl");
     let before = fs::read(&events).unwrap().len();
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_susp2", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_82fe456b1c0d8e0b", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_susp2");
+    assert_eq!(run.session_id(), "s_82fe456b1c0d8e0b");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN);
 
     let raised = run
         .lines
@@ -1842,7 +2148,7 @@ fn a_turn_suspended_after_a_completed_compaction_re_raises_its_approval() {
     };
     hand_built(
         &setup,
-        "s_hand1",
+        "s_e680236e66874d79",
         vec![
             (opening("old-os"), Some(t()), None),
             (turn_started("early words"), Some(t()), None),
@@ -1881,7 +2187,7 @@ fn a_turn_suspended_after_a_completed_compaction_re_raises_its_approval() {
         ],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_hand1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_e680236e66874d79", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let kinds = run.kinds();
     // The context's opening message is in the window: none is written.
@@ -1938,7 +2244,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     };
     hand_built(
         &setup,
-        "s_unread1",
+        "s_4e8e104082d063e4",
         vec![
             (turn_started("early words"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1948,7 +2254,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     // A `reasoning_completed` line, a kind the pass never folds, whose envelope
     // reads but whose payload does not read as its kind (`text` is a
     // number, not a string).
-    let dir = setup.resume_sessions().join("s_unread1");
+    let dir = setup.resume_sessions().join("s_4e8e104082d063e4");
     let seq = fs::read_to_string(dir.join("events.jsonl"))
         .unwrap()
         .lines()
@@ -1957,7 +2263,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         &dir,
         &contract::Envelope {
             kind: contract::events::EventKind::ReasoningCompleted,
-            session_id: SessionId("s_unread1".into()),
+            session_id: SessionId("s_4e8e104082d063e4".into()),
             ts: 1,
             schema_version: contract::SCHEMA_VERSION,
             turn_id: Some(t()),
@@ -1970,7 +2276,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         let sessions = setup.resume_sessions();
         let log = log::Log::open(
             &sessions,
-            SessionId("s_unread1".into()),
+            SessionId("s_4e8e104082d063e4".into()),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -2019,7 +2325,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         }
     }
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_unread1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_4e8e104082d063e4", "next"]);
     // The resume reads only its window, so the prompt runs: the provider
     // is asked and the turn completes on the context after the compaction.
     // The unreadable line is an earlier process's, which `fiber_exited`
@@ -2027,7 +2333,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_unread1");
+    assert_eq!(run.session_id(), "s_4e8e104082d063e4");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     assert!(
         run.kinds().contains(&"turn_completed"),
@@ -2121,7 +2427,7 @@ fn a_resume_with_a_new_label_records_model_changed() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     let mut expected = vec!["fiber_started", "extensions_loaded", "model_changed"];
     expected.extend(ask_kinds(true)[2..].iter().copied());
-    assert_eq!(second.kinds(), expected);
+    assert_flat_kinds(&second.lines, &expected);
     let changed = second
         .lines
         .iter()
@@ -2164,7 +2470,7 @@ fn a_resume_with_the_same_label_records_nothing() {
     let second =
         setup.resume_run_in_workspace(&["ask", "--resume", &id, "--credential", "work", "two"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.kinds(), ask_kinds(true));
+    assert_flat_kinds(&second.lines, &ask_kinds(true));
 }
 
 /// A resume with a label that names nothing fails before the session, and
@@ -2198,7 +2504,7 @@ fn a_live_resume_with_a_new_label_switches_before_the_prompt() {
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
     labels(&setup, "work", &["work", "home"]);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace();
     let running = start(
         &setup,
@@ -2224,37 +2530,9 @@ fn a_live_resume_with_a_new_label_switches_before_the_prompt() {
         requests[0].header("authorization"),
         Some(fakes::fingerprint("Bearer home-key").as_str())
     );
-    let kinds: Vec<String> =
-        fs::read_to_string(setup.resume_sessions().join(&id).join("events.jsonl"))
-            .unwrap()
-            .lines()
-            .map(|line| {
-                serde_json::from_str::<Value>(line).unwrap()["kind"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    );
+    let log = fs::read_to_string(setup.resume_sessions().join(&id).join("events.jsonl")).unwrap();
+    let log_lines = support::complete_lines(&log);
+    assert_expected_kinds(&log_lines, MODEL_SWITCHED_LIVE_SESSION_TURN);
 
     socket.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#);
     socket.send(r#"{"id":"c_close","command":"close"}"#);
@@ -2269,7 +2547,7 @@ fn a_live_resume_with_an_absent_label_is_rejected() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     labels(&setup, "work", &["work", "home"]);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace();
     let running = start(
         &setup,

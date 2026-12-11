@@ -25,21 +25,20 @@ fn small_results_areas_draw_only_complete_entries() {
         assert_eq!(
             targets
                 .iter()
-                .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
+                .filter(|target| {
+                    target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc)
+                })
                 .count(),
-            usize::from(height > 0)
+            usize::from(height > 1)
         );
         assert_eq!(
             targets
                 .iter()
                 .filter(|target| matches!(target.id, crate::mouse::TargetId::FindResult(_)))
                 .count(),
-            if height >= 7 { 2 } else { 0 }
+            if height >= 7 { 1 } else { 0 }
         );
-        assert_eq!(
-            crate::view::text(&buf).contains("Enter jumps to the match"),
-            height > 1
-        );
+        assert_eq!(crate::view::text(&buf).contains("Enter jump"), height > 1);
         assert!(
             targets
                 .iter()
@@ -125,15 +124,16 @@ fn two_turns_show_each_matchs_own_turn_label() {
             serde_json::json!({"input": [{"type": "message", "source": "driver", "content": [{"type": "text", "text": "next"}]}]}),
         ),
     ] {
-        app.on_line(crate::link::Line::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId(crate::results_support::SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: Some(contract::TurnId("t_two".to_owned())),
-            action_id: None,
-            seq: None,
-            payload: payload.as_object().unwrap().clone(),
+        app.on_line(crate::link::Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId(crate::results_support::SESSION.to_owned()),
+                0,
+                Some(contract::TurnId("t_two".to_owned())),
+                None,
+                None,
+                payload.as_object().unwrap().clone(),
+            )
         }));
     }
     reply(&mut app, "a_two", "needle two");
@@ -147,6 +147,46 @@ fn two_turns_show_each_matchs_own_turn_label() {
         for x in 74..80 {
             assert!(buf[(x, y)].modifier.contains(Modifier::DIM));
         }
+    }
+}
+
+#[test]
+fn result_targets_cover_only_drawn_path_and_match_text() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: Some(0),
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: Some(0),
+            before: String::new(),
+            line: "needle".to_owned(),
+            at: 0..6,
+            after: String::new(),
+        }],
+        selected: 0,
+        top: 0,
+    };
+
+    for width in [0, 1, 4, 5, 6, 7, 20] {
+        let area = Rect::new(2, 3, width, 10);
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        super::render(&view, area, &mut buf, &mut targets);
+        let got = targets
+            .iter()
+            .filter(|target| target.id == crate::mouse::TargetId::FindResult(0))
+            .map(|target| target.rect)
+            .collect::<Vec<_>>();
+        let expected = if width == 0 {
+            Vec::new()
+        } else {
+            vec![
+                Rect::new(2, 6, width.min(5), 1),
+                Rect::new(2, 7, width.min(6), 1),
+            ]
+        };
+        assert_eq!(got, expected, "result target bounds at width {width}");
     }
 }
 
@@ -171,24 +211,47 @@ fn the_view_matches_the_doc() {
         .map(|row| row.chars().skip(1).collect())
         .collect();
     assert!(rows[0].starts_with(" Search  ⌕ needle"));
-    assert!(rows[0].ends_with("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert_eq!(rows[1], "1 of 3 · ⌕ needle");
     assert_eq!(rows[2], "");
     assert!(buf[(1, 1)].modifier.contains(Modifier::DIM));
-    let close: Vec<_> = targets
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != crate::mouse::TargetId::CloseOverlay)
+    );
+    let esc = targets
         .iter()
-        .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(1, 0, 79, 1));
-    for (at, y) in [(0, 3), (1, 6), (2, 9)] {
+        .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc))
+        .expect("footer Esc target");
+    let footer_y = rows
+        .iter()
+        .position(|row| row.ends_with("Esc close"))
+        .expect("footer Esc label");
+    let esc_x = (0..area.width.saturating_sub(8))
+        .find(|&x| {
+            "Esc close".chars().enumerate().all(|(offset, ch)| {
+                let offset = u16::try_from(offset).expect("label offset");
+                buf[(
+                    x.saturating_add(offset),
+                    u16::try_from(footer_y).expect("y"),
+                )]
+                    .symbol()
+                    == ch.to_string()
+            })
+        })
+        .expect("drawn footer Esc label");
+    assert_eq!(
+        esc.rect,
+        Rect::new(esc_x, u16::try_from(footer_y).expect("y"), 9, 1)
+    );
+    for (at, y, text_width) in [(0, 3, 21), (1, 6, 34), (2, 9, 23)] {
         let rows: Vec<_> = targets
             .iter()
             .filter(|target| target.id == crate::mouse::TargetId::FindResult(at))
             .collect();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].rect, Rect::new(1, y, 79, 1));
-        assert_eq!(rows[1].rect, Rect::new(1, y + 1, 79, 1));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].rect, Rect::new(1, y + 1, text_width, 1));
         assert!(targets.iter().all(|target| {
             !target
                 .rect
@@ -197,8 +260,16 @@ fn the_view_matches_the_doc() {
     }
     assert!(buf[(1, 3)].modifier.contains(Modifier::REVERSED));
     assert!(buf[(1, 4)].modifier.contains(Modifier::REVERSED));
-    assert_eq!(rows[18], "Enter jumps to the match");
-    assert!(buf[(1, 18)].modifier.contains(Modifier::DIM));
+    assert_eq!(
+        rows[18],
+        "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close"
+    );
+    for x in [1, 9, 32, 45, 60] {
+        assert!(buf[(x, 18)].modifier.contains(Modifier::BOLD), "key at {x}");
+    }
+    for x in [25, 38, 52, 63] {
+        assert!(buf[(x, 18)].modifier.contains(Modifier::DIM), "hint at {x}");
+    }
 }
 
 #[test]
@@ -546,7 +617,7 @@ fn drawn(entry: &Snippet, width: u16) -> Row {
         selected: usize::MAX,
         top: 0,
     };
-    let area = Rect::new(0, 0, width, 7);
+    let area = Rect::new(0, 0, width, 12);
     let mut buf = Buffer::empty(area);
     super::render(&view, area, &mut buf, &mut Vec::new());
     let (mut text, mut marked, mut marks, mut filled) = (String::new(), String::new(), vec![], 0);
@@ -714,6 +785,74 @@ fn an_empty_match_anchors_the_window_at_its_bytes() {
     let row = drawn(&entry, 4);
     assert_eq!(row.text, "5678");
     assert_eq!(row.marked, "");
+}
+
+#[test]
+fn wrapped_footer_reserves_rows_before_drawing_results() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: Some(0),
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: None,
+            before: String::new(),
+            line: "needle".to_owned(),
+            at: 0..6,
+            after: String::new(),
+        }],
+        selected: 0,
+        top: 0,
+    };
+    let area = Rect::new(0, 0, 9, 7);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::render(&view, area, &mut buf, &mut targets);
+
+    assert!(
+        targets
+            .iter()
+            .all(|target| { !matches!(target.id, crate::mouse::TargetId::FindResult(_)) })
+    );
+    let rows: Vec<_> = crate::view::text(&buf).lines().map(str::to_owned).collect();
+    // `docs/tui.md`, "Swapped views": the footer ends with its Esc action.
+    assert_eq!(rows.last().map(String::as_str), Some("Esc close"));
+    assert!(targets.iter().any(|target| {
+        target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc)
+            && target.rect == Rect::new(0, 6, 9, 1)
+    }));
+}
+
+/// An entry with no drawn text pushes no text target: the text guard
+/// needs `>`, since `>=` would push a zero-width target on the match
+/// row (`results.rs`, `render`).
+#[test]
+fn an_entry_with_no_drawn_text_pushes_no_text_target() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: None,
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: None,
+            before: String::new(),
+            line: String::new(),
+            at: 0..0,
+            after: String::new(),
+        }],
+        selected: usize::MAX,
+        top: 0,
+    };
+    let area = Rect::new(0, 0, 20, 10);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::render(&view, area, &mut buf, &mut targets);
+    let got = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::FindResult(0))
+        .map(|target| target.rect)
+        .collect::<Vec<_>>();
+    assert_eq!(got, vec![Rect::new(0, 3, 5, 1)]);
 }
 
 /// A drag over a result entry copies its text: the path row and the

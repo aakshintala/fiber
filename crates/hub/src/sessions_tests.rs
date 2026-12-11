@@ -65,11 +65,15 @@ impl Temp {
     /// made when `dir`.
     fn exited(&self, n: u64, project: &str, name: &str, parent: Option<&str>, dir: bool) {
         if dir {
-            fs::create_dir_all(session_dir(&self.dir, project, &contract::SessionId(id(n))))
-                .unwrap();
+            fs::create_dir_all(session_dir(
+                &self.dir,
+                project,
+                &contract::SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+            ))
+            .unwrap();
         }
         let row = RecentRow {
-            session_id: contract::SessionId(id(n)),
+            session_id: contract::SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
             ts: n,
             project: project.to_owned(),
             workspace: self.workspace(n),
@@ -84,9 +88,14 @@ impl Temp {
     /// Appends an archived row for session `n` named `name`, its
     /// directory made.
     fn archived(&self, n: u64, project: &str, name: &str) {
-        fs::create_dir_all(session_dir(&self.dir, project, &contract::SessionId(id(n)))).unwrap();
+        fs::create_dir_all(session_dir(
+            &self.dir,
+            project,
+            &contract::SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+        ))
+        .unwrap();
         let row = RecentRow {
-            session_id: contract::SessionId(id(n)),
+            session_id: contract::SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
             ts: n,
             project: project.to_owned(),
             workspace: self.workspace(n),

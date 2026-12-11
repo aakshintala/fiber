@@ -26,13 +26,6 @@ use support::Deadline;
 use support::pty::{Grid, Run};
 use support::{Setup, TRUECOLOUR, write_json};
 
-/// The first row containing `needle`.
-fn find_row(rows: &[String], needle: &str) -> Option<u16> {
-    rows.iter()
-        .position(|row| row.contains(needle))
-        .map(|y| u16::try_from(y).expect("the screen fits in a u16"))
-}
-
 /// A solid-colour 120 by 80 PNG fixture.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -51,23 +44,6 @@ const PNG: &[u8] = &[
     0xa2, 0x45, 0x23, 0x5a, 0x34, 0xa2, 0xff, 0x58, 0xd9, 0xb8, 0x78, 0xc2, 0xab, 0x96, 0xaa, 0xe8,
     0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
-
-/// A click at cell (`x`, `y`).
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
-}
-
-/// Clicks the first cell of `text` on `grid`.
-fn click_text(run: &mut Run, grid: &Grid, text: &str) {
-    let row = find_row(&grid.rows, text).expect("the text row");
-    let col = u16::try_from(
-        grid.rows[usize::from(row)]
-            .find(text)
-            .expect("the text column"),
-    )
-    .expect("the row fits in a u16");
-    click(run, col, row);
-}
 
 /// Scrolls one step at a time until `done` holds on a complete frame:
 /// `from` is the grid the wait after the last input returned, so the
@@ -219,11 +195,11 @@ fn sessions(setup: &Setup) -> Vec<PathBuf> {
 
 /// Opens the ledger's `read` call on its settled scroll frame. The
 /// closed call draws no placeholder until after this click.
-fn open_call(run: &mut Run, grid: &Grid, name: &str) -> usize {
-    let click_from = run.output().len();
-    click_text(run, grid, name);
-    run.wait_bytes(click_from, FRAME_END, "the opened call frame");
-    click_from
+fn open_call(run: &mut Run, name: &str) -> usize {
+    let from = run.output().len();
+    run.click_where("the ledger call", |grid| grid.text_at(name));
+    run.wait_bytes(from, FRAME_END, "the opened call frame");
+    from
 }
 
 /// One placeholder cell on the wire: the harness grid parser drops the
@@ -353,6 +329,18 @@ fn caption_of(path: &str, width: u64, height: u64) -> String {
 
 #[test]
 fn an_inline_image_transmits_once_then_deletes_on_session_change() {
+    follow_click_journey(false);
+}
+
+#[test]
+fn an_inline_image_transmits_once_then_deletes_on_session_change_recovers_a_missed_follow_click() {
+    follow_click_journey(true);
+}
+
+/// The single-image journey above, with a flag forcing the first
+/// follow click one row below the pill: that click reproduces the
+/// missed-click sighting, and the confirm loop must recover it.
+fn follow_click_journey(miss_first_follow_click: bool) {
     let setup = Setup::new();
     script(&setup, true);
     let marker = setup.workspace().join(".viewed");
@@ -373,10 +361,10 @@ fn an_inline_image_transmits_once_then_deletes_on_session_change() {
 
     // The turn-finished signal lands with the call off-screen. Scroll
     // until its row is visible on a completed frame, then click it.
-    let grid = wheel_until(&mut run, completed, true, "the ledger call", |grid| {
+    wheel_until(&mut run, completed, true, "the ledger call", |grid| {
         grid.rows.iter().any(|row| row.contains("Read 1 file"))
     });
-    let from = open_call(&mut run, &grid, "Read 1 file");
+    let from = open_call(&mut run, "Read 1 file");
     // The opened call emits its placeholder grid before its caption.
     let placeholder = run.wait_bytes(from, PLACEHOLDER, "the placeholder grid");
     run.wait_bytes(placeholder, FRAME_END, "the inline image frame");
@@ -398,11 +386,11 @@ fn an_inline_image_transmits_once_then_deletes_on_session_change() {
     run.resize(80, 24);
     let placeholder = run.wait_bytes(resized_from, PLACEHOLDER, "the recounted grid");
     run.wait_bytes(placeholder, FRAME_END, "the recounted frame");
-    let grid = run.wait_screen("the clickable caption", |grid| {
+    run.wait_screen("the clickable caption", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });
     let clicked_from = run.output().len();
-    click_text(&mut run, &grid, &caption);
+    run.click_where("the image caption", |grid| grid.text_at(&caption));
     run.wait_bytes(clicked_from, FRAME_END, "the caption click frame");
 
     // Wait for the viewer's complete path, not just its redirected file:
@@ -474,12 +462,32 @@ fn an_inline_image_transmits_once_then_deletes_on_session_change() {
         support::pty::FINISHED_TITLE,
         "the second-turn finished title",
     );
-    let grid = run.wait_screen("the new-messages row", |grid| {
+    run.wait_screen("the new-messages row", |grid| {
         grid.contents.contains("New messages below · End")
     });
-    let follow_from = run.output().len();
-    click_text(&mut run, &grid, "New messages below");
-    run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+    // The app can advance the frame between the click's find and its
+    // dispatch, landing the click off the pill while the pill stays
+    // published: confirm the follow and re-click while the pill row is
+    // still up. Every attempt reuses this test's own deadline through
+    // the click helper, adding no new wait, bound or count.
+    let mut first_follow_click = true;
+    loop {
+        let follow_from = run.output().len();
+        run.click_where("the new-messages pill", |grid| {
+            let found = grid.text_at("New messages below");
+            if miss_first_follow_click && first_follow_click {
+                first_follow_click = false;
+                found.map(|(x, y)| (x, y.saturating_add(1)))
+            } else {
+                found
+            }
+        });
+        run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+        // settled: "the new-messages row" checked the pill row and the click helper re-found it in the frame it acted on; the followed frame's end shows that click's effect.
+        if !run.screen().contents.contains("New messages below · End") {
+            break;
+        }
+    }
     run.wait_screen("the second turn", |grid| grid.contents.contains("Second."));
 
     // Closing changes the session, deleting the shown image.
@@ -537,10 +545,10 @@ fn the_same_image_stays_one_line_with_the_flag_off() {
     // The opened call draws the image as one line, without placeholders.
     // The turn-finished signal permits scrolling back to its off-screen row.
     let from = run.output().len();
-    let grid = wheel_until(&mut run, completed, true, "the ledger call", |grid| {
+    wheel_until(&mut run, completed, true, "the ledger call", |grid| {
         grid.rows.iter().any(|row| row.contains("Read 1 file"))
     });
-    open_call(&mut run, &grid, "Read 1 file");
+    open_call(&mut run, "Read 1 file");
     run.wait_screen("the one line", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });

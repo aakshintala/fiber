@@ -192,7 +192,7 @@ fn hint_back(spans: &mut Vec<Span<'static>>, esc: Option<&str>) {
         ));
     }
     spans.push(Span::styled(
-        " back to the session",
+        " back",
         Style::new().add_modifier(Modifier::DIM),
     ));
 }
@@ -219,45 +219,35 @@ fn push_home_foot_key(parts: &mut Vec<HomeFootPart>, key: &str, label: &str, man
 fn home_foot_parts(
     open: Option<String>,
     project: Option<String>,
-    delete: Option<String>,
-    archive: Option<String>,
+    delete: Option<(String, &'static str)>,
+    archive: Option<(String, &'static str)>,
     key_map: Option<String>,
     back: bool,
     esc: Option<String>,
 ) -> Vec<HomeFootPart> {
     let mut parts = Vec::new();
     if let Some(label) = open {
-        push_home_foot_key(
-            &mut parts,
-            &label,
-            "opens the focused session, or starts one from the box",
-            false,
-        );
+        push_home_foot_key(&mut parts, &label, "open", false);
     }
     push_home_foot_key(&mut parts, "↑↓", "move", false);
-    if project.is_some() {
-        push_home_foot_key(&mut parts, "Shift+↑↓", "project", false);
-    }
     if back {
         let mut spans = Vec::new();
         hint_back(&mut spans, esc.as_deref());
         push_home_foot_part(&mut parts, ratatui::text::Line::from(spans), false);
     }
-    if let Some(label) = delete {
-        push_home_foot_key(
-            &mut parts,
-            &label,
-            "stops a live one, deletes an exited one",
-            false,
-        );
+    if project.is_some() {
+        push_home_foot_key(&mut parts, "Shift+↑↓", "project", false);
     }
-    if let Some(label) = archive {
-        push_home_foot_key(&mut parts, &label, "archives an exited one", false);
+    if let Some((label, action)) = delete {
+        push_home_foot_key(&mut parts, &label, action, false);
+    }
+    if let Some((label, action)) = archive {
+        push_home_foot_key(&mut parts, &label, action, false);
     }
     if let Some(label) = key_map {
-        push_home_foot_key(&mut parts, &label, "the key map", true);
+        push_home_foot_key(&mut parts, &label, "keys", true);
     }
-    push_home_foot_key(&mut parts, "Ctrl+C", "twice to quit", true);
+    push_home_foot_key(&mut parts, "Ctrl+C", "quit", true);
     parts
 }
 
@@ -431,13 +421,44 @@ impl App {
         // be rebound, so its hint stays fixed. The quit hint replaces
         // the foot while Ctrl+C is armed.
         let sections = home.sessions.sections(home.launch_project());
+        let label_inputs: Vec<&str> = sections
+            .iter()
+            .map(|section| {
+                section
+                    .live
+                    .iter()
+                    .chain(&section.exited)
+                    .chain(&section.archived)
+                    .next()
+                    .map(|row| row.workspace.as_str())
+                    .filter(|workspace| !workspace.is_empty())
+                    .unwrap_or(&section.name)
+            })
+            .collect();
+        let labels = crate::home::project_labels(&label_inputs);
+        let (delete_action, archive_action) = match self.focus {
+            Some(TargetId::Home(Spot::Entry(key) | Spot::Stop(key))) => {
+                self.home.sessions.by_key(key).map_or((None, None), |row| {
+                    if row.state == State::Unreadable {
+                        (None, None)
+                    } else if self.home.sessions.is_archived(&row.id) {
+                        (Some("delete"), None)
+                    } else if row.left.is_some() {
+                        (Some("delete"), Some("archive"))
+                    } else {
+                        (Some("stop"), None)
+                    }
+                })
+            }
+            _ => (None, None),
+        };
         let (mut waiting_count, mut working, mut retrying, mut crashed, mut ready) =
             (0usize, 0usize, 0usize, 0usize, 0usize);
         let mut spend = 0.0;
         let mut live_count = 0usize;
         let mut list = Vec::new();
         let wall = self.rail_state().wall();
-        for section in sections {
+        for (section, label) in sections.into_iter().zip(labels) {
             let count = section.total.unwrap_or(section.exited.len());
             let section_spend = section
                 .live
@@ -457,7 +478,8 @@ impl App {
             let archived = archived_key(&section);
             list.push(ListLine::Head {
                 start: section.start,
-                name: section.name,
+                name: label.text,
+                dim_name: label.dim,
                 live: section.live.len(),
                 spend: crate::format::money(section_spend),
                 waiting,
@@ -588,8 +610,10 @@ impl App {
             Some(home_foot_parts(
                 self.keys().first_label("open_focused"),
                 self.keys().first_label("focus_project"),
-                self.keys().first_label("delete_session"),
-                self.keys().first_label("archive_session"),
+                self.keys().first_label("delete_session").zip(delete_action),
+                self.keys()
+                    .first_label("archive_session")
+                    .zip(archive_action),
                 self.keys().first_label("key_map"),
                 self.came_from_live(),
                 self.keys().first_label("close_or_interrupt"),
@@ -814,10 +838,10 @@ impl App {
                     let mut folded = Vec::new();
                     for keeper in keepers {
                         let id = keeper.as_str()?;
-                        if !crate::home::valid_session_id(id) {
+                        let Ok(id) = SessionId::parse(id) else {
                             return Some(Vec::new());
-                        }
-                        folded.push(SessionId(id.to_owned()));
+                        };
+                        folded.push(id);
                     }
                     self.home.sessions.keepers = Some(folded);
                     Some(Vec::new())
@@ -1363,7 +1387,26 @@ impl App {
 
     /// Whether home's workspace picker is open.
     pub(in crate::app) fn home_picker_open(&self) -> bool {
-        self.on_home() && self.home.chooser.picker().is_some()
+        (self.on_home() || self.unwritable().is_some()) && self.home.chooser.picker().is_some()
+    }
+
+    /// The picker screen over an attached read-only session, if it is
+    /// the fork's workspace chooser.
+    pub(crate) fn read_only_picker_screen(&self) -> Option<crate::home::PickerScreen> {
+        self.unwritable()?;
+        let picker = self.home.chooser.picker()?;
+        picker
+            .forking()
+            .then(|| self.home.picker_screen())
+            .flatten()
+    }
+
+    /// Whether the open workspace picker belongs to a read-only fork.
+    pub(crate) fn fork_picker_open(&self) -> bool {
+        self.home
+            .chooser
+            .picker()
+            .is_some_and(super::home::workspace::Picker::forking)
     }
 
     /// A key for home's own screen, once no question or picker holds
@@ -1782,13 +1825,9 @@ impl App {
                     .map(|workspace| workspace.display().to_string())
             })?;
         Some(Start {
-            workspace,
-            model: None,
             overrides: (!self.launch_overrides.is_empty()).then(|| self.launch_overrides.clone()),
             worktree: (home.chooser.worktree() && home.in_git()).then_some(true),
-            continues: None,
-            supervised: None,
-            content: None,
+            ..Start::new(workspace)
         })
     }
 }

@@ -110,10 +110,9 @@ impl<B: Backend> Screen<B> {
     ) -> Result<(), B::Error> {
         let mut cells = themed(self.area);
         self.targets = render(app, self.area, &mut cells, pointer);
-        if app.drawn(&self.targets) {
+        while app.drawn(&self.targets) {
             cells = themed(self.area);
             self.targets = render(app, self.area, &mut cells, pointer);
-            let _ = app.drawn(&self.targets);
         }
         let next = (cells, view::cursor(app, self.area));
         if self.last.as_ref() == Some(&next) {
@@ -210,6 +209,19 @@ impl<B: Backend> Screen<B> {
     #[cfg(test)]
     pub(crate) fn last(&self) -> Option<&(Buffer, Option<Position>)> {
         self.last.as_ref()
+    }
+
+    /// The last frame drawn, painted with the look's colours: what the
+    /// terminal shows. The scroll oracle compares against this, not the
+    /// diff accumulator, whose cells go stale where the diff emits
+    /// nothing.
+    #[cfg(test)]
+    pub(crate) fn painted_last(&self) -> Option<Buffer> {
+        self.last.as_ref().map(|(cells, _)| {
+            let mut painted = cells.clone();
+            self.look.paint(&mut painted);
+            painted
+        })
     }
 }
 

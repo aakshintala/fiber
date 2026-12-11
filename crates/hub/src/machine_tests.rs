@@ -317,8 +317,10 @@ fn prune_routes_args_and_maps_every_outcome() {
     let machine = Arc::new(FakeMachine::default());
     let preview = PruneExpect {
         sessions: vec![PruneSession {
-            id: contract::SessionId(id(1)),
-            cascade: vec![contract::SessionId(id(1))],
+            id: contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            cascade: vec![
+                contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            ],
         }],
         worktrees: Vec::new(),
         pinned: Vec::new(),
@@ -411,13 +413,16 @@ fn keeper_probe_reports_fixed_keepers_behind_a_trait_object() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Fixed>();
     let probe: Arc<dyn KeeperProbe> = Arc::new(Fixed(vec![
-        contract::SessionId(id(2)),
-        contract::SessionId(id(1)),
+        contract::SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+        contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
     ]));
     let temp = fakes::TempDir::new("hm-keepers");
     let clock: Arc<dyn Clock> = FakeClock::new();
     assert_eq!(
         probe.keepers(temp.path(), clock),
-        vec![contract::SessionId(id(2)), contract::SessionId(id(1))]
+        vec![
+            contract::SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+            contract::SessionId::parse((id(1)).as_str()).expect("canonical session ID")
+        ]
     );
 }

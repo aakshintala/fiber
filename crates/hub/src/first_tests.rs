@@ -78,16 +78,18 @@ fn held(setup: &Setup) -> (String, Held) {
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
         let content = json!([{"type": "text", "text": "hi"}]);
-        let outcome = start::run(
+        let outcome = start::run_with_pre_session_exit(
             &hub,
             &CommandId("c_start".to_owned()),
             &workspace,
             None,
             &[],
+            &[],
             false,
             Some(&content),
             None,
             false,
+            None,
         );
         done_tx.send(outcome).unwrap_or(());
     });
@@ -100,7 +102,7 @@ fn held(setup: &Setup) -> (String, Held) {
     else {
         panic!("the start is accepted with its prompt held");
     };
-    (session_id.0, *held)
+    (session_id.as_str().to_owned(), *held)
 }
 
 fn prompts(starter: &FakeStarter) -> usize {

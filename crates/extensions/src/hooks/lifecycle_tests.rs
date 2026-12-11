@@ -139,7 +139,7 @@ fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
 }
 
 fn session_id() -> SessionId {
-    SessionId("s_4c1d".into())
+    SessionId::parse("s_0000000000004c1d").expect("valid session ID")
 }
 
 #[track_caller]
@@ -284,7 +284,7 @@ fn a_session_start_hook_is_shown_why_the_session_started() {
             vec![Context {
                 state: Vec::new(),
                 extension: "fiber.test/a".into(),
-                text: format!("{word}:s_4c1d:/w"),
+                text: format!("{word}:s_0000000000004c1d:/w"),
             }],
             "{word}"
         );
@@ -336,6 +336,7 @@ fn a_turn_start_hook_is_shown_the_turns_input_without_unknown_items() {
                 origin: contract::shapes::Origin::Driver,
                 command_id: Some(contract::CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         },
         InputItem::Jobs {
@@ -878,7 +879,7 @@ fn a_cancel_set_before_a_session_start_chain_runs_only_its_first_hook() {
     let session = home.load(&[]);
     let cancel = fakes::CancelToken::new();
     cancel.cancel();
-    let id = contract::SessionId("s_1".into());
+    let id = contract::SessionId::parse("s_0000000000000001").expect("valid session ID");
     let workspace = "/work".to_owned();
     let answer = bounded(move || {
         session.session_start(&SessionStart {

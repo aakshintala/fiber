@@ -1,9 +1,9 @@
 //! Tests for the seam types: the input key and the renderer handle.
 
 use super::{
-    AnswerDisposition, CallState, Failure, Handle, Input, LayoutInput, LedgerResult, LedgerRow,
-    Prompt, PromptImage, RawRect, RawSpan, Renderer, ReplyText, RowError, ThinkingLine,
-    TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnGroupState,
+    AnswerDisposition, CallState, Failure, FocusedInput, Handle, Input, KeyOutcome, LayoutInput,
+    LedgerResult, LedgerRow, Prompt, PromptImage, RawRect, RawSpan, Renderer, ReplyText, RowError,
+    ThinkingLine, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnGroupState,
 };
 use super::{Decision, Ext, FailureKind, SessionCtx, SlotSelection};
 use crate::layout::Region;
@@ -114,6 +114,28 @@ impl Renderer for SessionRenderer {
                 3
             ],
         }
+    }
+}
+
+#[test]
+fn renderer_without_a_focused_key_handler_falls_through() {
+    let renderer = SessionRenderer::new("rows");
+    for input in [
+        FocusedInput::Key("ctrl+o"),
+        FocusedInput::Text("x"),
+        FocusedInput::Paste("whole paste"),
+    ] {
+        assert_eq!(
+            renderer.on_key(
+                &SessionCtx {
+                    session_id: None,
+                    halves: None,
+                },
+                "input_box",
+                input,
+            ),
+            KeyOutcome::NotHandled,
+        );
     }
 }
 
@@ -826,6 +848,8 @@ pub(crate) enum SlotScript {
         /// The badge's cells, kept from the built-in's width.
         trim: u16,
     },
+    /// Appends this span to the built-in's first line, preserving its row count.
+    AppendFirst(String),
 }
 
 impl Default for SlotScript {
@@ -838,6 +862,15 @@ impl Default for SlotScript {
 pub(crate) fn raw(text: &str) -> RawSpan {
     RawSpan {
         text: text.to_owned(),
+        ..RawSpan::default()
+    }
+}
+
+/// A test span that claims one click id.
+pub(crate) fn click_span(text: &str, id: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        click: Some(id.to_owned()),
         ..RawSpan::default()
     }
 }
@@ -920,6 +953,14 @@ impl Renderer for SlotRenderer {
                     self.builtins.borrow_mut().push(at);
                     let mut lines = builtin(input, at);
                     lines.splice(0..0, badge);
+                    Ok(lines)
+                }
+                SlotScript::AppendFirst(text) => {
+                    self.builtins.borrow_mut().push(width);
+                    let mut lines = builtin(input, width);
+                    if let Some(first) = lines.first_mut() {
+                        first.push(raw(&text));
+                    }
                     Ok(lines)
                 }
             }

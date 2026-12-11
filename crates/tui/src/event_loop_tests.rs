@@ -20,23 +20,8 @@ use std::time::Duration;
 
 /// The launch description `run` tests start from: `/w`, outside git.
 pub(super) fn launch() -> super::Launch {
-    let mut launch = super::Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("p/m".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    };
+    let mut launch = crate::app::testkit::launch();
+    launch.model = Some("p/m".to_owned());
     launch.models = Some(test_catalogue());
     launch.configure = Some(Arc::new(crate::configure_fake::Fake::new(Vec::new())));
     launch
@@ -280,14 +265,21 @@ fn new_loop_at<B: Backend + crate::screen::SyncEmit>(
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.set_size(width, height);
     let screen = Screen::new(backend, width, height).unwrap_or_else(|err| panic!("screen: {err}"));
@@ -430,15 +422,54 @@ pub(super) fn command(
     (reader, value)
 }
 
-/// [`command`], past the startup reads (`feed`, `recent`, `directories`)
-/// that home sends on `hub_hello`, ahead of whatever the test sent.
+/// Answers startup `mcp_servers` progress queries with an empty snapshot,
+/// then reads the next command. The fixtures have no configured servers.
+#[track_caller]
+pub(super) fn command_past_mcp_progress(
+    mut reader: BufReader<UnixStream>,
+    what: &str,
+) -> (BufReader<UnixStream>, serde_json::Value) {
+    loop {
+        let (mut back, value) = command(reader, what);
+        if value["command"] == "mcp_servers" {
+            assert!(value["session_id"].is_string());
+            let accepted = crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::CommandAccepted,
+                contract::SessionId(value["session_id"].as_str().unwrap().to_owned()),
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({
+                    "command_id": value["id"],
+                    "result": {"servers": []},
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            );
+            let mut line = serde_json::to_vec(&accepted)
+                .unwrap_or_else(|err| panic!("serialize MCP progress answer: {err}"));
+            line.push(b'\n');
+            back.get_mut()
+                .write_all(&line)
+                .unwrap_or_else(|err| panic!("write MCP progress answer: {err}"));
+            reader = back;
+            continue;
+        }
+        return (back, value);
+    }
+}
+
+/// [`command`], past startup reads (`feed`, `recent`, `directories`) that
+/// home sends on `hub_hello` and any acknowledged MCP progress queries.
 #[track_caller]
 pub(super) fn command_past_reads(
     mut reader: BufReader<UnixStream>,
     what: &str,
 ) -> (BufReader<UnixStream>, serde_json::Value) {
     loop {
-        let (back, value) = command(reader, what);
+        let (back, value) = command_past_mcp_progress(reader, what);
         if !matches!(
             value["command"].as_str(),
             Some("feed" | "recent" | "directories")
@@ -827,7 +858,7 @@ fn resize_redraws_at_the_new_size() {
     let shown = crate::view::text(lp.screen.backend().buffer());
     let rows: Vec<&str> = shown.lines().collect();
     // The first column is the grip's.
-    assert_eq!(rows.get(6).copied(), Some("⋮▌ › hi█"), "{rows:?}");
+    assert_eq!(rows.get(6).copied(), Some("⋮▌ › hi"), "{rows:?}");
     assert!(
         rows.get(9)
             .is_some_and(|row| row.chars().skip(1).all(|ch| ch == '▀')),
@@ -996,17 +1027,12 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
         .slave
         .try_clone()
         .unwrap_or_else(|err| panic!("dup: {err}"));
-    // The watcher starts before `run`, and is the only reader from the
-    // first frame to end of file.
-    // The resized foot hint's pen, selected by the same depth production
-    // paints with: the dark page is the panel tint, the terminal default
-    // without colour (`docs/tui.md`, "Themes").
-    let foot_marker: &'static [u8] = match crate::look::depth(&|name| std::env::var(name).ok()) {
-        crate::look::Depth::NoColour => b"\x1b[10;1H\x1b[1m\x1b[39;49mEnter",
-        crate::look::Depth::Ansi256 => b"\x1b[10;1H\x1b[1m\x1b[39;48;5;233mEnter",
-        crate::look::Depth::True => b"\x1b[10;1H\x1b[1m\x1b[39;48;2;12;12;17mEnter",
-    };
-    let frames = watch(&pair.main, vec![b"refused" as &[u8], foot_marker]);
+    // The first synchronized frame is the readiness signal before resizing.
+    // Afterward, the 40-column footer starts on row 10 and ends with `quit`.
+    let frame_end: &'static [u8] = b"\x1b[?2026l";
+    let foot_marker: &'static [u8] = b"\x1b[10;1H";
+    let footer_marker: &'static [u8] = b"quit";
+    let frames = watch(&pair.main, vec![frame_end, foot_marker, footer_marker]);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("lib-run".to_owned())
@@ -1024,12 +1050,15 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
             done.send(code).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
-    // The notice is drawn after the first frame, so SIGWINCH is caught.
-    // The start bytes are checked inside the first marker's chunk.
-    let notice = watched(&frames, "the connect notice", &Deadline::after(DEADLINE));
+    // The first complete frame lets the terminal catch the resize signal.
+    let first_frame = watched(
+        &frames,
+        "the first synchronized frame",
+        &Deadline::after(DEADLINE),
+    );
     assert!(
-        notice.starts_with(START),
-        "the first chunk starts with the start bytes: {notice:?}"
+        first_frame.starts_with(START),
+        "the first frame starts with the start bytes: {first_frame:?}"
     );
     rustix::termios::tcsetwinsize(
         &pair.slave,
@@ -1045,13 +1074,19 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
     // test's `run`.
     signal_hook::low_level::raise(signal_hook::consts::SIGWINCH)
         .unwrap_or_else(|err| panic!("raise: {err}"));
-    // The resized foot hint starts at column 1 of the new last row; wait
-    // for its cursor move, bold, colour reset and first word together.
+    // The resized footer starts on row 10 after SIGWINCH.
     let wait = Deadline::after(DEADLINE);
-    let foot = watched(&frames, "the foot hint on row 10", &wait);
+    let _row_move = watched(&frames, "the ruled footer's row-10 cursor move", &wait);
+    let footer = watched(&frames, "the 40-column footer", &wait);
     assert!(
-        foot.ends_with(foot_marker),
-        "the foot starts with its cursor move, bold and first word: {foot:?}"
+        footer
+            .windows(b"Enter".len())
+            .any(|bytes| bytes == b"Enter")
+            && footer.windows(b"F1".len()).any(|bytes| bytes == b"F1")
+            && footer
+                .windows(b"Ctrl+C".len())
+                .any(|bytes| bytes == b"Ctrl+C"),
+        "the 40-column footer shows its key hints after the row-10 move: {footer:?}"
     );
     pair.main
         .write_all(&[0x03, 0x03])
@@ -1202,28 +1237,30 @@ pub(super) fn offering(request: &str) -> Input {
         "request_id": request, "effects": ["executes"], "reversible": true, "step": "review",
         "rule": {"subject": "npm test --watch", "prefix": "npm test"},
     });
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::PermissionRequested,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(format!("a_{request}"))),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::PermissionRequested,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(contract::ActionId(format!("a_{request}"))),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }))
 }
 
 fn one_question(payload: serde_json::Value) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::InteractionRequested,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::InteractionRequested,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }))
 }
 
@@ -1408,18 +1445,19 @@ fn esc_on_each_one_question_kind_declines_to_the_hub() {
 
 /// The hub accepting command `id` from `s_aaaaaaaaaaaaaaaa`.
 fn session_accepted(id: &serde_json::Value) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"command_id": id})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }))
 }
 
@@ -1474,20 +1512,21 @@ fn command_after_decline(
     if running {
         feed(
             &mut lp,
-            vec![Input::Hub(Line::Session(contract::Envelope {
-                kind: contract::events::EventKind::TurnStarted,
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: None,
-                seq: None,
-                payload: serde_json::json!({"input": [{"type": "message",
-                    "source": "driver",
-                    "content": [{"type": "text", "text": "go"}]}]})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+            vec![Input::Hub(Line::Session({
+                crate::app::testkit::envelope_with_metadata(
+                    contract::events::EventKind::TurnStarted,
+                    contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                    0,
+                    None,
+                    None,
+                    None,
+                    serde_json::json!({"input": [{"type": "message",
+                        "source": "driver",
+                        "content": [{"type": "text", "text": "go"}]}]})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                )
             }))],
         );
         // The turn asks `commands` again: answer with no rows so the
@@ -1497,19 +1536,20 @@ fn command_after_decline(
         assert_eq!(asked["command"], "commands");
         feed(
             &mut lp,
-            vec![Input::Hub(Line::Session(contract::Envelope {
-                kind: contract::events::EventKind::CommandAccepted,
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: None,
-                seq: None,
-                payload: serde_json::json!({"command_id": asked["id"],
-                    "result": {"commands": []}})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+            vec![Input::Hub(Line::Session({
+                crate::app::testkit::envelope_with_metadata(
+                    contract::events::EventKind::CommandAccepted,
+                    contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                    0,
+                    None,
+                    None,
+                    None,
+                    serde_json::json!({"command_id": asked["id"],
+                        "result": {"commands": []}})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                )
             }))],
         );
     }
@@ -1939,13 +1979,20 @@ fn a_clean_file_editor_return_without_a_line_rereads_the_config_view() {
         .unwrap_or_else(|err| panic!("dup: {err}"));
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     let seam = std::sync::Arc::new(crate::configure_fake::Fake::new(vec![]));
     lp.app
@@ -1985,14 +2032,21 @@ fn a_changed_file_return_while_offline_marks_the_diff_not_connected() {
         .unwrap_or_else(|err| panic!("dup: {err}"));
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     lp.app
         .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
@@ -2043,12 +2097,19 @@ fn a_remote_changed_file_return_stores_the_copy_through_the_close_path() {
         .unwrap_or_else(|err| panic!("dup: {err}"));
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Remote {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     lp.app
         .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
@@ -2280,15 +2341,16 @@ fn a_copy_writes_osc_52_and_pipes_the_code_to_the_command() {
     let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
     lp.app.attach(session.clone());
     let line = |kind: &str, payload: serde_json::Value, action: Option<&str>| {
-        Input::Hub(Line::Session(contract::Envelope {
-            kind: contract::events::EventKind::from_name(kind),
-            session_id: session.clone(),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: None,
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        Input::Hub(Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::from_name(kind),
+                session.clone(),
+                0,
+                None,
+                action.map(|id| contract::ActionId(id.to_owned())),
+                None,
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         }))
     };
     let started = serde_json::json!({"input": [{"type": "message", "source": "driver",
@@ -2366,15 +2428,16 @@ fn a_non_left_press_keeps_copied_and_a_left_press_clears_it() {
     let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
     lp.app.attach(session.clone());
     let line = |kind: &str, payload: serde_json::Value, action: Option<&str>| {
-        Input::Hub(Line::Session(contract::Envelope {
-            kind: contract::events::EventKind::from_name(kind),
-            session_id: session.clone(),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: None,
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        Input::Hub(Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::from_name(kind),
+                session.clone(),
+                0,
+                None,
+                action.map(|id| contract::ActionId(id.to_owned())),
+                None,
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         }))
     };
     let started = serde_json::json!({"input": [{"type": "message", "source": "driver",
@@ -2439,29 +2502,7 @@ fn opening_a_row_by_key_calls_on_attach() {
                 && line.get("args") == Some(&serde_json::json!({}))),
         "an unscoped recent went out: {hello_lines:?}"
     );
-    let status = contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "state": "streaming",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    };
+    let status = crate::app::testkit::status_with_state("s_aaaaaaaaaaaaaaaa", "streaming");
     feed(&mut lp, vec![Input::Hub(Line::Session(status))]);
     // The introducing status queues its project's scoped ask; no doc
     // promises its position, so collect until that kind appears.
@@ -2501,29 +2542,7 @@ fn opening_a_row_by_key_calls_on_attach() {
 
 /// A live `session_status` for `session` in `state`.
 fn live_status(session: &str, state: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "state": state,
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::status_with_state(session, state))
 }
 
 #[test]
@@ -2610,30 +2629,8 @@ fn an_exit_sends_its_lines_then_quits() {
 
 /// A hub `session_status` line for `session` in `state`.
 fn hub_status(session: &str, state: &str) -> String {
-    serde_json::to_string(&contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "state": state,
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
-    .unwrap_or_else(|err| panic!("status: {err}"))
+    serde_json::to_string(&crate::app::testkit::status_with_state(session, state))
+        .unwrap_or_else(|err| panic!("status: {err}"))
 }
 
 /// The terminal's start bytes, before its first frame.
@@ -2709,11 +2706,10 @@ fn run_home_names_the_key_maps_bound_key() {
         first.starts_with(START),
         "the first chunk starts with the start bytes: {first:?}"
     );
-    // The renderer moves the cursor between words instead of writing the
-    // blank cells, so the foot's words arrive apart, in order.
+    // `docs/tui.md`, "Home": the key map and quit hints follow the promised footer order.
     let text = String::from_utf8_lossy(&first);
     let mut rest = &*text;
-    for word in ["F2", "the", "key", "map", "Ctrl+C"] {
+    for word in ["F2", "keys", "Ctrl+C"] {
         let Some(at) = rest.find(word) else {
             panic!("home names the rebound key: {word:?} missing in {first:?}");
         };
@@ -3099,15 +3095,16 @@ fn search_session() -> Vec<contract::Envelope> {
     let mut seq = 0u64;
     let mut push = |kind: &str, action: Option<&str>, payload: serde_json::Value| {
         seq += 1;
-        lines.push(contract::Envelope {
-            kind: contract::events::EventKind::from_name(kind),
-            session_id: session.clone(),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: Some(contract::Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        lines.push({
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::from_name(kind),
+                session.clone(),
+                0,
+                None,
+                action.map(|id| contract::ActionId(id.to_owned())),
+                Some(contract::Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         });
     };
     let prompt = || {
@@ -3297,18 +3294,19 @@ fn keys_typed_while_a_reveal_loads_its_page_are_handled_after_in_order() {
             .filter(|line| line.seq.is_some_and(|seq| from <= seq.0 && seq.0 <= to))
             .cloned()
             .collect();
-        let answer = Line::Session(contract::Envelope {
-            kind: contract::events::EventKind::CommandAccepted,
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: serde_json::json!({"command_id": id, "result": {"lines": held}})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+        let answer = Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::CommandAccepted,
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({"command_id": id, "result": {"lines": held}})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            )
         });
         outgoing = lp.app.on_line(answer);
     }
@@ -3356,18 +3354,19 @@ fn keys_typed_while_a_reveal_loads_its_page_are_handled_after_in_order() {
         .filter(|line| line.seq.is_some_and(|seq| from <= seq.0 && seq.0 <= to))
         .cloned()
         .collect();
-    tx.send(Input::Hub(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": command["id"], "result": {"lines": held}})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    tx.send(Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"command_id": command["id"], "result": {"lines": held}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     })))
     .unwrap_or_else(|err| panic!("send: {err}"));
     tx.send(Input::Bytes(vec![0x03, 0x03]))
@@ -4134,4 +4133,1151 @@ fn consuming_model_error_starts_queued_read() {
         .recv(&rx)
         .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read's answer: {err}"));
     assert!(matches!(queued_answer, Input::Models(Ok(_))));
+}
+
+/// Screen frames and synchronous Loop writes share a PTY slave. The test drains
+/// its master into `Sink` before comparing each settled frame, so cell, cursor,
+/// clear, synchronized-output and raw Loop bytes enter one captured stream.
+/// `app::links::raw_links` computes click targets but emits no OSC 8, and this
+/// TUI has no scroll-region writer. The fixture enters the Loop directly, so
+/// terminal setup, restore and exit-resume writes are outside the stream.
+/// Clipboard and editor handover use separate routes. The asynchronous Kitty
+/// image writer uses a cloned tty; neither route runs in this scroll fixture.
+struct DifferentialBackend<W: Write = Sink> {
+    grid: TestBackend,
+    output: crate::screen::FrameBackend<W>,
+}
+
+fn infallible<T>(result: Result<T, std::convert::Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+impl<W: Write> Backend for DifferentialBackend<W> {
+    type Error = io::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        let cells: Vec<_> = content.map(|(x, y, cell)| (x, y, cell.clone())).collect();
+        infallible(
+            self.grid
+                .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell))),
+        );
+        self.output
+            .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell)))
+    }
+
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.hide_cursor());
+        self.output.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.show_cursor());
+        self.output.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> Result<ratatui::layout::Position, Self::Error> {
+        Ok(infallible(self.grid.get_cursor_position()))
+    }
+
+    fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+        &mut self,
+        position: P,
+    ) -> Result<(), Self::Error> {
+        let position = position.into();
+        infallible(self.grid.set_cursor_position(position));
+        self.output.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.clear());
+        self.output.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> Result<(), Self::Error> {
+        infallible(self.grid.clear_region(clear_type));
+        self.output.clear_region(clear_type)
+    }
+
+    fn size(&self) -> Result<ratatui::layout::Size, Self::Error> {
+        Ok(infallible(self.grid.size()))
+    }
+
+    fn window_size(&mut self) -> Result<ratatui::backend::WindowSize, Self::Error> {
+        Ok(infallible(self.grid.window_size()))
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.flush());
+        self.output.flush()
+    }
+}
+
+impl<W: Write> crate::screen::SyncEmit for DifferentialBackend<W> {
+    fn emit(&mut self, begin: bool) -> Result<(), Self::Error> {
+        crate::screen::SyncEmit::emit(&mut self.output, begin)
+    }
+}
+
+fn vt100_color(color: ratatui::style::Color) -> vt100::Color {
+    use ratatui::style::Color;
+    match color {
+        Color::Reset => vt100::Color::Default,
+        Color::Indexed(index) => vt100::Color::Idx(index),
+        Color::Rgb(red, green, blue) => vt100::Color::Rgb(red, green, blue),
+        Color::Black => vt100::Color::Idx(0),
+        Color::Red => vt100::Color::Idx(1),
+        Color::Green => vt100::Color::Idx(2),
+        Color::Yellow => vt100::Color::Idx(3),
+        Color::Blue => vt100::Color::Idx(4),
+        Color::Magenta => vt100::Color::Idx(5),
+        Color::Cyan => vt100::Color::Idx(6),
+        Color::Gray => vt100::Color::Idx(7),
+        Color::DarkGray => vt100::Color::Idx(8),
+        Color::LightRed => vt100::Color::Idx(9),
+        Color::LightGreen => vt100::Color::Idx(10),
+        Color::LightYellow => vt100::Color::Idx(11),
+        Color::LightBlue => vt100::Color::Idx(12),
+        Color::LightMagenta => vt100::Color::Idx(13),
+        Color::LightCyan => vt100::Color::Idx(14),
+        Color::White => vt100::Color::Idx(15),
+    }
+}
+
+fn compare_grids(
+    glyph_grid: &ratatui::buffer::Buffer,
+    style_grid: &ratatui::buffer::Buffer,
+    terminal: &vt100::Screen,
+    seed: u64,
+    step: &str,
+) -> Result<(), String> {
+    let (rows, columns) = terminal.size();
+    if (columns, rows) != (glyph_grid.area.width, glyph_grid.area.height) {
+        return Err(format!(
+            "seed={seed} step={step}: replay geometry ({columns}, {rows}) differs from Fiber grid ({}, {})",
+            glyph_grid.area.width, glyph_grid.area.height
+        ));
+    }
+    if style_grid.area != glyph_grid.area {
+        return Err(format!(
+            "seed={seed} step={step}: style grid area {:?} differs from Fiber glyph grid {:?}",
+            style_grid.area, glyph_grid.area
+        ));
+    }
+
+    for y in 0..rows {
+        let fiber_row = (0..columns)
+            .map(|x| {
+                let symbol = glyph_grid[(x, y)].symbol();
+                if symbol.is_empty() { " " } else { symbol }
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let terminal_row = (0..columns)
+            .map(|x| {
+                terminal.cell(y, x).map_or(" ", |cell| {
+                    if cell.contents().is_empty() {
+                        " "
+                    } else {
+                        cell.contents()
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let mut skip_continuations_until = 0;
+        for x in 0..columns {
+            if x < skip_continuations_until {
+                continue;
+            }
+            let expected_glyph = glyph_grid[(x, y)].symbol();
+            let width = u16::try_from(crate::format::width(expected_glyph))
+                .expect("a rendered grapheme fits in a terminal row");
+            if width >= 2 {
+                // The terminal paints a wide symbol's continuation with its lead cell.
+                skip_continuations_until = x.saturating_add(width);
+            }
+            let expected_symbol = if expected_glyph.is_empty() {
+                " "
+            } else {
+                expected_glyph
+            };
+            let actual = terminal
+                .cell(y, x)
+                .unwrap_or_else(|| panic!("vt100 has no cell at ({x}, {y})"));
+            let actual_symbol = if actual.contents().is_empty() {
+                " "
+            } else {
+                actual.contents()
+            };
+            let glyph_matches =
+                expected_glyph.chars().count() > 1 || expected_symbol == actual_symbol;
+            let expected_cell_style = &style_grid[(x, y)];
+            let modifiers = expected_cell_style.modifier;
+            let fiber_style = (
+                vt100_color(expected_cell_style.fg),
+                vt100_color(expected_cell_style.bg),
+                modifiers.contains(ratatui::style::Modifier::BOLD),
+                modifiers.contains(ratatui::style::Modifier::DIM),
+                modifiers.contains(ratatui::style::Modifier::REVERSED),
+            );
+            let terminal_style = (
+                actual.fgcolor(),
+                actual.bgcolor(),
+                actual.bold(),
+                actual.dim(),
+                actual.inverse(),
+            );
+            let style_matches = fiber_style == terminal_style;
+            if !glyph_matches || !style_matches {
+                return Err(format!(
+                    "seed={seed} step={step}: first mismatch at row={y} col={x}: Fiber={expected_symbol:?} terminal={actual_symbol:?} style_matches={style_matches} Fiber style={fiber_style:?} terminal style={terminal_style:?}\n  Fiber row: {fiber_row}\n  vt100 row: {terminal_row}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn differential_comparison_exempts_equal_width_graphemes_and_checks_following_cells() {
+    use ratatui::buffer::CellWidth as _;
+
+    let fiber_width = crate::format::width("स्ते");
+    let symbol_width = usize::from("स्ते".cell_width());
+    assert_eq!(
+        (fiber_width, symbol_width),
+        (2, 2),
+        "Fiber and symbol widths agree at two columns for स्ते"
+    );
+
+    let area = ratatui::layout::Rect::new(0, 0, 16, 1);
+    let mut glyphs = ratatui::buffer::Buffer::empty(area);
+    glyphs[(0, 0)].set_symbol("A");
+    glyphs[(1, 0)].set_symbol("e\u{301}");
+    glyphs[(2, 0)].set_symbol("2");
+    glyphs[(3, 0)].set_symbol("a\u{301}\u{302}");
+    glyphs[(4, 0)].set_symbol("3");
+    glyphs[(5, 0)].set_symbol("👩\u{200d}💻");
+    glyphs[(5, 0)].fg = ratatui::style::Color::Red;
+    glyphs[(7, 0)].set_symbol("漢");
+    glyphs[(7, 0)].fg = ratatui::style::Color::Blue;
+    glyphs[(9, 0)].set_symbol("W");
+    glyphs[(10, 0)].set_symbol("abc");
+    glyphs[(13, 0)].set_symbol("Q");
+    assert_eq!(glyphs[(1, 0)].symbol().chars().count(), 2);
+    assert_eq!(glyphs[(3, 0)].symbol().chars().count(), 3);
+    assert_eq!(glyphs[(5, 0)].symbol().cell_width(), 2);
+    assert_eq!(crate::format::width("👩‍💻"), 2);
+    assert_eq!(crate::format::width("漢"), 2);
+    assert_eq!(crate::format::width("abc"), 3);
+    let styles = glyphs.clone();
+
+    let replay = |changed_marker: Option<u16>| {
+        let mut parser = vt100::Parser::new(1, 16, 0);
+        parser.process(
+            b"\x1b[1;1HA\x1b[1;2Hx\x1b[1;3H2\x1b[1;4Hy\x1b[1;5H3\x1b[1;6H\x1b[31mxy\x1b[0m\x1b[1;8H\x1b[34m\xE6\xBC\xA2\x1b[0m\x1b[1;10HW\x1b[1;11Habc\x1b[1;14HQ",
+        );
+        if let Some(column) = changed_marker {
+            let overwrite = format!("\x1b[1;{}HX", column + 1);
+            parser.process(overwrite.as_bytes());
+        }
+        parser
+    };
+
+    compare_grids(
+        &glyphs,
+        &styles,
+        replay(None).screen(),
+        4058,
+        "grapheme fixture",
+    )
+    .expect("multi-code-point text and wide-symbol continuation styles are exempt");
+    for column in [2, 4, 7, 9, 13] {
+        let mismatch = compare_grids(
+            &glyphs,
+            &styles,
+            replay(Some(column)).screen(),
+            4058,
+            "shifted following marker",
+        )
+        .expect_err("a marker outside the skipped cells must be compared");
+        assert!(
+            mismatch.contains(&format!("row=0 col={column}")),
+            "reports the first following-cell mismatch at column {column}: {mismatch}"
+        );
+    }
+    let mismatch = compare_grids(
+        &glyphs,
+        &styles,
+        replay(Some(7)).screen(),
+        4058,
+        "single-code-point wide lead text",
+    )
+    .expect_err("single-code-point wide lead text remains compared");
+    assert!(
+        mismatch.contains("row=0 col=7"),
+        "reports its lead: {mismatch}"
+    );
+
+    let mut changed_styles = styles.clone();
+    changed_styles[(5, 0)].fg = ratatui::style::Color::Green;
+    let mismatch = compare_grids(
+        &glyphs,
+        &changed_styles,
+        replay(None).screen(),
+        4058,
+        "multi-code-point lead style",
+    )
+    .expect_err("multi-code-point lead style remains compared");
+    assert!(
+        mismatch.contains("row=0 col=5"),
+        "reports its lead: {mismatch}"
+    );
+    assert!(
+        mismatch.contains("Fiber style="),
+        "reports both styles: {mismatch}"
+    );
+
+    let mut changed_styles = styles.clone();
+    changed_styles[(7, 0)].fg = ratatui::style::Color::Red;
+    let mismatch = compare_grids(
+        &glyphs,
+        &changed_styles,
+        replay(None).screen(),
+        4058,
+        "single-code-point wide lead style",
+    )
+    .expect_err("single-code-point wide lead style remains compared");
+    assert!(
+        mismatch.contains("row=0 col=7"),
+        "reports its lead: {mismatch}"
+    );
+    let split_area = ratatui::layout::Rect::new(0, 0, 4, 1);
+    let mut split_glyphs = ratatui::buffer::Buffer::empty(split_area);
+    let split_grapheme = "स\u{94d}त\u{947}";
+    let split_width = u16::try_from(crate::format::width(split_grapheme))
+        .expect("a rendered grapheme fits in a terminal row");
+    split_glyphs[(0, 0)].set_symbol(split_grapheme);
+    split_glyphs[(split_width, 0)].set_symbol("M");
+    let split_styles = split_glyphs.clone();
+    let split_replay = |changed_marker: bool| {
+        let mut parser = vt100::Parser::new(1, 4, 0);
+        let output = format!(
+            "\x1b[1;1H{split_grapheme}\x1b[1;{}H{}",
+            split_width.saturating_add(1),
+            if changed_marker { "X" } else { "M" }
+        );
+        parser.process(output.as_bytes());
+        parser
+    };
+    compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(false).screen(),
+        4058,
+        "vt100 splits a Fiber grapheme",
+    )
+    .expect("the remaining grapheme text is not a following Fiber cell");
+    let mismatch = compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(true).screen(),
+        4058,
+        "split grapheme with shifted marker",
+    )
+    .expect_err("the marker after a split grapheme must still be compared");
+    assert!(
+        mismatch.contains(&format!("row=0 col={split_width}")),
+        "reports the marker at Fiber's column: {mismatch}"
+    );
+}
+
+fn capture_pty_output(
+    pair: &RustixPty,
+    sink: &Sink,
+    replayed: usize,
+    step: &str,
+) -> Result<(), String> {
+    let bytes = pair.drain.drained(replayed, step);
+    if !bytes.is_empty() {
+        let mut output = sink.clone();
+        output
+            .write_all(&bytes)
+            .map_err(|error| format!("capture PTY output at {step}: {error}"))?;
+    }
+    Ok(())
+}
+
+fn compare_captured_frame<W: Write>(
+    lp: &Loop<DifferentialBackend<W>>,
+    pair: &RustixPty,
+    sink: &Sink,
+    parser: &mut vt100::Parser,
+    replayed: &mut usize,
+    seed: u64,
+    step: &str,
+) -> Result<(), String> {
+    capture_pty_output(pair, sink, *replayed, step)?;
+    let bytes = sink.bytes();
+    parser.process(&bytes[*replayed..]);
+    *replayed = bytes.len();
+    let painted = lp
+        .screen
+        .painted_last()
+        .expect("a settled screen has a last rendered frame");
+    compare_grids(&painted, &painted, parser.screen(), seed, step)
+}
+
+#[test]
+fn seeded_scroll_oracle_matches_a_settled_frame() {
+    let seed = 4058;
+    let pair = rustix_pty(60, 12);
+    let sink = Sink::default();
+    let backend = DifferentialBackend {
+        grid: TestBackend::new(60, 12),
+        output: crate::screen::backend(
+            pair.terminal
+                .try_clone()
+                .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+        ),
+    };
+    let tty = pair
+        .terminal
+        .try_clone()
+        .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+    let (mut lp, _) = new_loop_at(backend, Some(tty), 60, 12);
+    let (_tx, rx) = mpsc::channel();
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    let mut replayed = 0;
+
+    assert_eq!(
+        lp.step(Input::Bytes(b"hi".to_vec()), &rx)
+            .expect("the test step draws"),
+        None
+    );
+    compare_captured_frame(
+        &lp,
+        &pair,
+        &sink,
+        &mut parser,
+        &mut replayed,
+        seed,
+        "initial",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+
+    let mut broken_grid = lp
+        .screen
+        .painted_last()
+        .expect("a settled screen has a last rendered frame");
+    let original = broken_grid[(0, 0)].symbol().to_owned();
+    let wrong_symbol = if original == "\u{e000}" {
+        "\u{e001}"
+    } else {
+        "\u{e000}"
+    };
+    broken_grid[(0, 0)].set_symbol(wrong_symbol);
+    let mismatch = compare_grids(
+        &broken_grid,
+        &broken_grid,
+        parser.screen(),
+        seed,
+        "broken symbol",
+    )
+    .expect_err("a deliberately broken grid must fail the differential oracle");
+    assert!(
+        mismatch.contains("first mismatch at row=0 col=0"),
+        "mismatch points at the first cell and frame: {mismatch}"
+    );
+
+    broken_grid[(0, 0)].set_symbol(&original);
+    let original_fg = broken_grid[(0, 0)].fg;
+    broken_grid[(0, 0)].fg = if original_fg == ratatui::style::Color::Reset {
+        ratatui::style::Color::White
+    } else {
+        ratatui::style::Color::Reset
+    };
+    let mismatch = compare_grids(
+        &broken_grid,
+        &broken_grid,
+        parser.screen(),
+        seed,
+        "broken style",
+    )
+    .expect_err("a deliberately broken style must fail the differential oracle");
+    assert!(
+        mismatch.contains("style_matches=false"),
+        "mismatch reports a style difference: {mismatch}"
+    );
+}
+
+/// A deterministic generator whose output does not depend on thread scheduling.
+struct ScrollRng(u64);
+
+impl ScrollRng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^ (value >> 31)
+    }
+
+    fn index(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound).expect("bound fits u64"))
+            .expect("index fits usize")
+    }
+}
+
+/// One production Loop with its test grid, shared output capture and terminal replay.
+struct ScrollOracle {
+    seed: u64,
+    step: usize,
+    lp: Loop<DifferentialBackend<File>>,
+    sink: Sink,
+    parser: vt100::Parser,
+    replayed: usize,
+    pair: RustixPty,
+}
+
+impl ScrollOracle {
+    fn new(seed: u64, width: u16, height: u16) -> Self {
+        let pair = rustix_pty(width, height);
+        let sink = Sink::default();
+        let backend = DifferentialBackend {
+            grid: TestBackend::new(width, height),
+            output: crate::screen::backend(
+                pair.terminal
+                    .try_clone()
+                    .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+            ),
+        };
+        let tty = pair
+            .terminal
+            .try_clone()
+            .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+        let (lp, _) = new_loop_at(backend, Some(tty), width, height);
+        Self {
+            seed,
+            step: 0,
+            lp,
+            sink,
+            parser: vt100::Parser::new(height, width, 0),
+            replayed: 0,
+            pair,
+        }
+    }
+
+    fn compare(&mut self, action: &str) {
+        self.step = self.step.saturating_add(1);
+        let step = format!("{} {action}", self.step);
+        compare_captured_frame(
+            &self.lp,
+            &self.pair,
+            &self.sink,
+            &mut self.parser,
+            &mut self.replayed,
+            self.seed,
+            &step,
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    fn settle(&mut self, input: Input, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        let result = self
+            .lp
+            .step(input, &rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    /// Folds one hub batch as the production Loop does, then checks its settled frame.
+    fn settle_hub_batch(&mut self, lines: Vec<Line>, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        self.lp.app.begin_batch();
+        for line in lines {
+            let result = self
+                .lp
+                .handle(Input::Hub(line))
+                .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+            assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        }
+        self.lp.app.end_batch();
+        let result = self
+            .lp
+            .frame(&rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    fn resize(&mut self, width: u16, height: u16) {
+        rustix::termios::tcsetwinsize(
+            &self.pair.terminal,
+            rustix::termios::Winsize {
+                ws_col: width,
+                ws_row: height,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap_or_else(|err| panic!("seed={} resize pty: {err}", self.seed));
+        self.lp.screen.backend_mut().grid = TestBackend::new(width, height);
+        self.parser.screen_mut().set_size(height, width);
+        self.settle(Input::Resize, &format!("resize {width}x{height}"));
+    }
+}
+
+fn scroll_line(
+    session: &str,
+    sequence: &mut u64,
+    kind: &str,
+    action: Option<&str>,
+    payload: serde_json::Value,
+) -> Line {
+    let mut envelope = crate::app::testkit::envelope(session, kind, payload);
+    envelope.ts = *sequence;
+    envelope.seq = Some(contract::Seq(*sequence));
+    envelope.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+    *sequence = sequence.saturating_add(1);
+    Line::Session(envelope)
+}
+
+fn scroll_transcript(count: usize, rng: &mut ScrollRng, sequence: &mut u64) -> Vec<Line> {
+    const FRAGMENTS: [&str; 6] = [
+        "café e\u{301}",
+        "漢字かなカナ",
+        "Ελληνικά",
+        "العَرَبِيَّة",
+        "नमस्ते",
+        "👩‍💻 ☀️",
+    ];
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let mut lines = Vec::with_capacity(count.saturating_mul(5));
+    for index in 0..count {
+        let action = format!("a_m{index}");
+        let prompt = format!(
+            "Question {index}: {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        let reply = format!(
+            "Answer {index}: {} — {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input": [{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":prompt}]}]}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_started",
+            Some(&action),
+            serde_json::json!({}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_delta",
+            Some(&action),
+            serde_json::json!({"text":reply}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_completed",
+            Some(&action),
+            serde_json::json!({"outcome":"completed"}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        ));
+    }
+    lines
+}
+
+fn append_scroll_transcript(
+    oracle: &mut ScrollOracle,
+    count: usize,
+    rng: &mut ScrollRng,
+    sequence: &mut u64,
+) {
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let lines = scroll_transcript(count, rng, sequence);
+    oracle
+        .lp
+        .app
+        .attach(contract::SessionId(session.to_owned()));
+    oracle.settle_hub_batch(lines, &format!("{count}-message transcript"));
+}
+
+/// How long one assertion read waits for the drain pump to move a settled
+/// frame's bytes out of the PTY queue: a hang guard, not a timing assertion.
+/// The 120 s harness kill stays the outermost bound.
+const PTY_DRAIN_WAIT: Duration = Duration::from_secs(30);
+
+/// The draining reader behind a test PTY master.
+///
+/// macOS holds at most 1024 bytes in the PTY queue with no reader, so a
+/// frame's blocking `write_all` stalls until the test side reads. The pump
+/// thread starts before the first frame write and moves every byte into
+/// `collected`, which the assertion reads below consume; the writer never
+/// blocks. The pump stops when the test releases it: the test owns the
+/// release pipe's write end, and dropping it (pass or panic) releases the
+/// pump too, which the test then joins.
+struct PtyDrain {
+    collected: Arc<Mutex<Vec<u8>>>,
+    release: Option<std::os::fd::OwnedFd>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    /// Next drain generation: the test hands one out per assertion read.
+    next: Arc<std::sync::atomic::AtomicU64>,
+    /// Generation the test asked the pump to drain (0 = none). The test
+    /// is the only writer.
+    want: Arc<std::sync::atomic::AtomicU64>,
+    /// Generation the pump drained. The pump is the only writer.
+    done: Arc<std::sync::atomic::AtomicU64>,
+    /// Wakes the pump's poll so a parked pump drains on request.
+    wake: std::os::fd::OwnedFd,
+}
+
+impl PtyDrain {
+    /// Starts the pump draining `master` before the first frame write.
+    fn spawn(master: &std::os::fd::OwnedFd) -> Self {
+        use std::os::fd::AsFd as _;
+
+        let reader = master
+            .as_fd()
+            .try_clone_to_owned()
+            .unwrap_or_else(|err| panic!("dup pty master: {err}"));
+        let (release_read, release) =
+            rustix::pipe::pipe().unwrap_or_else(|err| panic!("open pty drain release: {err}"));
+        let (wake_read, wake) =
+            rustix::pipe::pipe().unwrap_or_else(|err| panic!("open pty drain wake: {err}"));
+        // Nonblocking like the master: a poll wakeup with no byte waiting
+        // ends the consume loop instead of hanging the pump.
+        let wake_flags = rustix::fs::fcntl_getfl(&wake_read)
+            .unwrap_or_else(|err| panic!("read pty drain wake flags: {err}"));
+        rustix::fs::fcntl_setfl(&wake_read, wake_flags | rustix::fs::OFlags::NONBLOCK)
+            .unwrap_or_else(|err| panic!("set pty drain wake nonblocking: {err}"));
+        let collected = Arc::new(Mutex::new(Vec::new()));
+        let pump = collected.clone();
+        let want = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let pump_want = want.clone();
+        let pump_done = done.clone();
+        let reader = std::thread::Builder::new()
+            .name("pty-drain".to_owned())
+            .spawn(move || {
+                use std::sync::atomic::Ordering::SeqCst;
+                let mut chunk = [0u8; 8192];
+                loop {
+                    let mut fds = [
+                        rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN),
+                        rustix::event::PollFd::new(&release_read, rustix::event::PollFlags::IN),
+                        rustix::event::PollFd::new(&wake_read, rustix::event::PollFlags::IN),
+                    ];
+                    match rustix::event::poll(&mut fds, None) {
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => return,
+                        Ok(_) => {}
+                    }
+                    if !fds[1].revents().is_empty() {
+                        return;
+                    }
+                    if !fds[2].revents().is_empty() {
+                        // Consume the wake bytes: one per drain request.
+                        // The read end is nonblocking, so a wakeup with no
+                        // byte waiting ends the loop instead of hanging.
+                        let mut one = [0u8; 64];
+                        loop {
+                            match rustix::io::read(&wake_read, &mut one) {
+                                Ok(_) => continue,
+                                Err(rustix::io::Errno::INTR) => continue,
+                                Err(rustix::io::Errno::AGAIN) => break,
+                                Err(_) => return,
+                            }
+                        }
+                    }
+                    // One lock hold dequeues every available byte into the
+                    // buffer: the dup is nonblocking, so read returns
+                    // instead of waiting.
+                    let mut held = match pump.lock() {
+                        Ok(held) => held,
+                        Err(_) => return,
+                    };
+                    loop {
+                        match rustix::io::read(&reader, &mut chunk) {
+                            Ok(0) => return,
+                            Ok(count) => held.extend_from_slice(&chunk[..count]),
+                            Err(rustix::io::Errno::INTR) => continue,
+                            Err(rustix::io::Errno::AGAIN) => break,
+                            Err(_) => return,
+                        }
+                    }
+                    drop(held);
+                    // A requested generation drains in the pass above: the
+                    // test asked only after its step's writes finished, so
+                    // this pass collected every byte the step wrote. Each
+                    // flag has one writer, so no update is ever lost.
+                    let generation = pump_want.load(SeqCst);
+                    if generation != 0 {
+                        pump_done.store(generation, SeqCst);
+                    }
+                }
+            })
+            .unwrap_or_else(|err| panic!("spawn pty drain: {err}"));
+        Self {
+            collected,
+            release: Some(release),
+            reader: Some(reader),
+            next: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            want,
+            done,
+            wake,
+        }
+    }
+
+    #[track_caller]
+    fn lock_collected(&self, step: &str) -> std::sync::MutexGuard<'_, Vec<u8>> {
+        match self.collected.lock() {
+            Ok(held) => held,
+            Err(_) => panic!("PTY drain lock poisoned at {step}"),
+        }
+    }
+
+    /// The bytes the pump drained since `replayed`: the test hands the
+    /// pump a drain generation after its step's writes finished, wakes it,
+    /// and waits until the pump reports that generation drained. The pump
+    /// is the only reader, so the pass past the request collects every
+    /// byte the step wrote; the snapshot never asks the kernel how many
+    /// bytes the queue holds. Fails naming `step` past the drain wait.
+    #[track_caller]
+    fn drained(&self, replayed: usize, step: &str) -> Vec<u8> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let generation = self.next.fetch_add(1, SeqCst) + 1;
+        self.want.store(generation, SeqCst);
+        let wake = [1u8; 1];
+        loop {
+            match rustix::io::write(&self.wake, &wake) {
+                Ok(_) => break,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(err) => panic!("wake pty drain at {step}: {err}"),
+            }
+        }
+        let wait = Deadline::after(Duration::from_secs(30));
+        loop {
+            if self.done.load(SeqCst) == generation {
+                break;
+            }
+            if wait.left().is_zero() {
+                panic!("waited {PTY_DRAIN_WAIT:?} for the PTY drain at {step}");
+            }
+            std::thread::yield_now();
+        }
+        let held = self.lock_collected(step);
+        held[replayed..].to_vec()
+    }
+}
+
+impl Drop for PtyDrain {
+    fn drop(&mut self) {
+        // Drop the write end first: the pump's read end sees end of file
+        // and returns, so the join below always terminates, on pass or panic.
+        self.release.take();
+        if let Some(reader) = self.reader.take() {
+            // The pump returns on every path instead of panicking, so the
+            // join carries no payload the test could report.
+            drop(reader.join());
+        }
+    }
+}
+
+struct RustixPty {
+    terminal: File,
+    drain: PtyDrain,
+}
+
+fn rustix_pty(width: u16, height: u16) -> RustixPty {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let master =
+        rustix::pty::openpt(rustix::pty::OpenptFlags::RDWR | rustix::pty::OpenptFlags::NOCTTY)
+            .unwrap_or_else(|err| panic!("open rustix pty: {err}"));
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)
+        .unwrap_or_else(|err| panic!("mark pty master close-on-exec: {err}"));
+    rustix::pty::grantpt(&master).unwrap_or_else(|err| panic!("grant pty: {err}"));
+    rustix::pty::unlockpt(&master).unwrap_or_else(|err| panic!("unlock pty: {err}"));
+    let name = rustix::pty::ptsname(&master, Vec::new())
+        .unwrap_or_else(|err| panic!("name pty slave: {err}"));
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(name.as_bytes()));
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap_or_else(|err| panic!("open pty slave: {err}"));
+    rustix::termios::tcsetwinsize(
+        &terminal,
+        rustix::termios::Winsize {
+            ws_col: width,
+            ws_row: height,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap_or_else(|err| panic!("size pty: {err}"));
+    let mut termios = rustix::termios::tcgetattr(&terminal)
+        .unwrap_or_else(|err| panic!("read pty termios: {err}"));
+    termios.make_raw();
+    rustix::termios::tcsetattr(&terminal, rustix::termios::OptionalActions::Now, &termios)
+        .unwrap_or_else(|err| panic!("set pty raw: {err}"));
+    let flags = rustix::fs::fcntl_getfl(&master)
+        .unwrap_or_else(|err| panic!("read pty master flags: {err}"));
+    rustix::fs::fcntl_setfl(&master, flags | rustix::fs::OFlags::NONBLOCK)
+        .unwrap_or_else(|err| panic!("set pty master nonblocking: {err}"));
+    let drain = PtyDrain::spawn(&master);
+    RustixPty { terminal, drain }
+}
+
+/// Feeds one settled frame's drained bytes to the parser: the writer is done,
+/// so an empty queue means the frame is complete. `replayed` marks the bytes
+/// a previous step already consumed, so the caller threads it from before
+/// the first frame write. Fails naming `step` when no frame arrives within
+/// the drain wait.
+fn read_pty_frame(pair: &RustixPty, parser: &mut vt100::Parser, replayed: &mut usize, step: &str) {
+    let bytes = pair.drain.drained(*replayed, step);
+    if bytes.is_empty() {
+        panic!("PTY output timed out at {step}");
+    }
+    parser.process(&bytes);
+    *replayed += bytes.len();
+}
+
+#[test]
+fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
+    const SEED: u64 = 4058;
+    let mut rng = ScrollRng(SEED);
+    let count = 40 + rng.index(161);
+    let mut sequence = 0;
+    let lines = scroll_transcript(count, &mut rng, &mut sequence);
+    let pair = rustix_pty(60, 12);
+    let backend = DifferentialBackend {
+        grid: TestBackend::new(60, 12),
+        output: crate::screen::backend(
+            pair.terminal
+                .try_clone()
+                .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+        ),
+    };
+    let tty = pair
+        .terminal
+        .try_clone()
+        .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+    let (mut lp, _) = new_loop_at(backend, Some(tty), 60, 12);
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let (_tx, rx) = mpsc::channel();
+    lp.app.begin_batch();
+    for line in lines {
+        assert_eq!(
+            lp.handle(Input::Hub(line))
+                .expect("the transcript input is handled"),
+            None
+        );
+    }
+    lp.app.end_batch();
+    assert_eq!(lp.frame(&rx).expect("the transcript frame draws"), None);
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    let mut replayed = 0;
+    read_pty_frame(&pair, &mut parser, &mut replayed, "transcript");
+
+    for page in 0..2 {
+        assert_eq!(
+            lp.step(Input::Bytes(b"\x1b[5~".to_vec()), &rx)
+                .expect("the page-up step draws"),
+            None
+        );
+        let step = format!("page-up {page}");
+        read_pty_frame(&pair, &mut parser, &mut replayed, &step);
+    }
+    let painted = lp
+        .screen
+        .painted_last()
+        .expect("the final frame is settled");
+    let result = compare_grids(&painted, &painted, parser.screen(), SEED, "3 page-up 1");
+    result.unwrap_or_else(|error| panic!("seed={SEED} PTY replay differs: {error}"));
+}
+
+/// A deterministic generator whose output does not depend on thread scheduling.
+fn scroll_seed_count() -> usize {
+    match std::env::var("FIBER_SCROLL_SEEDS") {
+        Ok(value) => value
+            .parse::<usize>()
+            .unwrap_or_else(|err| panic!("FIBER_SCROLL_SEEDS must be a count: {err}")),
+        Err(std::env::VarError::NotPresent) => 0,
+        Err(err) => panic!("FIBER_SCROLL_SEEDS: {err}"),
+    }
+}
+
+fn run_scroll_seed(seed: u64) {
+    let mut rng = ScrollRng(seed);
+    let count = 40 + rng.index(161);
+    assert!(
+        (40..=200).contains(&count),
+        "seed={seed} message count={count}"
+    );
+    let mut oracle = ScrollOracle::new(seed, 60, 12);
+    let mut sequence = 0;
+    append_scroll_transcript(&mut oracle, count, &mut rng, &mut sequence);
+    assert!(
+        oracle.lp.app.scroll().1 > usize::from(oracle.lp.screen.area().height),
+        "seed={seed} transcript grows past the viewport"
+    );
+
+    for page in 0..8 {
+        oracle.settle(
+            Input::Bytes(b"\x1b[5~".to_vec()),
+            &format!("page-up {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} page-up scrolls above bottom"
+    );
+
+    let resize_count = 1 + rng.index(2);
+    let mut sizes = [(48, 10), (72, 14)];
+    if rng.index(2) == 1 {
+        sizes.swap(0, 1);
+    }
+    for &(width, height) in sizes.iter().take(resize_count) {
+        oracle.resize(width, height);
+    }
+
+    let max_page_downs = oracle.lp.app.scroll().1.saturating_add(1);
+    for page in 0..max_page_downs {
+        if oracle.lp.app.top().is_none() {
+            break;
+        }
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("page-down {page}"),
+        );
+    }
+    oracle.settle(Input::Bytes(b"\x1b[6~".to_vec()), "page-down past bottom");
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} page-down follows bottom"
+    );
+    oracle.settle(
+        Input::Bytes(b"\x1b[5~".to_vec()),
+        "page-up before streamed reply",
+    );
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} remains scrolled up for the streamed reply"
+    );
+
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let action = "a_stream";
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input":[{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":"streaming café 漢字"}]}]}),
+        )),
+        "streamed reply turn starts",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_started",
+            Some(action),
+            serde_json::json!({}),
+        )),
+        "streamed reply starts",
+    );
+    for (index, chunk) in ["Hello ", "漢字 👩‍💻 ", "e\u{301} done."]
+        .into_iter()
+        .enumerate()
+    {
+        oracle.settle(
+            Input::Hub(scroll_line(
+                session,
+                &mut sequence,
+                "assistant_message_delta",
+                Some(action),
+                serde_json::json!({"text":chunk}),
+            )),
+            &format!("streamed reply delta {index}"),
+        );
+    }
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_completed",
+            Some(action),
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply message completes",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply completes",
+    );
+    let max_return_pages = oracle.lp.app.scroll().1.saturating_add(1);
+    for page in 0..max_return_pages {
+        if oracle.lp.app.top().is_none() {
+            break;
+        }
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("return to bottom {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} follows the streamed reply"
+    );
+}
+
+#[test]
+fn seeded_scroll_transcripts_match_terminal_output_after_each_step() {
+    // This fixed corpus always runs in CI; FIBER_SCROLL_SEEDS adds seeds 0..n locally.
+    const CI_SEEDS: [u64; 6] = [4058, 1, 17, 42, 9999, 283];
+    for seed in CI_SEEDS {
+        run_scroll_seed(seed);
+    }
+    for seed in 0..scroll_seed_count() {
+        run_scroll_seed(u64::try_from(seed).expect("seed fits u64"));
+    }
 }

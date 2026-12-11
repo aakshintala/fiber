@@ -201,6 +201,7 @@ fn typed(line: &Envelope, n: usize) -> Result<Typed, String> {
             line.action_id.clone(),
         ))),
         EventKind::FiberExited
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted
@@ -327,40 +328,42 @@ fn sessions_dir(home: &Home) -> std::path::PathBuf {
 }
 
 /// A new log for `id`, starting from the bench's own `SessionStarted`.
-fn create_log(home: &Home, id: &str) -> Result<log::Log, String> {
+fn create_log(home: &Home, id: &SessionId) -> Result<log::Log, String> {
     let sessions = sessions_dir(home);
     let clock: Arc<dyn Clock> = Arc::new(run::System);
-    let log = log::Log::create(&sessions, SessionId(id.to_owned()), clock)
-        .map_err(|err| format!("creating session {id}: {err:?}"))?;
+    let log = log::Log::create(&sessions, id.clone(), clock)
+        .map_err(|err| format!("creating session {}: {err:?}", id.as_str()))?;
     let workspace = fs::canonicalize(home.workspace())
         .map_err(|err| format!("reading the workspace: {err}"))?
         .display()
         .to_string();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace,
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace,
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
     )
-    .map_err(|err| format!("starting session {id}: {err:?}"))?;
+    .map_err(|err| format!("starting session {}: {err:?}", id.as_str()))?;
     Ok(log)
 }
 
 /// The paging session at scale 1, written straight to a new log: the
 /// durable lines of the 10 completed turns, no deltas and not the running
 /// turn. The TUI draws what the jig draws from the same generator.
-fn write_paging_log(home: &Home, id: &str) -> Result<(), String> {
+fn write_paging_log(home: &Home, id: &SessionId) -> Result<(), String> {
     let log = create_log(home, id)?;
     let mut turns = 0usize;
     for (n, line) in tui::paging_session(1).lines().enumerate() {
@@ -388,7 +391,7 @@ fn write_paging_log(home: &Home, id: &str) -> Result<(), String> {
 /// new log: the 150-item reply, the call, its output, and the turn's
 /// close. The reply keeps 90 rows to scroll above the bottom once the
 /// opened call draws only its first 20 lines.
-fn write_read_log(home: &Home, id: &str) -> Result<(), String> {
+fn write_read_log(home: &Home, id: &SessionId) -> Result<(), String> {
     let log = create_log(home, id)?;
     let reply = (1..=150)
         .map(|n| format!("- T{n:04}"))
@@ -411,6 +414,7 @@ fn write_read_log(home: &Home, id: &str) -> Result<(), String> {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_1".to_owned())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),
@@ -895,11 +899,17 @@ fn prepare_session(
 /// log, one hub, and both sessions live in their own pseudo-terminals,
 /// settled at the bottom. A failed prepare removes its home, so no
 /// session outlives the call.
+#[allow(
+    clippy::expect_used,
+    reason = "support::mint appends the canonical 16 lowercase-hex session id"
+)]
 pub(crate) fn prepare_wheel(ctx: &Ctx<'_>) -> Result<WheelPrepared, String> {
     let home = ctx.home.child([])?;
     let prepared = (|| {
-        let paging = doors::mint("s_");
-        let read = doors::mint("s_");
+        let paging = SessionId::parse(&support::mint("s_"))
+            .expect("support::mint(\"s_\") returns a canonical session id");
+        let read = SessionId::parse(&support::mint("s_"))
+            .expect("support::mint(\"s_\") returns a canonical session id");
         write_paging_log(&home, &paging)?;
         write_read_log(&home, &read)?;
         let hub = busy::start_hub(ctx, &home)?;
@@ -907,7 +917,7 @@ pub(crate) fn prepare_wheel(ctx: &Ctx<'_>) -> Result<WheelPrepared, String> {
         let sessions = (|| {
             let mut sessions = Vec::new();
             for ((name, open_call), id) in SESSIONS.iter().zip(ids.iter()) {
-                sessions.push(prepare_session(ctx, &home, id, name, *open_call)?);
+                sessions.push(prepare_session(ctx, &home, id.as_str(), name, *open_call)?);
             }
             Ok(sessions)
         })();

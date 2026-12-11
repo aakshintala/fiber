@@ -4,7 +4,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use super::{Error, git_failed, run};
+use support::clock::Clock;
+
+use super::{DELEGATE_WORKTREE_BOUND, Error, git_failed, run};
 
 /// A worktree `create` made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +34,7 @@ pub fn create(
     branch: &str,
     add: &dyn Fn(&mut Command) -> io::Result<Output>,
 ) -> Result<Created, Error> {
-    create_with("git", launch, path, branch, add)
+    create_with("git", &support::clock::System, launch, path, branch, add)
 }
 
 /// Makes `branch` at the repository's HEAD commit and checks it out at
@@ -53,12 +55,20 @@ pub fn recreate(
     branch: &str,
     add: &dyn Fn(&mut Command) -> io::Result<Output>,
 ) -> Result<Created, Error> {
-    recreate_with("git", repository, path, branch, add)
+    recreate_with(
+        "git",
+        &support::clock::System,
+        repository,
+        path,
+        branch,
+        add,
+    )
 }
 
 /// [`recreate`] with `program` as `git`, so tests can point at a missing one.
 fn recreate_with(
     program: &str,
+    clock: &dyn Clock,
     repository: &Path,
     path: &Path,
     branch: &str,
@@ -66,6 +76,7 @@ fn recreate_with(
 ) -> Result<Created, Error> {
     let out = run(
         program,
+        clock,
         repository,
         repository,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -84,12 +95,13 @@ fn recreate_with(
             path: repository.to_owned(),
         });
     }
-    shared_body(program, repository, path, branch, add)
+    shared_body(program, clock, repository, path, branch, add)
 }
 
 /// [`create`] with `program` as `git`, so tests can point at a missing one.
 fn create_with(
     program: &str,
+    clock: &dyn Clock,
     launch: &Path,
     path: &Path,
     branch: &str,
@@ -99,6 +111,7 @@ fn create_with(
     // inside of `.git` prints `false`.
     let out = run(
         program,
+        clock,
         launch,
         launch,
         &["rev-parse", "--is-inside-work-tree"],
@@ -108,7 +121,7 @@ fn create_with(
             path: launch.to_owned(),
         });
     }
-    shared_body(program, launch, path, branch, add)
+    shared_body(program, clock, launch, path, branch, add)
 }
 
 /// The path check, branch check, base read, the one hook-running
@@ -117,6 +130,7 @@ fn create_with(
 /// check, with the directory their git commands run from.
 fn shared_body(
     program: &str,
+    clock: &dyn Clock,
     repo: &Path,
     path: &Path,
     branch: &str,
@@ -141,6 +155,7 @@ fn shared_body(
     let head = format!("refs/heads/{branch}");
     let out = run(
         program,
+        clock,
         repo,
         repo,
         &["rev-parse", "--verify", "--quiet", &head],
@@ -152,6 +167,7 @@ fn shared_body(
     // unborn HEAD fails here, before anything is created.
     let out = run(
         program,
+        clock,
         repo,
         repo,
         &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
@@ -177,7 +193,7 @@ fn shared_body(
     let out = match add(&mut command) {
         Ok(out) => out,
         Err(source) => {
-            rollback(program, repo, path, branch);
+            rollback(program, clock, repo, path, branch);
             return Err(Error::Io {
                 path: path.to_owned(),
                 source,
@@ -185,7 +201,7 @@ fn shared_body(
         }
     };
     if !out.status.success() {
-        rollback(program, repo, path, branch);
+        rollback(program, clock, repo, path, branch);
         return Err(git_failed(path, "worktree add", &out));
     }
     // The checkout is made but unreadable, such as a hook that deleted
@@ -194,7 +210,7 @@ fn shared_body(
     let canonical = match std::fs::canonicalize(path) {
         Ok(canonical) => canonical,
         Err(source) => {
-            rollback(program, repo, path, branch);
+            rollback(program, clock, repo, path, branch);
             return Err(Error::Io {
                 path: path.to_owned(),
                 source,
@@ -212,22 +228,22 @@ fn shared_body(
 /// was given, then the branch this same call proved absent beforehand. Each
 /// runs hook-free and keeps its own result: a cleanup step that fails is
 /// left for prune. Never runs after [`create`] has returned `Ok`.
-fn rollback(program: &str, launch: &Path, path: &Path, branch: &str) {
-    match support::git::command(program)
+fn rollback(program: &str, clock: &dyn Clock, launch: &Path, path: &Path, branch: &str) {
+    let mut remove = support::git::command(program);
+    remove
         .arg("-C")
         .arg(launch)
         .args(["worktree", "remove", "--force"])
-        .arg(path)
-        .output()
-    {
+        .arg(path);
+    match support::git::output_bounded(&mut remove, DELEGATE_WORKTREE_BOUND, clock) {
         Ok(_) | Err(_) => {}
     }
-    match support::git::command(program)
+    let mut delete_branch = support::git::command(program);
+    delete_branch
         .arg("-C")
         .arg(launch)
-        .args(["branch", "-D", branch])
-        .output()
-    {
+        .args(["branch", "-D", branch]);
+    match support::git::output_bounded(&mut delete_branch, DELEGATE_WORKTREE_BOUND, clock) {
         Ok(_) | Err(_) => {}
     }
 }
@@ -237,7 +253,13 @@ fn rollback(program: &str, launch: &Path, path: &Path, branch: &str) {
 /// is kept.
 pub fn commits_beyond(path: &Path, branch: &str, base: &str) -> Result<u64, Error> {
     let range = format!("{base}..refs/heads/{branch}");
-    let out = run("git", path, path, &["rev-list", "--count", &range])?;
+    let out = run(
+        "git",
+        &support::clock::System,
+        path,
+        path,
+        &["rev-list", "--count", &range],
+    )?;
     if !out.status.success() {
         return Err(git_failed(path, "rev-list", &out));
     }

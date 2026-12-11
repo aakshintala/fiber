@@ -155,7 +155,7 @@ fn block(out: &mut String, number: usize, hit: &Hit) {
     let label = hit.label.as_str();
     out.push_str(&format!(
         "{number}. {label}, session {} \"{}\", seq {}, {}\n",
-        hit.session_id.0,
+        hit.session_id.as_str(),
         name(&hit.name),
         hit.seq.0,
         contract::clock::utc_time(hit.ts / 1_000)

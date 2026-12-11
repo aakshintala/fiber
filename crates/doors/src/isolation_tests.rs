@@ -119,7 +119,9 @@ fn expect_failed(result: Result<super::Isolation, super::SessionError>) -> super
 
 /// The project's key for `repo`, naming its sessions and worktrees.
 fn key_of(repo: &Path) -> String {
-    log::project_key(&project(repo))
+    config::ProjectKey::for_project(&project(repo))
+        .as_str()
+        .to_owned()
 }
 
 /// The worktree path `isolate` computes for `id` under `home`.
@@ -130,7 +132,14 @@ fn worktree_path(home: &Path, key: &str, id: &str) -> PathBuf {
 /// An isolation for `id`, in `repo` under `home`.
 fn isolate_now(repo: &Path, home: &Path, id: &str) -> super::Isolation {
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    isolate(repo, home, &SessionId(id.into()), clock, &direct).unwrap()
+    isolate(
+        repo,
+        home,
+        &SessionId::parse(id).expect("valid session ID"),
+        clock,
+        &direct,
+    )
+    .unwrap()
 }
 
 /// An open session in `sessions` whose first line records `workspace`,
@@ -148,20 +157,27 @@ fn held_with_worktree(
     worktree: Option<Worktree>,
 ) -> Log {
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log = Log::create(sessions, SessionId(id.into()), Arc::clone(&clock)).unwrap();
+    let log = Log::create(
+        sessions,
+        SessionId::parse(id).expect("valid session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: workspace.to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree,
             supervised: false,
+            ..SessionStarted::new(
+                workspace.to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -182,8 +198,8 @@ fn delegate_creation_holds_before_add_and_child_adoption_overlaps() {
     fakes::within("delegate lock transfer", Deadline::after(DEADLINE), || {
         let home = fakes::TempDir::new("delegate-transfer-home");
         let repo = repo("delegate-transfer-repo");
-        let id = SessionId("s_0123456789abcdef".into());
-        let path = worktree_path(home.path(), &key_of(repo.path()), &id.0);
+        let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+        let path = worktree_path(home.path(), &key_of(repo.path()), id.as_str());
         let (created, parent) =
             super::create_delegate_worktree(repo.path(), home.path(), &id, &|command| {
                 assert!(!path.exists(), "share precedes git worktree add");
@@ -205,9 +221,12 @@ fn delegate_creation_holds_before_add_and_child_adoption_overlaps() {
         drop(child);
         assert!(super::try_hold_removal(&created.path).unwrap().is_some());
         assert!(
-            super::adopt_delegate_worktree(&created.path, &SessionId("s_other".into()))
-                .unwrap()
-                .is_none()
+            super::adopt_delegate_worktree(
+                &created.path,
+                &SessionId::parse("s_0000000000000002").expect("valid session ID")
+            )
+            .unwrap()
+            .is_none()
         );
     });
 }
@@ -218,7 +237,7 @@ fn delegate_end_removes_only_clean_unadvanced_unshared_worktrees() {
         for mode in ["clean", "dirty", "advanced", "shared", "report"] {
             let home = fakes::TempDir::new("delegate-end-home");
             let repo = repo("delegate-end-repo");
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             let (created, parent) =
                 super::create_delegate_worktree(repo.path(), home.path(), &id, &direct).unwrap();
             match mode {
@@ -254,12 +273,12 @@ fn delegate_end_reports_a_missing_worktree_clean_and_keeps_a_non_worktree() {
     fakes::within("delegate end absent", Deadline::after(DEADLINE), || {
         let home = fakes::TempDir::new("delegate-end-absent-home");
         let repo = repo("delegate-end-absent-repo");
-        let id = SessionId("s_0123456789abcdef".into());
-        let branch = format!("fiber/{}", id.0);
+        let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+        let branch = format!("fiber/{}", id.as_str());
         // A recorded path that was never created: the inspection finds
         // no worktree and the path is absent, so the end reports clean
         // with nothing to remove.
-        let missing = worktree_path(home.path(), &key_of(repo.path()), &id.0);
+        let missing = worktree_path(home.path(), &key_of(repo.path()), id.as_str());
         let finished = super::end_delegate_worktree(
             home.path(),
             &id,
@@ -300,7 +319,7 @@ fn delegate_creation_preserves_repository_and_git_failure_kinds() {
         || {
             let home = fakes::TempDir::new("delegate-create-home");
             let plain = fakes::TempDir::new("delegate-nonrepo");
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             assert!(matches!(
                 super::create_delegate_worktree(plain.path(), home.path(), &id, &direct),
                 Err(super::DelegateCreateError::NotARepository { .. })
@@ -313,7 +332,7 @@ fn delegate_creation_preserves_repository_and_git_failure_kinds() {
                 panic!("typed git failure");
             };
             assert!(!message.contains("private output"));
-            let path = worktree_path(home.path(), &key_of(repo.path()), &id.0);
+            let path = worktree_path(home.path(), &key_of(repo.path()), id.as_str());
             assert!(!path.exists());
             assert!(
                 super::try_hold_removal(&path).unwrap().is_some(),
@@ -395,7 +414,7 @@ fn isolate_outside_a_repository_is_usage_and_creates_nothing() {
             let failure = expect_failed(isolate(
                 &launch,
                 home.path(),
-                &SessionId("s_0123456789abcdef".into()),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                 clock,
                 &direct,
             ));
@@ -431,7 +450,7 @@ fn isolate_onto_an_existing_path_is_io_failed_and_leaves_it() {
             let failure = expect_failed(isolate(
                 repo.path(),
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 clock,
                 &direct,
             ));
@@ -468,7 +487,7 @@ fn isolate_with_an_interrupted_add_is_io_failed_and_creates_nothing() {
             let failure = expect_failed(isolate(
                 repo.path(),
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 clock,
                 &runner,
             ));
@@ -504,7 +523,7 @@ fn isolate_without_git_on_path_is_usage() {
                 let failure = expect_failed(isolate(
                     &repo,
                     &home,
-                    &SessionId("s_0123456789abcdef".into()),
+                    &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                     clock,
                     &direct,
                 ));
@@ -1071,7 +1090,7 @@ fn no_message_or_log_line_carries_git_stderr() {
             let failure = expect_failed(isolate(
                 failing.path(),
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 clock,
                 &direct,
             ));
@@ -1114,7 +1133,7 @@ fn no_message_or_log_line_carries_git_stderr() {
 
 fn rewound(next: &str) -> Event {
     Event::Rewound(contract::events::Rewound {
-        new_session_id: SessionId(next.into()),
+        new_session_id: SessionId::parse(next).expect("valid session ID"),
         seq: contract::Seq(1),
         from_session_id: None,
         summary: None,
@@ -1123,7 +1142,7 @@ fn rewound(next: &str) -> Event {
 
 fn moved(next: &str) -> Event {
     Event::Moved(contract::events::Moved {
-        new_session_id: SessionId(next.into()),
+        new_session_id: SessionId::parse(next).expect("valid session ID"),
         seq: contract::Seq(1),
         workspace: "/target".into(),
     })
@@ -1504,7 +1523,7 @@ fn recreate_makes_a_removed_worktree_again_at_the_new_head() {
                 &path,
                 &branch,
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 clock,
                 &direct,
             )
@@ -1548,7 +1567,7 @@ fn a_recreated_worktree_with_a_commit_beyond_its_base_is_kept() {
                 &path,
                 &branch,
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 clock,
                 &direct,
             )
@@ -1583,7 +1602,7 @@ fn recreate_with_a_missing_repository_makes_nothing() {
                 &path,
                 "fiber/x",
                 home.path(),
-                &SessionId("s_0123456789abcdef".into()),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                 clock,
                 &direct,
             ) {
@@ -1626,7 +1645,7 @@ fn recreate_with_an_existing_branch_keeps_it_where_it_was() {
                 &path,
                 branch,
                 home.path(),
-                &SessionId("s_0123456789abcdef".into()),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                 clock,
                 &direct,
             ) {
@@ -1688,7 +1707,7 @@ fn two_concurrent_recreations_share_the_one_worktree() {
                     &path_w,
                     &branch_w,
                     &home_w,
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     clock,
                     &add,
                     &|| {},
@@ -1718,7 +1737,7 @@ fn two_concurrent_recreations_share_the_one_worktree() {
                     &path_l,
                     &branch_l,
                     &home_l,
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     clock,
                     &add,
                     &before_wait,
@@ -1863,7 +1882,7 @@ fn a_downgrade_failure_after_a_successful_add_keeps_nothing() {
             let branch = "fiber/x".to_owned();
             let lock = lock_of(&path);
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             // The downgrade fails after `worktree::recreate` succeeded:
             // the worktree stands, held by the returned isolation.
             let fail = |_creating: super::shared::Creating| {

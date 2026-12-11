@@ -1,9 +1,9 @@
 //! `scripts/release-size` run as a program against a small git repository,
 //! with the checked-in stubs under `release_size_fixture/bin/` standing in
 //! for cargo, rustup, strip and sha256sum (`docs/dependencies.md`, "Admitting a crate"). A stub cargo fails in the directory the test names and otherwise
-//! writes a binary that names its commit and the marker for the crate it
-//! linked, so each test reads which commit the script compared against and
-//! which target supplied its crate.
+//! writes the binary pair, each naming its commit and the marker for the
+//! crate it linked, so each test reads which commit the script compared
+//! against and which target supplied its crate.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,6 +12,7 @@
 )]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -46,9 +47,13 @@ impl Repo {
         let dir = TempDir::new("xtask-rsrepo");
         git(&dir, &["init", "-q", "-b", "main"]);
         // No commit holds scripts/: the script under test is the head's, so a
-        // base that predates it still compares.
-        // The jig's source, so the paging jig finds one at every commit.
+        // base that predates it still compares. The paging jig finds its
+        // source at every commit. Each fake checkout has both binary targets.
         dir.write("crates/tui/examples/paging.rs", "fn main() {}\n");
+        dir.write(
+            "crates/main/Cargo.toml",
+            "[[bin]]\nname = \"fiber\"\n\n[[bin]]\nname = \"fiber-keeper\"\n",
+        );
         git(&dir, &["add", "crates"]);
         for message in ["ancestor", "base", "head"] {
             git(&dir, &["commit", "-q", "--allow-empty", "-m", message]);
@@ -75,9 +80,23 @@ impl Repo {
         fail_in: &str,
         env: &[(&str, &str)],
     ) -> (Option<i32>, String) {
+        self.release_size_with_tools(base, fail_in, env, None)
+    }
+
+    fn release_size_with_tools(
+        &self,
+        base: Option<&str>,
+        fail_in: &str,
+        env: &[(&str, &str)],
+        extra_path: Option<&Path>,
+    ) -> (Option<i32>, String) {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/release_size_fixture/bin");
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/release-size");
-        let path = format!("{}:{}", fixture.display(), std::env::var("PATH").unwrap());
+        let system_path = std::env::var("PATH").unwrap();
+        let path = match extra_path {
+            Some(prefix) => format!("{}:{}:{}", prefix.display(), fixture.display(), system_path),
+            None => format!("{}:{}", fixture.display(), system_path),
+        };
         let mut command = Command::new("bash");
         command
             .arg(script)
@@ -93,6 +112,26 @@ impl Repo {
             .current_dir(self.dir.path())
             .stdin(Stdio::null());
         common::run("scripts/release-size", command, &[], CHILD_WITHIN)
+    }
+
+    fn release_size_with_keeper_bytes(&self, bytes: u64) -> (Option<i32>, String) {
+        let tools = TempDir::new("release-size-strip");
+        tools.write(
+            "strip",
+            "#!/usr/bin/env bash\nset -euo pipefail\ncp \"$3\" \"$2\"\ncase \"$3\" in *fiber-keeper) truncate -s \"$FAKE_KEEPER_BYTES\" \"$2\" ;; esac\n",
+        );
+        fs::set_permissions(
+            tools.path().join("strip"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let bytes = bytes.to_string();
+        self.release_size_with_tools(
+            None,
+            NEVER,
+            &[("FAKE_KEEPER_BYTES", &bytes)],
+            Some(tools.path()),
+        )
     }
 
     /// The backstop's run at `rev`: a push, which leaves its binary and
@@ -155,7 +194,7 @@ fn a_base_that_builds_is_built_and_compared() {
         out.contains(&format!("release-size: base {base} fiber is")),
         "{out}"
     );
-    assert!(out.contains("release-size: head - base = "), "{out}");
+    assert!(out.contains("release-size: head - base fiber = "), "{out}");
     assert!(!out.contains("does not build"), "{out}");
     assert_eq!(
         fs::read_to_string(repo.base_binary()).unwrap(),
@@ -198,6 +237,27 @@ fn a_base_that_builds_is_built_and_compared() {
 const NEVER: &str = "no-such-directory";
 
 #[test]
+fn a_legacy_stored_base_cache_without_a_keeper_still_compares() {
+    let repo = Repo::new();
+    repo.backstop(&repo.ancestor);
+    let cache = repo.temp.path().join("release/cache");
+    fs::remove_file(cache.join("fiber-keeper")).unwrap();
+    fs::remove_file(cache.join("fiber-keeper.sha256")).unwrap();
+
+    let (code, out) = repo.release_size(Some(&repo.ancestor), NEVER, &[("BASE_CACHED", "true")]);
+
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        out.contains(&format!(
+            "release-size: base {} fiber is",
+            repo.short(&repo.ancestor)
+        )),
+        "{out}"
+    );
+    assert!(!repo.temp.path().join("release/base/fiber-keeper").exists());
+}
+
+#[test]
 fn a_base_that_does_not_build_is_compared_against_its_stored_ancestor() {
     let repo = Repo::new();
     repo.backstop(&repo.ancestor);
@@ -219,7 +279,7 @@ fn a_base_that_does_not_build_is_compared_against_its_stored_ancestor() {
         format!("built at {ancestor}; linked crate from {ancestor}\n"),
         "the ancestor's stored binary stands in for the base"
     );
-    assert!(out.contains("release-size: head - base = "), "{out}");
+    assert!(out.contains("release-size: head - base fiber = "), "{out}");
     for text in [out, repo.summary()] {
         assert!(
             text.contains(&format!("The base {base} does not build")),
@@ -277,4 +337,24 @@ fn a_head_that_does_not_build_fails_the_script() {
         !out.contains("release-size: base"),
         "the base is never reached: {out}"
     );
+}
+
+#[test]
+fn keeper_size_must_be_strictly_below_its_measured_byte_cap() {
+    const LIMIT: u64 = 3_622_720;
+    for (bytes, expected_status) in [(LIMIT - 1, Some(0)), (LIMIT, Some(1)), (LIMIT + 1, Some(1))] {
+        let repo = Repo::new();
+        let (status, out) = repo.release_size_with_keeper_bytes(bytes);
+        assert_eq!(status, expected_status, "{bytes} bytes: {out}");
+        assert!(
+            out.contains(&format!("fiber-keeper is {bytes} bytes")),
+            "{out}"
+        );
+        if bytes >= LIMIT {
+            assert!(
+                out.contains(&format!("at or over the {LIMIT} byte limit")),
+                "{out}"
+            );
+        }
+    }
 }

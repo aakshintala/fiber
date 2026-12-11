@@ -30,9 +30,8 @@ const FIX: &str = "`opencode` is damaged; run `fiber extension reinstall opencod
 /// The skip line `install` and `update` print once on stderr.
 const SKIP: &str = "fiber: `opencode` is damaged, so its dependency minimums are unknown and the versions chosen did not count them; run `fiber extension reinstall opencode`.";
 
-/// A scripted text turn's event kinds in order, with the damaged-extension
-/// startup notice, as the stream produces it.
-const ASK_KINDS: [&str; 15] = [
+/// The start of a scripted text turn with the damaged-extension notice.
+const ASK_SESSION_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -43,12 +42,15 @@ const ASK_KINDS: [&str; 15] = [
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const ASK_TEXT_REPLY: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_KINDS_SEGMENTS: &[&[&str]] = &[ASK_SESSION_START, ASK_TEXT_REPLY];
 
 impl Setup {
     fn new_with_sources() -> Self {
@@ -56,6 +58,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-damaged"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         support::write_json(
@@ -130,7 +133,7 @@ impl Setup {
     /// ask.
     #[track_caller]
     fn damaged_extension_extension(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["extension"])
             .args(args)
@@ -164,7 +167,7 @@ impl Setup {
     /// as JSON lines, and its stderr.
     #[track_caller]
     fn damaged_extension_ask(&self, args: &[&str]) -> (Option<i32>, Vec<Value>, String) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("workspace"))
@@ -206,7 +209,7 @@ impl Setup {
     /// the same watchdog and deadline as `extension`.
     #[track_caller]
     fn run_with_input(&self, args: &[&str], input: &str) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path())
@@ -340,15 +343,17 @@ fn damaged_flow(invalid: bool) {
     let (code, lines, stderr) =
         setup.damaged_extension_ask(&["ask", "--model", "scripted/s.json", "hi"]);
     assert_eq!(code, Some(0), "{stderr}");
-    // `session_status` is written by an observer thread with no position
-    // relative to the session's other lines, so it is set aside from the
-    // ordered list (`docs/testing.md`, "Event streams").
-    let kinds: Vec<&str> = lines
-        .iter()
-        .filter(|line| line["kind"] != "session_status")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, ASK_KINDS);
+    // `session_status` and other independently triggered lines have no
+    // position relative to the session's other lines
+    // (`docs/testing.md`, "Event streams").
+    support::assert_kinds_multiset(
+        &lines,
+        &ASK_KINDS_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(&lines);
     let notice = lines.iter().find(|l| l["kind"] == "notice").unwrap();
     assert_eq!(notice["payload"]["code"], "extension_failed");
     assert_eq!(notice["payload"]["message"], FIX);

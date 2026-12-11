@@ -11,7 +11,6 @@ use crate::app::testkit::{
 use crate::app::{App, Effect, SessionView};
 use crate::changed_files_view::{diff_command, numstat_command, ranked};
 use crate::editor::OpenFile;
-use crate::home::Launch;
 use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
@@ -26,14 +25,21 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
 fn home_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["session".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -62,6 +68,14 @@ fn turn_started(turn: &str) -> Line {
             "content": [{"type": "text", "text": "work"}]}]}),
         Some("a_1"),
     )
+}
+
+fn sequenced_turn_started(turn: &str, sequence: u64) -> Line {
+    let mut line = turn_started(turn);
+    if let Line::Session(envelope) = &mut line {
+        envelope.seq = Some(contract::Seq(sequence));
+    }
+    line
 }
 
 fn screen(app: &App, width: u16, height: u16) -> (String, Vec<Target>) {
@@ -117,6 +131,75 @@ fn slash_usage_without_a_session_shows_a_notice_and_opens_nothing() {
     assert!(!app.session_view_open());
     assert!(screen(&app, 80, 24).0.contains("No session on screen."));
     assert_eq!(app.notices.newest(), Some("No session on screen."));
+}
+
+#[test]
+fn enter_on_turn_three_closes_usage_with_its_turn_start_at_the_top() {
+    let mut app = attached(80, 24);
+    for (number, sequence) in (1..=50).zip(0..50) {
+        app.on_line(sequenced_turn_started(&format!("t{number}"), sequence));
+    }
+    let start = app
+        .pages()
+        .seq_row(&SessionId(SESSION.to_owned()), contract::Seq(2), 0)
+        .expect("the third turn start has a conversation row");
+    open_usage(&mut app);
+    let frame = app.session_view_screen(0).expect("the usage frame");
+    let turn_three = frame
+        .rows
+        .iter()
+        .position(|row| row.first().is_some_and(|cell| cell.0.trim() == "turn 3"))
+        .expect("the third turn row");
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        turn_three
+    );
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(!app.session_view_open());
+    assert_eq!(app.top(), Some(start));
+}
+
+#[test]
+fn enter_on_a_non_turn_usage_row_keeps_the_view_open() {
+    let mut app = attached(80, 24);
+    open_usage(&mut app);
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(app.session_view_open());
+}
+
+#[test]
+fn clicking_a_usage_turn_row_closes_and_jumps_to_its_turn_start() {
+    let mut app = attached(80, 24);
+    for (number, sequence) in (1..=50).zip(0..50) {
+        app.on_line(sequenced_turn_started(&format!("t{number}"), sequence));
+    }
+    let start = app
+        .pages()
+        .seq_row(&SessionId(SESSION.to_owned()), contract::Seq(2), 0)
+        .expect("the third turn start has a conversation row");
+    open_usage(&mut app);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    let turn_three = app
+        .session_view_screen(0)
+        .expect("the usage frame")
+        .list
+        .selected();
+    let (_, targets) = screen(&app, 80, 24);
+    let click_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(ViewSpot::Row(turn_three)))
+        .expect("the selected turn row has a rendered click target");
+
+    assert_eq!(app.on_click(click_target.id), Effect::None);
+    assert!(!app.session_view_open());
+    assert_eq!(app.top(), Some(start));
 }
 
 #[test]
@@ -176,7 +259,8 @@ fn escape_in_the_quit_question_does_not_close_the_view() {
 #[test]
 fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
     let mut app = attached(80, 24);
-    for at in 0..30 {
+    for at in 0..30u64 {
+        app.on_line(sequenced_turn_started(&format!("t{at}"), at));
         app.on_line(usage_line(
             SESSION,
             &format!("g{at}"),
@@ -185,26 +269,34 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
         ));
     }
     open_usage(&mut app);
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 0);
+    let frame = app.session_view_screen(0).unwrap();
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
+    let first = *turn_rows.first().expect("turn rows");
+    let last = *turn_rows.last().expect("turn rows");
     app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), first);
     app.on_key(Key::PageDown, now());
-    assert!(app.session_view_screen(0).unwrap().list.selected() > 1);
+    let selected = app.session_view_screen(0).unwrap().list.selected();
+    assert!(selected > first && turn_rows.contains(&selected));
     let before = app.session_view_screen(0).unwrap();
     let page = crate::swapped::rows_height(&before, app.conversation_height())
         .saturating_sub(1)
         .max(1);
-    let remaining = before
-        .rows
-        .len()
-        .saturating_sub(1)
-        .saturating_sub(before.list.selected());
+    let remaining = last.saturating_sub(before.list.selected());
     let pages_past_end = remaining.div_ceil(page).saturating_add(2);
     for _ in 0..pages_past_end {
         app.on_key(Key::PageDown, now());
     }
     let frame = app.session_view_screen(0).unwrap();
-    let last = frame.rows.len().saturating_sub(1);
     assert_eq!(frame.list.selected(), last);
     app.on_key(Key::PageDown, now());
     assert_eq!(app.session_view_screen(0).unwrap().list.selected(), last);
@@ -212,7 +304,62 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
 }
 
 #[test]
-fn the_close_target_closes_the_view() {
+fn page_keys_keep_usage_selection_on_turn_rows() {
+    let mut app = attached(80, 24);
+    for at in 0..30u64 {
+        app.on_line(sequenced_turn_started(&format!("t{at}"), at));
+        app.on_line(usage_line(
+            SESSION,
+            &format!("g{at}"),
+            &format!("model/{at:02}"),
+            None,
+        ));
+    }
+    open_usage(&mut app);
+
+    let frame = app.session_view_screen(0).expect("the usage frame");
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
+    let last = *turn_rows.last().expect("turn rows");
+    let page = crate::swapped::rows_height(&frame, app.conversation_height())
+        .saturating_sub(1)
+        .max(1);
+    let plain_page_up = frame.list.selected().saturating_sub(page);
+    assert!(!turn_rows.contains(&plain_page_up));
+
+    app.on_key(Key::PageUp, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageUp settles on a turn row"
+    );
+
+    for _ in 1..turn_rows.len() {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), last);
+    let plain_page_down = last
+        .saturating_add(page)
+        .min(frame.rows.len().saturating_sub(1));
+    assert!(!turn_rows.contains(&plain_page_down));
+
+    app.on_key(Key::PageDown, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageDown settles on a turn row"
+    );
+    assert!(screen(&app, 80, 24).0.contains("Usage"));
+}
+
+#[test]
+fn a_footer_esc_click_closes_the_view() {
     let mut app = attached(80, 24);
     open_usage(&mut app);
     let (shown, targets) = screen(&app, 80, 24);
@@ -220,15 +367,15 @@ fn the_close_target_closes_the_view() {
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Close))
+            .any(|target| target.id == TargetId::View(ViewSpot::Esc))
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
     assert!(!screen(&app, 80, 24).0.contains("Usage"));
 }
 
 #[test]
-fn clicking_a_row_selects_it() {
+fn clicking_a_non_turn_usage_row_does_not_focus_it() {
     let mut app = attached(80, 24);
     app.on_line(usage_line(SESSION, "g1", "model/m", None));
     open_usage(&mut app);
@@ -239,7 +386,11 @@ fn clicking_a_row_selects_it() {
             .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
     );
     app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+    assert_eq!(
+        app.session_view_screen(80).unwrap().list.selected(),
+        usize::MAX
+    );
+    assert!(app.session_view_open());
     assert!(screen(&app, 80, 24).0.contains("model/m"));
 }
 
@@ -357,6 +508,7 @@ fn a_session_card_spend_click_opens_usage_and_keeps_the_draft() {
 fn a_panel_click_closes_the_keymap_and_routes_the_next_key_to_usage() {
     let mut app = home_attached(160, 40);
     app.on_line(usage_line(SESSION, "g1", "model/m", None));
+    app.on_line(turn_started("t1"));
     app.on_line(session_line(
         SESSION,
         "session_status",
@@ -380,8 +532,10 @@ fn a_panel_click_closes_the_keymap_and_routes_the_next_key_to_usage() {
     app.on_click(TargetId::Panel(PanelSpot::Usage));
     assert_eq!(app.keymap_top(), None);
     assert!(screen(&app, 160, 40).0.contains("Usage"));
-    app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 3);
     assert!(screen(&app, 160, 40).0.contains("Usage"));
 }
 
@@ -467,7 +621,12 @@ fn a_job_started_line_labels_its_delegate_with_the_job_description() {
     app.on_line(delegated_usage_line(DELEGATE, "g1", "model/d"));
     open_usage(&mut app);
     let shown = screen(&app, 100, 40).0;
-    assert!(shown.contains("◆ review the diff · model/d"), "{shown}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.contains("◆ review the diff") && line.contains('…')),
+        "{shown}"
+    );
     assert!(!shown.contains("◆ j_1"), "{shown}");
 }
 
@@ -590,8 +749,9 @@ fn slash_context_opens_the_view_and_clears_the_draft() {
         shown.contains("50 tokens · 50% of the 100 window"),
         "{shown}"
     );
-    app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    let frame = app.session_view_screen(0).unwrap();
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert_eq!(frame.list.selected(), usize::MAX);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
 }
@@ -618,7 +778,7 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
         "~5 10%",
         "■ messages",
         "~35 70%",
-        "compaction 80",
+        "compactio",
         "read  ~5 tokens",
     ] {
         assert!(shown.contains(expected), "missing {expected:?} in {shown}");
@@ -629,19 +789,355 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
 }
 
 #[test]
-fn clicking_a_context_row_selects_it() {
-    let mut app = attached(100, 40);
-    app.on_line(context_preamble());
+fn entering_system_prompt_opens_its_exact_text_and_escape_returns_to_context() {
+    let mut app = attached(80, 24);
+    let prompt = "System prompt: keep this text exact.\nSecond line, including punctuation.";
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+            "trigger_at": 80, "system_prompt": prompt, "tools": []}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
     app.on_line(context_status(50, 100));
     open_context(&mut app);
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    let frame = app.session_view_screen(80).expect("context page");
+    assert_eq!(frame.title, "System prompt");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn scroll · Esc back");
+    let shown = screen(&app, 80, 24).0;
+    assert!(
+        shown.contains("System prompt: keep this text exact."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Second line, including punctuation."),
+        "{shown}"
+    );
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert_eq!(app.session_view_screen(80).unwrap().title, "Context");
+    assert!(app.session_view_open());
+}
+
+#[test]
+fn tool_definitions_group_by_registered_owner_and_sort_by_definition_size() {
+    let mut app = attached(100, 40);
+    let tools = json!([
+        {"name": "same_first", "registered_by": "builtin", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "large", "registered_by": "builtin", "deferred": false,
+            "definition": {"description": "a longer definition", "type": "object"}},
+        {"name": "same_second", "registered_by": "builtin", "deferred": true,
+            "definition": {"type": "string"}},
+        {"name": "mcp__fs__read", "registered_by": "fs", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "lint_check", "registered_by": "lint", "deferred": false,
+            "definition": {"type": "object"}},
+        {"name": "mcp__not_fs__read", "registered_by": "fs", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "unknown_missing", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "unknown_empty", "registered_by": "", "deferred": false,
+            "definition": {"type": "string"}}
+    ]);
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+            "trigger_at": 80, "system_prompt": "prompt", "tools": tools}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+
+    let frame = app.session_view_screen(100).expect("tool definitions page");
+    assert_eq!(frame.title, "Tool definitions");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc back"
+    );
+    let shown = screen(&app, 100, 40).0;
+    for heading in [
+        "Built-in",
+        "MCP · fs",
+        "Extension · lint",
+        "Extension · fs",
+        "Unknown",
+    ] {
+        assert!(shown.contains(heading), "missing {heading:?} in {shown}");
+    }
+    let row = |name: &str| {
+        shown
+            .lines()
+            .position(|line| line.contains(name))
+            .expect(name)
+    };
+    assert!(row("large") < row("same_first"), "{shown}");
+    assert!(row("same_first") < row("same_second"), "{shown}");
+    assert!(row("same_second") < row("mcp__fs__read"), "{shown}");
+    assert!(shown.contains("deferred"), "{shown}");
+    assert!(row("unknown_missing") < row("unknown_empty"), "{shown}");
+}
+
+#[test]
+fn enter_on_a_tool_definition_opens_pretty_json_and_escape_returns_one_page() {
+    let mut app = attached(100, 40);
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+        "trigger_at": 80, "system_prompt": "prompt", "tools": [
+            {"name": "read_file", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object", "required": ["path"],
+                    "properties": {"path": {"type": "string"}}}}
+        ]}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Enter, now());
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    let frame = app.session_view_screen(100).expect("definition page");
+    assert!(frame.title.contains("read_file"), "{}", frame.title);
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn scroll · Esc back");
+    let shown = screen(&app, 100, 40).0;
+    assert!(shown.contains("\"type\": \"object\""), "{shown}");
+    assert!(shown.contains("\"required\": ["), "{shown}");
+    assert!(shown.contains("\"path\": {"), "{shown}");
+
+    app.on_key(Key::Esc, now());
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+    app.on_key(Key::Esc, now());
+    assert_eq!(app.session_view_screen(100).unwrap().title, "Context");
+}
+
+#[test]
+fn clicking_tool_definitions_category_opens_the_definitions_page() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row = frame
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool definitions")
+        })
+        .expect("tool definitions row");
     let (_, targets) = screen(&app, 100, 40);
     assert!(
         targets
             .iter()
-            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
+            .any(|target| { target.id == TargetId::View(ViewSpot::Row(row)) })
     );
-    app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 1);
+    app.on_click(TargetId::View(ViewSpot::Row(row)));
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+}
+
+#[test]
+fn clicking_tool_results_category_opens_the_results_page() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let results = frame
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool results")
+        })
+        .expect("tool results row");
+
+    app.on_click(TargetId::View(ViewSpot::Row(results)));
+
+    assert_eq!(app.session_view_screen(100).unwrap().title, "Tool results");
+}
+
+#[test]
+fn enter_on_the_largest_result_closes_context_and_shows_its_call() {
+    let mut app = attached(100, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    let mut seq = 1;
+    long_turns(&mut app, &mut seq, 15);
+    let action = "a_context_result";
+    let turn = "t_context_result";
+    app.on_line(turn_started(turn));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "tool_call_requested",
+        turn,
+        json!({"name": "read", "arguments": {}}),
+        Some(action),
+    ));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "tool_call_completed",
+        turn,
+        json!({"status": "completed", "content": [{"type": "text", "text": "result output"}]}),
+        Some(action),
+    ));
+    app.jump(0);
+    let call = TargetId::Line(crate::app::Target::Call(crate::turn::target_id(action)));
+    let call_rows: Vec<_> = app
+        .pages()
+        .focus_items()
+        .into_iter()
+        .filter_map(|(row, _, target)| (target == call).then_some(row))
+        .collect();
+    assert!(call_rows.is_empty());
+    assert!(
+        !screen(&app, 100, 24)
+            .1
+            .iter()
+            .any(|target| target.id == call)
+    );
+
+    open_context(&mut app);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    let frame = app.session_view_screen(100).unwrap();
+    let selected = frame.list.selected();
+    let selected_text = frame.rows[selected]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(selected_text.contains("read"), "{selected_text:?}");
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+
+    assert!(!app.session_view_open());
+    let (shown, targets) = screen(&app, 100, 24);
+    assert!(targets.iter().any(|target| target.id == call), "{shown}");
+}
+
+#[test]
+fn context_selection_moves_only_over_actionable_categories() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row_for = |name: &str| {
+        frame
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("context category row")
+    };
+    let prompt = row_for("system prompt");
+    let definitions = row_for("tool definitions");
+    let results = row_for("tool results");
+    let messages = row_for("messages");
+    assert_eq!(frame.list.selected(), prompt);
+    for next in [definitions, results, prompt] {
+        app.on_key(Key::Down, now());
+        assert_eq!(app.session_view_screen(100).unwrap().list.selected(), next);
+    }
+    app.on_click(TargetId::View(ViewSpot::Row(messages)));
+    assert_eq!(
+        app.session_view_screen(100).unwrap().list.selected(),
+        prompt
+    );
+}
+
+#[test]
+fn context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection() {
+    let mut app = attached(80, 24);
+    open_context(&mut app);
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        usize::MAX
+    );
+
+    // The view opened before its data, so its default selection stays on
+    // the non-actionable total row as the categories arrive. The frame
+    // reports that focus as blurred until a key settles onto an action.
+    for line in [
+        context_preamble(),
+        context_request_started(),
+        context_usage(None),
+        context_status(50, 100),
+    ] {
+        app.on_line(line);
+    }
+    let frame = app.session_view_screen(0).unwrap();
+    let takes: Vec<_> = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.iter()
+                .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Row(_))))
+                .then_some(at)
+        })
+        .collect();
+    assert!(!takes.is_empty());
+    assert!(!takes.contains(&frame.list.selected()));
+
+    let where_key_over_left_selection = frame.list.selected();
+    app.on_key(Key::Char('x'), now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        where_key_over_left_selection,
+        "a non-page key does not call rest_on"
+    );
+
+    app.on_key(Key::PageUp, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        takes[0],
+        "PageUp settles on the first action row"
+    );
+    app.on_key(Key::PageDown, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        *takes.last().expect("an action row"),
+        "PageDown settles on the last action row"
+    );
 }
 
 #[test]
@@ -916,14 +1412,21 @@ fn the_narrow_context_segment_opens_the_view_and_keeps_the_draft() {
 
 fn files_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -1223,14 +1726,21 @@ fn escape_in_the_file_list_closes_it() {
 #[test]
 fn choosing_a_file_while_disconnected_says_not_connected_and_sends_nothing() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);
@@ -1552,6 +2062,130 @@ fn selected(app: &App) -> usize {
         .unwrap_or_else(|| panic!("a list frame"))
 }
 
+/// Rows whose cells can open a running item.
+fn taking_rows(app: &App) -> Vec<usize> {
+    app.session_view_screen(0)
+        .map(|frame| {
+            frame
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(at, row)| {
+                    row.iter()
+                        .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Item(_))))
+                        .then_some(at)
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| panic!("a list frame"))
+}
+
+#[test]
+fn running_lists_focus_only_action_rows_through_navigation_wheel_and_clicks() {
+    for view in [
+        SessionView::Jobs,
+        SessionView::Delegates,
+        SessionView::AllDelegates,
+    ] {
+        let mut app = attached(80, 24);
+        if view == SessionView::Jobs {
+            for at in 0..30 {
+                start_job(&mut app, &format!("j_{at:02}"));
+            }
+        } else {
+            for at in 0..12 {
+                start_delegate(&mut app, &format!("j_{at:02}"), &format!("s_{at:016x}"));
+            }
+        }
+        match view {
+            SessionView::Jobs => open_jobs(&mut app),
+            SessionView::Delegates => open_delegates(&mut app),
+            SessionView::AllDelegates => open_all_delegates(&mut app),
+            SessionView::Usage
+            | SessionView::Quota
+            | SessionView::Context
+            | SessionView::Status
+            | SessionView::ChangedFiles
+            | SessionView::ReleaseNotes
+            | SessionView::Call(_)
+            | SessionView::Rewind
+            | SessionView::Hooks => unreachable!(),
+        }
+
+        let takes = taking_rows(&app);
+        assert!(!takes.is_empty(), "{view:?}");
+        assert_eq!(selected(&app), takes[0], "{view:?}: first item gets focus");
+        app.on_key(Key::Up, now());
+        assert_eq!(
+            selected(&app),
+            takes[0],
+            "{view:?}: Up stays at the first item"
+        );
+
+        app.on_key(Key::PageDown, now());
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: PgDn selects an item"
+        );
+        app.on_key(Key::PageUp, now());
+        assert_eq!(
+            selected(&app),
+            takes[0],
+            "{view:?}: PgUp settles on an item"
+        );
+        app.on_wheel(&wheel(10, 5, true));
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: wheel down selects an item"
+        );
+        app.on_wheel(&wheel(10, 5, false));
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: wheel up selects an item"
+        );
+
+        for _ in 1..takes.len() {
+            app.on_key(Key::Down, now());
+        }
+        let last = *takes.last().expect("a taking row");
+        assert_eq!(selected(&app), last, "{view:?}: Down reaches the last item");
+        app.on_key(Key::Down, now());
+        assert_eq!(
+            selected(&app),
+            last,
+            "{view:?}: Down stays at the last item"
+        );
+
+        let frame = app.session_view_screen(80).expect("the view is open");
+        let non_items: Vec<_> = frame
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(at, row)| {
+                (!row
+                    .iter()
+                    .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Item(_)))))
+                .then_some(at)
+            })
+            .collect();
+        assert!(
+            !non_items.is_empty(),
+            "{view:?}: heading/blank/hint rows exist"
+        );
+        for at in non_items {
+            assert_eq!(
+                app.on_click(TargetId::View(ViewSpot::Row(at))),
+                Effect::None
+            );
+            assert!(
+                takes.contains(&selected(&app)),
+                "{view:?}: clicking non-item row {at} must settle on an item"
+            );
+        }
+        assert!(!app.item_open(), "{view:?}: row clicks only move focus");
+    }
+}
+
 #[test]
 fn delegates_list_draws_two_rows_per_delegate() {
     let mut app = attached(80, 24);
@@ -1571,10 +2205,11 @@ fn down_then_enter_opens_the_second_item_and_closes_the_list() {
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     open_delegates(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     // The link is down, so opening sends nothing; the view still swaps
     // in and the list closes.
     assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
@@ -1613,13 +2248,16 @@ fn space_opens_the_selected_delegate_and_all_delegates_row() {
     open_all_delegates(&mut app);
     app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows delegate rows");
+    assert_eq!(selected(&app), 1, "down stays on the last item row");
     let (before, _) = screen(&app, 80, 24);
     assert!(before.contains("a row opens that item's view"), "{before}");
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
-    assert!(!app.item_open());
-    assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
+    assert!(app.item_open());
+    assert!(!app.session_view_open());
+    assert_eq!(
+        app.item_view().map(|view| view.description),
+        Some("task j_1".to_owned())
+    );
 }
 
 #[test]
@@ -1647,15 +2285,19 @@ fn clicking_a_row_tail_only_selects_the_row() {
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     open_delegates(&mut app);
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(4))), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(5))), Effect::None);
     assert!(!app.item_open());
     assert!(app.session_view_open());
-    assert_eq!(selected(&app), 4);
+    assert_eq!(
+        selected(&app),
+        4,
+        "a click on the blank tail settles on an item row"
+    );
 }
 
 #[test]
 fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
-    for view in [SessionView::Usage, SessionView::Quota, SessionView::Context] {
+    for view in [SessionView::Usage, SessionView::Quota] {
         let mut app = attached(80, 24);
         app.outbox.link = crate::app::Link::Up;
         app.on_line(usage_line(SESSION, "g1", "model/m", None));
@@ -1676,29 +2318,82 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
             ));
         }
         assert_eq!(app.open_session_view(view), Effect::None);
+        if view == SessionView::Quota {
+            let frame = app.session_view_screen(80).expect("quota frame");
+            assert_eq!(frame.rows.len(), 2, "heading then the window row");
+            assert!(text_of(&frame.rows[1]).contains("weekly"));
+        }
+        let before_click = selected_session_view_row(&app);
         app.on_click(TargetId::View(ViewSpot::Row(1)));
-        let selected = app.session_view_screen(80).unwrap().list.selected();
-        assert_eq!(selected, 1);
+        let selected = selected_session_view_row(&app);
+        if view == SessionView::Usage {
+            assert_eq!(
+                selected, before_click,
+                "a non-turn Usage row click leaves stored selection unchanged"
+            );
+        } else {
+            assert_eq!(selected, 1);
+        }
         // A click that names no row selects nothing: only a row click moves.
         assert_eq!(
             app.on_click(TargetId::View(ViewSpot::Item(7))),
             Effect::None
         );
         assert!(app.session_view_open());
-        assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+        assert_eq!(selected_session_view_row(&app), selected);
     }
+    let mut app = attached(80, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let selected = app.session_view_screen(80).unwrap().list.selected();
+    let messages = app
+        .session_view_screen(80)
+        .unwrap()
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("messages")
+        })
+        .expect("messages row");
+    assert_eq!(
+        app.on_click(TargetId::View(ViewSpot::Row(messages))),
+        Effect::None
+    );
+    assert_eq!(
+        app.session_view_screen(80).unwrap().list.selected(),
+        selected
+    );
 }
 
 #[test]
-fn esc_and_the_cross_close_the_lists() {
+fn esc_and_the_footer_action_close_the_lists() {
     for view in [SessionView::Delegates, SessionView::Jobs] {
         let mut app = attached(80, 24);
         start_job(&mut app, "j_1");
+        if view == SessionView::Delegates {
+            start_delegate(&mut app, "j_2", "s_dddddddddddddddd");
+        }
         assert_eq!(app.open_session_view(view), Effect::None);
         assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
         assert!(!app.session_view_open());
         assert_eq!(app.open_session_view(view), Effect::None);
-        assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+        let (shown, targets) = screen(&app, 80, 24);
+        let close = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(ViewSpot::Esc))
+            .expect("footer Esc target");
+        let footer_row = shown
+            .lines()
+            .position(|line| line.contains("Esc close"))
+            .expect("the footer names the close key");
+        assert_eq!(usize::from(close.rect.y), footer_row);
+        assert_eq!(app.on_click(close.id), Effect::None);
         assert!(!app.session_view_open());
     }
 }
@@ -1715,7 +2410,7 @@ fn an_empty_list_says_nothing_running_and_enter_does_nothing() {
 }
 
 #[test]
-fn space_opens_the_selected_job_and_blank_tail_is_inert() {
+fn space_opens_the_selected_job_and_down_stays_at_the_blank_tail() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
     open_jobs(&mut app);
@@ -1735,13 +2430,20 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     open_jobs(&mut app);
     app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows the job row");
+    assert_eq!(
+        selected(&app),
+        1,
+        "Down stays on the last item before the blank tail"
+    );
     let (before, _) = screen(&app, 80, 24);
     assert!(before.contains("a row opens that item's view"), "{before}");
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
-    assert!(!app.item_open());
-    assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
+    assert!(app.item_open());
+    assert!(!app.session_view_open());
+    assert_eq!(
+        app.item_view().map(|view| view.description),
+        Some("task j_1".to_owned())
+    );
 }
 
 #[test]
@@ -1821,6 +2523,18 @@ fn all_delegates_list_draws_every_delegate_with_no_heading() {
 /// One frame row's text.
 fn text_of(cells: &[(String, Option<ViewSpot>, crate::swapped::Ink)]) -> String {
     cells.iter().map(|cell| cell.0.as_str()).collect()
+}
+
+/// The stored selection; quota deliberately blurs it in its rendered frame.
+fn selected_session_view_row(app: &App) -> usize {
+    match app.session_views.open.as_ref() {
+        Some(
+            crate::app::session_views::Open::Usage(list)
+            | crate::app::session_views::Open::Quota(list)
+            | crate::app::session_views::Open::Context(list),
+        ) => list.selected(),
+        _ => panic!("a usage, quota or context view is open"),
+    }
 }
 
 #[test]
@@ -1903,14 +2617,14 @@ fn clicking_a_finished_row_opens_its_replay() {
 }
 
 #[test]
-fn esc_and_the_cross_close_the_all_delegates_list() {
+fn esc_and_the_footer_action_closes_the_all_delegates_list() {
     let mut app = attached(80, 24);
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     open_all_delegates(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
     open_all_delegates(&mut app);
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
 }
 
@@ -2172,6 +2886,7 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
     let mut app = attached(80, 24);
     long_turns(&mut app, &mut 0, 24);
     for at in 0..30 {
+        app.on_line(turn_started(&format!("t{at}")));
         app.on_line(usage_line(
             SESSION,
             &format!("g{at}"),
@@ -2188,8 +2903,18 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
         app.on_key(Key::Down, now());
     }
     let frame = app.session_view_screen(0).expect("usage frame");
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    assert_eq!(frame.list.selected(), turn_rows[2]);
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2201,7 +2926,7 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        3,
+        turn_rows[2],
         "a selection still on screen stays where it was"
     );
 }
@@ -2241,7 +2966,8 @@ fn wheel_over_quota_scrolls_the_list_not_the_conversation() {
     }
     let frame = app.session_view_screen(80).expect("quota frame");
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    assert!(text_of(&frame.rows[3]).contains("w3"));
+    assert_eq!(selected_session_view_row(&app), 3);
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2252,7 +2978,7 @@ fn wheel_over_quota_scrolls_the_list_not_the_conversation() {
         "one wheel step shifts the visible rows three"
     );
     assert_eq!(
-        frame.list.selected(),
+        selected_session_view_row(&app),
         3,
         "a selection still on screen stays where it was"
     );
@@ -2280,12 +3006,23 @@ fn wheel_over_context_scrolls_the_list_not_the_conversation() {
     open_context(&mut app);
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
+    let initial_selected = app
+        .session_view_screen(0)
+        .expect("context frame")
+        .list
+        .selected();
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
     let frame = app.session_view_screen(0).expect("context frame");
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    let selected_before_wheel = frame.list.selected();
+    assert_ne!(selected_before_wheel, initial_selected);
+    assert!(frame.rows.iter().any(|row| {
+        row.iter().any(
+            |(_, spot, _)| matches!(spot, Some(ViewSpot::Row(at)) if *at == selected_before_wheel),
+        )
+    }));
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2297,7 +3034,7 @@ fn wheel_over_context_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        3,
+        selected_before_wheel,
         "a selection still on screen stays where it was"
     );
 }
@@ -2446,16 +3183,23 @@ fn notes_attached(bullets: &[&str]) -> App {
     // reference the view reads.
     let notes: &'static str = Box::leak(notes.into_boxed_str());
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        version: "9.9.9".to_owned(),
-        release_notes: notes,
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        test_value.version = "9.9.9".to_owned();
+        test_value.release_notes = notes;
+        test_value.panel_cards = vec!["session".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(80, 24);
@@ -2544,12 +3288,13 @@ fn wheel_over_delegates_scrolls_the_list_not_the_conversation() {
     app.on_wheel(&wheel(10, 5, false));
     assert!(app.top().is_some(), "setup scrolled the conversation up");
     open_delegates(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2560,7 +3305,7 @@ fn wheel_over_delegates_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }
@@ -2577,12 +3322,13 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     app.on_wheel(&wheel(10, 5, false));
     assert!(app.top().is_some(), "setup scrolled the conversation up");
     open_jobs(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2593,7 +3339,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }
@@ -2787,14 +3533,21 @@ fn a_rejected_numstat_query_keeps_the_card_figures() {
 
 fn files_attached_in(root: &std::path::Path, width: u16, height: u16) -> App {
     let mut app = App::new(root.to_path_buf());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: root.to_path_buf(),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -3123,14 +3876,21 @@ fn a_cell_click_on_open_in_editor_runs_the_same_path_as_ctrl_g() {
 #[test]
 fn ctrl_g_on_the_list_while_offline_still_opens_the_local_file() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);
@@ -3150,12 +3910,19 @@ fn ctrl_g_on_the_list_while_offline_still_opens_the_local_file() {
 /// Changed files' paths live on the hub.
 fn files_remote() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     let router = crate::remote::Router::new();
     let seam: std::sync::Arc<dyn crate::Configure> =
@@ -3202,12 +3969,19 @@ fn files_remote_scripted() -> (App, RemoteScript) {
     let router = crate::remote::Router::new();
     let seam: Arc<dyn crate::Configure> = Arc::new(crate::configure_fake::Fake::new(Vec::new()));
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        test_value.panel_cards = vec!["changed_files".to_owned()];
+        test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);

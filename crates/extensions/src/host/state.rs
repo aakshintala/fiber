@@ -462,6 +462,31 @@ impl ExtensionState {
     }
 }
 
+/// An open process-hook state call, committed only after the runtime accepts
+/// the hook result. Dropping it discards writes when the callback or decoder
+/// fails.
+pub(crate) struct HookStateCall {
+    state: Arc<ExtensionState>,
+    call: u64,
+}
+
+impl HookStateCall {
+    pub(crate) fn begin(state: Arc<ExtensionState>, call: u64) -> Self {
+        state.begin(call);
+        Self { state, call }
+    }
+
+    pub(crate) fn commit(self) -> Vec<StateLine> {
+        self.state.take_call(self.call)
+    }
+}
+
+impl Drop for HookStateCall {
+    fn drop(&mut self) {
+        self.state.discard_call(self.call);
+    }
+}
+
 pub(crate) struct VmState {
     pub(crate) store: Arc<ExtensionState>,
     pub(crate) scope: Cell<Scope>,

@@ -1,7 +1,6 @@
 //! Tests for the Delegates card: which delegates it lists and their rows.
 
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use crate::view::panel::{Card, cards, rows};
 use contract::events::EventKind;
@@ -21,16 +20,23 @@ fn list(names: &[&str]) -> Vec<String> {
 /// `names`.
 fn attached_with(width: u16, height: u16, names: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: list(names),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = list(names);
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -44,15 +50,16 @@ fn attached(width: u16, height: u16) -> App {
 
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -607,33 +614,36 @@ fn delegate_status(app: &mut App, job: &str, state: serde_json::Value) {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(format!("s_{job:0>16}")),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(format!("s_{job:0>16}")),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }));
 }
 
 /// A delegate's unreadable `session_status`: a schema this terminal does
 /// not read. Its payload still names the parent, as the hub's does.
 fn unreadable_status(app: &mut App, job: &str) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(format!("s_{job:0>16}")),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION + 1,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({"parent": SESSION})
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(format!("s_{job:0>16}"));
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION + 1;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"parent": SESSION})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     }));
 }
 

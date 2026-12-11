@@ -1213,15 +1213,16 @@ fn conversation(text: &str) -> ratatui::buffer::Buffer {
                 kind: &str,
                 action: Option<&str>,
                 payload: serde_json::Value| {
-        app.on_line(LinkLine::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: None,
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        app.on_line(LinkLine::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId(SESSION.to_owned()),
+                0,
+                None,
+                action.map(|id| contract::ActionId(id.to_owned())),
+                None,
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         }));
     };
     feed(

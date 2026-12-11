@@ -56,8 +56,10 @@ pub struct PromptInputs {
     /// The model's context window, in tokens: its declared window, always
     /// positive on the composition paths that build a session.
     pub context_window: u64,
-    /// Fiber home, for the global `AGENTS.md` and `skills/`.
+    /// Fiber home, for the global `AGENTS.md` and installed `docs/skills/`.
     pub home: PathBuf,
+    /// Fiber home's legacy skills directory, whose entries receive ignored-place notices.
+    pub fiber_home_skills: Option<PathBuf>,
     /// The person's home; `~/.agents/skills` is under it.
     pub agents_home: Option<PathBuf>,
     /// Where the docs line points; `None` renders no docs line.
@@ -79,6 +81,8 @@ pub struct PromptInputs {
     pub session_log: String,
     /// The clock the opening message's date is read from.
     pub clock: Arc<dyn contract::clock::Clock>,
+    /// The time zone the opening message's date is rendered in.
+    pub time_zone: jiff::tz::TimeZone,
     /// The credential label every request uses, which `preamble_built`
     /// records; absent when the provider takes no credential.
     pub credential: Option<String>,
@@ -112,6 +116,7 @@ impl PromptInputs {
             extensions: Vec::new(),
             context_window,
             home,
+            fiber_home_skills: None,
             agents_home: None,
             docs: None,
             extension_dirs: Vec::new(),
@@ -121,6 +126,7 @@ impl PromptInputs {
             shell,
             session_log,
             clock,
+            time_zone: jiff::tz::TimeZone::UTC,
             credential: None,
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             thinking: None,

@@ -150,8 +150,6 @@ fn content(answer: &AfterToolAnswer) -> Option<&str> {
 }
 
 #[test]
-#[allow(clippy::indexing_slicing, reason = "the length is asserted first")]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_non_blocking_hook_past_its_timeout_is_dropped_and_the_next_extension_still_runs() {
     let setup = Setup::new();
     let dir = install_lua(&setup, "a", &json!({}), &spinning("non-blocking", 50, "a"));
@@ -191,7 +189,6 @@ fn a_non_blocking_hook_past_its_timeout_is_dropped_and_the_next_extension_still_
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_blocking_hook_past_its_timeout_withholds_the_output() {
     let setup = Setup::new();
     let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 50, "a"));
@@ -215,7 +212,6 @@ fn a_blocking_hook_past_its_timeout_withholds_the_output() {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn hook_timeout_ms_is_the_timeout_the_hook_is_stopped_at() {
     let setup = Setup::new();
     let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 60_000, "a"));
@@ -305,11 +301,11 @@ fn ask_end(session: &Arc<SessionExtensions>) -> mpsc::Receiver<ContextAnswer> {
 fn ask_start(
     session: &Arc<SessionExtensions>,
     workspace: PathBuf,
+    id: contract::SessionId,
 ) -> mpsc::Receiver<ContextAnswer> {
     let (tx, rx) = mpsc::channel();
     let session = Arc::clone(session);
     std::thread::spawn(move || {
-        let id = contract::SessionId("s_4c1d".into());
         let cancel = fakes::CancelToken::new();
         let answer = session.session_start(&SessionStart {
             reason: StartReason::Start,
@@ -345,7 +341,6 @@ fn ask_call(session: &Arc<SessionExtensions>) -> mpsc::Receiver<CheckAnswer> {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_blocking_before_tool_hook_past_its_timeout_fails_the_call() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -376,7 +371,6 @@ fn a_blocking_before_tool_hook_past_its_timeout_fails_the_call() {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_non_blocking_before_message_hook_past_its_timeout_is_dropped() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -1582,7 +1576,6 @@ fn kill_every_group_stops_a_hook_parked_on_a_long_exec() {
 // (`docs/extensions.md`, "When a hook fails" and "How an extension runs").
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_blocking_turn_end_hook_past_its_timeout_fails() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -1613,7 +1606,6 @@ fn a_blocking_turn_end_hook_past_its_timeout_fails() {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_non_blocking_session_start_hook_past_its_timeout_adds_no_context() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -1631,8 +1623,9 @@ fn a_non_blocking_session_start_hook_past_its_timeout_adds_no_context() {
     let clock = FakeClock::new();
     let session = load(&setup, &[], clock.clone());
     let workspace = setup.workspace();
+    let id = contract::SessionId::parse("s_0000000000004c1d").expect("valid session ID");
     let answer = timed_out(
-        || ask_start(&session, workspace),
+        || ask_start(&session, workspace, id.clone()),
         &clock,
         &went,
         Duration::from_millis(50),
@@ -1653,7 +1646,6 @@ fn a_non_blocking_session_start_hook_past_its_timeout_adds_no_context() {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_blocking_before_model_call_hook_past_its_timeout_fails() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -1848,7 +1840,7 @@ fn held_session_start(started: &str) {
     timer_fifo(&dir, "release.fifo");
     let clock = FakeClock::new();
     let session = load(&setup, &[], clock);
-    let id = contract::SessionId("s_4c1d".into());
+    let id = contract::SessionId::parse("s_0000000000004c1d").expect("valid session ID");
     let workspace = dir.display().to_string();
     let cancel = fakes::CancelToken::new();
     let (tx, rx) = mpsc::channel::<HeldArrival>();
@@ -1939,7 +1931,6 @@ fn ask_compaction(session: &Arc<SessionExtensions>) -> mpsc::Receiver<BeforeComp
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_blocking_before_compaction_hook_past_its_timeout_fails() {
     let setup = Setup::new();
     let dir = install_lua(
@@ -1970,7 +1961,6 @@ fn a_blocking_before_compaction_hook_past_its_timeout_fails() {
 }
 
 #[test]
-#[allow(clippy::expect_used, reason = "a failure is the test's")]
 fn a_non_blocking_before_compaction_hook_past_its_timeout_is_dropped() {
     let setup = Setup::new();
     let dir = install_lua(

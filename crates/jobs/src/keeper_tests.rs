@@ -41,12 +41,13 @@ fn shutdown_stops_every_process_without_holding_the_log() {
 }
 
 #[test]
-fn crash_holds_before_stopping_only_tool_calls() {
+fn crash_stops_tool_calls_before_holding_the_log() {
     let mut sup = mixed();
+    // `docs/tools.md`, "The keeper": stop tool calls before taking the log.
     // `docs/events.md`, "Writing": one writer at a time, enforced by a lock file: acquire before writing.
     assert_eq!(
         sup.lifeline_eof(),
-        vec![Step::HoldLog, Step::Stop { id: "call".into() }]
+        vec![Step::Stop { id: "call".into() }, Step::HoldLog]
     );
     assert_eq!(
         sup.exited("job", end()),
@@ -76,11 +77,12 @@ fn no_job_stops_calls_and_exits_without_taking_the_log() {
 fn live_exits_are_retained_until_confirmed_or_recovered() {
     let mut sup = mixed();
     assert!(sup.exited("job", end()).is_empty());
+    // `docs/tools.md`, "The keeper": stop tool calls before taking the log.
     assert_eq!(
         sup.lifeline_eof(),
         vec![
-            Step::HoldLog,
             Step::Stop { id: "call".into() },
+            Step::HoldLog,
             Step::WriteJobCompleted {
                 id: "job".into(),
                 job_id: JobId("j_one".into()),

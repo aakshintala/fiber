@@ -28,6 +28,12 @@ fn project(home: &std::path::Path, key: &str, id: &str, logged: bool) {
     }
 }
 
+/// A malformed ID at an API that normally receives the transparent wire type.
+fn raw_id(text: &str) -> SessionId {
+    serde_json::from_value(serde_json::Value::String(text.to_owned()))
+        .expect("SessionId keeps its transparent serde representation")
+}
+
 #[test]
 fn kind_of_reads_the_kind_string() {
     assert_eq!(
@@ -345,9 +351,9 @@ fn lines_from_hands_complete_lines_from_an_offset() {
 #[test]
 fn find_session_returns_the_first_project_in_key_order() {
     let home = fakes::TempDir::new("log-find-session");
-    let id = SessionId("s_aaaaaaaaaaaaaa".to_owned());
+    let id = SessionId::parse("s_e29d981844ba2750").expect("canonical session ID");
     assert_eq!(find_session(home.path(), &id), None);
-    project(home.path(), "b", &id.0, false);
+    project(home.path(), "b", id.as_str(), false);
     let (key, dir) = find_session(home.path(), &id).unwrap();
     assert_eq!(key, "b");
     assert_eq!(
@@ -356,42 +362,38 @@ fn find_session_returns_the_first_project_in_key_order() {
             .join("projects")
             .join("b")
             .join("sessions")
-            .join(&id.0)
+            .join(id.as_str())
     );
     // Both hold it: the earlier key wins.
-    project(home.path(), "a", &id.0, false);
+    project(home.path(), "a", id.as_str(), false);
     let (key, _) = find_session(home.path(), &id).unwrap();
     assert_eq!(key, "a");
     // A directory without a log is still found.
     assert!(find_session(home.path(), &id).is_some());
     // Bad ids give nothing.
     for bad in ["", "..", ".", "a/b", "a\\b"] {
-        assert_eq!(
-            find_session(home.path(), &SessionId(bad.to_owned())),
-            None,
-            "{bad}"
-        );
+        assert_eq!(find_session(home.path(), &raw_id(bad)), None, "{bad}");
     }
 }
 
 #[test]
 fn find_logged_session_skips_a_directory_without_a_log() {
     let home = fakes::TempDir::new("log-find-logged");
-    let id = SessionId("s_aaaaaaaaaaaaaa".to_owned());
-    project(home.path(), "a", &id.0, false);
-    project(home.path(), "b", &id.0, true);
+    let id = SessionId::parse("s_e29d981844ba2750").expect("canonical session ID");
+    project(home.path(), "a", id.as_str(), false);
+    project(home.path(), "b", id.as_str(), true);
     // `find_session` sees the earlier directory; the logged lookup
     // skips it for the later log.
     assert_eq!(find_session(home.path(), &id).unwrap().0, "a");
     assert_eq!(find_logged_session(home.path(), &id).unwrap().0, "b");
     // Both hold logs: the earlier key wins.
-    project(home.path(), "a2", &id.0, true);
+    project(home.path(), "a2", id.as_str(), true);
     std::fs::write(
         home.path()
             .join("projects")
             .join("a")
             .join("sessions")
-            .join(&id.0)
+            .join(id.as_str())
             .join("events.jsonl"),
         b"x\n",
     )
@@ -404,16 +406,19 @@ fn find_logged_session_skips_a_directory_without_a_log() {
         .join("projects")
         .join("a")
         .join("sessions")
-        .join(&id.0);
+        .join(id.as_str());
     std::fs::create_dir_all(dir.join("events.jsonl")).unwrap();
     assert_eq!(find_logged_session(home2.path(), &id), None);
     assert_eq!(
-        find_logged_session(home.path(), &SessionId("s_missing".to_owned())),
+        find_logged_session(
+            home.path(),
+            &SessionId::parse("s_e78bab3e12c8d5fd").expect("canonical session ID")
+        ),
         None
     );
     for bad in ["", "..", ".", "a/b"] {
         assert_eq!(
-            find_logged_session(home.path(), &SessionId(bad.to_owned())),
+            find_logged_session(home.path(), &raw_id(bad)),
             None,
             "{bad}"
         );
@@ -424,15 +429,16 @@ fn find_logged_session_skips_a_directory_without_a_log() {
 fn project_lookup_resolves_hashed_and_legacy_directories_without_crossing_projects() {
     let home = fakes::TempDir::new("log-project-lookup-identities");
     let identity = std::path::Path::new("/a-b");
-    let hashed = crate::project_key(identity);
-    let id = SessionId("s_0123456789abcdef".into());
+    let hashed = support::project_key::project_key(identity);
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let hashed_dir = home
         .path()
         .join("projects")
         .join(&hashed)
         .join("sessions")
-        .join(&id.0);
-    let legacy_dir = home.path().join("projects/-a-b/sessions").join(&id.0);
+        .join(id.as_str());
+    let legacy_dir = home.path().join("projects/-a-b/sessions").join(id.as_str());
     std::fs::create_dir_all(&hashed_dir).unwrap();
     std::fs::create_dir_all(&legacy_dir).unwrap();
     std::fs::write(
@@ -475,39 +481,10 @@ fn project_lookup_resolves_hashed_and_legacy_directories_without_crossing_projec
 }
 
 #[test]
-fn find_logged_session_matching_reads_the_session_first_line_in_each_project() {
-    let home = fakes::TempDir::new("log-find-matching");
-    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
-    let key = "project-key";
-    let workspace = "/workspace";
-    let dir = home
-        .path()
-        .join("projects")
-        .join(key)
-        .join("sessions")
-        .join(&id.0);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("events.jsonl"),
-        format!("{{\"kind\":\"session_started\",\"payload\":{{\"workspace\":\"{workspace}\"}}}}\n"),
-    )
-    .unwrap();
-    assert_eq!(
-        find_logged_session_matching(home.path(), &id, &|started| started.workspace.as_deref()
-            == Some(workspace)),
-        Some((key.to_owned(), dir.clone()))
-    );
-    assert_eq!(
-        find_logged_session_matching(home.path(), &id, &|started| started.workspace.as_deref()
-            == Some("/other")),
-        None
-    );
-}
-
-#[test]
 fn find_session_in_project_resolves_slugged_hashed_key_and_absent_id() {
     let home = fakes::TempDir::new("log-find-project-key");
-    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let id =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
     let legacy = "a";
     let key = "a-0123456789abcdef";
     let dir = home
@@ -515,14 +492,18 @@ fn find_session_in_project_resolves_slugged_hashed_key_and_absent_id() {
         .join("projects")
         .join(legacy)
         .join("sessions")
-        .join(&id.0);
+        .join(id.as_str());
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(
         find_session_in_project(home.path(), key, &id),
         Some((key.to_owned(), dir))
     );
     assert_eq!(
-        find_session_in_project(home.path(), key, &SessionId("s_missing".into())),
+        find_session_in_project(
+            home.path(),
+            key,
+            &SessionId::parse("s_e78bab3e12c8d5fd").expect("canonical session ID")
+        ),
         None
     );
 }
@@ -530,39 +511,46 @@ fn find_session_in_project_resolves_slugged_hashed_key_and_absent_id() {
 #[test]
 fn find_session_in_project_tests_marker_and_legacy_disjuncts() {
     let home = fakes::TempDir::new("log-find-project-key-marker");
-    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let id =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
     let key = "a-0123456789abcdef";
     let legacy_dir = home
         .path()
         .join("projects")
         .join("a")
         .join("sessions")
-        .join(&id.0);
-    project(home.path(), "a", &id.0, false);
+        .join(id.as_str());
+    project(home.path(), "a", id.as_str(), false);
     let hashed_dir = home.path().join("projects").join(key);
-    std::fs::create_dir_all(hashed_dir.join("sessions").join(&id.0)).unwrap();
+    std::fs::create_dir_all(hashed_dir.join("sessions").join(id.as_str())).unwrap();
     std::fs::write(hashed_dir.join("legacy-key"), b"a").unwrap();
     assert_eq!(
         find_session_in_project(home.path(), key, &id),
         Some((key.to_owned(), legacy_dir.clone()))
     );
-    let marker_id = SessionId("s_bbbbbbbbbbbbbbbb".into());
-    let marker_dir = hashed_dir.join("sessions").join(&marker_id.0);
+    let marker_id =
+        SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID");
+    let marker_dir = hashed_dir.join("sessions").join(marker_id.as_str());
     std::fs::create_dir_all(&marker_dir).unwrap();
     assert_eq!(
         find_session_in_project(home.path(), "a", &marker_id),
         Some((key.to_owned(), marker_dir))
     );
     assert_eq!(
-        find_session_in_project(home.path(), "a", &SessionId("s_missing".into())),
+        find_session_in_project(
+            home.path(),
+            "a",
+            &SessionId::parse("s_e78bab3e12c8d5fd").expect("canonical session ID")
+        ),
         None
     );
 
     let adversarial = fakes::TempDir::new("log-find-project-key-wrong-marker");
     let physical = "a-0123456789abcdef";
-    let adversarial_id = SessionId("s_cccccccccccccccc".into());
+    let adversarial_id =
+        SessionId::parse(("s_cccccccccccccccc".to_owned()).as_str()).expect("canonical session ID");
     let project_dir = adversarial.path().join("projects").join(physical);
-    let session_dir = project_dir.join("sessions").join(&adversarial_id.0);
+    let session_dir = project_dir.join("sessions").join(adversarial_id.as_str());
     std::fs::create_dir_all(&session_dir).unwrap();
     let other_suffixed_key = "b-0123456789abcdef";
     std::fs::write(
@@ -579,13 +567,14 @@ fn find_session_in_project_tests_marker_and_legacy_disjuncts() {
 #[test]
 fn malformed_project_key_suffix_does_not_select_a_legacy_slug() {
     let home = fakes::TempDir::new("log-project-key-invalid-suffix");
-    let id = SessionId("s_0123456789abcdef".into());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     for key in [
         "-a-b-short",
         "-a-b-0123456789abcdeg",
         "-a-b-0123456789ABCDE",
     ] {
-        project(home.path(), key, &id.0, false);
+        project(home.path(), key, id.as_str(), false);
         assert!(find_session_in_project(home.path(), "-a-b-0123456789abcdef", &id).is_none());
     }
 }
@@ -600,7 +589,7 @@ fn legacy_slug_accepts_only_a_hash_suffixed_key() {
 fn line() -> Envelope {
     Envelope {
         kind: EventKind::Unknown("x".into()),
-        session_id: SessionId("s".into()),
+        session_id: SessionId::parse("s_043a718774c572bd").expect("canonical session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -675,11 +664,11 @@ fn pending_is_true_when_lagged() {
 fn find_logged_session_in_uses_derived_directories_and_workspace_filter() {
     let home = fakes::TempDir::new("log-find-logged-in");
     let identity = std::path::Path::new("/a-b");
-    let id = SessionId("s_1".into());
+    let id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
     let candidates = crate::candidate_sessions_dirs(home.path(), identity);
-    let legacy = candidates[0].join(&id.0);
+    let legacy = candidates[0].join(id.as_str());
     std::fs::create_dir_all(&legacy).unwrap();
-    let hashed = candidates[1].join(&id.0);
+    let hashed = candidates[1].join(id.as_str());
     std::fs::create_dir_all(&hashed).unwrap();
     std::fs::write(
         hashed.join("events.jsonl"),
@@ -689,7 +678,10 @@ fn find_logged_session_in_uses_derived_directories_and_workspace_filter() {
     let found = find_logged_session_in(home.path(), identity, &id, &|workspace| {
         workspace == "/workspace"
     });
-    assert_eq!(found, Some((crate::project_key(identity), hashed,)));
+    assert_eq!(
+        found,
+        Some((support::project_key::project_key(identity), hashed,))
+    );
     assert!(find_logged_session_in(home.path(), identity, &id, &|_| false).is_none());
 }
 
@@ -729,7 +721,7 @@ fn ended_watcher() -> (fakes::TempDir, Watcher) {
     let sessions = fakes::TempDir::new("log-unit-after-end");
     let log = crate::Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();

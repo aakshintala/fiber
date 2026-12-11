@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/context_view_tests.rs
+expression: results_screen
+---
+ Tool results  /context
+
+      first-result  ~4 tokens
+    same
+      second-result  ~4 tokens
+    same
+      tool  ~0 tokens
+    (empty)
+      tool  ~0 tokens
+    [image]
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn move · Enter/Space open · Esc back

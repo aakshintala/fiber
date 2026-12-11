@@ -38,12 +38,6 @@ fn resolved(dir: &Path, name: &str) -> std::path::PathBuf {
     canonical(dir).join(name)
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 fn fiber_temps(dir: &Path) -> Vec<String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir).unwrap() {
@@ -578,7 +572,7 @@ fn a_read_only_file_keeps_its_mode() {
     let dir = TempDir::new("fiber-edit-mode");
     let path = dir.path().join("a.txt");
     fs::write(&path, "old\n").unwrap();
-    set_mode(&path, 0o444);
+    fakes::set_mode(&path, 0o444);
     let output = edit_of(
         dir.path(),
         json!({
@@ -750,7 +744,7 @@ fn an_unreadable_file_is_not_edited() {
     let dir = TempDir::new("fiber-edit-unreadable");
     let path = dir.path().join("a.txt");
     fs::write(&path, "old\n").unwrap();
-    set_mode(&path, 0o000);
+    fakes::set_mode(&path, 0o000);
     let output = edit_of(
         dir.path(),
         json!({
@@ -758,7 +752,7 @@ fn an_unreadable_file_is_not_edited() {
             "edits": [{"old_text": "old", "new_text": "new"}]
         }),
     );
-    set_mode(&path, 0o644);
+    fakes::set_mode(&path, 0o644);
     assert_eq!(code(&output), Some(ErrorCode::ToolError));
     assert_eq!(fs::read(&path).unwrap(), b"old\n");
 }
@@ -770,7 +764,7 @@ fn a_directory_that_cannot_be_written_leaves_the_file() {
     fs::create_dir(&sub).unwrap();
     let path = sub.join("a.txt");
     fs::write(&path, "old\n").unwrap();
-    set_mode(&sub, 0o555);
+    fakes::set_mode(&sub, 0o555);
     let output = edit_of(
         dir.path(),
         json!({
@@ -778,7 +772,7 @@ fn a_directory_that_cannot_be_written_leaves_the_file() {
             "edits": [{"old_text": "old", "new_text": "new"}]
         }),
     );
-    set_mode(&sub, 0o755);
+    fakes::set_mode(&sub, 0o755);
     assert_eq!(
         code(&output),
         Some(ErrorCode::ToolError),
@@ -931,9 +925,23 @@ fn an_edit_inside_a_protected_path_advances_the_baseline() {
     std::fs::create_dir_all(&fiber).unwrap();
     std::fs::write(fiber.join("keep.txt"), b"original\n").unwrap();
     let home = dir.path().join("fiber-home");
-    let (handle, _) = ProtectedPaths::open(&home, dir.path()).expect("protection opens");
+    let (handle, _) = ProtectedPaths::open(
+        &home,
+        dir.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
     // The baseline is taken before the approved edit lands.
-    let begin = handle.begin(dir.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            dir.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let files =
         Files::new(dir.path().to_path_buf()).with_protection(std::sync::Arc::clone(&handle));
     let output = files.edit().run(

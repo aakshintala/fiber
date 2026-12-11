@@ -14,11 +14,11 @@ use std::fs;
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use contract::diag::Timing;
 use contract::events::{ToolInfo, ToolSource, ToolState};
 use contract::{ErrorCode, SessionId};
@@ -57,11 +57,11 @@ impl Temp {
         // limit, so the secret lives in a tool name instead.
         let home = held.path().join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = SessionId(crate::mint("s_"));
+        let id = SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
         let clock = FakeClock::new();
         let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
         let log = Arc::new(Log::create(&sessions, id.clone(), timed).unwrap());
-        let dir = sessions.join(&id.0);
+        let dir = sessions.join(id.as_str());
         Self {
             held,
             home,
@@ -99,7 +99,7 @@ impl Temp {
     }
 
     fn socket(&self) -> std::path::PathBuf {
-        self.home.join("run").join(&self.id.0)
+        self.home.join("run").join(self.id.as_str())
     }
 }
 
@@ -108,7 +108,7 @@ fn session_lines(temp: &Temp) -> Vec<Value> {
     let path = temp
         .home
         .join("logs")
-        .join(format!("session-{}.log", temp.id.0));
+        .join(format!("session-{}.log", temp.id.as_str()));
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -241,7 +241,7 @@ fn open_measures_a_bind_failure_and_deletes_the_directory() {
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
     let log = Arc::new(Log::create(&sessions, temp.id.clone(), timed).unwrap());
-    let dir = sessions.join(&temp.id.0);
+    let dir = sessions.join(temp.id.as_str());
     let timed: Arc<dyn Clock> = clock;
     let diag = log::diag::Diag::new(
         &home,
@@ -273,12 +273,14 @@ fn open_measures_a_bind_failure_and_deletes_the_directory() {
     );
     assert_eq!(error.code(), ErrorCode::Usage);
     assert!(!dir.exists(), "a new session's directory is deleted");
-    let lines: Vec<Value> =
-        fs::read_to_string(home.join("logs").join(format!("session-{}.log", temp.id.0)))
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
+    let lines: Vec<Value> = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", temp.id.as_str())),
+    )
+    .unwrap()
+    .lines()
+    .filter_map(|line| serde_json::from_str(line).ok())
+    .collect();
     assert_socket_line(&lines, 0);
 }
 
@@ -290,7 +292,7 @@ fn resume_measures_a_bind_failure_and_keeps_the_directory() {
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
     let log = Arc::new(Log::create(&sessions, temp.id.clone(), timed).unwrap());
-    let dir = sessions.join(&temp.id.0);
+    let dir = sessions.join(temp.id.as_str());
     let timed: Arc<dyn Clock> = clock;
     let diag = log::diag::Diag::new(
         &home,
@@ -325,12 +327,14 @@ fn resume_measures_a_bind_failure_and_keeps_the_directory() {
         dir.join("events.jsonl").is_file(),
         "a resumed session is kept"
     );
-    let lines: Vec<Value> =
-        fs::read_to_string(home.join("logs").join(format!("session-{}.log", temp.id.0)))
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
+    let lines: Vec<Value> = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", temp.id.as_str())),
+    )
+    .unwrap()
+    .lines()
+    .filter_map(|line| serde_json::from_str(line).ok())
+    .collect();
     assert_socket_line(&lines, 0);
 }
 
@@ -383,41 +387,25 @@ fn open_replaces_a_stale_socket_file() {
 
 /// A clock that records any monotonic read: the untimed opening takes
 /// none, while the later close may use it for its grace wait.
-struct WatchClock {
-    read: AtomicBool,
-    clock: Arc<FakeClock>,
-}
-
-impl WatchClock {
-    fn new() -> Self {
-        Self {
-            read: AtomicBool::new(false),
-            clock: FakeClock::new(),
-        }
-    }
-}
-
-impl Clock for WatchClock {
-    fn now(&self) -> Instant {
-        self.read.store(true, Ordering::SeqCst);
-        self.clock.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        SystemTime::UNIX_EPOCH
-    }
-
-    fn sleep(&self, _for: Duration) {}
-
-    fn wait_until(&self, _until: Option<Instant>, _wait: &mut dyn FnMut(Option<Duration>)) {}
-
-    fn subscribe(&self, _wake: Weak<dyn Wake>) {}
+fn watch_clock(read: Arc<AtomicBool>) -> fakes::Overridden {
+    let inner = FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        read.store(true, Ordering::SeqCst);
+        now()
+    }));
+    *::support::lock(&clock.on_wall) = Some(Box::new(|_| SystemTime::UNIX_EPOCH));
+    *::support::lock(&clock.on_sleep) = Some(Box::new(|_, _| {}));
+    *::support::lock(&clock.on_wait_until) = Some(Box::new(|_, _, _| {}));
+    *::support::lock(&clock.on_subscribe) = Some(Box::new(|_, _| {}));
+    clock
 }
 
 #[test]
 fn untimed_openings_read_no_clock_and_write_no_line() {
     let temp = Temp::new();
-    let watched = Arc::new(WatchClock::new());
+    let read = Arc::new(AtomicBool::new(false));
+    let watched = Arc::new(watch_clock(Arc::clone(&read)));
     let clock: Arc<dyn Clock> = Arc::clone(&watched) as Arc<dyn Clock>;
     let session = open_within(
         &temp,
@@ -429,7 +417,7 @@ fn untimed_openings_read_no_clock_and_write_no_line() {
     .expect("the socket binds");
     UnixStream::connect(temp.socket()).expect("the bound socket accepts");
     assert!(
-        !watched.read.load(Ordering::SeqCst),
+        !read.load(Ordering::SeqCst),
         "the untimed opening reads no clock"
     );
     close_within(session, Arc::clone(&temp.log));

@@ -1,7 +1,7 @@
 //! Starts the hub's session processes: the internal session command
 //! runs in its own process group with stdout piped for the drain.
 
-use std::io::{BufRead, BufReader};
+use std::os::fd::AsFd as _;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -11,7 +11,10 @@ use std::thread;
 use contract::session_argv::SessionArgv;
 use contract::shapes::Failure;
 use contract::{ErrorCode, SessionId};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use serde_json::Value;
+use support::group::GROUP_POLL;
 
 use crate::{Environment, Environments, Started, Starter};
 
@@ -52,6 +55,7 @@ impl Starter for SpawnStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -63,6 +67,7 @@ impl Starter for SpawnStarter {
             workspace,
             model,
             overrides,
+            env,
             worktree,
             continues,
             supervised,
@@ -125,6 +130,30 @@ impl Starter for SpawnStarter {
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
+
+    fn fork(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+        seq: u64,
+    ) -> std::io::Result<Box<dyn Started>> {
+        let environment = self.environments.get();
+        let mut command = session_command_from(
+            &self.exe,
+            SessionArgv {
+                id: id.clone(),
+                workspace: workspace.to_path_buf(),
+                login_shell: login_shell(&environment),
+                ..SessionArgv::default()
+            },
+        );
+        command.arg(format!("--forked-from={}", from.0));
+        command.arg(format!("--forked-seq={seq}"));
+        apply(&mut command, &environment);
+        apply_session_id(&mut command, id);
+        spawn(id, command)
+    }
 }
 
 /// Marks a hub-spawned session's process: set beside the startup snapshot
@@ -139,7 +168,7 @@ pub use contract::HUB_SESSION_MARKER;
 
 /// Overlay the launched session's identity after applying the inherited snapshot.
 fn apply_session_id(command: &mut Command, id: &SessionId) {
-    command.env("FIBER_SESSION_ID", id.0.as_str());
+    command.env("FIBER_SESSION_ID", id.as_str());
 }
 
 /// The hub's current environment onto the session command: exactly its
@@ -157,9 +186,9 @@ fn login_shell(environment: &Environment) -> bool {
     environment.source == contract::events::VariablesSource::LoginShell
 }
 
-/// The session command a `start` spawns: one `-c` per override, in
-/// order. An override travels through `to_argv`, which keeps a value
-/// starting with `-` attached to its flag.
+/// The session command a `start` spawns: one `-c` per override, and one
+/// hidden `--env` per pair, both in order. Overrides travel through
+/// `to_argv`, which keeps a value starting with `-` attached to its flag.
 #[allow(
     clippy::too_many_arguments,
     reason = "the spawn call takes each launch option once"
@@ -170,6 +199,7 @@ fn start_command(
     workspace: &Path,
     model: Option<&str>,
     overrides: &[&str],
+    env: &[&str],
     worktree: bool,
     continues: Option<&SessionId>,
     supervised: bool,
@@ -182,6 +212,7 @@ fn start_command(
             workspace: workspace.to_path_buf(),
             model: model.map(str::to_owned),
             overrides: overrides.iter().map(|text| (*text).to_owned()).collect(),
+            env: env.iter().map(|text| (*text).to_owned()).collect(),
             worktree,
             continues: continues.cloned(),
             supervised,
@@ -250,16 +281,15 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
-    #[cfg(test)]
-    let mut initial_state = State::default();
-    #[cfg(not(test))]
-    let initial_state = State::default();
-    #[cfg(test)]
-    {
-        initial_state.reading = reading;
-    }
-    let shared: Arc<(Mutex<State>, Condvar)> =
-        Arc::new((Mutex::new(initial_state), Condvar::new()));
+    let shared: Arc<(Mutex<State>, Condvar)> = Arc::new((
+        Mutex::new(State {
+            process_group: Some(child.id()),
+            #[cfg(test)]
+            reading,
+            ..State::default()
+        }),
+        Condvar::new(),
+    ));
     let child = Arc::new(Mutex::new(child));
     let watch = Arc::clone(&shared);
     match thread::Builder::new().name("hub-drain".to_owned()).spawn({
@@ -268,6 +298,7 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
     }) {
         Ok(_) => Ok(Box::new(Spawned {
             id: id.clone(),
+            #[cfg(test)]
             child,
             state: shared,
         })),
@@ -292,9 +323,8 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
 /// the drain; the session keeps running.
 struct Spawned {
     id: SessionId,
-    /// The child handle: `kill` takes the lock for the kill only, never
-    /// across a wait, and the drain takes it for the final `wait` only,
-    /// never across a stdout read.
+    /// The child handle for tests to inspect and clean up.
+    #[cfg(test)]
     child: Arc<Mutex<Child>>,
     /// `drain` notifies the `Condvar` once it sets `State::exited`.
     state: Arc<(Mutex<State>, Condvar)>,
@@ -303,6 +333,10 @@ struct Spawned {
 #[derive(Default)]
 struct State {
     exited: bool,
+    /// Process group of the session child, so `kill` needs no child lock.
+    process_group: Option<u32>,
+    /// `kill` asked the drain to stop reading its stdout.
+    killed: bool,
     /// The last line on stdout, when it parsed as a `fiber_exited` verdict.
     failure: Option<Failure>,
     /// The exact final line when it has the strict pre-session shape.
@@ -323,7 +357,7 @@ impl Started for Spawned {
         }
         Some(state.failure.clone().unwrap_or_else(|| Failure {
             code: ErrorCode::IoFailed,
-            message: format!("Session {} exited without a verdict.", self.id.0),
+            message: format!("Session {} exited without a verdict.", self.id.as_str()),
             retry_after_ms: None,
             provider: None,
         }))
@@ -345,14 +379,17 @@ impl Started for Spawned {
     }
 
     fn kill(&self) {
-        // The lock only for the kill: never across a wait, and the
-        // drain never holds it across a stdout read, so `kill` returns
-        // while the drain still holds the pipe open.
-        if let Ok(child) = self.child.lock() {
-            let mut child = child;
-            match child.kill() {
-                Ok(()) | Err(_) => {}
-            }
+        // Record the stop before signalling the group, not just the leader:
+        // descendants share cancellation. The cached group id means this
+        // never waits for the child lock while the drain reaps the leader.
+        let group = {
+            let mut state = support::lock(&self.state.0);
+            state.killed = true;
+            state.process_group
+        };
+        self.state.1.notify_all();
+        if let Some(group) = group {
+            support::group::signal(group, rustix::process::Signal::KILL).unwrap_or(());
         }
     }
 
@@ -370,10 +407,77 @@ impl Started for Spawned {
     }
 }
 
-/// Reads the session's stdout to EOF, parsing only its last line as a
-/// `fiber_exited` verdict, then reaps the child. The child lock is held only to
-/// take stdout and across the final `wait()`, never across a stdout
-/// read, so `kill` returns while the drain still holds the pipe open.
+/// Reads the session's stdout until EOF or a kill request, parsing only its
+/// last complete UTF-8 line. Polling before each nonblocking-sized read lets
+/// the kill flag end a pipe wait held open by a foreign descriptor.
+fn drain_stdout(
+    stdout: std::process::ChildStdout,
+    shared: &Arc<(Mutex<State>, Condvar)>,
+) -> String {
+    let timeout = Timespec {
+        tv_sec: i64::try_from(GROUP_POLL.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: GROUP_POLL.subsec_nanos().into(),
+    };
+    let stdout_fd = stdout.as_fd();
+    let mut fds = [PollFd::new(&stdout_fd, PollFlags::IN)];
+    let mut last = String::new();
+    let mut partial = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        if support::lock(&shared.0).killed {
+            break;
+        }
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) => continue,
+            Ok(_) => {
+                if support::lock(&shared.0).killed {
+                    break;
+                }
+                match rustix::io::read(stdout_fd, &mut chunk) {
+                    Ok(0) => {
+                        if !partial.is_empty() {
+                            match String::from_utf8(partial) {
+                                Ok(line) => last = line,
+                                Err(_) => last.clear(),
+                            }
+                        }
+                        break;
+                    }
+                    Ok(read) => {
+                        let Some(bytes) = chunk.get(..read) else {
+                            last.clear();
+                            break;
+                        };
+                        for byte in bytes {
+                            partial.push(*byte);
+                            if *byte == b'\n' {
+                                match String::from_utf8(std::mem::take(&mut partial)) {
+                                    Ok(line) => last = line,
+                                    Err(_) => return String::new(),
+                                }
+                            }
+                        }
+                    }
+                    Err(Errno::INTR | Errno::AGAIN) => {}
+                    Err(_) => {
+                        last.clear();
+                        break;
+                    }
+                }
+            }
+            Err(Errno::INTR) => {}
+            Err(_) => {
+                last.clear();
+                break;
+            }
+        }
+    }
+    last
+}
+
+/// Reads the session's stdout to EOF or a kill request, parsing only its last
+/// line as a `fiber_exited` verdict, then reaps the child. The child lock is
+/// held only to take stdout and across the final `wait()`, never a read.
 fn drain(child: &Arc<Mutex<Child>>, shared: &Arc<(Mutex<State>, Condvar)>) {
     let stdout = support::lock(child).stdout.take();
     let mut last = String::new();
@@ -382,25 +486,19 @@ fn drain(child: &Arc<Mutex<Child>>, shared: &Arc<(Mutex<State>, Condvar)>) {
         if let Some(reading) = support::lock(&shared.0).reading.take() {
             reading.send(()).unwrap_or(());
         }
-        let mut read = BufReader::new(stdout);
-        let mut buf = String::new();
-        loop {
-            buf.clear();
-            match read.read_line(&mut buf) {
-                Ok(0) => break,
-                Ok(_) => std::mem::swap(&mut last, &mut buf),
-                // An unreadable final line leaves no last line to parse.
-                Err(_) => {
-                    last.clear();
-                    break;
-                }
-            }
-        }
-        if let Some(failure) = fiber_exited_error(&last) {
-            support::lock(&shared.0).failure = Some(failure);
-        }
+        last = drain_stdout(stdout, shared);
     }
-    let pre_session_line = strict_pre_session_line(&last);
+    let pre_session_line = {
+        let mut state = support::lock(&shared.0);
+        if state.killed {
+            None
+        } else {
+            if let Some(failure) = fiber_exited_error(&last) {
+                state.failure = Some(failure);
+            }
+            strict_pre_session_line(&last)
+        }
+    };
     match support::lock(child).wait() {
         Ok(_) | Err(_) => {}
     }

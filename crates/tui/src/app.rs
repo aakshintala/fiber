@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, EventKind, Notice, SessionNamed,
-    SessionStatus, ShellCommand, ShellCommandDelta, ShellCommandStarted, SteeringQueue,
-    TurnStarted,
+    ApprovalKind, CommandAccepted, CommandAcknowledgement, CommandRejected, CommandResult,
+    EventKind, Notice, Section, SessionNamed, SessionStatus, ShellCommand, ShellCommandDelta,
+    ShellCommandStarted, SteeringQueue, TurnStarted,
 };
 use contract::shapes::ContentPart;
 use contract::{CommandId, Envelope, ErrorCode, HubEventKind, HubLine, Seq, SessionId};
@@ -63,6 +63,7 @@ pub(crate) mod copy;
 mod delegates;
 pub(crate) mod doctor_view;
 mod drag;
+mod extension_surface;
 mod find;
 #[path = "app_focus.rs"]
 mod focus;
@@ -94,6 +95,7 @@ pub(crate) mod results;
 mod rewind;
 mod screen;
 mod select;
+pub(crate) mod session_view_slots;
 mod session_views;
 mod status_rows;
 #[cfg(test)]
@@ -285,6 +287,8 @@ pub(crate) struct App {
     /// report write is pending: completion clears the draft only when it
     /// still holds this text, so text typed meanwhile survives.
     feedback_submitted: Option<String>,
+    /// The successful `/feedback` result, while its overlay is open.
+    pub(crate) feedback_overlay: Option<crate::feedback_view::Feedback>,
     /// The one clipboard image read at a time, and its ticket.
     paste: paste::Paste,
     phase: Phase,
@@ -425,6 +429,8 @@ pub(crate) struct App {
     config_views: config_views::ConfigViews,
     /// The attached session's views (`docs/tui.md`, "Swapped views").
     session_views: session_views::SessionViews,
+    /// The one extension-owned view or overlay opened by a TUI handler.
+    extension_surface: extension_surface::State,
     /// The `/rewind` view's state (`docs/tui.md`, "Rewind").
     rewind: rewind::Rewind,
     /// The open delegate or job view and the per-job fold (`docs/tui.md`,
@@ -498,6 +504,7 @@ impl App {
             home_path,
             draft: Draft::default(),
             feedback_submitted: None,
+            feedback_overlay: None,
             paste: paste::Paste::default(),
             phase: Phase::Starting,
             outbox: outbox::Outbox::default(),
@@ -550,6 +557,7 @@ impl App {
             attention: attention::State::default(),
             config_views: config_views::ConfigViews::default(),
             session_views: session_views::SessionViews::default(),
+            extension_surface: extension_surface::State::default(),
             rewind: rewind::Rewind::default(),
             items: items::Items::default(),
             reconnect: reconnect::Reconnect::default(),
@@ -574,6 +582,9 @@ impl App {
     /// Attaches straight to `session`. The `draw` jig uses it: an events
     /// file is one session's stream.
     pub(crate) fn attach(&mut self, session: SessionId) {
+        if let Some(previous) = self.session().cloned() {
+            self.end_mcp_progress(&previous);
+        }
         self.end_overlay();
         // A `/copy` waiting on a pass was for the screen before this one.
         self.copy_owed = false;
@@ -618,7 +629,7 @@ impl App {
     /// ([`Surface`]): the first that handles it wins, and a key none of
     /// them takes reaches the input box. Home's own screen keys, Ctrl+C
     /// and the rail's keys sit between the surfaces they always have.
-    fn route_key(&mut self, key: Key, now: Instant) -> Effect {
+    fn route_key(&mut self, key: Key, now: Option<Instant>) -> Effect {
         self.copied = false;
         let order = self.top_surfaces();
         // The import report owns its keys while it is on top, ahead of
@@ -657,6 +668,11 @@ impl App {
         {
             return effect;
         }
+        // `/keys` takes Escape before the input route, matching the path
+        // used by its physical stroke and by a footer click.
+        if key == Key::Esc && self.top_surface() == Surface::KeysScreen {
+            return self.keys_screen_esc();
+        }
         // Ctrl+L opens the picker ahead of the views and home.
         if key == Key::CtrlL {
             return self.open_model_picker(crate::model_picker::Mode::Choose);
@@ -676,7 +692,7 @@ impl App {
             return effect;
         }
         if key == Key::CtrlC {
-            return self.on_ctrl_c(now);
+            return now.map_or(Effect::None, |now| self.on_ctrl_c(now));
         }
         self.armed_at = None;
         if let Some(effect) = self.rail_key(&key) {
@@ -832,17 +848,21 @@ impl App {
     /// Settles the app and returns search commands only while the hub is up.
     pub(crate) fn settle_and_find_outgoing_if_up(&mut self) -> Vec<String> {
         self.settle();
-        if self.outbox.is_up() {
+        let mut outgoing = if self.outbox.is_up() {
             self.find_outgoing()
         } else {
             Vec::new()
-        }
+        };
+        outgoing.extend(self.poll_mcp_progress());
+        outgoing
     }
 
     /// Settles the app and returns any search commands the settle queued.
     pub(crate) fn settle_and_find_outgoing(&mut self) -> Vec<String> {
         self.settle();
-        self.find_outgoing()
+        let mut outgoing = self.find_outgoing();
+        outgoing.extend(self.poll_mcp_progress());
+        outgoing
     }
 
     /// Whether `name` changes the visible label for `id`: a repeated
@@ -922,6 +942,7 @@ impl App {
     /// "Input and focus"). Home runs with no session; a session screen
     /// carries the session and its halves.
     pub(crate) fn fire_focus_change(&mut self, session: Option<SessionId>) {
+        self.close_extension_overlay_on_session_change(session.as_ref());
         let Some(renderer) = self.handle.get() else {
             return;
         };
@@ -941,6 +962,8 @@ impl App {
     /// Shows `text` as a notice under `code`.
     pub(crate) fn push_notice(&mut self, code: ErrorCode, text: String) {
         self.notices.push(code, text);
+        // A newly visible notice can reserve conversation rows before settle.
+        self.chrome.invalidate_placement();
     }
 
     /// The first live block of the attached session while both layers of
@@ -960,15 +983,20 @@ impl App {
             return;
         }
         let session = envelope.session_id.clone();
-        let seam = self.configure_seam();
         let Ok(workspace) = self.reviewer_binding(&session) else {
             return;
         };
-        let Ok(notes) = seam.reviewer_notes(&workspace) else {
-            return;
+        let notes_empty = match self.configure_seam() {
+            None => true,
+            Some(seam) => match seam.reviewer_notes(&workspace) {
+                Ok(notes) => {
+                    notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()
+                }
+                Err(_) => return,
+            },
         };
         self.first_block_notice_done.insert(session);
-        if !(notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()) {
+        if !notes_empty {
             return;
         }
         self.push_notice(ErrorCode::ReviewerSetup, FIRST_BLOCK_NOTICE.to_owned());
@@ -994,6 +1022,8 @@ impl App {
     /// before the first arm.
     pub(crate) fn sweep_notices(&mut self, now: Instant) {
         self.notices.sweep(now);
+        // Notice birth or expiry changes the rows available to the conversation.
+        self.chrome.invalidate_placement();
     }
 
     /// The hub could not be reached, or runs a schema this terminal cannot
@@ -1007,6 +1037,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn connect_failed_inner(&mut self, notice: String) {
+        // Link-down and its notice change the working line and reserved rows.
+        self.chrome.invalidate_placement();
         self.outbox.link = Link::Down;
         if self.notice_due() {
             self.notices.push(ErrorCode::ConnectionFailed, notice);
@@ -1029,6 +1061,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn disconnected_inner(&mut self) {
+        // Disconnect changes the banner and may add the connection notice.
+        self.chrome.invalidate_placement();
         self.passes.clear();
         // The pass ends here without folding: a `/copy` waiting on it
         // has nothing new to copy.
@@ -1187,6 +1221,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn set_size_inner(&mut self, width: u16, height: u16) {
+        // Resizing changes the split and every width- and height-bound row.
+        self.chrome.invalidate_placement();
         self.screen.set_size(width, height);
         // A resize while open applies to both screens, so the restored
         // screen keeps the new size.
@@ -1442,7 +1478,7 @@ impl App {
     /// session layout exists, otherwise the screen less its built-in
     /// below-conversation rows.
     pub(crate) fn conversation_area_height(&self) -> usize {
-        if let Some(placement) = crate::view::placement(self) {
+        if let Some(placement) = self.chrome.conversation_placement(self) {
             return usize::from(placement.conversation(self).height);
         }
         let below = self.below_rows();
@@ -1451,9 +1487,11 @@ impl App {
 
     pub(crate) fn conversation_height(&self) -> usize {
         let height = self.conversation_area_height();
-        // The item view's header takes the conversation's top rows.
+        // The item view's header and footer leave only its body to scroll.
         if self.item_open() {
-            height.saturating_sub(crate::view::item::ITEM_HEADER_ROWS)
+            height.saturating_sub(
+                crate::view::item::ITEM_HEADER_ROWS + crate::view::item::ITEM_FOOTER_ROWS,
+            )
         } else {
             height
         }
@@ -1512,17 +1550,21 @@ impl App {
     /// The approval panel built at `width`, for a placement calculation.
     pub(crate) fn panel_at(&self, width: u16) -> Option<Panel> {
         let width = crate::surface::inset(width);
-        self.queue.panel_with(width, &|id| {
-            let name = self.home.sessions.row(id).map(|row| row.name.clone());
-            if name.as_deref().is_some_and(|name| !name.is_empty()) {
-                return name;
-            }
-            if self.session().is_some_and(|session| session == id) {
-                self.name().map(str::to_owned)
-            } else {
-                None
-            }
-        })
+        self.queue.panel_with_flat(
+            width,
+            &|id| {
+                let name = self.home.sessions.row(id).map(|row| row.name.clone());
+                if name.as_deref().is_some_and(|name| !name.is_empty()) {
+                    return name;
+                }
+                if self.session().is_some_and(|session| session == id) {
+                    self.name().map(str::to_owned)
+                } else {
+                    None
+                }
+            },
+            self.screen.pages().ext.flat,
+        )
     }
 
     /// The badge row while the panel is closed and requests wait
@@ -1810,6 +1852,13 @@ impl App {
                 let Some(answer) = answer else {
                     return Vec::new();
                 };
+                if answer.waiting == Some(Waiting::Fork)
+                    && let Some(accepted) = read!(hub, CommandAccepted)
+                {
+                    return self
+                        .rewind_send_accepted(&accepted, &Waiting::Fork)
+                        .unwrap_or_default();
+                }
                 let id = answer.id;
                 match &answer.waiting {
                     Some(Waiting::History) => {
@@ -2027,8 +2076,13 @@ impl App {
                 Vec::new()
             }
             HubEventKind::Keepers => Vec::new(),
+            HubEventKind::SessionLeft => {
+                if let Some(session) = hub_string(&hub.payload, "session_id") {
+                    self.end_mcp_progress(&SessionId(session));
+                }
+                Vec::new()
+            }
             HubEventKind::DeviceChanged
-            | HubEventKind::SessionLeft
             | HubEventKind::SessionDeleted
             | HubEventKind::SessionArchived
             | HubEventKind::Unknown(_) => Vec::new(),
@@ -2045,6 +2099,7 @@ impl App {
             self.ask_commands(&session),
         ];
         if !self.has_after_start_command() {
+            lines.extend(self.start_mcp_progress(&session));
             lines.push(self.first_prompt(&session, draft));
         }
         lines
@@ -2232,6 +2287,66 @@ impl App {
         entry
     }
 
+    /// Settles a command answer from any session but the attached one:
+    /// an accept closes its pending entry, taking the change-workspace
+    /// accept when `move_from` is set; a rejection naming a command id
+    /// takes the change-workspace refusal when `move_from` is set and
+    /// then the refusal path. Returns the lines to send.
+    fn settle_command_answer(
+        &mut self,
+        envelope: &Envelope,
+        move_from: Option<(&SessionId, &SessionId)>,
+        waiting: Option<&Waiting>,
+    ) -> Vec<String> {
+        let mut send = Vec::new();
+        match envelope.kind().section() {
+            Section::CommandAcknowledgements(kind) => match kind {
+                CommandAcknowledgement::CommandAccepted => {
+                    let accepted = read!(envelope, CommandAccepted);
+                    if let Some(accepted) = accepted.as_ref() {
+                        self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
+                    }
+                    self.accepted_settled(envelope, accepted.as_ref());
+                    if let Some(accepted) = accepted {
+                        send.extend(
+                            move_from
+                                .and_then(|(old, session)| {
+                                    self.change_workspace_accepted(old, session, &accepted)
+                                })
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+                CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
+                    {
+                        self.mcp_progress_answer(&id.0, None);
+                        if move_from.is_some() {
+                            self.change_workspace_refused(&id.0, &rejected.code);
+                        }
+                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                    }
+                }
+            },
+            Section::ProcessBoundary(_)
+            | Section::SessionAndTurn(_)
+            | Section::Actions(_)
+            | Section::Approval(_)
+            | Section::Interactions(_)
+            | Section::RepositoryCode(_)
+            | Section::UsageAndNotices(_)
+            | Section::Preamble(_)
+            | Section::OpeningMessage(_)
+            | Section::Compaction(_)
+            | Section::McpServers(_)
+            | Section::Extensions(_)
+            | Section::Jobs(_)
+            | Section::Unknown => {}
+        }
+        send
+    }
+
     /// Drops a pending command, returning its draft to an empty box.
     fn fail(&mut self, id: &str) {
         if let Some((kind, draft)) = self.outbox.fail(id) {
@@ -2327,6 +2442,12 @@ impl App {
         // item-session and other-session exits below, which clear the
         // pending entry and return before `items_line`, do not leave it.
         let waiting = answer.and_then(|answer| answer.waiting.as_ref());
+        if matches!(
+            envelope.kind(),
+            EventKind::TurnStarted | EventKind::FiberExited
+        ) {
+            self.end_mcp_progress(&envelope.session_id);
+        }
         if (waiting == Some(&Waiting::JobStop) || waiting == Some(&Waiting::JobInput))
             && let Some(id) = envelope.payload.get("command_id").and_then(Value::as_str)
         {
@@ -2391,113 +2512,12 @@ impl App {
         // settle below, as any non-attached session's do.
         if self.is_item_session(&envelope.session_id) {
             self.item_session_line(envelope);
-            // The open Fiber delegate's own envelopes also fold its
-            // Session figures, so the card can follow its view; any
-            // other harness's keep the parent's (`docs/tui.md`, "Swapped
-            // views").
+            // The open delegate's own envelopes also fold its
+            // Session figures, so the card can follow its view.
             if self.delegate_session().as_ref() == Some(&envelope.session_id) {
                 self.panel_state.fold_delegate(envelope);
             }
-            match envelope.kind() {
-                EventKind::CommandAccepted => {
-                    let accepted = read!(envelope, CommandAccepted);
-                    self.accepted_settled(envelope, accepted.as_ref());
-                    if let Some(accepted) = accepted {
-                        send.extend(
-                            move_from
-                                .and_then(|(old, session)| {
-                                    self.change_workspace_accepted(old, session, &accepted)
-                                })
-                                .unwrap_or_default(),
-                        );
-                    }
-                }
-                EventKind::CommandRejected => {
-                    if let Some(rejected) = read!(envelope, CommandRejected)
-                        && let Some(id) = rejected.command_id
-                    {
-                        if move_from.is_some() {
-                            self.change_workspace_refused(&id.0, &rejected.code);
-                        }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
-                    }
-                }
-                EventKind::FiberStarted
-                | EventKind::FiberExited
-                | EventKind::SessionStarted
-                | EventKind::Rewound
-                | EventKind::Moved
-                | EventKind::TurnStarted
-                | EventKind::StepStarted
-                | EventKind::TurnCompleted
-                | EventKind::SteeringApplied
-                | EventKind::SteeringQueue
-                | EventKind::ShellCommand
-                | EventKind::ShellCommandStarted
-                | EventKind::ShellCommandDelta
-                | EventKind::DirectoryAdded
-                | EventKind::SessionNamed
-                | EventKind::Archived
-                | EventKind::Clients
-                | EventKind::SessionStatus
-                | EventKind::ContextAdded
-                | EventKind::AssistantMessageStarted
-                | EventKind::AssistantMessageDelta
-                | EventKind::AssistantMessageCompleted
-                | EventKind::TextCompleted
-                | EventKind::ToolCallArgumentsDelta
-                | EventKind::ReasoningStarted
-                | EventKind::ReasoningDelta
-                | EventKind::ReasoningCompleted
-                | EventKind::ToolCallRequested
-                | EventKind::ToolCallStarted
-                | EventKind::ToolCallDelta
-                | EventKind::ToolCallCompleted
-                | EventKind::PermissionRequested
-                | EventKind::PermissionResolved
-                | EventKind::InteractionRequested
-                | EventKind::InteractionResolved
-                | EventKind::RepositoryCodeOffered
-                | EventKind::RepositoryCodeResolved
-                | EventKind::UsageRecorded
-                | EventKind::QuotaNoticed
-                | EventKind::QuotaRearmed
-                | EventKind::RetryScheduled
-                | EventKind::Notice
-                | EventKind::PreambleBuilt
-                | EventKind::ModelChanged
-                | EventKind::OpeningMessage
-                | EventKind::InstructionFile
-                | EventKind::DateChanged
-                | EventKind::SkillsChanged
-                | EventKind::CompactionStarted
-                | EventKind::CompactionCompleted
-                | EventKind::SkillsResent
-                | EventKind::ContextNudged
-                | EventKind::ReviewerKept
-                | EventKind::McpServerFailed
-                | EventKind::McpServerReady
-                | EventKind::Reloaded
-                | EventKind::ExtensionsLoaded
-                | EventKind::ExtensionStateSet
-                | EventKind::ExtensionStateUnset
-                | EventKind::ExtensionUi
-                | EventKind::ExtensionMessage
-                | EventKind::ExtensionLog
-                | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
-                | EventKind::JobStarted
-                | EventKind::DelegateStarted
-                | EventKind::JobDelta
-                | EventKind::JobLine
-                | EventKind::DelegateFinished
-                | EventKind::JobCompleted
-                | EventKind::JobsPendingNotified
-                | EventKind::KeeperStarted
-                | EventKind::KeeperBound
-                | EventKind::Unknown(_) => {}
-            }
+            send.extend(self.settle_command_answer(envelope, move_from, waiting));
             return send;
         }
         if self.session() != Some(&envelope.session_id) {
@@ -2508,109 +2528,10 @@ impl App {
             // `cancel`, so a second settle here finds nothing to do. An
             // accepted import opens its report on whatever surface
             // shows, through the same settle as the attached session's.
-            match envelope.kind() {
-                EventKind::CommandAccepted => {
-                    // No `commands_answered`: a `commands` answer from
-                    // another session is ignored, and a resent command
-                    // needs only its pending entry closed.
-                    let accepted = read!(envelope, CommandAccepted);
-                    self.accepted_settled(envelope, accepted.as_ref());
-                    if let Some(accepted) = accepted {
-                        send.extend(
-                            move_from
-                                .and_then(|(old, session)| {
-                                    self.change_workspace_accepted(old, session, &accepted)
-                                })
-                                .unwrap_or_default(),
-                        );
-                    }
-                }
-                EventKind::CommandRejected => {
-                    if let Some(rejected) = read!(envelope, CommandRejected)
-                        && let Some(id) = rejected.command_id
-                    {
-                        if move_from.is_some() {
-                            self.change_workspace_refused(&id.0, &rejected.code);
-                        }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
-                    }
-                }
-                EventKind::FiberStarted
-                | EventKind::FiberExited
-                | EventKind::SessionStarted
-                | EventKind::Rewound
-                | EventKind::Moved
-                | EventKind::TurnStarted
-                | EventKind::StepStarted
-                | EventKind::TurnCompleted
-                | EventKind::SteeringApplied
-                | EventKind::SteeringQueue
-                | EventKind::ShellCommand
-                | EventKind::ShellCommandStarted
-                | EventKind::ShellCommandDelta
-                | EventKind::DirectoryAdded
-                | EventKind::SessionNamed
-                | EventKind::Archived
-                | EventKind::Clients
-                | EventKind::SessionStatus
-                | EventKind::ContextAdded
-                | EventKind::AssistantMessageStarted
-                | EventKind::AssistantMessageDelta
-                | EventKind::AssistantMessageCompleted
-                | EventKind::TextCompleted
-                | EventKind::ToolCallArgumentsDelta
-                | EventKind::ReasoningStarted
-                | EventKind::ReasoningDelta
-                | EventKind::ReasoningCompleted
-                | EventKind::ToolCallRequested
-                | EventKind::ToolCallStarted
-                | EventKind::ToolCallDelta
-                | EventKind::ToolCallCompleted
-                | EventKind::PermissionRequested
-                | EventKind::PermissionResolved
-                | EventKind::InteractionRequested
-                | EventKind::InteractionResolved
-                | EventKind::RepositoryCodeOffered
-                | EventKind::RepositoryCodeResolved
-                | EventKind::UsageRecorded
-                | EventKind::QuotaNoticed
-                | EventKind::QuotaRearmed
-                | EventKind::RetryScheduled
-                | EventKind::Notice
-                | EventKind::PreambleBuilt
-                | EventKind::ModelChanged
-                | EventKind::OpeningMessage
-                | EventKind::InstructionFile
-                | EventKind::DateChanged
-                | EventKind::SkillsChanged
-                | EventKind::CompactionStarted
-                | EventKind::CompactionCompleted
-                | EventKind::SkillsResent
-                | EventKind::ContextNudged
-                | EventKind::ReviewerKept
-                | EventKind::McpServerFailed
-                | EventKind::McpServerReady
-                | EventKind::Reloaded
-                | EventKind::ExtensionsLoaded
-                | EventKind::ExtensionStateSet
-                | EventKind::ExtensionStateUnset
-                | EventKind::ExtensionUi
-                | EventKind::ExtensionMessage
-                | EventKind::ExtensionLog
-                | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
-                | EventKind::JobStarted
-                | EventKind::DelegateStarted
-                | EventKind::JobDelta
-                | EventKind::JobLine
-                | EventKind::DelegateFinished
-                | EventKind::JobCompleted
-                | EventKind::JobsPendingNotified
-                | EventKind::KeeperStarted
-                | EventKind::KeeperBound
-                | EventKind::Unknown(_) => {}
-            }
+            // No `commands_answered`: a `commands` answer from
+            // another session is ignored, and a resent command
+            // needs only its pending entry closed.
+            send.extend(self.settle_command_answer(envelope, move_from, waiting));
             return send;
         }
         // The search's fetch answers here, never in the pages: its lines
@@ -2645,213 +2566,217 @@ impl App {
             self.fold_pages(&envelope.session_id).apply(envelope)
         };
         let mut changed = applied.changed;
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                let accepted = read!(envelope, CommandAccepted);
-                let sent = self.accepted_settled(envelope, accepted.as_ref());
-                if let Some(accepted) = accepted {
-                    if let Some(lines) = move_from.and_then(|(old, session)| {
-                        self.change_workspace_accepted(old, session, &accepted)
-                    }) {
-                        send.extend(lines);
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(kind) => match kind {
+                contract::events::ProcessBoundaryKind::FiberStarted
+                | contract::events::ProcessBoundaryKind::FiberExited => {
+                    changed |= !kept && self.fold_pages(&envelope.session_id).settle_shells();
+                }
+            },
+            contract::events::Section::SessionAndTurn(kind) => match kind {
+                contract::events::SessionAndTurnKind::ShellCommand => {
+                    if let Some(ran) = read!(envelope, ShellCommand) {
+                        let id = ran.command_id.as_ref().map(|id| id.0.as_str());
+                        changed |= !kept
+                            && self.shell_ended(&envelope.session_id, id, Some(shell::ran(&ran)));
                     }
-                    if waiting == Some(&Waiting::Commands) {
-                        self.commands_answered(&accepted);
-                        if self.completion.commands_id.is_none()
-                            && let Effect::Send(lines) = self.run_after_start_command()
-                        {
+                }
+                // A `!` run draws from the line that records its start, in
+                // every client, before the command runs.
+                contract::events::SessionAndTurnKind::ShellCommandStarted => {
+                    if let Some(started) = read!(envelope, ShellCommandStarted) {
+                        let head = shell::live_head(&started.command, true);
+                        changed |= !kept
+                            && self
+                                .fold_pages(&envelope.session_id)
+                                .start_shell(&started.command_id.0, head);
+                    }
+                }
+                contract::events::SessionAndTurnKind::ShellCommandDelta => {
+                    if let Some(delta) = read!(envelope, ShellCommandDelta) {
+                        changed |= self
+                            .fold_pages(&envelope.session_id)
+                            .stream_shell(&delta.command_id.0, &delta.text);
+                    }
+                }
+                // The next process, or this one's exit, ends the runs the last
+                // left running: their ending was never written.
+                contract::events::SessionAndTurnKind::TurnStarted => {
+                    self.record_extensions(envelope);
+                    // The halves changed under the installed renderer:
+                    // refresh TUI eligibility before re-querying the session.
+                    self.refresh_tui_commands();
+                    if self.outbox.is_up() {
+                        send.push(self.ask_commands(&envelope.session_id));
+                    }
+                }
+                contract::events::SessionAndTurnKind::SessionNamed => {
+                    if let Some(named) = read!(envelope, SessionNamed) {
+                        self.name = named.name;
+                    }
+                }
+                contract::events::SessionAndTurnKind::SteeringQueue => {
+                    if let Some(queue) = read!(envelope, SteeringQueue) {
+                        self.fold_attached_queue(&queue);
+                    }
+                }
+                contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::WorkspaceIdentified
+                | contract::events::SessionAndTurnKind::Rewound
+                | contract::events::SessionAndTurnKind::Moved
+                | contract::events::SessionAndTurnKind::StepStarted
+                | contract::events::SessionAndTurnKind::TurnCompleted
+                | contract::events::SessionAndTurnKind::SteeringApplied
+                | contract::events::SessionAndTurnKind::DirectoryAdded
+                | contract::events::SessionAndTurnKind::Archived
+                | contract::events::SessionAndTurnKind::Clients
+                | contract::events::SessionAndTurnKind::SessionStatus
+                | contract::events::SessionAndTurnKind::ContextAdded => {}
+            },
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(kind) => match kind {
+                contract::events::RepositoryCodeKind::RepositoryCodeOffered
+                | contract::events::RepositoryCodeKind::RepositoryCodeResolved => {
+                    // Replacing the held offer, or resolving it away, drops
+                    // the source view with it: its retired ask settles.
+                    let asked = self.offer.source_asked();
+                    self.offer.fold(envelope);
+                    if let Some(asked) = asked
+                        && self.offer.source_asked().is_none()
+                    {
+                        self.outbox.settled(&asked);
+                    }
+                }
+            },
+            contract::events::Section::UsageAndNotices(kind) => match kind {
+                contract::events::UsageAndNoticeKind::UsageRecorded => {
+                    self.config_views_usage(envelope)
+                }
+                contract::events::UsageAndNoticeKind::Notice => {
+                    if let Some(notice) = read!(envelope, Notice) {
+                        self.notices.push(notice.code.clone(), notice.message);
+                    }
+                }
+                contract::events::UsageAndNoticeKind::QuotaNoticed
+                | contract::events::UsageAndNoticeKind::QuotaRearmed
+                | contract::events::UsageAndNoticeKind::RetryScheduled => {}
+            },
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(kind) => match kind {
+                // An offer's approval loads extensions with no `reloaded`,
+                // so `extensions_loaded` asks too: their commands join the
+                // list (`docs/events.md`, "`extensions_loaded`"). A turn
+                // start may change the runnable set, so `turn_started` asks
+                // too (`docs/invocation.md`, "What each command does").
+                // `docs/tui.md`, "When two extensions want one slot": the
+                // conflict notice comes once per contender set until
+                // `/reload`, so a reload clears the dedupe before re-merging.
+                contract::events::McpServerKind::Reloaded => {
+                    self.record_extensions(envelope);
+                    self.completion.conflict_noticed.clear();
+                    // The halves changed under the installed renderer:
+                    // refresh TUI eligibility before re-querying the session.
+                    self.refresh_tui_commands();
+                    if self.outbox.is_up() {
+                        send.push(self.ask_commands(&envelope.session_id));
+                    }
+                }
+                contract::events::McpServerKind::McpServerFailed
+                | contract::events::McpServerKind::McpServerReady => {}
+            },
+            contract::events::Section::Extensions(kind) => match kind {
+                contract::events::ExtensionKind::ExtensionsLoaded => {
+                    self.record_extensions(envelope);
+                    // The halves changed under the installed renderer:
+                    // refresh TUI eligibility before re-querying the session.
+                    self.refresh_tui_commands();
+                    if self.outbox.is_up() {
+                        send.push(self.ask_commands(&envelope.session_id));
+                    }
+                }
+                contract::events::ExtensionKind::ExtensionStateSet
+                | contract::events::ExtensionKind::ExtensionStateUnset
+                | contract::events::ExtensionKind::ExtensionUi
+                | contract::events::ExtensionKind::ExtensionMessage
+                | contract::events::ExtensionKind::ExtensionLog
+                | contract::events::ExtensionKind::ExtensionExec
+                | contract::events::ExtensionKind::ExtensionHello
+                | contract::events::ExtensionKind::ExtensionRequest => {}
+            },
+            contract::events::Section::Jobs(_) => {}
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    let accepted = read!(envelope, CommandAccepted);
+                    if let Some(accepted) = accepted.as_ref() {
+                        self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
+                    }
+                    let sent = self.accepted_settled(envelope, accepted.as_ref());
+                    if let Some(accepted) = accepted {
+                        if let Some(lines) = move_from.and_then(|(old, session)| {
+                            self.change_workspace_accepted(old, session, &accepted)
+                        }) {
                             send.extend(lines);
                         }
-                        // Only a `commands` result clears the wait: any
-                        // other result keeps the id, and the tag with it.
-                        if self.completion.commands_id.as_deref()
-                            != Some(accepted.command_id.0.as_str())
-                        {
+                        if waiting == Some(&Waiting::Commands) {
+                            self.commands_answered(&accepted);
+                            if self.completion.commands_id.is_none()
+                                && let Effect::Send(lines) = self.run_after_start_command()
+                            {
+                                send.extend(lines);
+                            }
+                            // Only a `commands` result clears the wait: any
+                            // other result keeps the id, and the tag with it.
+                            if self.completion.commands_id.as_deref()
+                                != Some(accepted.command_id.0.as_str())
+                            {
+                                self.outbox.settled(&accepted.command_id.0);
+                            }
+                        }
+                        // The ask outlives the wait: an answer settles the
+                        // tag but leaves the ask for a late second answer,
+                        // so the handler runs on the ask and settles on
+                        // the tag.
+                        let file_answered = self.offer.file_answered(&accepted);
+                        if file_answered && waiting == Some(&Waiting::OfferFile) {
                             self.outbox.settled(&accepted.command_id.0);
                         }
+                        changed |= file_answered;
+                        let shell = sent.filter(|(kind, _)| *kind == Kind::Shell);
+                        let item = shell.and_then(|(_, draft)| {
+                            shell::answered(&draft.expand(), accepted.result)
+                        });
+                        let id = accepted.command_id.0;
+                        changed |= !kept && self.shell_ended(&envelope.session_id, Some(&id), item);
                     }
-                    // The ask outlives the wait: an answer settles the
-                    // tag but leaves the ask for a late second answer,
-                    // so the handler runs on the ask and settles on
-                    // the tag.
-                    let file_answered = self.offer.file_answered(&accepted);
-                    if file_answered && waiting == Some(&Waiting::OfferFile) {
-                        self.outbox.settled(&accepted.command_id.0);
-                    }
-                    changed |= file_answered;
-                    let shell = sent.filter(|(kind, _)| *kind == Kind::Shell);
-                    let item = shell
-                        .and_then(|(_, draft)| shell::answered(&draft.expand(), accepted.result));
-                    let id = accepted.command_id.0;
-                    changed |= !kept && self.shell_ended(&envelope.session_id, Some(&id), item);
                 }
-            }
-            EventKind::ShellCommand => {
-                if let Some(ran) = read!(envelope, ShellCommand) {
-                    let id = ran.command_id.as_ref().map(|id| id.0.as_str());
-                    changed |=
-                        !kept && self.shell_ended(&envelope.session_id, id, Some(shell::ran(&ran)));
-                }
-            }
-            // A `!` run draws from the line that records its start, in
-            // every client, before the command runs.
-            EventKind::ShellCommandStarted => {
-                if let Some(started) = read!(envelope, ShellCommandStarted) {
-                    let head = shell::live_head(&started.command, true);
-                    changed |= !kept
-                        && self
-                            .fold_pages(&envelope.session_id)
-                            .start_shell(&started.command_id.0, head);
-                }
-            }
-            EventKind::ShellCommandDelta => {
-                if let Some(delta) = read!(envelope, ShellCommandDelta) {
-                    changed |= self
-                        .fold_pages(&envelope.session_id)
-                        .stream_shell(&delta.command_id.0, &delta.text);
-                }
-            }
-            // The next process, or this one's exit, ends the runs the last
-            // left running: their ending was never written.
-            EventKind::FiberStarted | EventKind::FiberExited => {
-                changed |= !kept && self.fold_pages(&envelope.session_id).settle_shells();
-            }
-            EventKind::CommandRejected => {
-                if let Some(rejected) = read!(envelope, CommandRejected)
-                    && let Some(id) = rejected.command_id
-                {
-                    if move_from.is_some() {
-                        self.change_workspace_refused(&id.0, &rejected.code);
-                    }
-                    // A `duplicate_command` refusal keeps the ask, and
-                    // the tag with it; any other refusal settles the
-                    // tag. The handler runs on the ask, which outlives
-                    // the wait: a refusal after the answer still shows.
-                    if self
-                        .offer
-                        .file_refused(&id.0, &rejected.code, &rejected.message)
-                        && waiting == Some(&Waiting::OfferFile)
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
                     {
-                        self.outbox.settled(&id.0);
+                        self.mcp_progress_answer(&id.0, None);
+                        if move_from.is_some() {
+                            self.change_workspace_refused(&id.0, &rejected.code);
+                        }
+                        // A `duplicate_command` refusal keeps the ask, and
+                        // the tag with it; any other refusal settles the
+                        // tag. The handler runs on the ask, which outlives
+                        // the wait: a refusal after the answer still shows.
+                        if self
+                            .offer
+                            .file_refused(&id.0, &rejected.code, &rejected.message)
+                            && waiting == Some(&Waiting::OfferFile)
+                        {
+                            self.outbox.settled(&id.0);
+                        }
+                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
                     }
-                    self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
                 }
-            }
-            // An offer's approval loads extensions with no `reloaded`,
-            // so `extensions_loaded` asks too: their commands join the
-            // list (`docs/events.md`, "`extensions_loaded`"). A turn
-            // start may change the runnable set, so `turn_started` asks
-            // too (`docs/invocation.md`, "What each command does").
-            // `docs/tui.md`, "When two extensions want one slot": the
-            // conflict notice comes once per contender set until
-            // `/reload`, so a reload clears the dedupe before re-merging.
-            EventKind::Reloaded => {
-                self.record_extensions(envelope);
-                self.completion.conflict_noticed.clear();
-                // The halves changed under the installed renderer:
-                // refresh TUI eligibility before re-querying the session.
-                self.refresh_tui_commands();
-                if self.outbox.is_up() {
-                    send.push(self.ask_commands(&envelope.session_id));
-                }
-            }
-            EventKind::ExtensionsLoaded | EventKind::TurnStarted => {
-                self.record_extensions(envelope);
-                // The halves changed under the installed renderer:
-                // refresh TUI eligibility before re-querying the session.
-                self.refresh_tui_commands();
-                if self.outbox.is_up() {
-                    send.push(self.ask_commands(&envelope.session_id));
-                }
-            }
-            EventKind::UsageRecorded => self.config_views_usage(envelope),
-            EventKind::SessionNamed => {
-                if let Some(named) = read!(envelope, SessionNamed) {
-                    self.name = named.name;
-                }
-            }
-            EventKind::Notice => {
-                if let Some(notice) = read!(envelope, Notice) {
-                    self.notices.push(notice.code.clone(), notice.message);
-                }
-            }
-            EventKind::RepositoryCodeOffered | EventKind::RepositoryCodeResolved => {
-                // Replacing the held offer, or resolving it away, drops
-                // the source view with it: its retired ask settles.
-                let asked = self.offer.source_asked();
-                self.offer.fold(envelope);
-                if let Some(asked) = asked
-                    && self.offer.source_asked().is_none()
-                {
-                    self.outbox.settled(&asked);
-                }
-            }
-            EventKind::SteeringQueue => {
-                if let Some(queue) = read!(envelope, SteeringQueue) {
-                    self.fold_attached_queue(&queue);
-                }
-            }
-            EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::DirectoryAdded
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+            },
+            contract::events::Section::Unknown => {}
         }
         if let Some(busy) = applied.busy {
             if folding {
@@ -2927,102 +2852,43 @@ fn hub_code(payload: &Map<String, Value>) -> ErrorCode {
 fn is_block(envelope: &Envelope) -> bool {
     let payload = &envelope.payload;
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
-    match envelope.kind() {
-        EventKind::PermissionResolved => {
-            word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
-        }
-        EventKind::PermissionRequested => {
-            let escalation = payload.get("escalation");
-            let cause = escalation
-                .and_then(|escalation| escalation.get("cause"))
-                .and_then(Value::as_str);
-            // With no reviewer model no reviewer ran, so nothing was
-            // blocked: the `no_model` notice already says what to set.
-            let no_model = escalation
-                .and_then(|escalation| escalation.get("error"))
-                .and_then(Value::as_object)
-                .map(hub_code)
-                == Some(ErrorCode::NoModel);
-            matches!(
-                cause,
-                Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
-            ) && !no_model
-        }
-        EventKind::FiberStarted
-        | EventKind::FiberExited
-        | EventKind::SessionStarted
-        | EventKind::Rewound
-        | EventKind::Moved
-        | EventKind::TurnStarted
-        | EventKind::StepStarted
-        | EventKind::TurnCompleted
-        | EventKind::SteeringApplied
-        | EventKind::SteeringQueue
-        | EventKind::ShellCommand
-        | EventKind::ShellCommandStarted
-        | EventKind::ShellCommandDelta
-        | EventKind::DirectoryAdded
-        | EventKind::SessionNamed
-        | EventKind::Archived
-        | EventKind::Clients
-        | EventKind::SessionStatus
-        | EventKind::ContextAdded
-        | EventKind::AssistantMessageStarted
-        | EventKind::AssistantMessageDelta
-        | EventKind::AssistantMessageCompleted
-        | EventKind::TextCompleted
-        | EventKind::ToolCallArgumentsDelta
-        | EventKind::ReasoningStarted
-        | EventKind::ReasoningDelta
-        | EventKind::ReasoningCompleted
-        | EventKind::ToolCallRequested
-        | EventKind::ToolCallStarted
-        | EventKind::ToolCallDelta
-        | EventKind::ToolCallCompleted
-        | EventKind::InteractionRequested
-        | EventKind::InteractionResolved
-        | EventKind::RepositoryCodeOffered
-        | EventKind::RepositoryCodeResolved
-        | EventKind::UsageRecorded
-        | EventKind::QuotaNoticed
-        | EventKind::QuotaRearmed
-        | EventKind::RetryScheduled
-        | EventKind::Notice
-        | EventKind::PreambleBuilt
-        | EventKind::ModelChanged
-        | EventKind::OpeningMessage
-        | EventKind::InstructionFile
-        | EventKind::DateChanged
-        | EventKind::SkillsChanged
-        | EventKind::CompactionStarted
-        | EventKind::CompactionCompleted
-        | EventKind::SkillsResent
-        | EventKind::ContextNudged
-        | EventKind::ReviewerKept
-        | EventKind::McpServerFailed
-        | EventKind::McpServerReady
-        | EventKind::Reloaded
-        | EventKind::ExtensionsLoaded
-        | EventKind::ExtensionStateSet
-        | EventKind::ExtensionStateUnset
-        | EventKind::ExtensionUi
-        | EventKind::ExtensionMessage
-        | EventKind::ExtensionLog
-        | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
-        | EventKind::JobStarted
-        | EventKind::DelegateStarted
-        | EventKind::JobDelta
-        | EventKind::JobLine
-        | EventKind::DelegateFinished
-        | EventKind::JobCompleted
-        | EventKind::JobsPendingNotified
-        | EventKind::KeeperStarted
-        | EventKind::KeeperBound
-        | EventKind::CommandAccepted
-        | EventKind::CommandRejected
-        | EventKind::Unknown(_) => false,
+    match envelope.kind().section() {
+        Section::Approval(kind) => match kind {
+            ApprovalKind::PermissionResolved => {
+                word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
+            }
+            ApprovalKind::PermissionRequested => {
+                let escalation = payload.get("escalation");
+                let cause = escalation
+                    .and_then(|escalation| escalation.get("cause"))
+                    .and_then(Value::as_str);
+                // With no reviewer model no reviewer ran, so nothing was
+                // blocked: the `no_model` notice already says what to set.
+                let no_model = escalation
+                    .and_then(|escalation| escalation.get("error"))
+                    .and_then(Value::as_object)
+                    .map(hub_code)
+                    == Some(ErrorCode::NoModel);
+                matches!(
+                    cause,
+                    Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
+                ) && !no_model
+            }
+        },
+        Section::ProcessBoundary(_)
+        | Section::SessionAndTurn(_)
+        | Section::Actions(_)
+        | Section::Interactions(_)
+        | Section::RepositoryCode(_)
+        | Section::UsageAndNotices(_)
+        | Section::Preamble(_)
+        | Section::OpeningMessage(_)
+        | Section::Compaction(_)
+        | Section::McpServers(_)
+        | Section::Extensions(_)
+        | Section::Jobs(_)
+        | Section::CommandAcknowledgements(_)
+        | Section::Unknown => false,
     }
 }
 

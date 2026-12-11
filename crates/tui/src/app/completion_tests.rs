@@ -1021,6 +1021,25 @@ fn an_extension_theme_blanks_fiber_candidates_and_runs_in_place() {
 }
 
 #[test]
+fn completion_pages_skip_the_range_row_and_leave_a_short_list_in_place() {
+    let mut app = attached();
+    app.set_size(80, 24);
+    type_text(&mut app, "/re");
+
+    let completions = app.completions().expect("the slash panel shows");
+    let Rows::Slash(rows) = &completions.rows else {
+        panic!("expected slash completion rows");
+    };
+    let selectable = rows.len();
+    assert_eq!(completions.total, selectable);
+    assert_eq!(app.completion_page_rows(), 15);
+
+    let before = app.completion.selected;
+    app.scroll_completion(true, None);
+    assert_eq!(app.completion.selected, before);
+}
+
+#[test]
 fn slash_theme_with_an_image_is_a_prompt() {
     // The draft-image guard holds: with an image `/theme light` sends a
     // prompt, saving and queueing nothing.

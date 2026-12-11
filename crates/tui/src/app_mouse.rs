@@ -48,7 +48,7 @@ impl App {
         if mouse.kind == MouseKind::Press(Button::Left) {
             self.clear_copied();
             self.attention_seen();
-            if let Some(effect) = self.outside_press(mouse, targets, now) {
+            if let Some(effect) = self.outside_press(mouse, now) {
                 Self::disarm_press(pointer, mouse, hover);
                 return effect;
             }
@@ -115,19 +115,8 @@ impl App {
     /// that overlay through the same path as Esc and goes no further:
     /// the press reaches none of the drag, the wheel, the selection,
     /// the pointer or the control under it (`docs/tui.md`, "Bindings").
-    /// The model picker's header row is exempt: its whole top row
-    /// closes the picker outright, as a click there always did. `None`
-    /// when the press is no outside click on a closing surface.
-    fn outside_press(
-        &mut self,
-        mouse: &Mouse,
-        targets: &[crate::mouse::Target],
-        now: Instant,
-    ) -> Option<Effect> {
-        // debt: re-check stays as caller insurance; drop it only if outside_press stays single-caller and the caller keeps its guard.
-        if !matches!(mouse.kind, MouseKind::Press(Button::Left)) {
-            return None;
-        }
+    /// `None` when the press is no outside click on a closing surface.
+    fn outside_press(&mut self, mouse: &Mouse, now: Instant) -> Option<Effect> {
         let top = self.top_surface();
         if !top.closes_on_outside_click() {
             return None;
@@ -142,14 +131,6 @@ impl App {
             None => return None,
         };
         if slab.contains(Position::new(mouse.col, mouse.row)) {
-            return None;
-        }
-        if top == Surface::Picker
-            && matches!(
-                crate::mouse::hit(targets, mouse.col, mouse.row),
-                Some(TargetId::View(crate::swapped::Spot::Close))
-            )
-        {
             return None;
         }
         // A shown selection never keeps the panel: Esc alone would
@@ -249,7 +230,13 @@ impl App {
             }
             TargetId::Home(spot) => self.home_click(spot),
             TargetId::Offer(spot) => self.offer_click(spot),
+            TargetId::KeymapTab(at) => {
+                self.keyboard.select_keymap_tab(at);
+                Effect::None
+            }
             TargetId::Form(spot) => self.form_click(spot),
+            TargetId::Approval(choice) => self.approval_click(choice),
+            TargetId::View(crate::swapped::Spot::Esc) => self.route_key(Key::Esc, None),
             TargetId::View(spot) if self.keys_screen_open() => self.keys_screen_click(spot),
             TargetId::View(spot) if self.model_picker_open() => self.model_picker_click(spot),
             TargetId::View(spot) if self.session_view_open() => self.session_view_click(spot),
@@ -291,9 +278,22 @@ impl App {
     /// body. A released key, or a missing renderer, names nothing, so
     /// the click stays unhandled.
     pub(super) fn extension_click(&mut self, route: &ClickRoute) -> (bool, Effect) {
-        let Some((_, slot, id)) = self.screen.pages().ext.cache.click_target(route.id) else {
+        let Some((extension, slot, id)) = self.screen.pages().ext.cache.click_target(route.id)
+        else {
             return (false, Effect::None);
         };
+        if slot == "approval" {
+            return (true, self.approval_click_id(&id));
+        }
+        if slot == "question_form" {
+            let Some(spot) = crate::approvals::form::Form::choice_from_id(&id) else {
+                return (true, Effect::None);
+            };
+            return (true, self.form_click(spot));
+        }
+        if slot == "repository_offer" {
+            return (true, self.offer_click_id(&id));
+        }
         let Some(renderer) = self.handle.get() else {
             return (false, Effect::None);
         };
@@ -305,11 +305,40 @@ impl App {
             session_id: session,
             halves,
         };
-        let handled = renderer.on_click(&ctx, &slot, &id) == crate::ext::KeyOutcome::Handled;
+        let owner = self
+            .extension_surface()
+            .filter(|active| active.extension == extension && active.slot == slot)
+            .map(|active| (active.extension.clone(), active.slot.clone()));
+        let result = renderer.on_click_result(&ctx, &slot, &id);
         for (code, text) in renderer.take_pending() {
             self.push_notice(contract::ErrorCode::from_name(&code), text);
         }
+        let owner = owner
+            .as_ref()
+            .map(|(extension, slot)| (extension.as_str(), slot.as_str()));
+        let handled = self.apply_handler_result(result, owner);
         (handled, Effect::None)
+    }
+
+    /// A built-in approval target, answering with the clicked choice.
+    fn approval_click(&mut self, choice: crate::approvals::Choice) -> Effect {
+        let key = self.queue.click_approval(choice);
+        self.request_click_effect(key)
+    }
+
+    /// A validated approval-slot id, answering without calling extension `on_click`.
+    fn approval_click_id(&mut self, id: &str) -> Effect {
+        let key = self.queue.click_approval_id(id);
+        self.request_click_effect(key)
+    }
+
+    /// Runs the request panel's built-in action for a click.
+    fn request_click_effect(&mut self, key: Option<crate::approvals::PanelKey>) -> Effect {
+        match key {
+            Some(crate::approvals::PanelKey::Answer) => self.answer(),
+            Some(crate::approvals::PanelKey::Decline) => self.decline(),
+            Some(crate::approvals::PanelKey::Handled) | None => Effect::None,
+        }
     }
 
     /// Puts the request the panel shows aside, as Esc does, so it waits on
@@ -354,25 +383,51 @@ impl App {
             self.scroll_report_rows(!up, WHEEL_ROWS);
             return Effect::None;
         }
-        // The hooks offer consumes the wheel while it is on top: its
-        // names query draws no frame, so the frame-only guard below
-        // would let the wheel reach the home list, the panel or the
-        // rail.
-        if self.top_surface() == Surface::HooksOffer {
+        // Feedback owns the wheel only over its slab; the open result
+        // still consumes a wheel outside it rather than moving the screen
+        // below.
+        if self.top_surface() == Surface::Feedback {
+            if crate::view::frame_of(self, Surface::Feedback).contains(at) {
+                self.scroll_feedback_overlay(!up, WHEEL_ROWS);
+            }
             return Effect::None;
         }
-        // The quit, hooks offer and clear questions and the notice
-        // overlay have nothing to scroll, and their frames cover the
-        // rows beneath: the wheel over a frame is theirs and moves
-        // nothing.
-        if [
-            Surface::Quit,
-            Surface::HooksOffer,
-            Surface::Clear,
-            Surface::Notice,
-        ]
-        .into_iter()
-        .any(|frame| order.contains(&frame) && crate::view::frame_of(self, frame).contains(at))
+        // The hooks offer consumes the wheel while it is on top: its
+        // names query draws no frame, so the wheel cannot reach the home
+        // list, the panel or the rail. Once shown, the frame scrolls.
+        if self.top_surface() == Surface::HooksOffer {
+            if self
+                .frames()
+                .slab_of(Surface::HooksOffer)
+                .is_some_and(|slab| slab.contains(at))
+            {
+                self.scroll_hooks_offer(!up, Some(WHEEL_ROWS));
+            }
+            return Effect::None;
+        }
+        // The workspace picker covers the home list and scrolls its own
+        // rows only while the pointer is over its drawn slab.
+        if self.top_surface() == Surface::WorkspacePicker {
+            if self
+                .frames()
+                .slab_of(Surface::WorkspacePicker)
+                .is_some_and(|slab| slab.contains(at))
+            {
+                self.scroll_picker(!up, WHEEL_ROWS);
+            }
+            return Effect::None;
+        }
+        // The notice overlay scrolls its whole text over the frame; the
+        // quit and clear questions remain fixed choices.
+        if self.top_surface() == Surface::Notice
+            && crate::view::frame_of(self, Surface::Notice).contains(at)
+        {
+            self.scroll_notice_overlay(!up, Some(WHEEL_ROWS));
+            return Effect::None;
+        }
+        if [Surface::Quit, Surface::Clear]
+            .into_iter()
+            .any(|frame| order.contains(&frame) && crate::view::frame_of(self, frame).contains(at))
         {
             return Effect::None;
         }
@@ -434,17 +489,23 @@ impl App {
         {
             return Some(Effect::None);
         }
-        // Search and Completion draw after swapped views, so their slabs
-        // own the wheel before anything underneath them.
+        // Search draws after swapped views and owns the wheel without
+        // scrolling. Completion moves its focused row by three displayed
+        // body rows.
         if self
             .frames()
             .slab_of(Surface::Search)
             .is_some_and(|slab| slab.contains(at))
-            || self
+        {
+            return Some(Effect::None);
+        }
+        if self.top_surface() == Surface::Completion
+            && self
                 .frames()
                 .slab_of(Surface::Completion)
                 .is_some_and(|slab| slab.contains(at))
         {
+            self.scroll_completion(!up, Some(WHEEL_ROWS));
             return Some(Effect::None);
         }
         // The key map replaces the swapped view over the full content

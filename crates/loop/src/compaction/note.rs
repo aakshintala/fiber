@@ -1,19 +1,169 @@
 //! Owns the note request to the model, its recording, and the compaction run.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 
 use contract::events::{
-    CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event, Note, Notice,
-    Outcome, TurnCompleted, TurnOutcome,
+    BackgroundTail, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event,
+    Note, Notice, Outcome, TurnCompleted, TurnOutcome,
 };
-use contract::provider::{Finish, Input, ModelRequest, Reply, ReplyAction};
+use contract::provider::{
+    CallError, Cost, CostLookup, Finish, Input, ModelCall, ModelRequest, Provider, Reply,
+    ReplyAction,
+};
 use contract::shapes::Failure;
 use contract::{ActionId, ErrorCode, TurnId};
 
+use super::BackgroundCoverage;
 use crate::lifecycle::Started;
 use crate::prompt::{fill, message};
 use crate::retry::Attempted;
 use crate::{Error, Loop, cancel};
+
+/// A completed background request, kept out of the event stream until the
+/// loop can account for its usage or use its note.
+pub(crate) struct BackgroundOutput {
+    pub(crate) reply: Result<Reply, CallError>,
+}
+
+/// The accounting identity captured when a background request starts.
+pub(crate) struct BackgroundUsage {
+    pub(crate) turn: TurnId,
+    pub(crate) model: String,
+    pub(crate) prices: Option<Cost>,
+    pub(crate) subscription: bool,
+    pub(crate) lookup: Option<Arc<dyn CostLookup>>,
+}
+
+/// How a nonblocking poll of a background request ended.
+pub(super) enum PollBackground {
+    Pending,
+    Ready(BackgroundOutput),
+    Closed,
+}
+
+/// A request being written for a particular covered context.
+pub(crate) struct BackgroundPending {
+    pub(super) coverage: BackgroundCoverage,
+    receiver: Receiver<BackgroundOutput>,
+    call: Option<Arc<dyn ModelCall>>,
+    ready: Option<BackgroundOutput>,
+    pub(super) usage: BackgroundUsage,
+    action: ActionId,
+    usage_recorded: bool,
+    invalidated: bool,
+}
+
+impl BackgroundPending {
+    #[cfg(test)]
+    pub(crate) fn from_receiver(
+        coverage: BackgroundCoverage,
+        receiver: Receiver<BackgroundOutput>,
+        usage: BackgroundUsage,
+    ) -> Self {
+        Self {
+            coverage,
+            receiver,
+            call: None,
+            ready: None,
+            usage,
+            action: ActionId(crate::mint("a_")),
+            usage_recorded: false,
+            invalidated: false,
+        }
+    }
+
+    pub(super) fn start(
+        coverage: BackgroundCoverage,
+        request: ModelRequest,
+        provider: Arc<dyn Provider>,
+        observe: Option<contract::diag::Observe>,
+        usage: BackgroundUsage,
+    ) -> Self {
+        let action = ActionId(crate::mint("a_"));
+        let call = match observe {
+            Some(observe) => observe(&request, std::num::NonZeroU32::MIN),
+            None => provider.call(&request),
+        };
+        let call: Arc<dyn ModelCall> = call.into();
+        let worker_call = Arc::clone(&call);
+        let (send, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let reply = worker_call.run(&mut |_| {});
+            let _sent = send.send(BackgroundOutput { reply });
+        });
+        Self {
+            coverage,
+            receiver,
+            call: Some(call),
+            ready: None,
+            usage,
+            action,
+            usage_recorded: false,
+            invalidated: false,
+        }
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        if self.invalidated {
+            return;
+        }
+        self.invalidated = true;
+        if self.ready.is_none()
+            && let Some(call) = &self.call
+        {
+            call.cancel();
+        }
+    }
+
+    pub(super) fn poll(&mut self) -> PollBackground {
+        if self.ready.is_some() {
+            return PollBackground::Pending;
+        }
+        match self.receiver.try_recv() {
+            Ok(output) => PollBackground::Ready(output),
+            Err(TryRecvError::Empty) => PollBackground::Pending,
+            Err(TryRecvError::Disconnected) => PollBackground::Closed,
+        }
+    }
+
+    pub(super) fn cache(&mut self, output: BackgroundOutput) {
+        self.ready = Some(output);
+    }
+
+    pub(super) fn take_ready(&mut self) -> Option<BackgroundOutput> {
+        self.ready.take()
+    }
+
+    pub(super) fn action(&self) -> &ActionId {
+        &self.action
+    }
+
+    // This guard only changes how long an already-accounted cached result is
+    // retained in internal invalidated state; it changes no event or usage
+    // visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
+    pub(super) fn has_ready(&self) -> bool {
+        self.ready.is_some()
+    }
+
+    // Each receiver result is recorded once before it is cached, and cached
+    // results do not re-enter usage recording. This guard changes no usage
+    // event visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
+    pub(super) fn usage_recorded(&self) -> bool {
+        self.usage_recorded
+    }
+
+    // The one-shot receiver path never needs to record a cached result again;
+    // setting this internal marker changes no usage event visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
+    pub(super) fn mark_usage_recorded(&mut self) {
+        self.usage_recorded = true;
+    }
+}
 
 /// The request for the note: `compaction-note`, then `compaction-focus` when there
 /// are instructions.
@@ -37,7 +187,10 @@ pub(super) fn cancelled(outcome: Outcome) -> Option<TurnCompleted> {
 /// What the note request came to.
 pub(super) enum Noted {
     /// The reply is the note; its message action carries it.
-    Note(ActionId),
+    Note {
+        action: ActionId,
+        tail: Option<BackgroundTail>,
+    },
     /// A `before_compaction` hook wrote the note instead; no note request
     /// was made.
     Hook {
@@ -262,6 +415,11 @@ impl Loop {
         tokens_before: u64,
     ) -> Result<Outcome, Error> {
         self.compaction.step_ran = true;
+        let use_background =
+            trigger == CompactionTrigger::Auto && instructions.is_none() && self.hooks.is_none();
+        if !use_background {
+            self.invalidate_background_note();
+        }
         #[cfg(test)]
         if crate::timing_tests::take_fail_compaction_started() {
             return Err(crate::timing_tests::log_io_error());
@@ -329,7 +487,19 @@ impl Loop {
                     // assembly's milliseconds and none of the hook's time.
                     None => {
                         drop(request_timer);
-                        self.request_note(turn, request)?
+                        if use_background {
+                            match self.take_background_note()? {
+                                Some((reply, tail, action)) => {
+                                    self.record_background_note(reply, tail, action, turn)?
+                                }
+                                None => {
+                                    self.invalidate_background_note();
+                                    self.request_note(turn, request)?
+                                }
+                            }
+                        } else {
+                            self.request_note(turn, request)?
+                        }
                     }
                 }
             }
@@ -355,7 +525,16 @@ impl Loop {
         // compaction `failed` or `cancelled` with no note, as after the
         // model's.
         let (note, state) = match noted {
-            Noted::Note(id) => (Note::Actions { note: vec![id] }, Vec::new()),
+            Noted::Note { action, tail } => {
+                let note = match tail {
+                    Some(tail) => Note::Background {
+                        note: vec![action],
+                        tail,
+                    },
+                    None => Note::Actions { note: vec![action] },
+                };
+                (note, Vec::new())
+            }
             Noted::Hook {
                 note_text,
                 extension,
@@ -450,10 +629,25 @@ impl Loop {
                 reply,
                 reasoning,
                 message,
-            } => self.record_note(reply, reasoning, turn, message),
+            } => self.record_note(reply, reasoning, turn, message, false, None),
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
             Attempted::Interrupted => Ok(Noted::Cancelled),
         }
+    }
+
+    fn record_background_note(
+        &mut self,
+        reply: Reply,
+        tail: BackgroundTail,
+        message: ActionId,
+        turn: &TurnId,
+    ) -> Result<Noted, Error> {
+        self.append(
+            &Event::AssistantMessageStarted(contract::events::Empty {}),
+            turn,
+            Some(&message),
+        )?;
+        self.record_note(reply, VecDeque::new(), turn, message, true, Some(tail))
     }
 
     /// Writes the note reply as any reply is written. A tool call in it
@@ -464,9 +658,15 @@ impl Loop {
         reasoning: std::collections::VecDeque<ActionId>,
         turn: &TurnId,
         message: ActionId,
+        usage_already_recorded: bool,
+        tail: Option<BackgroundTail>,
     ) -> Result<Noted, Error> {
         let note = reply_note(&reply);
-        let (calls, finish) = self.write_reply(reply, reasoning, turn, &message)?;
+        let (calls, finish) = if usage_already_recorded {
+            self.write_reply_without_usage(reply, reasoning, turn, &message)?
+        } else {
+            self.write_reply(reply, reasoning, turn, &message)?
+        };
         for (id, _) in calls {
             let completed = self.cancelled_before_ran();
             self.append(&Event::ToolCallCompleted(*completed), turn, Some(&id))?;
@@ -483,7 +683,10 @@ impl Loop {
                 "The compaction note reply held no text.",
             )));
         }
-        Ok(Noted::Note(message))
+        Ok(Noted::Note {
+            action: message,
+            tail,
+        })
     }
 
     /// The conversation with the last step's tool results moved out: each

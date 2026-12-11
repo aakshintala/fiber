@@ -4,9 +4,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::Duration;
 
+use contract::clock::Clock;
 use contract::inbox::{Ack, Delivery};
 use contract::notes::{Evidence, NotesAsk, ProposeNotesArgs, SessionTally, Topic, strip_userinfo};
 use contract::tool::Tool;
@@ -23,6 +26,9 @@ const COMMAND: &str = "propose_notes";
 
 /// At most one session item per prefix.
 const SESSION_CAP: usize = 64;
+
+/// The maximum time a local git remote listing may run.
+const NOTES_REMOTE_BOUND: Duration = Duration::from_secs(10);
 
 /// Files item texts cut here.
 const TEXT_CUT: usize = 4096;
@@ -55,7 +61,10 @@ pub(crate) fn run(conn: &mut Conn, id: CommandId, args: ProposeNotesArgs) {
         .spawn(move || {
             if let Ok((args, ack)) = rx.recv() {
                 let shell = shell.as_deref();
-                let evidence = gather(&home, &dir, &workspace, args.topic, shell);
+                // The remote listing is a real process; session fake clocks can
+                // advance while polling it and expire unrelated session timers.
+                let process_clock = support::clock::System;
+                let evidence = gather(&home, &dir, &workspace, args.topic, shell, &process_clock);
                 gate.deliver(Delivery::ProposeNotes(NotesAsk { args, evidence }, ack));
             }
         });
@@ -90,8 +99,9 @@ pub fn gather(
     workspace: &Path,
     topic: Topic,
     shell: Option<&dyn Tool>,
+    clock: &dyn Clock,
 ) -> Vec<Evidence> {
-    let mut evidence = files_evidence(workspace);
+    let mut evidence = files_evidence(workspace, clock);
     evidence.extend(session_evidence(home, dir, workspace));
     if topic == Topic::ReadOnlyCommands {
         evidence.extend(read_only::allows_evidence(home, dir, workspace, shell));
@@ -104,9 +114,9 @@ pub fn gather(
 /// "Setting up the notes"). Every item is `strip_userinfo` of what was
 /// read, cut to [`TEXT_CUT`] bytes at a character boundary. Outside a
 /// repository the remotes are skipped and the rest still shows.
-pub(crate) fn files_evidence(workspace: &Path) -> Vec<Evidence> {
+pub(crate) fn files_evidence(workspace: &Path, clock: &dyn Clock) -> Vec<Evidence> {
     let root = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut texts = remote_texts(workspace);
+    let mut texts = remote_texts(workspace, clock);
     texts.extend(ci_texts(workspace, &root));
     texts.extend(registry_texts(workspace, &root));
     texts
@@ -118,11 +128,11 @@ pub(crate) fn files_evidence(workspace: &Path) -> Vec<Evidence> {
 /// One item per remote's fetch URL, sorted by remote name. A workspace
 /// outside a repository, a `git` that cannot start, a non-zero exit and
 /// unreadable output all give no item and no error.
-fn remote_texts(workspace: &Path) -> Vec<String> {
+fn remote_texts(workspace: &Path, clock: &dyn Clock) -> Vec<String> {
     if !worktree::resolve_project(workspace).in_repository {
         return Vec::new();
     }
-    let mut remotes = remote_urls(workspace);
+    let mut remotes = remote_urls(workspace, &git_remote_command, NOTES_REMOTE_BOUND, clock);
     remotes.sort();
     remotes
         .into_iter()
@@ -132,13 +142,26 @@ fn remote_texts(workspace: &Path) -> Vec<String> {
         .collect()
 }
 
-fn remote_urls(workspace: &Path) -> Vec<(String, String)> {
-    let output = support::git::command("git")
+type RemoteCommand = dyn Fn(&Path) -> Command;
+
+fn git_remote_command(workspace: &Path) -> Command {
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
         .args(["remote", "-v"])
-        .stderr(std::process::Stdio::null())
-        .output();
+        .stderr(Stdio::null());
+    command
+}
+
+fn remote_urls(
+    workspace: &Path,
+    make_command: &RemoteCommand,
+    bound: Duration,
+    clock: &dyn Clock,
+) -> Vec<(String, String)> {
+    let mut command = make_command(workspace);
+    let output = support::git::output_bounded(&mut command, bound, clock);
     let Ok(output) = output else {
         return Vec::new();
     };

@@ -328,15 +328,16 @@ fn attached() -> crate::app::App {
 /// The steering queue of `queue` on the attached session.
 fn feed(app: &mut crate::app::App, queue: &SteeringQueue) {
     let payload = serde_json::to_value(queue).unwrap_or(serde_json::json!({"messages": []}));
-    let line = crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::SteeringQueue,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SteeringQueue,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     });
     assert!(app.on_line(line).is_empty());
 }

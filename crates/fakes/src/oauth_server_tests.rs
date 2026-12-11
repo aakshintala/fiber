@@ -424,3 +424,46 @@ fn oauth_requests_flow_through_the_shared_request_reader() {
         ]
     );
 }
+
+#[test]
+fn oauth_request_marks_keep_the_ordered_conversion_and_first_match_cursor() {
+    let server = OauthServer::start(vec![
+        OauthReply::pending(),
+        OauthReply::pending(),
+        OauthReply::pending(),
+        OauthReply::pending(),
+    ]);
+    post(&server, "/before", "");
+    let mark = server.mark();
+    post(&server, "/noise", "x=1");
+    post(&server, "/token", "grant_type=refresh_token");
+    post(&server, "/token", "grant_type=authorization_code");
+    post(&server, "/after", "x=2");
+
+    // Request arrival order is part of the fake's contract (`docs/testing/fakes.md`, "Fakes").
+    let after_mark = server.requests_since(&mark);
+    assert_eq!(
+        after_mark
+            .iter()
+            .map(|request| request.path.as_str())
+            .collect::<Vec<_>>(),
+        ["/noise", "/token", "/token", "/after"]
+    );
+    let (matched, cursor) = server
+        .await_request(&mark, |request| request.path == "/token")
+        .expect("the token request was recorded");
+    assert_eq!(matched.path, "/token");
+    assert_eq!(matched.body, "grant_type=refresh_token");
+    assert_eq!(
+        matched.form,
+        [("grant_type".to_owned(), "refresh_token".to_owned())]
+    );
+    let after_match = server.requests_since(&cursor);
+    assert_eq!(
+        after_match
+            .iter()
+            .map(|request| request.path.as_str())
+            .collect::<Vec<_>>(),
+        ["/token", "/after"]
+    );
+}

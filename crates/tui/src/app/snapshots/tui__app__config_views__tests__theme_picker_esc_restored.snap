@@ -2,25 +2,25 @@
 source: crates/tui/src/app/config_views_tests.rs
 expression: painted_text(&restored)
 ---
-  Settings  /settings                                                Esc returns
+  Settings  /settings
+
  Changes save automatically
 
   Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-   compaction.tokens  400000
+     compaction.tokens  400000
 
- › tui.theme          dark
+   › tui.theme          dark
 
-   Key bindings       Open /keys ›
-
+     Key bindings       Open /keys ›
 ⋮
 ⋮
 ⋮
 
-
- About tui.theme.
- tui.theme · set in global · Applies now.
- ←→ tab · / search · Enter change · Tab layer · Delete reset
+   About tui.theme.
+   tui.theme · set in global · Applies now.
+ ↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+ Delete reset · Ctrl+G open file · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

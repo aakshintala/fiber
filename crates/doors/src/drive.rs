@@ -65,7 +65,7 @@ impl contract::extension::Drive for Driver {
             return;
         };
         let mut line = Map::new();
-        let id = CommandId(crate::mint("c_"));
+        let id = CommandId(support::mint("c_"));
         line.insert("id".into(), Value::String(id.0.clone()));
         line.insert("command".into(), Value::String(command.to_owned()));
         line.insert("args".into(), Value::Object(args));

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::super::notices::NoticeLine;
 use super::super::{App, Link};
 use super::{build_text, differs};
-use crate::home::{Launch, LaunchLocation};
+use crate::home::LaunchLocation;
 use crate::link::Line;
 use std::path::PathBuf;
 
@@ -48,13 +48,17 @@ fn an_empty_commit_counts_as_none() {
 
 fn app_for(location: LaunchLocation, commit: Option<&str>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location,
-        version: "0.0.0".to_owned(),
-        commit: commit.map(str::to_owned),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.location = location;
+        test_value.version = "0.0.0".to_owned();
+        test_value.commit = commit.map(str::to_owned);
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.set_size(200, 40);
     app
@@ -186,9 +190,15 @@ fn a_non_string_or_empty_commit_reads_as_absent() {
 #[test]
 fn a_hub_of_the_launchs_own_version_pushes_nothing() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        version: "9.9.9".to_owned(),
-        ..Default::default()
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.version = "9.9.9".to_owned();
+        test_value
     });
     app.on_line(readable(json!({"fiber_version": "9.9.9"})));
     assert_eq!(app.outbox.link, Link::Up);
@@ -308,15 +318,16 @@ fn the_reason_names_the_hubs_build_after_a_differing_hello() {
 }
 
 fn status(id: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(id.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(id.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

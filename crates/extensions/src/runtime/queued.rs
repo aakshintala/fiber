@@ -121,8 +121,14 @@ impl ProcessQueued {
             .name("process command".to_owned())
             .spawn(move || {
                 let inner_calls: Arc<dyn InnerCalls> = worker_runner.clone();
-                let result = invoke(arg, scope, worker_runner.ended.as_ref(), Some(inner_calls))
-                    .map(|returned| returned.unwrap_or(Value::Null));
+                let result = invoke(
+                    arg,
+                    scope,
+                    worker_runner.ended.as_ref(),
+                    Some(inner_calls),
+                    None,
+                )
+                .map(|(returned, _)| returned.unwrap_or(Value::Null));
                 worker_runner.ended.end();
                 let mut state = lock(&state);
                 state.answer = Some(result);

@@ -26,8 +26,8 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, in_launch_project,
-    recorded_session_matches, recorded_worktree, recreatable, resume_refused,
+    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
+    recreatable,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
@@ -161,17 +161,19 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
     let log = Log::create(&sessions, id, Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -459,79 +461,6 @@ fn resume_start_rejects_a_log_from_another_session_directory() {
 }
 
 #[test]
-fn recorded_session_matches_requires_an_existing_accepted_session() {
-    let home = fakes::TempDir::new("main-resume-session-match");
-    let sessions = home.path().join("sessions");
-    let id = SessionId("s_0123456789abcdef".into());
-
-    assert!(!recorded_session_matches(&sessions, &id, &|_| true));
-
-    let dir = sessions.join(&id.0);
-    drop(session_with(&dir, None));
-    assert!(!recorded_session_matches(&sessions, &id, &|_| false));
-    assert!(recorded_session_matches(&sessions, &id, &|workspace| {
-        workspace == "/nowhere"
-    }));
-}
-
-#[test]
-fn in_launch_project_passes_the_recorded_workspace_once() {
-    let home = fakes::TempDir::new("main-resume-in-launch-project");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
-    // The recorded workspace reaches the predicate exactly once.
-    let seen = RefCell::new(Vec::new());
-    assert!(in_launch_project(&dir, &|started| {
-        seen.borrow_mut().push(started.to_owned());
-        true
-    }));
-    assert_eq!(*seen.borrow(), vec!["/nowhere".to_owned()]);
-    // A missing log is refused without calling the predicate.
-    let seen = RefCell::new(Vec::new());
-    assert!(!in_launch_project(
-        &sessions.join("s_0123456789abcde9"),
-        &|started: &str| {
-            seen.borrow_mut().push(started.to_owned());
-            true
-        }
-    ));
-    assert!(seen.borrow().is_empty());
-    // An existing session with a valid header reaches the predicate, and
-    // its false result refuses it. Missing/corrupt launch identity must not
-    // be treated as an implicit match.
-    let seen = RefCell::new(Vec::new());
-    assert!(!in_launch_project(&dir, &|workspace| {
-        seen.borrow_mut().push(workspace.to_owned());
-        false
-    }));
-    assert_eq!(*seen.borrow(), vec!["/nowhere"]);
-    let absent = sessions.join("s_absent");
-    assert!(!in_launch_project(&absent, &|_| true));
-
-    // A file at an ancestor makes symlink_metadata fail with ENOTDIR, not
-    // NotFound. It must refuse rather than treating every error as absence.
-    let blocker = home.path().join("blocker");
-    std::fs::write(&blocker, "not a directory").unwrap();
-    let blocked_path = blocker.join("worktree");
-    let blocked = sessions.join("s_blocked");
-    let _log = session_with(
-        &blocked,
-        Some(Worktree {
-            path: blocked_path.to_string_lossy().into_owned(),
-            branch: "fiber/x".to_owned(),
-            repository: None,
-        }),
-    );
-    let predicate_called = RefCell::new(false);
-    assert!(!in_launch_project(&blocked, &|_| {
-        *predicate_called.borrow_mut() = true;
-        true
-    }));
-    assert!(!predicate_called.into_inner());
-}
-
-#[test]
 fn finish_ends_before_it_reports() {
     let order = RefCell::new(Vec::new());
     let code = finish(
@@ -600,63 +529,6 @@ fn recreatable_needs_a_repository_and_a_missing_path() {
 }
 
 #[test]
-fn a_recreatable_worktree_is_allowed_outside_the_launch_project() {
-    let home = fakes::TempDir::new("main-resume-recreatable-outside");
-    // A missing path with a recorded repository recreates, so the launch
-    // predicate is never consulted even though it would refuse. The session
-    // log is valid, so `in_launch_project` would reach the predicate if the
-    // recreatable check did not short-circuit first.
-    let recorded = Worktree {
-        path: home.path().join("wt").to_string_lossy().into_owned(),
-        branch: "fiber/x".to_owned(),
-        repository: Some("/repo/.git".to_owned()),
-    };
-    let dir = home.path().join("sessions").join("s_0123456789abcdef");
-    let _log = session_with(&dir, Some(recorded.clone()));
-    let seen = RefCell::new(Vec::new());
-    assert!(
-        !resume_refused(Some(&recorded), &dir, &|started: &str| {
-            seen.borrow_mut().push(started.to_owned());
-            false
-        }),
-        "a missing but recreatable worktree is allowed outside the launch project"
-    );
-    assert!(
-        seen.borrow().is_empty(),
-        "the launch predicate is not called for a recreatable worktree"
-    );
-    // The same outside predicate refuses a session with no recorded
-    // worktree, so the two cases stay distinguished.
-    let dir = home.path().join("sessions").join("s_0123456789abcde0");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("events.jsonl"),
-        json!({
-            "kind": "session_started",
-            "session_id": "s_0123456789abcde0",
-            "ts": 1,
-            "schema_version": 1,
-            "payload": {
-                "workspace": "/nowhere",
-                "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
-            },
-        })
-        .to_string()
-            + "\n",
-    )
-    .unwrap();
-    let seen = RefCell::new(Vec::new());
-    assert!(
-        resume_refused(None, &dir, &|started: &str| {
-            seen.borrow_mut().push(started.to_owned());
-            false
-        }),
-        "a non-recreatable session outside the launch project is refused"
-    );
-    assert_eq!(*seen.borrow(), vec!["/nowhere".to_owned()]);
-}
-
-#[test]
 fn recorded_worktree_reads_the_first_line() {
     let home = fakes::TempDir::new("main-resume-recorded");
     let sessions = home.path().join("sessions");
@@ -691,6 +563,25 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
+}
+
+#[test]
+fn recorded_env_defaults_when_absent() {
+    let home = fakes::TempDir::new("main-resume-recorded-env");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    drop(log);
+
+    let path = dir.join("events.jsonl");
+    let contents = std::fs::read_to_string(&path).unwrap();
+    let mut lines: Vec<String> = contents.lines().map(str::to_owned).collect();
+    let mut first: Value = serde_json::from_str(&lines[0]).unwrap();
+    first["payload"].as_object_mut().unwrap().remove("env");
+    lines[0] = serde_json::to_string(&first).unwrap();
+    std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+
+    assert_eq!(recorded_env(&dir), Vec::<String>::new());
 }
 
 #[test]
@@ -860,17 +751,19 @@ fn latest_parent(home: &fakes::TempDir) -> (PathBuf, SessionId, Seq) {
     let log = Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -918,12 +811,6 @@ fn continuing_child(
     let log = Log::create(sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: delegate.then(|| Parent {
                 session_id: parent.clone(),
                 delegate_id: JobId("j_0123456789abcdef".into()),
@@ -939,6 +826,14 @@ fn continuing_child(
             }),
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

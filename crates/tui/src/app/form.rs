@@ -2,7 +2,6 @@
 //! "Approvals and questions", "A question form").
 
 use contract::Envelope;
-use contract::events::EventKind;
 use contract::events::{CommandAccepted, CommandRejected};
 
 use super::{App, Effect, Kind, read, session_line};
@@ -57,96 +56,37 @@ impl App {
     /// accepted decline returns the `cancel` that ends its session's turn
     /// (`docs/tui.md`, "A question form"). Nothing for any other line.
     pub(super) fn reply_ack(&mut self, envelope: &Envelope) -> Vec<String> {
-        let (id, rejection) = match envelope.kind() {
-            EventKind::CommandAccepted => {
-                let Some(accepted) = read!(envelope, CommandAccepted) else {
-                    return Vec::new();
-                };
-                (accepted.command_id.0, None)
-            }
-            EventKind::CommandRejected => {
-                let Some((Some(id), code, message)) = read!(envelope, CommandRejected)
-                    .map(|rejected| (rejected.command_id, rejected.code, rejected.message))
-                else {
-                    return Vec::new();
-                };
-                (id.0, Some((code, message)))
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => return Vec::new(),
+        let (id, rejection) = match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => return Vec::new(),
+            contract::events::Section::SessionAndTurn(_) => return Vec::new(),
+            contract::events::Section::Actions(_) => return Vec::new(),
+            contract::events::Section::Approval(_) => return Vec::new(),
+            contract::events::Section::Interactions(_) => return Vec::new(),
+            contract::events::Section::RepositoryCode(_) => return Vec::new(),
+            contract::events::Section::UsageAndNotices(_) => return Vec::new(),
+            contract::events::Section::Preamble(_) => return Vec::new(),
+            contract::events::Section::OpeningMessage(_) => return Vec::new(),
+            contract::events::Section::Compaction(_) => return Vec::new(),
+            contract::events::Section::McpServers(_) => return Vec::new(),
+            contract::events::Section::Extensions(_) => return Vec::new(),
+            contract::events::Section::Jobs(_) => return Vec::new(),
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    let Some(accepted) = read!(envelope, CommandAccepted) else {
+                        return Vec::new();
+                    };
+                    (accepted.command_id.0, None)
+                }
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    let Some((Some(id), code, message)) = read!(envelope, CommandRejected)
+                        .map(|rejected| (rejected.command_id, rejected.code, rejected.message))
+                    else {
+                        return Vec::new();
+                    };
+                    (id.0, Some((code, message)))
+                }
+            },
+            contract::events::Section::Unknown => return Vec::new(),
         };
         if !matches!(self.outbox.pending.get(&id), Some((Kind::Reply, _))) {
             return Vec::new();

@@ -270,7 +270,9 @@ fn should_stop(seq: u64, seen: u64, cancelled: bool) -> bool {
 
 /// Blocks until woken or `until` passes on the clock, releasing every lock
 /// first: the response lands under the shared lock, so joining ahead of
-/// that release would deadlock.
+/// that release would deadlock. A wall-clock poll re-checks a child exit
+/// that never marked `gone` (its stdout stays open through a grandchild),
+/// so the exit ends the wait instead of sleeping through it.
 pub(crate) fn park(
     clock: &dyn Clock,
     shared: &Shared,
@@ -283,7 +285,7 @@ pub(crate) fn park(
     let _guard = support::clock::park(
         clock,
         Some(until),
-        None,
+        Some(support::group::GROUP_POLL),
         &shared.cv,
         lock(&shared.inner),
         |guard| should_stop(guard.seq, seen, cancel.is_cancelled()),

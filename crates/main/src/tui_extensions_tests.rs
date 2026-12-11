@@ -1,11 +1,37 @@
 //! Loader and picker boundary tests (`docs/tui.md`, extension loading).
 use super::*;
+use contract::clock::Clock;
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, HomeInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState,
+    AnswerDisposition, Decision, FocusedInput, HandlerResult, KeyOutcome, LayoutInput,
+    LedgerResult, RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
+
+const TUI_DOC: &str = include_str!("../../../docs/tui.md");
+
+fn assert_documented_fields(slot: &str, fields: &[&str]) {
+    let marker = format!("**`{slot}`**");
+    let mut lines = TUI_DOC.lines();
+    let Some(heading) = lines.position(|line| line.starts_with(&marker)) else {
+        panic!("docs/tui.md has no table for {slot}");
+    };
+    let table = TUI_DOC
+        .lines()
+        .skip(heading + 1)
+        .take_while(|line| !line.starts_with("**"));
+    let documented = table
+        .filter_map(|line| line.strip_prefix("| "))
+        .flat_map(|line| line.split('|'))
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .collect::<std::collections::BTreeSet<_>>();
+    for field in fields.iter().copied().filter(|field| *field != "flat") {
+        assert!(
+            documented.contains(field),
+            "docs/tui.md omits {field:?} from {slot}'s table"
+        );
+    }
+}
 
 #[test]
 fn home_input_is_forwarded_as_its_exact_projected_table() {
@@ -22,8 +48,414 @@ fn home_input_is_forwarded_as_its_exact_projected_table() {
         "placeholder": true,
         "flat": true,
     });
-    let input = Input::Home(HomeInput::new(expected.clone(), true));
+    let input = Input::Home(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+fn view_slot_input_is_forwarded_as_its_exact_projected_table() {
+    let expected = json!({
+        "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+        "turns": ["t_1"],
+        "delegates": [],
+        "jobs": [],
+        "flat": true,
+    });
+    let input = Input::View(ValueInput::new(expected.clone(), true));
+    assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+// The approval input and replacement line count follow `docs/tui.md`, "The slots".
+fn slot_draw_only_approval_reads_focus_choices_and_field_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "approval",
+        None,
+        Some(concat!(
+            "fiber.slot('approval',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and input.flat)\n",
+            " assert(input.position == 2 and input.total == 4 and input.session == 'worker')\n",
+            " assert(input.irreversible and input.call.tool == 'shell')\n",
+            " assert(input.call.argument == 'npm test' and input.call.changed_by[1] == 'guard')\n",
+            " assert(input.choices[1].id == 'once' and input.choices[1].label == 'Allow once')\n",
+            " assert(input.focus == 'deny' and input.field == 7)\n",
+            " local lines = builtin(input,width)\n",
+            " assert(#lines == 1)\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::Approval(ValueInput::new(
+        json!({
+            "position": 2,
+            "total": 4,
+            "session": "worker",
+            "irreversible": true,
+            "call": {"tool": "shell", "argument": "npm test", "changed_by": ["guard"]},
+            "facts": "runs a command · reviewer blocked the last calls",
+            "choices": [
+                {"id": "once", "label": "Allow once"},
+                {"id": "deny", "label": "Deny  type to add feedback"}
+            ],
+            "focus": "deny",
+            "field": 7,
+            "flat": true,
+        }),
+        true,
+    ));
+    assert_documented_fields(
+        "approval",
+        &[
+            "position",
+            "total",
+            "session",
+            "irreversible",
+            "call",
+            "tool",
+            "argument",
+            "changed_by",
+            "facts",
+            "choices",
+            "id",
+            "label",
+            "focus",
+            "field",
+            "flat",
+        ],
+    );
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "approval", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua approval slot draws its built-in lines")
+    };
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+// The form's tabs, options and choices follow `docs/tui.md`, "The slots".
+fn slot_draw_only_question_form_reads_tabs_options_and_field_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "form",
+        None,
+        Some(concat!(
+            "fiber.slot('question_form',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and input.flat)\n",
+            " assert(input.session == 'worker' and input.place.position == 1)\n",
+            " assert(input.question_count == 2 and input.tabs[2].header == 'Publish')\n",
+            " assert(input.question.text == 'Which targets?' and input.question.multi_select)\n",
+            " assert(input.options[1].label == 'debug' and input.options[1].description == 'fast')\n",
+            " assert(input.options[1].chosen and input.words.text == 'release')\n",
+            " assert(input.words.cursor == 7 and input.next == 'Next →')\n",
+            " assert(input.choices[1].id == 'tab:1' and input.focus == 'words')\n",
+            " assert(input.field == 10)\n",
+            " return builtin(input,width)\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::QuestionForm(ValueInput::new(
+        json!({
+            "session": "worker",
+            "place": {"position": 1, "total": 2},
+            "question_count": 2,
+            "tabs": [
+                {"header": "Build", "answered": true},
+                {"header": "Publish", "answered": false},
+                {"header": "Submit", "answered": false}
+            ],
+            "question": {"text": "Which targets?", "multi_select": true},
+            "options": [
+                {"label": "debug", "description": "fast", "chosen": true},
+                {"label": "release", "chosen": false}
+            ],
+            "words": {"text": "release", "cursor": 7},
+            "next": "Next →",
+            "choices": [{"id": "tab:1", "label": " Build "}],
+            "focus": "words",
+            "field": 10,
+            "flat": true,
+        }),
+        true,
+    ));
+    assert_documented_fields(
+        "question_form",
+        &[
+            "session",
+            "place",
+            "position",
+            "total",
+            "question_count",
+            "tabs",
+            "header",
+            "answered",
+            "question",
+            "text",
+            "multi_select",
+            "options",
+            "label",
+            "description",
+            "chosen",
+            "words",
+            "cursor",
+            "next",
+            "choices",
+            "id",
+            "focus",
+            "field",
+            "answers",
+            "answer",
+            "skipped",
+            "note",
+            "flat",
+        ],
+    );
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "question_form", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua question_form slot draws its built-in lines")
+    };
+    assert_eq!(lines[0][0].text, "built");
+}
+
+#[test]
+// Offer items and decisions stay in input order (`docs/tui.md`, "The slots").
+fn slot_draw_only_repository_offer_reads_items_and_decisions_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "repository-offer",
+        None,
+        Some(concat!(
+            "fiber.slot('repository_offer',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and not input.flat)\n",
+            " assert(input.items[1].kind == 'extension' and input.items[1].name == 'lint')\n",
+            " assert(input.items[1].summary == 'name: lint' and input.items[1].files[1] == 'init.lua')\n",
+            " assert(input.items[1].version == '1.2.0' and input.items[1].diff == 'changed')\n",
+            " assert(input.decisions[1] == 'approve' and input.cursor == 1)\n",
+            " assert(input.focus == 'choice:1:approve')\n",
+            " assert(input.choices[1].id == 'choice:1:approve')\n",
+            " return builtin(input,width)\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::RepositoryOffer(ValueInput::new(
+        json!({
+            "items": [{
+                "kind": "extension",
+                "name": "lint",
+                "summary": "name: lint",
+                "files": ["init.lua"],
+                "version": "1.2.0",
+                "diff": "changed"
+            }],
+            "decisions": ["approve"],
+            "cursor": 1,
+            "choices": [{"id": "choice:1:approve", "label": "approve"}],
+            "focus": "choice:1:approve",
+            "flat": false,
+        }),
+        false,
+    ));
+    assert_documented_fields(
+        "repository_offer",
+        &[
+            "items",
+            "kind",
+            "extension",
+            "hook",
+            "mcp_server",
+            "name",
+            "summary",
+            "files",
+            "version",
+            "diff",
+            "decisions",
+            "approve",
+            "skip",
+            "never",
+            "cursor",
+            "send",
+            "close",
+            "focus",
+            "choices",
+            "id",
+            "label",
+            "flat",
+        ],
+    );
+    let Decision::Draw { .. } =
+        renderer.render(&ctx(None), "repository_offer", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua repository_offer slot draws its built-in lines")
+    };
+}
+
+#[test]
+fn view_slot_usage_reads_source_fields_and_can_call_builtin() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:usage',{timeout=100,render=function(input,width)\n",
+            " assert(input.flat and input.turns[1] == 't_1')\n",
+            " assert(input.spend[1].line.model == 'm')\n",
+            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.spend[1].line.model\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+            "turns": ["t_1"],
+            "delegates": [],
+            "jobs": [],
+            "flat": true,
+        }),
+        true,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:usage", &input, 20, &|input, width| {
+            assert_eq!(width, 20);
+            assert!(matches!(input, Input::View(_)));
+            vec![vec![RawSpan {
+                text: "built in".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the view slot returns its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "built in|m");
+}
+
+#[test]
+fn view_slot_settings_reads_its_documented_fields_and_can_call_builtin() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:settings',{timeout=100,render=function(input,width)\n",
+            " assert(input.flat == false)\n",
+            " assert(input.rows[1].kind == 'setting' and input.rows[1].key == 'tui.theme')\n",
+            " assert(input.rows[1].value.kind == 'value' and input.rows[1].value.value == 'dark')\n",
+            " assert(input.view.kind == 'choices' and input.view.key == 'tui.theme')\n",
+            " assert(input.view.names[1] == 'auto' and input.view.current == 'dark')\n",
+            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].key\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "rows": [{
+                "kind": "setting",
+                "key": "tui.theme",
+                "value": {"kind": "value", "value": "dark"},
+                "layer": "global",
+                "tab": "appearance",
+                "label": "Theme",
+                "description": "Color theme",
+                "control": {"kind": "theme"},
+                "scope": "any_without_repository",
+            }],
+            "view": {
+                "kind": "choices",
+                "key": "tui.theme",
+                "layer": "global",
+                "names": ["auto", "dark", "light"],
+                "current": "dark",
+            },
+            "flat": false,
+        }),
+        false,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:settings", &input, 40, &|input, width| {
+            assert_eq!(width, 40);
+            assert!(matches!(input, Input::View(_)));
+            vec![vec![RawSpan {
+                text: "Settings".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the settings view slot draws its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "Settings|tui.theme");
+}
+
+#[test]
+fn view_slot_quota_decorates_its_builtin_first_row() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:quota',{timeout=100,render=function(input,width)\n",
+            " assert(input.rows[1].provider == 'example')\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].provider\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "rows": [{"provider": "example", "credential": "work", "windows": []}],
+            "notice_at": 80.0,
+            "fetching": false,
+            "flat": false,
+        }),
+        false,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:quota", &input, 20, &|_, _| {
+            vec![vec![RawSpan {
+                text: "Quota".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the quota slot draws its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "Quota|example");
 }
 
 #[test]
@@ -46,7 +478,7 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
-    let input = Input::Home(HomeInput::new(
+    let input = Input::Home(ValueInput::new(
         json!({
             "version": "0.1.0",
             "glyph": "⌇",
@@ -62,7 +494,9 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
         }),
         true,
     ));
+    let terminal_thread = std::thread::current().id();
     let decision = renderer.render(&ctx(None), "home", &input, 20, &|_, width| {
+        assert_eq!(std::thread::current().id(), terminal_thread);
         assert_eq!(width, 19);
         vec![vec![RawSpan {
             text: "built in".into(),
@@ -215,6 +649,68 @@ fn fixture() -> (fakes::TempDir, Loader) {
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     (dir, Loader::new(sources, FakeClock::new()))
+}
+
+#[test]
+fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
+    let (_dir, loader) = fixture();
+    let entry = package(
+        &loader,
+        "stalled",
+        None,
+        Some(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'\n",
+            "string.match(text, '^%s*(.-)%s*$')\n",
+            "fiber.slot('notice',{timeout=100,render=function() return {{{text='extension'}}} end})",
+        )),
+    );
+    let sources = loader.sources.clone();
+    let origin = FakeClock::new().now();
+    let load_timeout = extensions::TuiVm::load_timeout();
+    let (loaded_tx, loaded_rx) = std::sync::mpsc::channel();
+    let loading = std::thread::spawn(move || {
+        let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+            origin,
+            load_timeout + std::time::Duration::from_millis(1),
+        ));
+        let loader = Loader::new(sources, clock);
+        let (renderer, notices) = loader.load();
+        let pending = renderer.take_pending();
+        let extension_loaded = renderer.fills_for(&ctx(None), "notice") != SlotSelection::Absent;
+        loaded_tx
+            .send((notices, pending, extension_loaded))
+            .unwrap();
+    });
+    let (load_notices, pending, extension_loaded) =
+        fakes::Deadline::after(std::time::Duration::from_secs(10))
+            .recv_or_fail(&loaded_rx, "the terminal-home TUI load to finish");
+    loading.join().unwrap();
+
+    assert!(load_notices.is_empty(), "load notices: {load_notices:?}");
+    assert!(!extension_loaded, "the C-hung extension was registered");
+    assert_eq!(pending.len(), 1, "pending notices: {pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned", "{pending:?}");
+    assert!(
+        pending[0].1.contains("Extension `stalled` was abandoned")
+            && pending[0].1.contains("`tui/init.lua` could not be stopped"),
+        "pending notices: {pending:?}"
+    );
+
+    std::fs::write(
+        entry.join("tui/init.lua"),
+        "fiber.slot('notice',{timeout=100,render=function() return {{{text='clean'}}} end})",
+    )
+    .unwrap();
+    let clean_loader = Loader::new(loader.sources.clone(), FakeClock::new());
+    let (renderer, notices) = clean_loader.load();
+    assert!(notices.is_empty(), "clean load notices: {notices:?}");
+    assert_eq!(
+        renderer.fills_for(&ctx(None), "notice"),
+        SlotSelection::Draw {
+            extension: "stalled".into()
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
 }
 fn package(
     loader: &Loader,
@@ -458,11 +954,108 @@ fn runtime_and_wrong_shape_callbacks_keep_typed_hook_failure_identity() {
     }
 }
 
+// The detach gate lives in the worker thread's own state. `VmThread::spawn`
+// runs the setup closure on the worker while it loads the VM, so the value
+// the closure stores here dies on the worker when its thread exits, after
+// the worker-owned VM has dropped. The test thread never touches this
+// storage, and the test holds no `Arc` to anything the worker drops, so no
+// teardown drop can land on the wrong thread by construction.
+thread_local! {
+    static WORKER_TEARDOWN_GATE: std::cell::RefCell<Option<WorkerTeardownGate>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+struct WorkerTeardownGate {
+    entered: std::sync::mpsc::Sender<std::thread::ThreadId>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    finished: std::sync::mpsc::Sender<()>,
+}
+
+impl Drop for WorkerTeardownGate {
+    fn drop(&mut self) {
+        let _entered = self.entered.send(std::thread::current().id());
+        if let Ok(release) = self.release.get_mut() {
+            let _released = release.recv();
+        }
+        let _finished = self.finished.send(());
+    }
+}
+
 #[test]
-fn render_deadline_reports_typed_extension_failure_and_switches_off() {
-    // The binary cases keep the screen fallback; this one forces the
-    // renderer deadline on the injected clock, with no wall-clock waits.
-    let dir = fakes::TempDir::new("fiber-tui-render-timeout");
+fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let clock = FakeClock::new();
+    let worker_clock: std::sync::Arc<dyn Clock> = clock.clone();
+    let (mut vm, _) = VmThread::spawn(
+        "drop-gate",
+        move || {
+            // This closure runs on the worker, so the gate it stores dies
+            // on the worker. Pure Lua cannot create a value whose drop
+            // signals the test: the setup channel into the worker carries
+            // only the source text, so the worker thread's own state is
+            // where the test places its gate.
+            WORKER_TEARDOWN_GATE.with(|gate| {
+                *gate.borrow_mut() = Some(WorkerTeardownGate {
+                    entered: entered_tx,
+                    release: std::sync::Mutex::new(release_rx),
+                    finished: finished_tx,
+                });
+            });
+            Ok(
+                "fiber.slot('notice',{timeout=100,render=function() return {{{text='ok'}}} end})"
+                    .to_owned(),
+            )
+        },
+        worker_clock.clone(),
+    )
+    .unwrap();
+    assert!(
+        vm.call(
+            std::time::Duration::from_millis(100),
+            "notice",
+            None,
+            &json!({}),
+            80,
+            &|_, _| Vec::new(),
+        )
+        .is_ok()
+    );
+    drop(worker_clock);
+    drop(clock);
+
+    // The drop runs on this thread, so reaching the next statement proves
+    // it returned; no channel handoff bounds that observation.
+    let main_id = std::thread::current().id();
+    drop(vm);
+    // The worker sends `entered` from its teardown gate before blocking on
+    // `release`, and `release` is still unsent, so the worker cannot have
+    // finished; its sender is alive, so the channel cannot be disconnected
+    // either. Every wall-clock wait below guards worker progress the test
+    // drives, never the drop's return.
+    let entered = fakes::Deadline::after(WAIT)
+        .recv_or_fail(&entered_rx, "the worker teardown to reach its gate");
+    assert_eq!(
+        finished_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    );
+    assert_ne!(entered, main_id);
+    let _released = release_tx.send(());
+    fakes::Deadline::after(WAIT).recv_or_fail(&finished_rx, "the worker teardown to finish");
+}
+
+#[test]
+fn hanging_renderer_misses_its_deadline() {
+    const CALLBACK: std::time::Duration = std::time::Duration::from_millis(50);
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+    // Pins prompt abandon once the fake advance passes the worker's
+    // deadline: any full wall-budget burn fails here.
+    const TIGHT: std::time::Duration = std::time::Duration::from_millis(25);
+
+    let dir = fakes::TempDir::new("fiber-tui-hanging-renderer");
     let sources = config::Sources {
         home: dir.path().join("home"),
         workspace: dir.path().join("workspace"),
@@ -472,6 +1065,108 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let clock = FakeClock::new();
+    let loader = Loader::new(sources, clock.clone());
+    package(
+        &loader,
+        "slow",
+        None,
+        Some(concat!(
+            "fiber.slot('notice',{timeout=50,render=function(input,width) ",
+            "builtin(input,width); ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='late'}}} end})",
+        )),
+    );
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    let call = std::thread::Builder::new()
+        .name("tui-hanging-renderer-test".to_owned())
+        .spawn(move || {
+            let (renderer, notices) = loader.load();
+            assert!(notices.is_empty(), "load notices: {notices:?}");
+            let builtin = move |_: &Input<'_>, _width| {
+                let _started = started_tx.send(());
+                // Holds the loader here until the test has advanced past
+                // the worker's deadline, so the budget read below sees the
+                // advance on every run instead of racing it. The test owns
+                // the sender: its panic drops it and releases this wait.
+                let _released = release_rx.recv();
+                Vec::new()
+            };
+            let input = Input::Notice(tui::ext::Notice {
+                code: "notice",
+                text: "fixture",
+                flat: false,
+            });
+            let decision = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let pending = renderer.take_pending();
+            let second = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let second_pending = renderer.take_pending();
+            drop(result_tx.send((decision, pending, second, second_pending)));
+        })
+        .unwrap();
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test bounds the helper-thread signal before checking its result"
+    )]
+    let started = started_rx.recv_timeout(WAIT);
+    assert!(started.is_ok(), "the renderer requests its builtin in time");
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test advances its fake clock only after the renderer requested builtin"
+    )]
+    clock.advance(CALLBACK);
+    // Releases the loader only after the advance: its budget read lands
+    // past the worker's deadline on every run, so the first render
+    // abandons promptly instead of burning its wall budget.
+    let _released = release_tx.send(());
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test bounds the answer below the full wall budget the losing interleave burns"
+    )]
+    let result = result_rx.recv_timeout(TIGHT);
+    let Ok((decision, notices, second, second_notices)) = result else {
+        drop(call);
+        panic!("hanging renderer did not answer inside two declared deadlines: {result:?}");
+    };
+    assert!(
+        matches!(decision, Decision::NotForSession { .. }),
+        "an abandoned renderer falls back to the built-in: {decision:?}"
+    );
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_abandoned");
+    assert!(
+        notices[0]
+            .1
+            .contains("`render` could not be stopped at its timeout")
+    );
+    assert!(matches!(second, Decision::NotForSession { .. }));
+    assert!(second_notices.is_empty(), "the abandoned VM is latched off");
+    assert!(matches!(
+        started_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty | std::sync::mpsc::TryRecvError::Disconnected)
+    ));
+    call.join().unwrap();
+}
+
+#[test]
+fn render_deadline_reports_typed_extension_failure_and_switches_off() {
+    // The binary cases keep the screen fallback; this one proves that a
+    // cooperative VM timeout remains a typed failure, not an abandon.
+    let dir = fakes::TempDir::new("fiber-tui-render-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(origin));
     let loader = Loader::new(sources, clock.clone());
     package(
         &loader,
@@ -500,37 +1195,37 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
         flat: false,
     };
     let input = Input::LedgerRow(row);
-    // The clock moves only inside the render callback, once the renderer
-    // runs: past its declared timeout the render is a typed failure.
+    // The builtin signals that the callback is waiting. Only the VM thread's
+    // clock advances, so its hook answers before the terminal's deadline.
     let over = |_: &Input<'_>, _: u16| {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "no code under test waits on the clock (ruling 6179406086)"
-        )]
-        clock.advance(std::time::Duration::from_millis(100));
+        clock.advance();
         Vec::new()
     };
     let Decision::Fail(failure) = renderer.render(&ctx(None), "ledger_row", &input, 80, &over)
     else {
         panic!("overdue render fails")
     };
-    assert_eq!(failure.kind, FailureKind::ExtensionFailed);
+    assert_eq!(failure.kind, FailureKind::ExtensionFailedAlreadyReported);
     assert_eq!(failure.extension, "slow");
-    // Switched off until rebuild: selection drops the timed-out VM with no
-    // new notice, and a later render never reaches it, so neither a hook
-    // failure nor a second typed failure can follow, without moving the
-    // clock again.
+    // A cooperative timeout switches the extension off and reports once.
+    let notices = renderer.take_pending();
+    assert_eq!(notices.len(), 1, "timeout notices: {notices:?}");
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(
+        notices[0].1.contains("slow"),
+        "timeout notices: {notices:?}"
+    );
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
         SlotSelection::Absent
     );
-    assert!(renderer.take_pending().is_empty());
     assert!(!renderer.fills("ledger_row"));
     let Decision::NotForSession { .. } =
         renderer.render(&ctx(None), "ledger_row", &input, 80, &|_, _| vec![])
     else {
         panic!("off renderer stays inert")
     };
+    assert!(renderer.take_pending().is_empty(), "no repeated notice");
 }
 
 #[test]
@@ -1744,10 +2439,10 @@ fn animated_wrong_shapes_fail_like_still_calls() {
 }
 
 #[test]
-fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
-    // The animated path fails exactly as the still one does: past its
-    // declared timeout the frame is a typed failure that stops the
-    // item, and the extension stays off until rebuild.
+fn animated_deadline_abandons_the_unresponsive_worker() {
+    // The animated path uses the same terminal deadline as a still call:
+    // when the worker misses it, the built-in draws and the extension is
+    // switched off until rebuild.
     let dir = fakes::TempDir::new("fiber-tui-animated-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -1757,15 +2452,23 @@ fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let clock = FakeClock::new();
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(
-            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() builtin() while true do end end})",
-        ),
+        Some(concat!(
+            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() ",
+            "builtin(); ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='late'}}} end})",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
@@ -1786,25 +2489,16 @@ fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
         flat: false,
     };
     let input = Input::LedgerRow(row);
-    // The clock moves only inside the animated callback, once the
-    // renderer runs: past its declared timeout the frame is a typed
-    // failure that stops.
-    let over = |_: &Input<'_>, _: u16| {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "no code under test waits on the clock (ruling 6179406086)"
-        )]
-        clock.advance(std::time::Duration::from_millis(100));
-        Vec::new()
-    };
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
+    let over = |_: &Input<'_>, _: u16| Vec::new();
     let (decision, continues) =
         renderer.render_animated(&ctx(None), "ledger_row", &input, 80, 0, NOW, &over);
-    let Decision::Fail(failure) = decision else {
-        panic!("overdue frame fails")
-    };
-    assert_eq!(failure.kind, FailureKind::ExtensionFailed);
-    assert_eq!(failure.extension, "slow");
+    assert!(matches!(decision, Decision::NotForSession { .. }));
     assert!(!continues);
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
     // Switched off until rebuild: a later frame never reaches it.
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
@@ -1950,6 +2644,34 @@ fn malformed_key_registrations_become_extension_failed_load_notices() {
 }
 
 #[test]
+fn a_builtin_view_on_key_is_one_named_notice_and_keeps_the_slot() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(
+            "fiber.slot('view:settings', { timeout = 100, \
+             render = function() return {} end, \
+             on_key = { timeout = 100, run = function() return true end } })",
+        ),
+    );
+
+    let (renderer, notices) = loader.load();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
+    assert!(notices[0].1.contains("extension a"), "{notices:?}");
+    assert!(notices[0].1.contains("view:settings"), "{notices:?}");
+    assert!(notices[0].1.contains("on_key"), "{notices:?}");
+    assert_eq!(
+        renderer.fills_for(&ctx(None), "view:settings"),
+        SlotSelection::Draw {
+            extension: "a".into()
+        }
+    );
+}
+
+#[test]
 fn a_canonical_duplicate_keeps_the_first_registration() {
     let (_dir, loader) = fixture();
     package(
@@ -2021,6 +2743,142 @@ fn clickable(slot: &str, body: &str) -> String {
 /// A `notice` slot whose click handler is `body`.
 fn clickable_notice(body: &str) -> String {
     clickable("notice", body)
+}
+
+/// A slot whose focused-key handler is `body`.
+fn keyable(slot: &str, body: &str) -> String {
+    format!(
+        "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end, on_key = {{ timeout = 100, run = function(input) {body} end }} }})"
+    )
+}
+
+#[test]
+fn focused_key_dispatch_forwards_each_input_kind() {
+    for (event, field, value, missing) in [
+        (
+            FocusedInput::Key("ctrl+o"),
+            "key",
+            "ctrl+o",
+            "input.text == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Text("typed"),
+            "text",
+            "typed",
+            "input.key == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Paste("whole paste"),
+            "paste",
+            "whole paste",
+            "input.key == nil and input.text == nil",
+        ),
+    ] {
+        let (_dir, loader) = fixture();
+        package(
+            &loader,
+            "a",
+            None,
+            Some(&keyable(
+                "input_box",
+                &format!(
+                    "return input.session_id == 's' and input.{field} == '{value}' and {missing}"
+                ),
+            )),
+        );
+        let (renderer, notices) = loader.load();
+        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", event),
+            KeyOutcome::Handled,
+            "{field}"
+        );
+        assert!(renderer.take_pending().is_empty());
+    }
+}
+
+#[test]
+fn focused_key_missing_or_incompatible_slot_falls_through() {
+    let (_dir, loader) = fixture();
+    package(&loader, "empty", None, Some("return {}"));
+    package(
+        &loader,
+        "ranged",
+        Some(json!({"min":"v4.0.0"})),
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    let event = FocusedInput::Key("esc");
+    assert_eq!(
+        renderer.on_key(&ctx(None), "missing", event),
+        KeyOutcome::NotHandled
+    );
+    assert_eq!(
+        renderer.on_key(&ctx(Some(vec![])), "input_box", event),
+        KeyOutcome::NotHandled
+    );
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_incompatible");
+}
+
+#[test]
+fn focused_key_failure_is_not_handled_and_noticed_once() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(&keyable("input_box", "error('boom')")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Text("x")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "hook_failed");
+    assert!(pending[0].1.contains("boom"), "{pending:?}");
+}
+
+#[test]
+fn focused_key_timeout_switches_off_the_extension() {
+    let dir = fakes::TempDir::new("fiber-tui-on-key-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
+    let loader = Loader::new(sources, clock.clone());
+    package(
+        &loader,
+        "slow",
+        None,
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    clock.advance();
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Key("esc")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_failed");
+    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]
@@ -2119,7 +2977,7 @@ fn click_error_notice_once() {
 }
 
 #[test]
-fn click_timeout_off() {
+fn click_timeout_abandons_worker() {
     let dir = fakes::TempDir::new("fiber-tui-click-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -2129,32 +2987,36 @@ fn click_timeout_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(&clickable_notice("return true")),
+        Some(&clickable_notice(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); return true",
+        ))),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.on_click(&ctx(None), "notice", "badge"),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a click handler that passes its timeout switches the extension off until `/reload`, with one `extension_failed` notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
+    assert!(
+        pending[0].1.contains("`click` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: selection drops the VM, and a later click stays
     // silent with no second notice.
     assert_eq!(
@@ -2662,60 +3524,109 @@ fn an_action_winner_resolves_without_calling_the_vm() {
     assert!(renderer.take_pending().is_empty());
 }
 
-/// A clock that jumps 200 ms on every read: any callback spanning two
-/// reads outlasts a 100 ms deadline, pinning the timeout mapping with no
-/// host seam and no real-clock wait.
-struct JumpClock {
+/// A clock whose worker-side reads jump 200 ms after `advance`, while
+/// terminal reads stay at the origin. This makes the VM answer its timeout
+/// before the terminal's own deadline.
+struct WorkerDeadlineClock {
     origin: std::time::Instant,
-    step: std::time::Duration,
-    calls: std::sync::atomic::AtomicU64,
+    caller: std::thread::ThreadId,
+    advanced: std::sync::atomic::AtomicBool,
+    worker_reads: std::sync::atomic::AtomicU64,
 }
 
-impl JumpClock {
-    fn at(&self, n: u64) -> std::time::Instant {
-        let steps = u32::try_from(n).unwrap_or(u32::MAX);
-        self.origin
-            + self
-                .step
-                .checked_mul(steps)
-                .unwrap_or(std::time::Duration::MAX)
+impl WorkerDeadlineClock {
+    fn new(origin: std::time::Instant) -> Self {
+        Self {
+            origin,
+            caller: std::thread::current().id(),
+            advanced: std::sync::atomic::AtomicBool::new(false),
+            worker_reads: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn advance(&self) {
+        self.advanced
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-impl contract::clock::Clock for JumpClock {
+impl contract::clock::Clock for WorkerDeadlineClock {
     fn now(&self) -> std::time::Instant {
-        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.at(n)
+        if std::thread::current().id() == self.caller
+            || !self.advanced.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return self.origin;
+        }
+        let step = self
+            .worker_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            .saturating_add(1);
+        self.origin + std::time::Duration::from_millis(200_u64.saturating_mul(step))
     }
 
     fn wall(&self) -> std::time::SystemTime {
         std::time::SystemTime::UNIX_EPOCH
     }
 
-    fn sleep(&self, d: std::time::Duration) {
-        let steps =
-            u64::try_from(d.as_millis().div_ceil(self.step.as_millis().max(1))).unwrap_or(u64::MAX);
-        self.calls
-            .fetch_add(steps, std::sync::atomic::Ordering::SeqCst);
-    }
+    fn sleep(&self, _duration: std::time::Duration) {}
 
     fn wait_until(
         &self,
         until: Option<std::time::Instant>,
         wait: &mut dyn FnMut(Option<std::time::Duration>),
     ) {
-        let now = self.at(self.calls.load(std::sync::atomic::Ordering::SeqCst));
-        match until {
-            Some(at) if at > now => wait(None),
-            _ => wait(Some(std::time::Duration::ZERO)),
+        wait(until.map(|at| at.saturating_duration_since(self.now())));
+    }
+
+    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
+}
+
+/// Keeps the VM worker at its origin while every terminal read sees a time
+/// past its deadline, so a C-bound callback stays silent until abandoned.
+struct FrozenWorkerDeadlineClock {
+    origin: std::time::Instant,
+    terminal: std::thread::ThreadId,
+    terminal_offset: std::time::Duration,
+}
+
+impl FrozenWorkerDeadlineClock {
+    fn new(origin: std::time::Instant, terminal_offset: std::time::Duration) -> Self {
+        Self {
+            origin,
+            terminal: std::thread::current().id(),
+            terminal_offset,
         }
+    }
+}
+
+impl contract::clock::Clock for FrozenWorkerDeadlineClock {
+    fn now(&self) -> std::time::Instant {
+        if std::thread::current().id() == self.terminal {
+            self.origin + self.terminal_offset
+        } else {
+            self.origin
+        }
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        std::time::SystemTime::UNIX_EPOCH
+    }
+
+    fn sleep(&self, _duration: std::time::Duration) {}
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<std::time::Duration>),
+    ) {
+        wait(until.map(|at| at.saturating_duration_since(self.now())));
     }
 
     fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
 }
 
 #[test]
-fn a_run_timeout_switches_the_extension_off() {
+fn a_run_timeout_abandons_the_unresponsive_worker() {
     let dir = fakes::TempDir::new("fiber-tui-key-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -2725,32 +3636,38 @@ fn a_run_timeout_switches_the_extension_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.key('ctrl+o', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.key('ctrl+o', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.run_key(&ctx(None), "ctrl+o", false),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a key timeout switches the extension off with one extension_failed notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
+    assert!(
+        pending[0].1.contains("`key` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: selection drops the VM, and a later call stays
     // silent with no second notice.
     assert_eq!(
@@ -2862,9 +3779,11 @@ fn quota_info(provider: &str) -> contract::events::QuotaInfo {
             percent_used: Some(35.0),
             reset: None,
             resets_at: None,
+            window_ms: None,
         }]),
         credit: None,
         unreachable: None,
+        reason: None,
     }
 }
 
@@ -3619,24 +4538,80 @@ fn unseen_ctx() -> SessionCtx {
     }
 }
 
-/// A loader on its own clock-jumping temp dir, for timeout tests.
-fn jumping_loader() -> (fakes::TempDir, Loader) {
-    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
-    let sources = config::Sources {
-        home: dir.path().join("home"),
-        workspace: dir.path().join("workspace"),
-        project: config::ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    };
-    std::fs::create_dir_all(&sources.home).unwrap();
-    std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    (dir, Loader::new(sources, clock))
+#[test]
+fn key_and_slot_results_cross_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end,",
+            "on_key={timeout=100,run=function() return {open='overlay:prompt',value={via='focused key'}} end},",
+            "on_click={timeout=100,run=function() return {open='overlay:prompt',value={via='click'}} end}})\n",
+            "fiber.slot('overlay:prompt',{timeout=100,render=function() return {} end})\n",
+            "fiber.key('ctrl+o',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={via='global key'}} end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    assert_eq!(
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"via": "global key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_key_result(&ctx(None), "view:inspector", FocusedInput::Key("enter"),),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "focused key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_click_result(&ctx(None), "view:inspector", "confirm"),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "click"}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
+}
+
+#[test]
+fn command_open_result_crosses_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end})\n",
+            "fiber.command('inspect',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={title='Run',steps={'build','test'}}} ",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    let result = renderer.run_tui_command_result(&home_ctx(), "inspect", "");
+
+    assert_eq!(
+        result,
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"title": "Run", "steps": ["build", "test"]}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]
@@ -3930,27 +4905,48 @@ fn command_incompatible_halves_are_excluded() {
 }
 
 #[test]
-fn command_timeout_switches_off_with_one_notice() {
-    let (_dir, loader) = jumping_loader();
+fn command_timeout_abandons_worker_with_one_notice() {
+    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.command('ledger-diff', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.command('ledger-diff', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The worker's clock stays at its origin inside the C-bound match, while
+    // the terminal sees a past-deadline read and abandons the silent worker.
     assert_eq!(
         renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a handler that passes its timeout switches the extension off until `/reload`, with one `extension_failed` notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed", "{pending:?}");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned", "{pending:?}");
+    assert!(
+        pending[0].1.contains("`command` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: the command lists nowhere, and a later call
     // stays silent with no second notice.
     assert!(renderer.tui_commands(&home_ctx()).is_empty());
@@ -4210,10 +5206,6 @@ fn focus_without_registration_is_silent() {
 }
 
 #[test]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "no code under test waits on the clock (ruling 6179403686): the provider thread only moves the fake past the deadline the post-perform check reads"
-)]
 fn focus_timeout_switches_off_with_one_notice() {
     let dir = fakes::TempDir::new("fiber-tui-focus-timeout");
     let sources = config::Sources {
@@ -4224,19 +5216,15 @@ fn focus_timeout_switches_off_with_one_notice() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let clock = FakeClock::new();
-    let server = fakes::ProviderServer::start_responding({
-        let clock = clock.clone();
-        move |_| {
-            // On request arrival the provider moves the fake past the
-            // deadline; the instant answer keeps the test off the wall clock.
-            clock.advance(std::time::Duration::from_millis(150));
-            fakes::Response::status(200, "x")
-        }
-    })
-    .expect("the server starts");
+    // The worker-side clock jumps past the focus deadline while the
+    // terminal stays at the origin, so the VM queues its timeout answer
+    // before the terminal's own deadline fires: the notice is
+    // deterministic under load.
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
+    let server = fakes::ProviderServer::start_responding(|_| fakes::Response::status(200, "x"))
+        .expect("the server starts");
     let url = server.url();
-    let loader = Loader::new(sources, clock);
+    let loader = Loader::new(sources, clock.clone());
     package(
         &loader,
         "slow",
@@ -4247,6 +5235,11 @@ fn focus_timeout_switches_off_with_one_notice() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
+    // Arm the worker-side jump after load, as in
+    // `focused_key_timeout_switches_off_the_extension`: the worker is past
+    // its load reads, so the next worker read already runs past the focus
+    // deadline while the terminal still waits at the origin.
+    clock.advance();
     renderer.on_focus(&ctx(None));
     let pending = renderer.take_pending();
     // `docs/tui.md`, "When an extension fails": a timeout switches the extension off until `/reload`, with one notice.

@@ -148,7 +148,7 @@ fn start(tools: Vec<(String, Arc<dyn Tool>)>) -> (Loop, fakes::TempDir, Arc<log:
     let log = Arc::new(
         log::Log::create(
             home.path(),
-            contract::SessionId("s_test".into()),
+            contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock),
         )
         .unwrap(),
@@ -167,7 +167,7 @@ fn start(tools: Vec<(String, Arc<dyn Tool>)>) -> (Loop, fakes::TempDir, Arc<log:
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),

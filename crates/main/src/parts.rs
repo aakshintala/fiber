@@ -10,6 +10,7 @@ use std::time::Duration;
 use config::{Config, Sources};
 use contract::diag::DebugLog as _;
 use contract::diag::{Observe, Op};
+use contract::events::Notice;
 use contract::provider::Provider;
 use contract::shapes::Failure;
 use contract::{ErrorCode, ThinkingLevel};
@@ -76,6 +77,9 @@ pub(crate) struct Parts {
     /// model shell: confined Linux calls take their guard from it, and a
     /// stale baseline recovered at open reported in the startup notices.
     pub(crate) protection: Arc<tools::ProtectedPaths>,
+    /// Client environment pairs for model shell children, restored from the
+    /// session's `session_started` event on resume.
+    pub(crate) session_env: Vec<String>,
     /// Every configured `file` credential source, relative paths joined
     /// with the workspace the reader reads them from
     /// (`docs/permissions.md`, "Credentials").
@@ -203,6 +207,8 @@ pub(crate) fn parts_in(
 pub(crate) struct SessionLaunch {
     /// The session's id, as `extension_hello` carries it.
     pub id: contract::SessionId,
+    /// Client environment pairs saved on `session_started` and used by model tools.
+    pub env: Vec<String>,
     /// Why the session started, resent after a restart.
     pub reason: contract::events::ExtensionReason,
     /// The log cursor captured before the first process started.
@@ -350,6 +356,17 @@ fn load_session_extensions(
     Ok(set)
 }
 
+fn protected_paths_notice(
+    report: Option<contract::shapes::ProtectedPaths>,
+) -> Option<contract::events::Notice> {
+    let report = report.filter(|report| !report.is_empty())?;
+    Some(contract::events::Notice {
+        code: ErrorCode::ProtectedPathsRestored,
+        message: format!("restored protected paths: {}", report.restored.join(", ")),
+        extension: None,
+    })
+}
+
 #[allow(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -372,6 +389,9 @@ fn parts_inner(
     launch: Option<SessionLaunch>,
     fiber: Option<PathBuf>,
 ) -> Result<Parts, Failure> {
+    let session_env = launch
+        .as_ref()
+        .map_or_else(Vec::new, |launch| launch.env.clone());
     let (sessions, project) = ::cli::project_of(&home, &workspace)?;
     let (config, diag, mut startup_notices) = load_configuration(
         &home,
@@ -381,34 +401,31 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    // The protected paths' baseline: opening recovers a stale baseline when
-    // no confined call holds it, and reports what it restored. A baseline
-    // that cannot be recorded fails composition before any call runs.
-    let (protection, startup) =
-        tools::ProtectedPaths::open(&home, &workspace).map_err(|error| match error {
-            tools::ProtectedPathsOpenError::Project(message) => {
-                failed(ErrorCode::IoFailed, message)
-            }
-            tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
-                ErrorCode::IoFailed,
-                format!(
-                    "{} is not a directory, so protected-path state cannot be recorded",
-                    path.display()
-                ),
+    // The protected-path module owns the home-state check and startup recovery.
+    // Use wall time for Git's real child; scripted session clocks may be parked.
+    let (protection, recovered_protection) = tools::ProtectedPaths::open_or_defer(
+        &home,
+        &workspace,
+        "git",
+        tools::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .map_err(|error| match error {
+        tools::ProtectedPathsOpenError::Project(message) => failed(ErrorCode::IoFailed, message),
+        tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
+            ErrorCode::IoFailed,
+            format!(
+                "{} is not a directory, so protected-path state cannot be recorded",
+                path.display()
             ),
-            tools::ProtectedPathsOpenError::Recovery(source) => failed(
-                ErrorCode::IoFailed,
-                format!("protected-path recovery failed: {source}"),
-            ),
-        })?;
-    if let Some(report) = startup {
-        startup_notices.extend(report.warning_lines().into_iter().map(|message| {
-            contract::events::Notice {
-                code: contract::ErrorCode::ProtectedPathsRestored,
-                message,
-                extension: None,
-            }
-        }));
+        ),
+        tools::ProtectedPathsOpenError::Recovery(source) => failed(
+            ErrorCode::IoFailed,
+            format!("protected-path recovery failed: {source}"),
+        ),
+    })?;
+    if let Some(notice) = protected_paths_notice(recovered_protection) {
+        startup_notices.push(notice);
     }
     // A live session starts pending MCP before extension/provider waits,
     // so the two startups overlap; other callers compose with no pending
@@ -479,8 +496,23 @@ fn parts_inner(
         diag.debugging()
             .then(|| Arc::clone(&diag) as Arc<dyn contract::diag::DebugLog>),
     );
-    let (mut providers, notices) =
+    let (providers, notices) =
         Providers::load_repository(&home, &config, &set).map_err(|e| failed(e.code(), e))?;
+    let mut model_snapshot = diag
+        .debugging()
+        .then(|| provider_model_snapshot(&providers));
+    if let Some(snapshot) = model_snapshot.as_ref() {
+        let dropped = model_drops_from_notices(snapshot, &notices);
+        record_model_stage(
+            &diag,
+            "startup.models_loaded",
+            "load",
+            snapshot,
+            &dropped,
+            &notices,
+            "unmatched_load",
+        );
+    }
     startup_notices.extend(notices);
     let locks = Arc::new(tools::PathLocks::new());
     let session_locks: Arc<dyn contract::files::PathLock> = locks.clone();
@@ -537,20 +569,70 @@ fn parts_inner(
         reads.credential(command, timeout, &*clock)
     };
     let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
-    let (naming, notices) = settle(
-        lua_providers::add_lua(&extensions, &mut providers, &config, &run, &lookup),
+    // Lua discovery and catalog admission precede the one shared
+    // placeholder fill, so templated manifest URLs survive composition.
+    let ((naming, notices), composition) = settle(
+        lua_providers::add_lua_with(
+            &extensions,
+            providers,
+            extensions::models_dev::ComposeInputs {
+                home: &home,
+                config: &config,
+                max_age: Some(config::refresh_after(&config)),
+                now: clock.wall(),
+                lookup: &lookup,
+                fill: extensions::models_dev::PlaceholderFill::Individual,
+            },
+            &run,
+            &mut |stage, providers, stage_notices| {
+                match stage {
+                    lua_providers::Stage::CatalogApplied => {
+                        if config::models_dev_enabled(&config) {
+                            let matches = extensions::models_dev::match_counts(&home, providers);
+                            diag.debug_event(
+                                "models_dev_match",
+                                "The models.dev catalog match counts.",
+                                &matches,
+                            );
+                        }
+                    }
+                    lua_providers::Stage::LuaAdded | lua_providers::Stage::PlaceholdersFilled => {}
+                }
+                if let Some(previous) = model_snapshot.take() {
+                    let current = provider_model_snapshot(providers);
+                    let dropped = dropped_models(&previous, &current);
+                    let (code, fallback_reason) = match stage {
+                        lua_providers::Stage::LuaAdded => {
+                            ("startup.models_lua_added", "unmatched_lua_add")
+                        }
+                        lua_providers::Stage::CatalogApplied => {
+                            ("startup.models_catalog_applied", "unmatched_catalog_apply")
+                        }
+                        lua_providers::Stage::PlaceholdersFilled => (
+                            "startup.models_placeholders_filled",
+                            "unmatched_placeholder_fill",
+                        ),
+                    };
+                    record_model_stage(
+                        &diag,
+                        code,
+                        stage.name(),
+                        &current,
+                        &dropped,
+                        stage_notices,
+                        fallback_reason,
+                    );
+                    model_snapshot = Some(current);
+                }
+            },
+        ),
         &extensions,
         &launch,
     )?;
+    let mut providers = composition.providers;
+    let catalog = composition.applied;
     startup_notices.extend(notices);
-    let catalog = extensions::models_dev::apply(
-        &home,
-        config::models_dev_enabled(&config),
-        Some(config::refresh_after(&config)),
-        clock.wall(),
-        &mut providers,
-    );
-    startup_notices.extend(catalog.notices);
+    startup_notices.extend(catalog.notices.clone());
     let model_deprecations = Arc::new(extensions::models_dev::ModelDeprecations::new(
         catalog.deprecated,
     ));
@@ -589,7 +671,19 @@ fn parts_inner(
             .map_err(|e| failed(e.code(), e)),
         &extensions,
         &launch,
-    )?;
+    )
+    .map_err(|mut failure| {
+        let notices = startup_notices
+            .iter()
+            .filter(|notice| !failure.message.contains(notice.message.as_str()))
+            .map(|notice| format!("- {}", notice.message))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !notices.is_empty() {
+            failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
+        }
+        failure
+    })?;
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
@@ -786,10 +880,12 @@ fn parts_inner(
         clock,
         context_window,
     );
+    prompt.time_zone = jiff::tz::TimeZone::system();
     prompt.system = patch.system;
     prompt.append = patch.append;
     prompt.agents_home = agents_home;
     prompt.docs = Some(prompt_files::docs_place(&home, env!("CARGO_PKG_VERSION")));
+    prompt.fiber_home_skills = Some(config::skills_dir(&home));
     prompt.addendum = providers.addendum(&model).map(str::to_owned);
     prompt.extensions = patch.extensions;
     prompt.extension_dirs = patch.extension_dirs;
@@ -862,6 +958,7 @@ fn parts_inner(
         ))),
         sandbox,
         protection,
+        session_env,
         credential_files,
         locks,
         extensions,
@@ -878,6 +975,127 @@ fn parts_inner(
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
     })
+}
+
+type ProviderModels = BTreeMap<String, BTreeSet<String>>;
+
+/// The model ids currently retained by each provider, sorted for diagnostics.
+fn provider_model_snapshot(providers: &Providers) -> ProviderModels {
+    providers
+        .names()
+        .map(|name| {
+            (
+                name.to_owned(),
+                providers
+                    .data(name)
+                    .models
+                    .into_iter()
+                    .map(|model| model.id)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// Model ids removed from the prior provider snapshot by one composition stage.
+fn dropped_models(before: &ProviderModels, after: &ProviderModels) -> ProviderModels {
+    before
+        .iter()
+        .filter_map(|(provider, models)| {
+            let dropped: BTreeSet<_> = models
+                .iter()
+                .filter(|id| {
+                    !after
+                        .get(provider)
+                        .is_some_and(|current| current.contains(*id))
+                })
+                .cloned()
+                .collect();
+            (!dropped.is_empty()).then(|| (provider.clone(), dropped))
+        })
+        .collect()
+}
+
+/// Model ids named by the load notices, the only record of models already
+/// removed before the first provider snapshot.
+fn model_drops_from_notices(snapshot: &ProviderModels, notices: &[Notice]) -> ProviderModels {
+    let mut dropped = ProviderModels::new();
+    for notice in notices {
+        let mut remaining = notice.message.as_str();
+        while let Some((_, after_open)) = remaining.split_once('`') {
+            let Some((reference, after_close)) = after_open.split_once('`') else {
+                break;
+            };
+            if let Some((provider, id)) = reference.split_once('/')
+                && snapshot.contains_key(provider)
+                && !id.is_empty()
+            {
+                dropped
+                    .entry(provider.to_owned())
+                    .or_default()
+                    .insert(id.to_owned());
+            }
+            remaining = after_close;
+        }
+    }
+    dropped
+}
+
+/// The safe reason word for a stage notice that left a model out.
+fn leave_out_cause(notice: &Notice) -> Option<&'static str> {
+    if notice.code == ErrorCode::ModelOmitted {
+        Some("omitted")
+    } else if notice.code == ErrorCode::ExtensionFailed {
+        Some("unlisted")
+    } else if notice.code == ErrorCode::ModelInvalid {
+        Some("invalid")
+    } else if notice.code == ErrorCode::ModelUnconfigured {
+        Some("unfilled_placeholder")
+    } else {
+        None
+    }
+}
+
+/// Writes one model-composition line with the stage's removed ids and safe
+/// reason words. A stage-specific word covers a missing notice.
+fn record_model_stage(
+    diag: &log::diag::Diag,
+    code: &'static str,
+    stage: &'static str,
+    current: &ProviderModels,
+    dropped: &ProviderModels,
+    notices: &[Notice],
+    fallback_reason: &'static str,
+) {
+    let names: BTreeSet<_> = current.keys().chain(dropped.keys()).cloned().collect();
+    let providers: BTreeMap<_, _> = names
+        .into_iter()
+        .map(|provider| {
+            let left_out: Vec<_> = dropped
+                .get(&provider)
+                .into_iter()
+                .flatten()
+                .map(|id| {
+                    let reference = format!("`{provider}/{id}`");
+                    let reason = notices
+                        .iter()
+                        .filter(|notice| notice.message.contains(&reference))
+                        .find_map(leave_out_cause)
+                        .unwrap_or(fallback_reason);
+                    serde_json::json!({"id": id, "reason": reason})
+                })
+                .collect();
+            (
+                provider.clone(),
+                serde_json::json!({
+                    "count": current.get(&provider).map_or(0, BTreeSet::len),
+                    "left_out": left_out,
+                }),
+            )
+        })
+        .collect();
+    let data = serde_json::json!({"stage": stage, "providers": providers});
+    diag.debug_event(code, "A provider model composition stage completed.", &data);
 }
 
 fn start_catalog_refresh(

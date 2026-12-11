@@ -10,7 +10,7 @@
     reason = "a failure is the test's"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
@@ -52,11 +52,16 @@ impl Fixture {
         self.tmp.path().join("source")
     }
 
+    fn skills_dir(&self) -> PathBuf {
+        self.tmp.path().join("person/.agents/skills")
+    }
+
     /// Runs the import for `source` against this fixture.
     fn run(&self, source: ImportSource) -> Result<ImportReport, ConfigError> {
         import_source(
             &self.home(),
             &self.source(),
+            &self.skills_dir(),
             source,
             &no_personal_sources,
             self.clock.as_ref(),
@@ -77,6 +82,10 @@ fn reasons(report: &ImportReport) -> Vec<(&str, &str)> {
         .iter()
         .map(|left| (left.item.as_str(), left.reason.as_str()))
         .collect()
+}
+
+fn occupied_skill_reason(destination: &Path) -> String {
+    format!("{} already exists", destination.display())
 }
 
 #[test]
@@ -602,6 +611,7 @@ fn an_already_read_skill_is_left_behind_with_its_logged_path() {
     let report = import_source(
         &fixture.home(),
         &fixture.source(),
+        &fixture.skills_dir(),
         ImportSource::ClaudeCode,
         &divert_review(),
         fixture.clock.as_ref(),
@@ -633,6 +643,7 @@ fn an_already_read_skill_over_the_cap_keeps_only_its_own_reason() {
     let report = import_source(
         &fixture.home(),
         &fixture.source(),
+        &fixture.skills_dir(),
         ImportSource::ClaudeCode,
         &divert_review(),
         fixture.clock.as_ref(),
@@ -681,6 +692,7 @@ fn already_read_skills_charge_nothing_to_the_read_budget() {
     let report = import_source(
         &fixture.home(),
         &fixture.source(),
+        &fixture.skills_dir(),
         ImportSource::ClaudeCode,
         &check,
         fixture.clock.as_ref(),
@@ -707,4 +719,121 @@ fn already_read_skills_charge_nothing_to_the_read_budget() {
     }
     expected.sort_unstable();
     assert_eq!(left, expected);
+}
+
+#[test]
+fn skills_and_templates_land_in_the_agents_skills_dir() {
+    const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
+    let fixture = Fixture::new();
+    fixture.write_source("skills/review/SKILL.md", SKILL);
+    fixture.write_source("commands/tidy.md", b"Tidy the tree.\n\nBody.\n");
+
+    let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+
+    assert_eq!(report.imported.skills, ["review"]);
+    assert_eq!(report.imported.commands, ["tidy"]);
+    assert_eq!(
+        std::fs::read(fixture.skills_dir().join("review/SKILL.md")).unwrap(),
+        SKILL
+    );
+    assert_eq!(
+        std::fs::read(fixture.skills_dir().join("tidy/SKILL.md")).unwrap(),
+        b"---\nname: tidy\ndescription: \"Tidy the tree.\"\ndisable-model-invocation: true\n---\n\nTidy the tree.\n\nBody.\n"
+    );
+    assert!(!fixture.home().join("skills").exists());
+}
+
+#[test]
+fn an_existing_name_is_left_behind_and_never_overwritten() {
+    // `docs/configuration.md`, "Importing": an occupied name stays
+    // untouched and is reported in left-behind.
+    const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
+    for (kind, existing, directory) in [
+        ("different directory", b"other skill\n".as_slice(), true),
+        ("identical directory", SKILL, true),
+        ("plain file", b"occupied file\n".as_slice(), false),
+    ] {
+        let fixture = Fixture::new();
+        fixture.write_source("skills/review/SKILL.md", SKILL);
+        let target = fixture.skills_dir().join("review");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let existing_file = if directory {
+            std::fs::create_dir(&target).unwrap();
+            target.join("SKILL.md")
+        } else {
+            target.clone()
+        };
+        std::fs::write(&existing_file, existing).unwrap();
+
+        let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+
+        assert!(report.imported.skills.is_empty(), "{kind}");
+        assert_eq!(
+            report.left_behind,
+            [LeftBehind {
+                item: "skills/review/SKILL.md".into(),
+                reason: occupied_skill_reason(&target),
+            }],
+            "{kind}"
+        );
+        assert_eq!(std::fs::read(existing_file).unwrap(), existing, "{kind}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_skill_name_is_left_behind() {
+    // `docs/configuration.md`, "Importing": an occupied name stays
+    // untouched and is reported in left-behind.
+    use std::os::unix::fs::symlink;
+
+    const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
+    let fixture = Fixture::new();
+    fixture.write_source("skills/review/SKILL.md", SKILL);
+    let target = fixture.skills_dir().join("review");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    symlink("missing", &target).unwrap();
+
+    let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+
+    assert!(report.imported.skills.is_empty());
+    assert_eq!(
+        report.left_behind,
+        [LeftBehind {
+            item: "skills/review/SKILL.md".into(),
+            reason: occupied_skill_reason(&target),
+        }]
+    );
+    assert!(
+        std::fs::symlink_metadata(&target)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(!fixture.home().join("skills").exists());
+}
+
+#[test]
+fn a_template_named_like_a_skill_from_the_same_run_is_left_behind() {
+    // `docs/configuration.md`, "Importing": a template cannot overwrite a
+    // skill that already owns the shared destination name.
+    const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
+    let fixture = Fixture::new();
+    fixture.write_source("skills/review/SKILL.md", SKILL);
+    fixture.write_source("commands/review.md", b"Review the change.\n");
+
+    let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+
+    let target = fixture.skills_dir().join("review");
+    assert_eq!(report.imported.skills, ["review"]);
+    assert!(report.imported.commands.is_empty());
+    assert_eq!(
+        report.left_behind,
+        [LeftBehind {
+            item: "commands/review.md".into(),
+            reason: occupied_skill_reason(&target),
+        }]
+    );
+    assert_eq!(std::fs::read(target.join("SKILL.md")).unwrap(), SKILL);
+    assert!(!fixture.home().join("skills").exists());
 }

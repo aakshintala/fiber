@@ -14,6 +14,9 @@ use contract::events::CacheLifetime;
 use contract::provider::{CallError, CallUsage, Delta, InputSize, ModelCall, ModelRequest, Reply};
 use contract::shapes::Tokens;
 
+#[cfg(test)]
+pub(crate) use support::duration::duration_ms;
+
 use crate::http::{self, Cancel};
 use crate::redact::Secrets;
 use crate::{Endpoint, Error};
@@ -241,12 +244,7 @@ impl ObservationFinish {
 /// `u64::MAX`. A clock that runs backwards contributes zero: no panic
 /// and no fabricated duration.
 fn ms_since(start: Instant, end: Instant) -> u64 {
-    duration_ms(end.checked_duration_since(start).unwrap_or(Duration::ZERO))
-}
-
-/// Whole milliseconds in `elapsed`: truncated, saturating to `u64::MAX`.
-pub(crate) fn duration_ms(elapsed: Duration) -> u64 {
-    elapsed.as_millis().try_into().unwrap_or(u64::MAX)
+    support::duration::duration_ms(end.checked_duration_since(start).unwrap_or(Duration::ZERO))
 }
 
 /// One model call, ready to send.

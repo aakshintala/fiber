@@ -9,6 +9,8 @@ use std::thread;
 
 use crate::deadline::Deadline;
 
+// debt: ceiling two watchdog implementations, one in each crate. Upgrade trigger: a third copy
+// is needed; consolidate without restoring support's fakes dev edge.
 /// Kills one process group, or every process matching a command line, when
 /// this value is dropped. [`Watchdog::stand_down`] tells it to exit without
 /// signalling.
@@ -39,6 +41,8 @@ impl Watchdog {
         Self::spawn(shell)
     }
 
+    // debt: ceiling two matching-watchdog implementations, one in each crate. Upgrade trigger: a
+    // third copy is needed; consolidate without restoring support's fakes dev edge.
     /// Starts a watchdog for every process whose command line contains
     /// `text`, and their process groups. Dropping it kills them. The pattern
     /// reaches the watchdog through its environment, so the watchdog's own

@@ -2,13 +2,13 @@
 source: crates/tui/src/app/config_views_tests.rs
 expression: painted_text(&lit)
 ---
-  Settings › tui.theme  /settings                                    Esc returns
-   auto
-   dark  (current)
- › light
-   solar
-   solar dawn
+  Settings › tui.theme  /settings
 
+     auto
+     dark  (current)
+   › light
+     solar
+     solar dawn
 
 
 
@@ -20,7 +20,7 @@ expression: painted_text(&lit)
 
 
 
- ↑↓ move · Enter choose · Esc back
+ ↑↓/PgUp/PgDn move · Enter/Space choose · Esc back
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

@@ -13,16 +13,15 @@ static ALLOC: fakes::alloc::Counting = fakes::alloc::Counting;
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 fn envelope(kind: &str, payload: serde_json::Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+    crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
 }
 
 fn started(paths: &[&str]) -> Envelope {
@@ -197,15 +196,16 @@ fn called_with(path: &str, mime: &str) -> Vec<Envelope> {
     let mut seq = 0;
     let mut acted = |kind: &str, action: Option<&str>, payload: serde_json::Value| {
         seq += 1;
-        Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|action| contract::ActionId(action.to_owned())),
-            seq: Some(Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        {
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                SessionId(SESSION.to_owned()),
+                0,
+                None,
+                action.map(|action| contract::ActionId(action.to_owned())),
+                Some(Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         }
     };
     vec![

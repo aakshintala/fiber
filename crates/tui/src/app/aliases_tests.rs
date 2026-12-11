@@ -122,6 +122,9 @@ fn rename_names_the_session_as_name_does() {
 fn config_opens_the_configuration_keys_as_settings_does() {
     for command in ["/settings", "/config"] {
         let mut app = attached();
+        app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+            Vec::new(),
+        )));
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.config_view_screen().expect("the view is open");
         assert_eq!(frame.title, "Settings", "{command}");
@@ -137,6 +140,11 @@ fn agents_opens_the_all_delegates_view_as_delegates_does() {
         let frame = app.session_view_screen(80).expect("the view is open");
         assert_eq!(frame.title, "Delegates", "{command}");
         assert_eq!(frame.command, "/delegates", "{command}");
+        assert_eq!(
+            frame.footer, "↑↓/PgUp/PgDn move · Enter/Space open · Esc close",
+            "{command}"
+        );
+        assert!(frame.footer_action, "{command}");
         assert_eq!(app.draft(), "", "{command}");
     }
 }
@@ -170,6 +178,13 @@ fn jobs_opens_the_running_jobs_view_as_tasks_and_ps_do() {
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.session_view_screen(80).expect("the view is open");
         assert_eq!(frame.title, "Running jobs", "{command}");
+        assert_eq!(frame.command, "/jobs", "{command}");
+        assert_eq!(
+            frame.footer, "↑↓/PgUp/PgDn move · Enter/Space open · Esc close",
+            "{command}"
+        );
+        assert!(frame.footer_action, "{command}");
+        assert_eq!(frame.list.selected(), 1, "{command}: first job has focus");
         // The Jobs card has this heading and one row per job (`docs/tui.md`, "Swapped views").
         assert_eq!(
             frame
@@ -494,6 +509,9 @@ fn permissions_opens_the_standing_rules_as_rules_does() {
     // Typing an alias runs its row's command (`docs/tui.md`, "Slash commands").
     for command in ["/rules", "/permissions"] {
         let mut app = attached();
+        app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+            Vec::new(),
+        )));
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.config_view_screen().expect("the view is open");
         assert_eq!(frame.title, "Rules", "{command}");

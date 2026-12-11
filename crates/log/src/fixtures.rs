@@ -13,6 +13,29 @@ use contract::events::{Event, EventKind};
 use contract::{Envelope, SessionId};
 use serde_json::Value;
 
+/// Parses a canonical id or maps a readable test label to one.
+pub(crate) fn fixture_id(label: &str) -> SessionId {
+    if let Ok(id) = SessionId::parse(label) {
+        return id;
+    }
+    let suffix = label.strip_prefix("s_").unwrap_or(label);
+    let hex = if suffix
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        format!("{suffix:0<16}")
+    } else {
+        let mut hex = String::new();
+        for byte in suffix.bytes().take(8) {
+            hex.push_str(&format!("{byte:02x}"));
+        }
+        hex.push_str(&"0".repeat(16 - hex.len()));
+        hex
+    };
+    SessionId::parse(&format!("s_{hex}"))
+        .expect("test fixture label maps to a canonical session id")
+}
+
 /// One complete envelope line ending in `\n`, `schema_version` 1.
 pub(crate) fn line(kind: &str, session: &str, ts: u64, seq: u64, payload: &Value) -> String {
     let line = serde_json::json!({
@@ -92,7 +115,7 @@ pub(crate) fn event(kind: &str, payload: Value) -> Event {
     };
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s".to_owned()),
+        session_id: SessionId::parse("s_043a718774c572bd").expect("canonical session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,

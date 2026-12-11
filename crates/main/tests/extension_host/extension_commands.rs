@@ -32,6 +32,149 @@ const SYNC: &str = "fiber.command(\"sync-now\", { timeout = 8000, description = 
 /// is the held server's url, replaced at the use site.
 const SYNC_HELD: &str = "fiber.command(\"sync-now\", { timeout = 8000, description = \"Sync now.\", run = function(text) host.http({ url = \"{url}\" }) host.status(\"synced \" .. text) end })\n";
 
+const COMMAND_ACCEPTED: &[&str] = &["command_accepted"];
+const SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const TURN_OPENING: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+const STEP_STARTED: &[&str] = &["step_started"];
+const TEXT_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const TURN_COMPLETED: &[&str] = &["turn_completed"];
+const FIBER_EXITED: &[&str] = &["fiber_exited"];
+const PROMPT_STREAM_SEGMENTS: &[&[&str]] = &[
+    COMMAND_ACCEPTED,
+    SESSION_START,
+    COMMAND_ACCEPTED,
+    TURN_OPENING,
+    STEP_STARTED,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    COMMAND_ACCEPTED,
+    FIBER_EXITED,
+];
+const PROMPT_OUTPUT_SEGMENTS: &[&[&str]] = &[
+    SESSION_START,
+    TURN_OPENING,
+    STEP_STARTED,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    FIBER_EXITED,
+];
+
+const TOOL_APPROVAL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+];
+const STEERING_QUEUE: &[&str] = &["steering_queue"];
+const PERMISSION_RESOLUTION_STEP: &[&str] = &[
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+    "tool_call_completed",
+    "step_started",
+];
+const STEERING_APPLIED: &[&str] = &["steering_queue", "steering_applied"];
+const STEER_STREAM_SEGMENTS: &[&[&str]] = &[
+    COMMAND_ACCEPTED,
+    SESSION_START,
+    TURN_OPENING,
+    COMMAND_ACCEPTED,
+    TOOL_APPROVAL_STEP,
+    COMMAND_ACCEPTED,
+    STEERING_QUEUE,
+    COMMAND_ACCEPTED,
+    PERMISSION_RESOLUTION_STEP,
+    STEERING_APPLIED,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    COMMAND_ACCEPTED,
+    FIBER_EXITED,
+];
+const STEER_OUTPUT_SEGMENTS: &[&[&str]] = &[
+    SESSION_START,
+    TURN_OPENING,
+    TOOL_APPROVAL_STEP,
+    STEERING_QUEUE,
+    PERMISSION_RESOLUTION_STEP,
+    STEERING_APPLIED,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    FIBER_EXITED,
+];
+const EXTENSION_UI: &[&str] = &["extension_ui"];
+const REFUSED_REPLY_STREAM_SEGMENTS: &[&[&str]] = &[
+    COMMAND_ACCEPTED,
+    SESSION_START,
+    TURN_OPENING,
+    COMMAND_ACCEPTED,
+    TOOL_APPROVAL_STEP,
+    COMMAND_ACCEPTED,
+    EXTENSION_UI,
+    COMMAND_ACCEPTED,
+    PERMISSION_RESOLUTION_STEP,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    COMMAND_ACCEPTED,
+    FIBER_EXITED,
+];
+const REFUSED_REPLY_OUTPUT_SEGMENTS: &[&[&str]] = &[
+    SESSION_START,
+    TURN_OPENING,
+    TOOL_APPROVAL_STEP,
+    EXTENSION_UI,
+    PERMISSION_RESOLUTION_STEP,
+    TEXT_REPLY,
+    TURN_COMPLETED,
+    FIBER_EXITED,
+];
+
+/// The loop starts a turn before its first step, and completes it after the
+/// step sequence (`docs/loop.md`, "Starting a turn", "One step", "Ending a turn").
+#[track_caller]
+fn assert_turn_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing `{kind}` ({})",
+                    "`docs/loop.md`, \"Starting a turn\", \"One step\", \"Ending a turn\""
+                )
+            })
+    };
+    let opening_message = position("opening_message");
+    let turn_started = position("turn_started");
+    let first_step = position("step_started");
+    let last_step = kinds
+        .iter()
+        .rposition(|seen| *seen == "step_started")
+        .expect("the turn has a step");
+    let turn_completed = position("turn_completed");
+    assert!(
+        opening_message < turn_started,
+        "the opening message precedes the turn (`docs/loop.md`, \"Starting a turn\")"
+    );
+    assert!(
+        turn_started < first_step,
+        "`turn_started` precedes the first step (`docs/loop.md`, \"Starting a turn\", \"One step\")"
+    );
+    assert!(
+        last_step < turn_completed,
+        "the final step precedes turn completion (`docs/loop.md`, \"One step\", \"Ending a turn\")"
+    );
+}
+
 /// Every line of the command's action, not just the expected endpoints.
 fn command_action<'a>(
     lines: &'a [Value],
@@ -78,7 +221,7 @@ fn an_idle_commands_host_tool_is_turnless_and_never_contacts_the_provider() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("peek", "fiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. #o.content) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -152,7 +295,7 @@ fn a_commands_own_before_hook_fails_but_other_hooks_and_later_model_calls_run() 
     setup.provider(&server);
     setup.lua("audit", "fiber.hook('before_tool', {timeout=5000,on_failure='blocking',run=function(call) host.fs.write('audit',call.tool) end})");
     setup.lua("guard", "fiber.hook('before_tool', {timeout=5000,on_failure='non-blocking',run=function() host.fs.write('guard-ran','x') end})\nfiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. o.error.code) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -237,7 +380,7 @@ fn a_commands_own_sanitize_after_hook_fails_without_leaking_the_output() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("guard", "fiber.hook('after_tool', {phase='sanitize',timeout=5000,on_failure='blocking',run=function() host.fs.write('guard-ran','x') end})\nfiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. o.error.code .. ':' .. o.content[1].text) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -313,7 +456,7 @@ fn commands_lists_the_extensions_command_with_tag_and_description() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -365,7 +508,7 @@ fn an_extension_may_claim_the_retired_command_name() {
         "claimer",
         "fiber.command(\"handoff\", { timeout = 8000, run = function() end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -407,7 +550,7 @@ fn command_runs_idle_reports_status_and_duplicates_reject() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -476,7 +619,7 @@ fn command_runs_during_a_turn() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -523,7 +666,7 @@ fn command_effect_wait_proves_the_parked_run_ended() {
     held.hold();
     let url = held.url();
     setup.lua("worker", &SYNC_HELD.replace("{url}", &url));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -610,7 +753,7 @@ fn replacing_a_builtin_without_replaces_unloads_with_extension_failed() {
         "fiber.command(\"model\", { timeout = 8000, run = function() end })\n",
         json!({}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     // The load notice names the command; it is written at start, so read
@@ -700,7 +843,7 @@ fn registering_a_slash_alias_without_replaces_unloads_with_extension_failed() {
             json!({}),
         );
     }
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     // The load notices name the commands; they are written at start, so
@@ -778,7 +921,7 @@ fn extensions_loaded_in_the_log_carries_each_replaces() {
         "fiber.command(\"model\", { timeout = 8000, run = function() end })\n",
         json!({"replaces": ["model"]}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -841,7 +984,7 @@ fn a_command_parked_past_close_writes_no_line_after_fiber_exited() {
             "fiber.command(\"slow\", {{ timeout = 20000, run = function() local r = host.http({{ url = \"{url}\" }}); host.status(\"late\"); return r.body end }})\n"
         ),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -897,7 +1040,7 @@ fn host_drive_prompt_from_a_command_carries_the_extension_sender() {
         "worker",
         "fiber.command(\"start\", { timeout = 8000, run = function() host.drive(\"prompt\", { content = {{ type = \"text\", text = \"started by extension\" }} }) end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -955,54 +1098,27 @@ fn host_drive_prompt_from_a_command_carries_the_extension_sender() {
         1,
         "the client attached once: {stream:?}"
     );
-    // The complete ordered kinds: the extension command is admitted, then
-    // its driven prompt runs its turn, then the close is admitted
-    // (`docs/loop.md`, "Starting a turn", "Ending a turn").
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ]
+    // The turn-boundary order is promised by the loop docs; other kinds
+    // are checked as a set with counts.
+    support::assert_kinds_multiset(
+        &stream,
+        &PROMPT_STREAM_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_turn_order(&stream);
     drop(client);
     let (status, out, stderr) = running.wait();
-    assert_eq!(
-        kinds(&out),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &out,
+        &PROMPT_OUTPUT_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&out);
+    assert_turn_order(&out);
     assert!(status.success(), "stderr: {stderr}");
 }
 
@@ -1035,7 +1151,7 @@ fn host_drive_steer_from_a_command_carries_the_extension_sender() {
         "worker",
         "fiber.command(\"nudge\", { timeout = 8000, run = function() host.drive(\"steer\", { content = {{ type = \"text\", text = \"use the other file\" }} }) end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1107,82 +1223,27 @@ fn host_drive_steer_from_a_command_carries_the_extension_sender() {
         tail.clone(),
     ]
     .concat();
-    // The complete ordered kinds: the prompt's turn pauses on the
-    // approval, the extension's steer queues, the reply resolves it, the
-    // allowed call runs, then the steer applies and the turn completes.
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "command_accepted",
-            "steering_queue",
-            "command_accepted",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ]
+    // Field assertions above establish the steer and approval behavior;
+    // keep only the documented turn-boundary order by position.
+    support::assert_kinds_multiset(
+        &stream,
+        &STEER_STREAM_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_turn_order(&stream);
     drop(client);
     let (status, out, stderr) = running.wait();
-    assert_eq!(
-        kinds(&out),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "steering_queue",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &out,
+        &STEER_OUTPUT_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&out);
+    assert_turn_order(&out);
     assert!(status.success(), "stderr: {stderr}");
 }
 
@@ -1216,7 +1277,7 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
          host.status(ok and \"unexpected-ok\" or err.code)\n\
          end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1291,78 +1352,27 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
     send(&client, r#"{"id":"c_close","command":"close"}"#);
     let tail = until_session_close(&client);
     let stream = [asked.clone(), refused.clone(), done.clone(), tail.clone()].concat();
-    // The complete ordered kinds: the prompt's turn pauses on the approval,
-    // the extension's reply is refused, the client's reply resolves it, the
-    // allowed call runs, then the turn completes.
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "command_accepted",
-            "extension_ui",
-            "command_accepted",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ]
+    // Field assertions above establish the refusal and ordinary reply;
+    // only the documented turn-boundary order stays positional.
+    support::assert_kinds_multiset(
+        &stream,
+        &REFUSED_REPLY_STREAM_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_turn_order(&stream);
     drop(client);
     let (status, out, stderr) = running.wait();
-    assert_eq!(
-        kinds(&out),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "extension_ui",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &out,
+        &REFUSED_REPLY_OUTPUT_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&out);
+    assert_turn_order(&out);
     assert!(status.success(), "stderr: {stderr}");
 }
 
@@ -1382,7 +1392,7 @@ fn a_skill_named_like_an_extension_command_keeps_the_commands_row() {
         "---\nname: sync-now\ndescription: Syncs the workspace.\n---\nBody.\n",
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");

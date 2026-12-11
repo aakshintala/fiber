@@ -131,7 +131,7 @@ impl Setup {
     #[track_caller]
     fn run(&self, args: &[&str]) -> Run {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -203,25 +203,105 @@ impl Run {
     }
 }
 
+/// The shared startup events after the session and process boundaries.
+const HELLO_TURN_START: [&str; 4] = [
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+];
+
+/// The events of a one-step text reply.
+const HELLO_TEXT_REPLY: [&str; 8] = [
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const HELLO_TURN_ORDER: [&str; 4] = [
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const HELLO_REPLY_ORDER: [&str; 4] = [
+    "assistant_message_started",
+    "text_completed",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+fn assert_event_positions(lines: &[Value], kinds: &[&str], doc: &str) {
+    let mut previous = None;
+    for kind in kinds {
+        let at = lines
+            .iter()
+            .position(|line| line["kind"] == *kind)
+            .unwrap_or_else(|| panic!("missing {kind}"));
+        if let Some(previous) = previous {
+            assert!(previous < at, "{kinds:?} are not ordered ({doc})");
+        }
+        previous = Some(at);
+    }
+}
+
 /// The event kinds of a turn whose only reply is [`hello`].
 fn hello_kinds(extra: &[&'static str]) -> Vec<&'static str> {
     let mut kinds = vec!["session_started", "fiber_started", "extensions_loaded"];
     kinds.extend(extra.iter().copied());
-    kinds.extend([
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
+    kinds.extend(HELLO_TURN_START);
+    kinds.extend(HELLO_TEXT_REPLY);
     kinds
+}
+
+/// Asserts the hello stream as a multiset and keeps its documented positions.
+fn assert_hello_kinds(run: &Run, extra: &[&'static str]) {
+    let expected = hello_kinds(extra);
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    support::assert_session_process_boundaries(
+        &run.lines,
+        run.session_id(),
+        "`docs/events.md`, `session_started`: the first line of every session's log",
+        "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+        "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+    );
+    let preamble = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .expect("the hello run builds a preamble");
+    let session = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .expect("the hello run starts a session");
+    let process = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_started")
+        .expect("the hello run starts a process");
+    assert!(
+        session < preamble,
+        "`preamble_built` follows `session_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        process < preamble,
+        "`preamble_built` follows `fiber_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert_event_positions(
+        &run.lines,
+        &HELLO_TURN_ORDER,
+        "`docs/loop.md`, `Starting a turn` and `One step`",
+    );
+    assert_event_positions(
+        &run.lines,
+        &HELLO_REPLY_ORDER,
+        "`docs/events.md`, `text_completed`; `docs/loop.md`, `Ending a turn`",
+    );
 }
 
 /// The echo tool: reads-only and offline, so its calls take the permission
@@ -367,7 +447,7 @@ fn the_server_runs_in_the_workspace_and_stops_with_the_session() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&run, &[]);
     let cwd = fs::read_to_string(dir.join("cwd.txt")).unwrap();
     assert_eq!(
         Path::new(cwd.trim()),
@@ -537,7 +617,7 @@ fn disabled_hides_a_tool() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&run, &[]);
     let requests = server.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(
@@ -672,7 +752,7 @@ fn a_repositorys_server_is_not_started() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&["notice"]));
+    assert_hello_kinds(&run, &["notice"]);
     let notice = run
         .lines
         .iter()
@@ -706,7 +786,7 @@ fn a_persons_server_with_repository_args_is_not_started() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&["notice"]));
+    assert_hello_kinds(&run, &["notice"]);
     let notice = run
         .lines
         .iter()
@@ -746,7 +826,7 @@ fn a_persons_empty_env_does_not_mask_a_repositorys_entry() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&["notice"]));
+    assert_hello_kinds(&run, &["notice"]);
     let notice = run
         .lines
         .iter()
@@ -777,7 +857,7 @@ fn a_server_that_fails_to_start_leaves_the_session_running() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&["mcp_server_failed"]));
+    assert_hello_kinds(&run, &["mcp_server_failed"]);
     let failed = run
         .lines
         .iter()
@@ -826,7 +906,7 @@ fn a_second_session_declares_cached_tools_without_starting() {
     // model request already lists them, and nothing spawns.
     let second = setup.run(&["ask", "hi"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&second, &[]);
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     assert!(
@@ -1244,7 +1324,7 @@ fn a_list_changed_notice_changes_nothing_until_the_next_session() {
     // The first session caches `echo` and `notify`.
     let first = setup.run(&["ask", "hi"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(first.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&first, &[]);
     // The server gains a tool, and says so during the next call.
     fs::write(
         dir.join("tools.json"),
@@ -1309,7 +1389,7 @@ fn fiber_ask_runs_a_servers_prompt_with_its_arguments() {
     let run = setup.run(&["ask", "/greet Ada warm"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&run, &[]);
     let started = run
         .lines
         .iter()
@@ -1342,12 +1422,12 @@ fn a_cached_servers_prompt_starts_it_when_run() {
 
     let first = setup.run(&["ask", "/greet Ada warm"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(first.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&first, &[]);
     fs::remove_file(dir.join("pid.txt")).expect("pid.txt");
     let run = setup.run(&["ask", "/greet Ada warm"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&run, &[]);
     assert!(
         dir.join("pid.txt").exists(),
         "running the prompt starts the cached server",
@@ -1450,7 +1530,7 @@ fn a_slash_name_neither_a_skill_nor_a_prompt_is_sent_as_written_with_a_server_co
     let run = setup.run(&["ask", "/nope x"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
+    assert_hello_kinds(&run, &[]);
     let started = run
         .lines
         .iter()

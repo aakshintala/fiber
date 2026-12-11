@@ -20,6 +20,7 @@ mod wire_tools;
 mod harness;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use contract::events::{
     CacheLifetime, CallStatus, ReasoningCompleted, TextCompleted, TextDelta, ToolCallRequested,
@@ -91,238 +92,138 @@ fn tool_search_results_send_the_same_bytes_as_successful_text_results() {
 /// Every probe recording compiled into this test, in the order the old
 /// directory walk read them: the raw directory sorted by file name.
 /// Names are repo-relative paths, used as parse labels.
-static RECORDINGS: &[(&str, &[u8])] = &[
-    (
-        "research/openai-completions-probe/raw/openai-cache_control-on-openai.json",
-        include_bytes!(
+static RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openai-cache_control-on-openai.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-mt-max_completion_tokens.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openai-mt-max_completion_tokens.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-mt-max_tokens.json",
-        include_bytes!("../../../research/openai-completions-probe/raw/openai-mt-max_tokens.json"),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-stream-include_usage.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-completions-probe/raw/openai-mt-max_tokens.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openai-stream-include_usage.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-stream-length.json",
-        include_bytes!("../../../research/openai-completions-probe/raw/openai-stream-length.json"),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-stream-no_include_usage.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-completions-probe/raw/openai-stream-length.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openai-stream-no_include_usage.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-stream-reasoning-low.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openai-stream-reasoning-low.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openai-stream-tool.json",
-        include_bytes!("../../../research/openai-completions-probe/raw/openai-stream-tool.json"),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-bogus-type.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-completions-probe/raw/openai-stream-tool.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-bogus-type.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-last-message.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-last-message.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-last-tool-in-function.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-last-tool-in-function.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-last-tool-top.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-last-tool-top.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-system-ttl1h.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-system-ttl1h.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-system-ttl5m.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-cc-system-ttl5m.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-cc-system.json",
-        include_bytes!("../../../research/openai-completions-probe/raw/openrouter-cc-system.json"),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-effort-none-400.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-completions-probe/raw/openrouter-cc-system.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-effort-none-400.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-max_completion_tokens.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-max_completion_tokens.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-max_tokens.json",
-        include_bytes!("../../../research/openai-completions-probe/raw/openrouter-max_tokens.json"),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-pinned-replay-none.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-completions-probe/raw/openrouter-max_tokens.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-pinned-replay-none.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning_content.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning_content.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning_details.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-pinned-replay-reasoning_details.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-replay-none.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-replay-none.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-replay-reasoning.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-replay-reasoning.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-replay-reasoning_content.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-replay-reasoning_content.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-replay-reasoning_details.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-replay-reasoning_details.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-stream-include_usage.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-stream-include_usage.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-stream-length.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-stream-length.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-stream-no_include_usage.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-stream-no_include_usage.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-stream-reasoning.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-stream-reasoning.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-stream-tool.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-stream-tool.json"
-        ),
-    ),
-];
+        )),
+    ]
+});
 
 /// The cache-shape recordings compiled into the cache-split test, sorted
 /// by file name like the old directory walk.
-static CACHE_RECORDINGS: &[(&str, &[u8])] = &[
-    (
-        "research/openai-completions-probe/raw/openrouter-anthropic-cache/last_message.json",
-        include_bytes!(
+static CACHE_RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-anthropic-cache/last_message.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-anthropic-cache/none.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-anthropic-cache/none.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-anthropic-cache/system.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-anthropic-cache/system.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-anthropic-cache/system_ttl_1h.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-anthropic-cache/system_ttl_1h.json"
-        ),
-    ),
-    (
-        "research/openai-completions-probe/raw/openrouter-anthropic-cache/tool.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/openai-completions-probe/raw/openrouter-anthropic-cache/tool.json"
-        ),
-    ),
-];
+        )),
+    ]
+});
 
 /// The provider-error bodies compiled into the overflow test, keyed by
 /// the short name the old `recorded` closure interpolated into its path.
-static PROVIDER_ERRORS: &[(&str, &[u8])] = &[
-    (
-        "or-completions-luna.max-tokens-huge",
-        include_bytes!(
-            "../../../research/provider-errors/raw/or-completions-luna.max-tokens-huge.json"
-        ),
-    ),
-    (
-        "or-completions-luna.overflow",
-        include_bytes!("../../../research/provider-errors/raw/or-completions-luna.overflow.json"),
-    ),
-];
+static PROVIDER_ERRORS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(stem include_bytes!("../../../research/provider-errors/raw/or-completions-luna.max-tokens-huge.json")),
+        probes::bytes_fixture!(stem include_bytes!("../../../research/provider-errors/raw/or-completions-luna.overflow.json")),
+    ]
+});
 
 /// The compiled-in bytes recorded under `name`.
 fn recording(name: &str) -> &'static [u8] {
-    probes::lookup(RECORDINGS, name)
+    probes::lookup(&RECORDINGS, name)
 }
 
 /// The exchanges the probe recording `name` holds.
@@ -341,6 +242,37 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
         model: "z-ai/glm-5.3-flash".into(),
         ..harness::endpoint("openrouter", server)
     }
+}
+
+#[test]
+fn wire_model_uses_override_and_id_fallback() {
+    const ID: &str = "stable-model";
+    const WIRE: &str = "system.ai.example";
+    let server =
+        ProviderServer::start([Response::stream(Vec::new()), Response::stream(Vec::new())])
+            .unwrap();
+    let base = Endpoint {
+        model: ID.into(),
+        ..endpoint(&server)
+    };
+    for wire_model in [Some(WIRE.to_owned()), None] {
+        let (reply, _) = run(Box::new(
+            Completions::new(Endpoint {
+                wire_model,
+                ..base.clone()
+            })
+            .request(&request()),
+        ));
+        assert!(
+            reply.is_err(),
+            "empty response stream should fail: {reply:?}"
+        );
+    }
+    let requests = server.requests();
+    assert_eq!(sent_body(&server, 0)["model"], WIRE);
+    assert_eq!(sent_body(&server, 1)["model"], ID);
+    assert_eq!(requests[0].path, "/v1/chat/completions");
+    assert_eq!(requests[1].path, "/v1/chat/completions");
 }
 
 fn weather_tool() -> ToolDefinition {
@@ -479,7 +411,7 @@ fn tokens(usage: &Value) -> Tokens {
 #[test]
 fn every_probe_recording_decodes_into_the_actions_and_usage_it_holds() {
     let (mut streams, mut calls_seen, mut reasoned, mut statuses) = (0, 0, 0, 0);
-    for (name, bytes) in RECORDINGS {
+    for (name, bytes) in RECORDINGS.iter() {
         for exchange in probes::parse(name, bytes).unwrap() {
             let label = &exchange.label;
             let bytes = match exchange.response {
@@ -574,7 +506,7 @@ fn every_probe_recording_decodes_into_the_actions_and_usage_it_holds() {
 
 #[test]
 fn cache_reads_and_writes_from_openrouter_to_anthropic_are_split_out_of_input() {
-    let dir = CACHE_RECORDINGS;
+    let dir = CACHE_RECORDINGS.as_slice();
     let mut runs = 0;
     for (name, bytes) in dir {
         let recorded: Value = serde_json::from_slice(bytes).unwrap();
@@ -2508,7 +2440,7 @@ fn an_opencode_go_completions_request_sends_store_false() {
     // The endpoint's compat comes from the generated opencode-go file's
     // completions entry, not from a hand-set flag, so the capture fails
     // when the table stops declaring store:false there.
-    let model = generated_opencode_go_model("beam-free");
+    let model = generated_opencode_go_model("beam-contributor");
     assert_eq!(model["protocol"], "openai-completions");
     let server = ProviderServer::start([completed_reply()]).unwrap();
     let endpoint = Endpoint {

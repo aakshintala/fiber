@@ -1,29 +1,28 @@
 ---
 source: crates/tui/src/app/overlay_tests.rs
-assertion_line: 4718
 expression: text
 ---
- Keys  /key▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ Esc returns
-› Enter                                                              message
-             Imported                                            ✕
-  Shift+Ent
-  Ctrl+J     Copied · 240
-  Esc        MCP▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄    upt the turn
-             ser
-  Ctrl+C     ser  Quit                                       ✕
-  ⌥0         ser
-  Ctrl+N     ser  1 session working
-  ⌥1 ⌥2 ⌥3   ser                                                    l card N
-  ⌥6 ⌥7 ⌥8   ser  › Enter  leave them running
-  Delete,    ser    c      close all                                or a live
-  Shift+Bac  ser    Esc    stay                                     he session
-             ser
-  ⌥I         ser  click a choice · they keep running meanwhile      , whatever
-             ser                                                    /keys screen
-  Backspace  ser▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀    session in
-             server12
-  ↑          server13                                               m the
-                                                                    reen
-  ←          Imported items apply on the next /reload · Esc closes  ut box into
+ Keys  /key▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-↑↓ move · E▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  › Enter    Imported                                            ✕  g message
+
+    Shift+E  Copied · 240
+    Ctrl+J   MCP▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+    Esc      ser                                                    rupt the
+             ser  Quit                                       ✕
+    Ctrl+C   ser
+    ⌥0       ser  1 session working
+    Ctrl+N   ser
+    ⌥1 ⌥2 ⌥  ser  › Enter  leave them running                       il card N
+    ⌥6 ⌥7 ⌥  ser    c      close all
+    Delete,  ser    Esc    stay                                      or a live
+    Shift+B  ser                                                    the
+             ser  click a choice · they keep running meanwhile
+    ⌥I       ser                                                    n,
+             ser▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀    xcept the
+             server12
+    Backspa  server13                                                session
+
+    ↑        Imported items apply on the next /reload · Esc closes  om the
+                                                                    creen
+↑↓/PgUp/PgD▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ · Esc close

@@ -10,22 +10,125 @@
 )]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use contract::ErrorCode;
 use contract::SessionId;
 use contract::clock::Clock;
-use contract::events::ToolInfo;
-use doors::{Session, mint};
+use contract::events::{
+    Empty, Event, ExtensionsLoaded, FiberExited, LoadedExtension, Notice, SessionState,
+    SessionStatus, ToolInfo, ToolSource, ToolState,
+};
+use contract::shapes::{Tokens, Usage};
+use doors::Session;
 use fakes::Client;
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use log::Log;
 use serde_json::Value;
+use support::mint;
+
+pub(crate) fn started() -> Event {
+    Event::AssistantMessageStarted(Empty {})
+}
+
+pub(crate) fn tool() -> ToolInfo {
+    ToolInfo {
+        name: "read".into(),
+        source: ToolSource::Builtin,
+        state: ToolState::Full,
+        bytes: 12,
+        tokens: None,
+    }
+}
+
+/// Appends one durable step to the session's log.
+pub(crate) fn step(log: &Log) {
+    log.append(&Event::StepStarted(Empty {}), None, None)
+        .unwrap();
+}
+
+pub(crate) fn notice(message: &str) -> Event {
+    Event::Notice(Notice {
+        code: ErrorCode::IoFailed,
+        message: message.to_owned(),
+        extension: None,
+    })
+}
+
+pub(crate) fn status(name: &str) -> Event {
+    Event::SessionStatus(SessionStatus {
+        name: name.to_owned(),
+        named: false,
+        workspace: "/w".into(),
+        parent: None,
+        model: "m".into(),
+        thinking: None,
+        state: SessionState::Idle,
+        since: 0,
+        output_at: None,
+        tool_output_at: None,
+        started: 0,
+        calls: 0,
+        repeats: None,
+        turns: Some(0),
+        step: None,
+        git: None,
+        context: None,
+        cache_expires: None,
+        spend: Usage {
+            tokens: Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: std::collections::BTreeMap::new(),
+                output: 0,
+            },
+            cost: Some(0.0),
+            subscription_cost: 0.0,
+        },
+        delegates: 0,
+        jobs: 0,
+        project: "-w".into(),
+        clients: 0,
+        closing: false,
+        supervised: false,
+    })
+}
+
+pub(crate) fn extensions() -> Event {
+    Event::ExtensionsLoaded(ExtensionsLoaded {
+        extensions: vec![LoadedExtension {
+            name: "demo".into(),
+            version: "1".into(),
+            replaces: Vec::new(),
+        }],
+    })
+}
+
+pub(crate) fn exited() -> FiberExited {
+    FiberExited {
+        exit_code: 0,
+        usage: Usage {
+            tokens: Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: std::collections::BTreeMap::new(),
+                output: 0,
+            },
+            cost: Some(0.0),
+            subscription_cost: 0.0,
+        },
+        final_message: None,
+        error: None,
+        suspended_on: None,
+        questions: None,
+    }
+}
 
 /// One hang bound for every wait: twice it plus run time stays under
 /// nextest's 120 s kill (`docs/testing.md`, "Waits and timeouts").
@@ -117,8 +220,8 @@ impl Opened {
         let temp = Temp::new();
         let home = temp.0.join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = SessionId(mint("s_"));
-        let dir = sessions.join(&id.0);
+        let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+        let dir = sessions.join(id.as_str());
         let clock = FakeClock::new();
         let timed = Arc::clone(&clock);
         let timed: Arc<dyn Clock> = timed;
@@ -134,10 +237,30 @@ impl Opened {
             sessions,
             id: id.clone(),
             dir,
-            socket: home.join("run").join(&id.0),
+            socket: home.join("run").join(id.as_str()),
             out,
             session,
         }
+    }
+
+    /// Runs `behave` on the session, then closes it and returns its
+    /// temporary directory. The run carries no first deliveries and is
+    /// never cancelled; a run failure fails the test at the caller's line.
+    /// `behave` reads the session through the borrowed [`Opened`] while
+    /// the run holds only a shared borrow of the session, so both borrows
+    /// coexist. The teardown is exactly [`Opened::close`]'s.
+    #[track_caller]
+    pub(crate) fn run(
+        self,
+        behave: impl FnOnce(
+            &Opened,
+            std::sync::mpsc::Receiver<contract::inbox::Delivery>,
+        ) -> Result<(), contract::shapes::Failure>,
+    ) -> Temp {
+        self.session
+            .run(Vec::new(), Arc::new(|| false), |inbox| behave(&self, inbox))
+            .unwrap();
+        self.close()
     }
 
     /// Closes the session and returns its temporary directory, still present
@@ -152,7 +275,7 @@ impl Opened {
         } = self;
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            session.close(log).unwrap_or(());
+            session.close(log, ignore_directory_decision).unwrap_or(());
             if let Ok(()) = tx.send(()) {}
         });
         Deadline::after(DEADLINE).recv(&rx).expect("close returned");
@@ -166,11 +289,14 @@ impl Opened {
 pub(crate) fn close_within(session: Session, log: Arc<Log>) {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, ignore_directory_decision).unwrap_or(());
         if let Ok(()) = tx.send(()) {}
     });
     Deadline::after(DEADLINE).recv(&rx).expect("close returned");
 }
+
+/// The ordinary test close has no work at the directory-decision boundary.
+pub(crate) fn ignore_directory_decision(_: bool) {}
 
 /// The next line the client reads, within [`DEADLINE`].
 pub(crate) fn next(client: &Client) -> Value {
@@ -259,10 +385,22 @@ pub(crate) fn subscribe_line(id: &str, level: &str) -> String {
     format!(r#"{{"id":"{id}","command":"subscribe","args":{{"level":"{level}"}}}}"#)
 }
 
-/// Subscribes at `level` and returns the acknowledgement, which carries the
-/// clock's time.
-pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
-    send(client, &subscribe_line(id, level));
+/// Connects and subscribes, leaving acknowledgement handling to the caller.
+/// `after_subscribe` keeps each test's acknowledgement timing and assertions.
+pub(crate) fn connect_and_subscribe<T>(
+    socket: &Path,
+    id: &str,
+    level: &str,
+    after_subscribe: impl FnOnce(&Client, &str) -> T,
+) -> (Client, T) {
+    let client = Client::connect(socket).unwrap();
+    client.send(&subscribe_line(id, level)).unwrap();
+    let result = after_subscribe(&client, id);
+    (client, result)
+}
+
+/// Reads and checks the acknowledgement for a subscription.
+pub(crate) fn subscribe_ack(client: &Client, id: &str) -> Value {
     let line = client
         .recv(Deadline::after(UNTIL))
         .expect("the subscribe acknowledgement arrived");
@@ -274,6 +412,13 @@ pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
         "an acknowledgement's ts comes from the clock"
     );
     line
+}
+
+/// Subscribes at `level` and returns the acknowledgement, which carries the
+/// clock's time.
+pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
+    send(client, &subscribe_line(id, level));
+    subscribe_ack(client, id)
 }
 
 /// The rejection `code` and `message` of a `command_rejected` line.

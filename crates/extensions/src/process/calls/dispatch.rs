@@ -520,14 +520,6 @@ impl ProcessExtension {
                     timeout,
                 ))
             }
-            "fiber.harness" => {
-                let harness = registry.harness().get(name)?;
-                Some((
-                    requests::RequestKind::Function,
-                    format!("harness {name}.{key}"),
-                    harness.timeout,
-                ))
-            }
             _ => None,
         }
     }
@@ -535,7 +527,8 @@ impl ProcessExtension {
     /// The invoker the registry resolves one installed key through: sends
     /// the request and waits for its answer, as `run_request` does. The
     /// invocation's scope rides into the dispatch, so only the
-    /// dispatcher that runs a provider's `credential()` refreshes.
+    /// dispatcher that runs a provider's `credential()` refreshes. A hook
+    /// transaction rides through as well; other handlers pass none.
     fn invoke_for(
         &self,
         registration: contract::CommandId,
@@ -549,7 +542,8 @@ impl ProcessExtension {
             move |args: Value,
                   scope: Option<crate::lua::CredentialFor>,
                   caller: &dyn contract::tool::Cancel,
-                  inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                  inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                  state_call: Option<u64>| {
                 requests::run_request(
                     &shared,
                     requests::Dispatch {
@@ -559,7 +553,7 @@ impl ProcessExtension {
                         ran_by: ran_by.clone(),
                         args: requests::wire_args(args),
                         timeout,
-                        state_call: None,
+                        state_call,
                         credential: scope,
                         inner_calls,
                     },
@@ -620,7 +614,6 @@ fn delegate_run_arg(
 
 /// The sentence a command this Fiber does not build is rejected with,
 /// shared with the doors' `not_built`: it names the line's own command.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn not_built(command: &str) -> String {
     format!("`{command}` is not built in this Fiber yet.")
 }

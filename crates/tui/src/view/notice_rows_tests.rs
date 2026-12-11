@@ -6,9 +6,11 @@ use std::path::PathBuf;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::notice_row;
-use crate::app::App;
+use super::{notice_row, overlay_area};
+use crate::app::testkit::row_text;
+use crate::app::{App, Effect};
 use crate::format;
+use crate::keys::{Key, Mouse, MouseKind};
 use crate::mouse::TargetId;
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -33,13 +35,6 @@ fn drawn(code: ErrorCode, message: &str) -> (Buffer, Vec<crate::mouse::Target>) 
     let bound = super::frame_bound(&app);
     super::draw(&app, area, &mut buf, &mut bottom, &mut targets, &bound);
     (buf, targets)
-}
-
-/// The row's text from `buf`, trailing spaces kept.
-fn row_text(buf: &Buffer, y: u16) -> String {
-    (0..30u16)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
 }
 
 #[test]
@@ -83,6 +78,22 @@ fn a_wide_message_fills_or_cuts_cleanly_at_the_boundary() {
 /// A row's text, spans joined.
 fn row_to_string(row: &ratatui::text::Line<'static>) -> String {
     row.spans.iter().map(|span| span.content.as_ref()).collect()
+}
+
+#[test]
+fn home_notice_area_uses_home_placement_without_a_swapped_view() {
+    let app = crate::app::testkit::home_with(100, 30, crate::app::testkit::launch());
+    assert!(app.on_home());
+    assert!(!app.swapped_view_open());
+    let area = Rect::new(0, 0, 100, 30);
+    let home = app.home_screen().expect("home is shown");
+
+    let notice_area = overlay_area(&app);
+    assert_eq!(
+        notice_area,
+        crate::view::home::notice_rows_area(&app, &home, area)
+    );
+    assert_ne!(notice_area, area);
 }
 
 #[test]
@@ -235,6 +246,59 @@ fn the_list_overlay_titles_itself_notices() {
     let (shown, _) = overlay_screen(&app, 100, 30);
     assert!(shown.contains("Notices"), "{shown}");
     assert!(shown.contains("Esc closes"), "{shown}");
+}
+
+#[test]
+fn a_long_notice_scrolls_between_its_fixed_title_and_footer() {
+    let message = format!("FIRST-NOTICE {} LAST-NOTICE", "notice-word ".repeat(400));
+    let code = ErrorCode::Other("long_notice".to_owned());
+    let mut app = overlay_app(80, 24, &[(code, &message)], false);
+
+    let top = overlay_screen(&app, 80, 24).0;
+    assert!(top.contains("Notice · long_notice"), "{top}");
+    assert!(top.contains("FIRST-NOTICE"), "{top}");
+    assert!(top.contains("PgUp/PgDn page"), "{top}");
+    assert!(!top.contains("LAST-NOTICE"), "{top}");
+
+    for _ in 0..40 {
+        assert_eq!(
+            app.on_key(Key::PageDown, crate::app::testkit::now()),
+            Effect::None
+        );
+    }
+    let bottom = overlay_screen(&app, 80, 24).0;
+    assert!(bottom.contains("LAST-NOTICE"), "{bottom}");
+    assert!(bottom.contains("Notice · long_notice"), "{bottom}");
+    assert!(bottom.contains("Esc closes"), "{bottom}");
+}
+
+#[test]
+fn wheel_over_a_notice_overlay_scrolls_the_whole_text() {
+    let message = format!("FIRST-NOTICE {} LAST-NOTICE", "notice-word ".repeat(400));
+    let code = ErrorCode::Other("long_notice".to_owned());
+    let mut app = overlay_app(80, 24, &[(code, &message)], false);
+    let (_, before_buf) = overlay_screen(&app, 80, 24);
+    let slab = crate::view::frame_of(&app, crate::app::Surface::Notice);
+    let frame_text = |buf: &Buffer| {
+        (slab.y..slab.bottom())
+            .map(|y| {
+                (slab.x..slab.right())
+                    .map(|x| buf[(x, y)].symbol().to_owned())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(frame_text(&before_buf).contains("FIRST-NOTICE"));
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    let (after, after_buf) = overlay_screen(&app, 80, 24);
+    assert!(!frame_text(&after_buf).contains("FIRST-NOTICE"), "{after}");
+    assert!(after.contains("Notice · long_notice"), "{after}");
+    assert!(after.contains("Esc closes"), "{after}");
 }
 
 #[test]

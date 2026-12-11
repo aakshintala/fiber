@@ -1,5 +1,5 @@
 //! One client connection: `hub_hello` first, hub-command dispatch for
-//! `start`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
+//! `start`, `fork`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
 //! `sessions`, `delete`, `directories`, `read_file`, `pairing_code`, `devices`
 //! and `revoke`, the machine's `configure`, `read_config`, `write_config`,
 //! `read_workspace_file`, `write_workspace_file`,
@@ -12,7 +12,7 @@
 //! the hub. Every connection
 //! opens with `hub_hello`, before any acknowledgement.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -796,11 +796,33 @@ fn serve_from(
     // connection is judged by the same session-process pids. A websocket
     // or port connection stays remote.
     let attribution = match &who {
-        crate::pairing::Who::Local => {
-            attribute_peer(support::peer::peer_pid(&stream), read_for(&hub).as_ref())
-        }
+        crate::pairing::Who::Local => attribute_peer(
+            support::peer::peer_pid(&stream),
+            read_for(&hub).as_ref(),
+            hub.clock.as_ref(),
+        ),
         crate::pairing::Who::Device(_) => Attribution::Remote,
     };
+    if let Attribution::Incomplete {
+        walk: Some(incomplete),
+        ..
+    } = &attribution
+    {
+        hub.diag.line(
+            Severity::Error,
+            None,
+            "caller_walk_incomplete",
+            &format!(
+                "Caller process walk stopped at pid={} what={} error_kind={:?} raw_os_error={:?} depth={} child={}",
+                incomplete.pid,
+                incomplete.what,
+                incomplete.error_kind,
+                incomplete.raw_os_error,
+                incomplete.depth,
+                incomplete.child,
+            ),
+        );
+    }
     if hello {
         #[cfg(test)]
         if let Some(pause) = lock(&hub.before_hello).take() {
@@ -891,9 +913,9 @@ fn serve_from(
 /// carries the kernel peer pid and every session-process pid on its walk,
 /// a remote websocket or port connection carries nothing, and a local
 /// connection whose peer credential or walk could not be read carries what
-/// is known. An incomplete walk keeps a known peer pid so the direct-parent
-/// exception can still be checked; `None` never stands for a remote
-/// connection.
+/// is known. An incomplete walk keeps a known peer pid so the keeper
+/// parent-of-parent exception can be checked; `None` never stands for a
+/// remote connection.
 #[derive(Clone)]
 pub(crate) enum Attribution {
     /// A local connection with its kernel peer pid and matching
@@ -916,6 +938,8 @@ pub(crate) enum Attribution {
         /// The peer-credential read's error text, when the credential
         /// itself could not be read; the refusal names it.
         peer_error: Option<String>,
+        /// The failed process read and its position in the caller walk.
+        walk: Option<support::peer::IncompleteWalk>,
     },
     /// A websocket or port connection: unchanged behavior.
     Remote,
@@ -924,7 +948,7 @@ pub(crate) enum Attribution {
 impl Attribution {
     /// Whether the connection may belong to a session: an owned local
     /// connection, or an incomplete local one, failing closed.
-    fn session_owned(&self) -> bool {
+    fn session_owned(&self, _read: &dyn support::peer::ProcessRead) -> bool {
         match self {
             Attribution::Local {
                 session_process_pids,
@@ -950,30 +974,61 @@ impl Attribution {
 /// credential or walk reads as [`Attribution::Incomplete`], never as
 /// remote. The accepted socket peer's own arguments are never read: only
 /// strict ancestors are walked.
+pub(crate) fn process_boundary_pid() -> support::peer::Pid {
+    #[cfg(test)]
+    {
+        // Unit-test hubs use PID 1 as their scripted process-tree boundary.
+        support::peer::Pid(1)
+    }
+    #[cfg(not(test))]
+    {
+        support::peer::Pid(std::process::id())
+    }
+}
+
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
+) -> Attribution {
+    attribute_peer_at_boundary(peer, process_boundary_pid(), read, clock)
+}
+
+pub(crate) fn attribute_peer_at_boundary(
+    peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    boundary: support::peer::Pid,
+    read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => {
-            match support::peer::walk_ancestors(
+            match support::peer::walk_ancestors_until(
                 peer_pid,
+                boundary,
                 read,
+                clock,
                 contract::session_process::is_session_process,
+                contract::session_process::is_keeper_process,
             ) {
                 Ok(walk) => Attribution::Local {
                     peer_pid,
-                    session_process_pids: walk.matched_pids,
+                    session_process_pids: if walk.reached_boundary {
+                        walk.walk.matched_pids
+                    } else {
+                        Vec::new()
+                    },
                 },
                 Err(incomplete) => Attribution::Incomplete {
                     peer_pid: Some(peer_pid),
                     pid: Some(incomplete.pid),
                     peer_error: None,
+                    walk: Some(incomplete),
                 },
             }
         }
@@ -1040,6 +1095,16 @@ fn on_command(
             return;
         }
     };
+    if line.command == "fork" {
+        on_fork(
+            &line.id,
+            line.session_id.as_deref(),
+            &line.args,
+            hub,
+            writer,
+        );
+        return;
+    }
     if let Some(session) = line.session_id {
         crate::relay::relay_command(
             &line.id,
@@ -1096,7 +1161,8 @@ fn on_command(
             crate::machine::on_write_workspace_file(hub, &line.args),
         ),
         "pairing_code" => {
-            if attribution.session_owned() {
+            let read = read_for(hub);
+            if attribution.session_owned(read.as_ref()) {
                 reject(
                     writer,
                     hub,
@@ -1285,11 +1351,10 @@ impl PreSessionForwarder {
         let mut state = lock(&self.state);
         let cancelled = state.cancelled;
         match cancelled {
-            Some(true) => {
+            Some(_) => {
                 drop(state);
-                self.log_line(&line);
+                self.log_line(&line, Severity::Warn);
             }
-            Some(false) => {}
             None if state.acknowledged => {
                 drop(state);
                 self.write_line(&line);
@@ -1316,7 +1381,7 @@ impl PreSessionForwarder {
             state.pending.take()
         };
         if log_closed && let Some(line) = pending {
-            self.log_line(&line);
+            self.log_line(&line, Severity::Warn);
         }
     }
 
@@ -1337,20 +1402,98 @@ impl PreSessionForwarder {
     fn write_line(&self, line: &str) {
         let bytes = line.as_bytes();
         let mut writer = lock(&self.writer);
-        if writer.write_all(bytes).is_err() {
-            drop(writer);
-            self.log_line(line);
-        }
+        let severity = match writer.write_all(bytes) {
+            Ok(()) => Severity::Error,
+            Err(_) => Severity::Warn,
+        };
+        drop(writer);
+        self.log_line(line, severity);
     }
 
-    fn log_line(&self, line: &str) {
-        self.hub.diag.line(
-            Severity::Warn,
-            None,
-            "io_failed",
-            &format!("Could not deliver pre-session verdict: {}", line.trim_end()),
-        );
+    fn log_line(&self, line: &str, severity: Severity) {
+        let Ok(verdict) = serde_json::from_str::<contract::PreSessionExit>(line) else {
+            return;
+        };
+        let error = verdict.payload.error;
+        self.hub
+            .diag
+            .line(severity, None, error.code.name(), &error.message);
     }
+}
+
+/// Routes the hub-started `fork` command. Its `session_id` names the
+/// source, not a session socket; malformed requests and sources without
+/// a readable log are refused before the source or starter can be touched.
+fn on_fork(
+    id: &CommandId,
+    source: Option<&str>,
+    args: &Map<String, Value>,
+    hub: &Arc<Hub>,
+    writer: &Arc<Mutex<UnixStream>>,
+) {
+    let Some(source) = source.and_then(|source| SessionId::parse(source).ok()) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    };
+    let Some(workspace) = fork_workspace(args) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    };
+    let Some((_, source_dir)) = crate::recent::lookup_logged(&hub.home, &source) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::SessionNotFound,
+            "The source session could not be found.",
+        );
+        return;
+    };
+    let Some(seq) = log::last_line(&source_dir).and_then(|line| line.seq) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::LogCorrupt,
+            "The source session has no readable last line.",
+        );
+        return;
+    };
+    match crate::start::run_fork(hub, workspace, &source, seq.0) {
+        crate::start::Outcome::Accepted { session_id, .. } => {
+            let result = CommandResult::Start { session_id };
+            accept_result(
+                writer,
+                hub,
+                id,
+                serde_json::to_value(&result).unwrap_or(Value::Null),
+            );
+        }
+        crate::start::Outcome::Rejected(refused) => {
+            reject(writer, hub, Some(id), &refused.code, &refused.message);
+        }
+    }
+}
+
+/// `fork`'s only argument is an absolute workspace path.
+fn fork_workspace(args: &Map<String, Value>) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    let workspace = args.get("workspace")?.as_str()?;
+    Path::new(workspace).is_absolute().then_some(workspace)
 }
 
 /// Answers `start` (`docs/invocation.md`, "What the hub speaks"). With
@@ -1366,17 +1509,14 @@ fn on_start(
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
-    let Some(args) = start_args(args) else {
-        reject(
-            writer,
-            hub,
-            Some(id),
-            &ErrorCode::InvalidArguments,
-            "The arguments do not fit this command.",
-        );
-        return;
+    let args = match start_args(args) {
+        Ok(args) => args,
+        Err(refused) => {
+            reject(writer, hub, Some(id), &refused.code, &refused.message);
+            return;
+        }
     };
-    let continues = args.continues.map(|id| SessionId(id.to_owned()));
+    let continues = args.continues;
     let forwarder = Arc::new(PreSessionForwarder {
         writer: Arc::clone(writer),
         hub: Arc::clone(hub),
@@ -1392,6 +1532,7 @@ fn on_start(
         args.workspace,
         args.model,
         &args.overrides,
+        &args.env,
         args.worktree,
         args.content,
         continues.as_ref(),
@@ -1411,12 +1552,17 @@ fn on_start(
             let first = First::new(Arc::clone(&hub.tick));
             lock(relays)
                 .awaiting
-                .push((session_id.0.clone(), Arc::clone(&first)));
+                .push((session_id.as_str().to_owned(), Arc::clone(&first)));
             if crate::first::later(hub, relays, *held, Arc::clone(&first)).is_err() {
                 let forwarded = forwarder.reject_or_forward();
                 crate::first::forget(relays, &first);
-                let failed =
-                    start::io_failed(hub, &session_id, "its first prompt could not be sent.");
+                let failed = start::io_failed(
+                    hub,
+                    &session_id,
+                    start::Cause::FirstPromptHandoff,
+                    "its first prompt could not be sent.",
+                    None,
+                );
                 if !forwarded && let Outcome::Rejected(refused) = failed {
                     reject(writer, hub, Some(id), &refused.code, &refused.message);
                 }
@@ -1689,10 +1835,10 @@ fn stop_keepers_ids(args: &Map<String, Value>) -> Result<Vec<SessionId>, ()> {
         let Value::String(id) = keeper else {
             return Err(());
         };
-        if !crate::relay::valid_session_id(id) {
+        let Ok(id) = SessionId::parse(id) else {
             return Err(());
-        }
-        ids.push(SessionId(id.clone()));
+        };
+        ids.push(id);
     }
     Ok(ids)
 }
@@ -1723,8 +1869,8 @@ fn stop_sessions(args: &Map<String, Value>) -> Result<Option<bool>, ()> {
 /// session unconfirmed, the keepers take the leading part in the same
 /// singular/plural shape.
 fn unconfirmed_message(unconfirmed: &[SessionId], keepers: &[SessionId]) -> String {
-    let ids: Vec<&str> = unconfirmed.iter().map(|id| id.0.as_str()).collect();
-    let held: Vec<&str> = keepers.iter().map(|id| id.0.as_str()).collect();
+    let ids: Vec<&str> = unconfirmed.iter().map(|id| id.as_str()).collect();
+    let held: Vec<&str> = keepers.iter().map(|id| id.as_str()).collect();
     if ids.is_empty() {
         return match held.as_slice() {
             [only] => format!("Keeper {only} is still running."),
@@ -1864,31 +2010,42 @@ fn placeholder_names(args: &Map<String, Value>) -> Option<Vec<String>> {
         .collect()
 }
 
-/// `start`'s `args`: `workspace` (required string), `model` (optional
-/// string), `overrides` (optional array of strings, each one a
+/// `start`'s `args`: `workspace` (required string), `env` (optional array
+/// of `NAME=value` pairs, validated before starting a session), `model`
+/// (optional string), `overrides` (optional array of strings, each one a
 /// `key=value` the session takes as `-c`), `worktree` (optional boolean,
 /// absent is false), `continues` (optional string, the id of the session
 /// whose worktree the new session runs in), `supervised` (optional
 /// boolean, absent is false: the session is driven by a program),
 /// `content` (optional, passed through as JSON once it fits `prompt`'s
-/// `content`). A wrong, missing or extra key, or an
-/// explicit `null`, is `None`.
+/// `content`). A wrong, missing or extra key, or an explicit `null`, is
+/// `InvalidArguments`.
 struct StartArgs<'a> {
     workspace: &'a str,
     model: Option<&'a str>,
     overrides: Vec<&'a str>,
+    env: Vec<&'a str>,
     worktree: bool,
-    continues: Option<&'a str>,
+    continues: Option<SessionId>,
     supervised: bool,
     content: Option<&'a Value>,
 }
 
-fn start_args(args: &Map<String, Value>) -> Option<StartArgs<'_>> {
+fn invalid_start_arguments(message: impl Into<String>) -> Refused {
+    Refused {
+        code: ErrorCode::InvalidArguments,
+        message: message.into(),
+    }
+}
+
+fn start_args(args: &Map<String, Value>) -> Result<StartArgs<'_>, Refused> {
+    let invalid = || invalid_start_arguments("The arguments do not fit this command.");
     if contains_null(&Value::Object(args.clone())) {
-        return None;
+        return Err(invalid());
     }
     if args.keys().any(|key| {
         key != "workspace"
+            && key != "env"
             && key != "model"
             && key != "overrides"
             && key != "worktree"
@@ -1896,50 +2053,94 @@ fn start_args(args: &Map<String, Value>) -> Option<StartArgs<'_>> {
             && key != "supervised"
             && key != "content"
     }) {
-        return None;
+        return Err(invalid());
     }
-    let workspace = args.get("workspace")?.as_str()?;
+    let workspace = args
+        .get("workspace")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
     let model = match args.get("model") {
         None => None,
         Some(Value::String(model)) => Some(model.as_str()),
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let overrides = match args.get("overrides") {
         None => Vec::new(),
         Some(Value::Array(items)) => {
             let mut overrides = Vec::with_capacity(items.len());
             for item in items {
-                overrides.push(item.as_str()?);
+                overrides.push(item.as_str().ok_or_else(invalid)?);
             }
             overrides
         }
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
+    };
+    let env = match args.get("env") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut env = Vec::with_capacity(items.len());
+            let mut names = HashSet::with_capacity(items.len());
+            for item in items {
+                let Some(pair) = item.as_str() else {
+                    return Err(invalid());
+                };
+                let Some((name, value)) = pair.split_once('=') else {
+                    return Err(invalid_start_arguments(
+                        "Each environment entry must have the form NAME=value.",
+                    ));
+                };
+                if name.is_empty() {
+                    return Err(invalid_start_arguments(
+                        "Each environment entry must name a variable.",
+                    ));
+                }
+                if name.contains('\0') {
+                    return Err(invalid_start_arguments(
+                        "Environment variable names cannot contain NUL.",
+                    ));
+                }
+                if value.contains('\0') {
+                    return Err(invalid_start_arguments(format!(
+                        "The value for environment variable {name:?} cannot contain NUL."
+                    )));
+                }
+                if !names.insert(name) {
+                    return Err(invalid_start_arguments(format!(
+                        "The environment variable {name:?} is duplicated."
+                    )));
+                }
+                env.push(pair);
+            }
+            env
+        }
+        Some(_) => return Err(invalid()),
     };
     let worktree = match args.get("worktree") {
         None => false,
         Some(Value::Bool(worktree)) => *worktree,
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let continues = match args.get("continues") {
         None => None,
-        Some(Value::String(continues)) => Some(continues.as_str()),
-        Some(_) => return None,
+        Some(Value::String(continues)) => Some(SessionId::parse(continues).map_err(|_| invalid())?),
+        Some(_) => return Err(invalid()),
     };
     let supervised = match args.get("supervised") {
         None => false,
         Some(Value::Bool(supervised)) => *supervised,
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let content = args.get("content");
     if let Some(content) = content
         && serde_json::from_value::<Vec<SentPart>>(content.clone()).is_err()
     {
-        return None;
+        return Err(invalid());
     }
-    Some(StartArgs {
+    Ok(StartArgs {
         workspace,
         model,
         overrides,
+        env,
         worktree,
         continues,
         supervised,

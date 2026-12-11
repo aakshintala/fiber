@@ -8,14 +8,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contract::events::{
-    CompactionTrigger, ContextNudged, Event, Notice, Outcome, SkillLoad, SkillSent, SkillsResent,
-    ToolCallRequested, TurnCompleted, TurnOutcome, group_notices, grouped_lead,
+    BackgroundTail, CompactionTrigger, ContextNudged, Event, Notice, Outcome, SkillLoad, SkillSent,
+    SkillsResent, ToolCallRequested, TurnCompleted, TurnOutcome, group_notices, grouped_lead,
 };
 use contract::provider::{Input, ModelRequest};
 use contract::shapes::{DeclaredEffects, Effect, Failure, Tokens};
 use contract::skills::{SkillRead, Skills};
 use contract::tool::Effects;
-use contract::{ActionId, ErrorCode, TurnId};
+use contract::{ActionId, ErrorCode, Seq, TurnId};
 
 use crate::{Error, Loop, Step};
 
@@ -29,6 +29,8 @@ mod hook_tests;
 use note::cancelled;
 #[cfg(test)]
 pub(crate) use note::note_request_text;
+#[cfg(test)]
+pub(crate) use note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
 pub(crate) use note::{failure, reply_note};
 
 pub(crate) use carry::Carry;
@@ -73,6 +75,69 @@ pub(crate) fn trigger_at(settings: &CompactionSettings, window: u64) -> Option<u
     }
     let by_window = (settings.window_fraction * window as f64).floor() as u64;
     Some(settings.tokens.min(by_window))
+}
+
+/// The size at which a background note starts, rounded up to the next
+/// whole token. A context at the configured trigger takes the synchronous
+/// compaction path instead.
+pub(crate) fn background_eligible(trigger_at: Option<u64>, size: u64) -> bool {
+    let Some(trigger_at) = trigger_at else {
+        return false;
+    };
+    let start = trigger_at - trigger_at / 5;
+    size >= start && size < trigger_at
+}
+
+/// The exact context boundary a background note represents. The sequence
+/// locates the last durable line at that boundary; the snapshot lets the
+/// loop verify the cached prefix and retain every later input verbatim.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BackgroundCoverage {
+    boundary: Seq,
+    session: String,
+    model: String,
+    cache_key: String,
+    conversation: Vec<Input>,
+}
+
+impl BackgroundCoverage {
+    pub(crate) fn new(
+        boundary: Seq,
+        session: &str,
+        model: &str,
+        cache_key: &str,
+        conversation: Vec<Input>,
+    ) -> Self {
+        Self {
+            boundary,
+            session: session.to_owned(),
+            model: model.to_owned(),
+            cache_key: cache_key.to_owned(),
+            conversation,
+        }
+    }
+
+    pub(crate) fn boundary(&self) -> Seq {
+        self.boundary
+    }
+
+    /// The exact tail after this note's coverage, only when the original
+    /// session, model, cache key and complete covered prefix still match.
+    pub(crate) fn tail_for<'a>(
+        &self,
+        session: &str,
+        model: &str,
+        cache_key: &str,
+        conversation: &'a [Input],
+    ) -> Option<&'a [Input]> {
+        if self.session != session || self.model != model || self.cache_key != cache_key {
+            return None;
+        }
+        if !conversation.starts_with(&self.conversation) {
+            return None;
+        }
+        conversation.get(self.conversation.len()..)
+    }
 }
 
 /// The tokens a request held and its reply added: the prompt plus the
@@ -137,6 +202,10 @@ pub(crate) struct State {
     /// Whether a compaction of any trigger ran in this step: the overflow rule
     /// runs at most once per step, and a tool's compaction does not follow one.
     pub(crate) step_ran: bool,
+    /// The in-flight note request, if one started before the automatic trigger.
+    pub(crate) background: Option<note::BackgroundPending>,
+    /// Invalidated calls remain here until their usage can be written by the loop.
+    invalidated_background: Vec<note::BackgroundPending>,
 }
 
 impl State {
@@ -152,6 +221,8 @@ impl State {
             held: Vec::new(),
             person_turn: false,
             step_ran: false,
+            background: None,
+            invalidated_background: Vec::new(),
         }
     }
 
@@ -251,18 +322,188 @@ impl Loop {
         Ok(outcome)
     }
 
+    /// Starts a note request for the exact conversation and preamble this
+    /// session would send, without blocking the step that triggered it.
+    fn start_background_note(&mut self, turn: &TurnId) {
+        if self.compaction.background.is_some() || self.budget_failure().is_some() {
+            return;
+        }
+        let conversation = self.conversation.clone();
+        let mut request_conversation = conversation.clone();
+        request_conversation.push(contract::provider::Input::User {
+            text: note::note_request_text(&self.compaction.carry.session_log, None),
+            images: Vec::new(),
+        });
+        let Some(request) = self.request_for(request_conversation) else {
+            return;
+        };
+        let coverage = BackgroundCoverage::new(
+            Seq(self.log.count().saturating_sub(1)),
+            &self.log.dir().display().to_string(),
+            &self.model.reference,
+            &self.cache_key,
+            conversation,
+        );
+        let usage = note::BackgroundUsage {
+            turn: turn.clone(),
+            model: self.model.reference.clone(),
+            prices: self.model.cost.clone(),
+            subscription: self.model.subscription,
+            lookup: self.provider.cost_lookup(),
+        };
+        self.compaction.background = Some(note::BackgroundPending::start(
+            coverage,
+            request,
+            Arc::clone(&self.provider),
+            self.observe.clone(),
+            usage,
+        ));
+    }
+
+    fn record_background_usage(
+        &mut self,
+        pending: &mut note::BackgroundPending,
+        output: &note::BackgroundOutput,
+    ) -> Result<(), Error> {
+        if pending.usage_recorded() {
+            return Ok(());
+        }
+        let (usage, inline_cost) = match &output.reply {
+            Ok(reply) => (reply.usage(), reply.cost),
+            Err(error) => (error.usage().clone(), None),
+        };
+        let recorded = crate::usage::recorded(
+            usage,
+            inline_cost,
+            &pending.usage.model,
+            pending.usage.prices.as_ref(),
+            pending.usage.subscription,
+        );
+        self.write_usage(
+            recorded,
+            pending.usage.lookup.clone(),
+            Some(&pending.usage.turn),
+            Some(pending.action()),
+        )?;
+        pending.mark_usage_recorded();
+        Ok(())
+    }
+
+    /// Polls completed calls on the loop thread, the sole durable-event writer.
+    fn poll_background(&mut self) -> Result<(), Error> {
+        let uncovered = self.compaction.background.as_ref().is_some_and(|pending| {
+            pending
+                .coverage
+                .tail_for(
+                    &self.log.dir().display().to_string(),
+                    &self.model.reference,
+                    &self.cache_key,
+                    &self.conversation,
+                )
+                .is_none()
+        });
+        if uncovered {
+            self.invalidate_background_note();
+        }
+        if let Some(mut pending) = self.compaction.background.take() {
+            match pending.poll() {
+                note::PollBackground::Pending => self.compaction.background = Some(pending),
+                note::PollBackground::Ready(output) => {
+                    self.record_background_usage(&mut pending, &output)?;
+                    pending.cache(output);
+                    self.compaction.background = Some(pending);
+                }
+                note::PollBackground::Closed => {}
+            }
+        }
+        let mut pending_calls = Vec::new();
+        for mut pending in std::mem::take(&mut self.compaction.invalidated_background) {
+            if pending.has_ready() {
+                continue;
+            }
+            match pending.poll() {
+                note::PollBackground::Pending => pending_calls.push(pending),
+                note::PollBackground::Ready(output) => {
+                    self.record_background_usage(&mut pending, &output)?;
+                }
+                note::PollBackground::Closed => {}
+            }
+        }
+        self.compaction.invalidated_background = pending_calls;
+        Ok(())
+    }
+
+    /// Cancels the eligible note but keeps its call to account a late result.
+    pub(crate) fn invalidate_background_note(&mut self) {
+        if let Some(mut pending) = self.compaction.background.take() {
+            pending.invalidate();
+            self.compaction.invalidated_background.push(pending);
+        }
+    }
+
+    /// Takes a completed note only when it covers this context's prefix.
+    /// The uncovered inputs stay after the note; current turn inputs that are
+    /// already carried before it are marked so the restart does not repeat them.
+    fn take_background_note(
+        &mut self,
+    ) -> Result<Option<(contract::provider::Reply, BackgroundTail, ActionId)>, Error> {
+        let Some(mut pending) = self.compaction.background.take() else {
+            return Ok(None);
+        };
+        let Some(tail) = pending.coverage.tail_for(
+            &self.log.dir().display().to_string(),
+            &self.model.reference,
+            &self.cache_key,
+            &self.conversation,
+        ) else {
+            pending.invalidate();
+            self.compaction.invalidated_background.push(pending);
+            return Ok(None);
+        };
+        let start = pending.coverage.conversation.len();
+        let carried_inputs = self
+            .compaction
+            .carry
+            .input_positions
+            .iter()
+            .filter_map(|position| position.checked_sub(start))
+            .filter(|offset| *offset < tail.len())
+            .collect();
+        let tail = BackgroundTail {
+            covered_through: pending.coverage.boundary(),
+            starts_at: start,
+            carried_inputs,
+        };
+        let Some(output) = pending.take_ready() else {
+            pending.invalidate();
+            self.compaction.invalidated_background.push(pending);
+            return Ok(None);
+        };
+        let Ok(reply) = output.reply else {
+            return Ok(None);
+        };
+        if reply.finish == contract::provider::Finish::OutputLimit
+            || note::reply_note(&reply).trim().is_empty()
+        {
+            return Ok(None);
+        }
+        Ok(Some((reply, tail, pending.action().clone())))
+    }
+
     /// The check before each request (`docs/loop.md`, "One step"): compacts
     /// at the trigger, or gives the nudge once per context. Returns the
     /// turn's end when the compaction was cancelled.
     pub(crate) fn check_context(&mut self, turn: &TurnId) -> Result<Option<TurnCompleted>, Error> {
         self.compaction.step_ran = false;
+        self.poll_background()?;
         if !self.compaction.held.is_empty() {
             return self.run_person_compaction(turn);
         }
         let Some(trigger_at) = self.compaction.trigger_at else {
             return Ok(None);
         };
-        let size = self.context_estimate();
+        let measured_size = self.context_size();
+        let size = measured_size.unwrap_or_else(|| self.conversation.iter().map(estimate).sum());
         if size > self.prompt.context_window {
             return Ok(None);
         }
@@ -289,6 +530,11 @@ impl Loop {
                 None,
             )?;
         }
+        if measured_size.is_some_and(|size| background_eligible(Some(trigger_at), size))
+            && !self.compaction.blocked
+        {
+            self.start_background_note(turn);
+        }
         Ok(None)
     }
 
@@ -298,6 +544,7 @@ impl Loop {
     /// turn that began as the command and holds no message from the person
     /// ends here, with no request after the note.
     fn run_person_compaction(&mut self, turn: &TurnId) -> Result<Option<TurnCompleted>, Error> {
+        self.invalidate_background_note();
         let parts: Vec<String> = std::mem::take(&mut self.compaction.held)
             .into_iter()
             .flatten()

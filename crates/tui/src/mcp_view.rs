@@ -136,7 +136,11 @@ impl Mcp {
                 self.list.select(at, self.len(), shown);
                 self.enter()
             }
-            Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) | Spot::Switch { .. } => Act::Stay,
+            Spot::Esc
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_)
+            | Spot::Switch { .. } => Act::Stay,
         }
     }
 
@@ -153,6 +157,7 @@ impl Mcp {
             return Act::Stay;
         }
         match row.state {
+            McpServerState::Starting => Act::Stay,
             McpServerState::Failed => Act::McpReconnect(row.name.clone()),
             McpServerState::NeedsLogin => Act::McpLogin(row.name.clone()),
             McpServerState::NotStarted | McpServerState::Ready => Act::Stay,
@@ -220,6 +225,22 @@ impl Mcp {
         true
     }
 
+    /// The source values read by the MCP body, without a saved terminal
+    /// width, wait id or list cursor.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let mut waiting = self
+            .waiting
+            .iter()
+            .filter(|(_, wait)| wait.login)
+            .map(|(server, _)| server.clone())
+            .collect::<Vec<_>>();
+        waiting.sort_unstable();
+        serde_json::json!({
+            "servers": self.servers,
+            "waiting": waiting,
+        })
+    }
+
     /// The frame to draw: server rows sorted by name, then the note
     /// naming where the per-tool switches stay.
     pub(crate) fn frame(&self, _usage: Option<u64>) -> Frame {
@@ -237,7 +258,10 @@ impl Mcp {
             self.said.clone()
         };
         Frame {
+            footer_action: false,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "MCP servers".to_owned(),
             command: "/mcp".to_owned(),
@@ -246,7 +270,8 @@ impl Mcp {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),
+            footer: "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close"
+                .to_owned(),
         }
     }
 
@@ -271,6 +296,7 @@ impl Mcp {
         // view's width: the frame has no width to cut by.
         let mut login_url = None;
         let (state, ink) = match row.state {
+            McpServerState::Starting => ("starting".to_owned(), Ink::Muted),
             McpServerState::NotStarted => ("not started".to_owned(), Ink::Muted),
             McpServerState::Ready => {
                 let count = row.tools.unwrap_or(0);

@@ -26,8 +26,14 @@ fn started(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
     let clock = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(log::Log::create(home.path(), SessionId("s_test".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        log::Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let (_tx, rx) = mpsc::channel();
     let looped = Loop::start(
         crate::Session {
@@ -107,6 +113,7 @@ fn idle_notes_send_only_evidence_and_write_usage_before_answering() {
                     origin: contract::shapes::Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -160,7 +167,7 @@ fn idle_notes_send_only_evidence_and_write_usage_before_answering() {
     let request = &requests[0];
     assert!(request.tools.is_empty());
     assert_eq!(request.tool_choice, "auto");
-    assert_eq!(request.cache_key, "s_test:notes");
+    assert_eq!(request.cache_key, "s_05c85dd431fb8428:notes");
     assert_eq!(request.cache_lifetime, CacheLifetime::FiveMinutes);
     assert_eq!(request.thinking, looped.chosen);
     assert_eq!(request.previous_end, None);

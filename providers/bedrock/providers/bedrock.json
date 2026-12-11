@@ -29,7 +29,7 @@
       "context_window": 1000000,
       "cost": {
         "cache_read": 0.0825,
-        "cache_write": 0.33,
+        "cache_write": 0,
         "input": 0.33,
         "output": 2.75
       },
@@ -56,7 +56,7 @@
       "context_window": 300000,
       "cost": {
         "cache_read": 0.015,
-        "cache_write": 0.06,
+        "cache_write": 0,
         "input": 0.06,
         "output": 0.24
       },
@@ -78,7 +78,7 @@
       "context_window": 128000,
       "cost": {
         "cache_read": 0.00875,
-        "cache_write": 0.035,
+        "cache_write": 0,
         "input": 0.035,
         "output": 0.14
       },
@@ -99,7 +99,7 @@
       "context_window": 300000,
       "cost": {
         "cache_read": 0.2,
-        "cache_write": 0.8,
+        "cache_write": 0,
         "input": 0.8,
         "output": 3.2
       },
@@ -577,34 +577,6 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 1.1,
-        "cache_write": 13.75,
-        "input": 11,
-        "output": 55
-      },
-      "id": "eu.anthropic.claude-fable-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Claude Fable 5 (EU)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
         "bedrock_invoke": true,
         "thinking_budget": true
       },
@@ -666,35 +638,6 @@
         "high",
         "xhigh",
         "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
-        "bedrock_invoke": true,
-        "thinking_budget": true
-      },
-      "context_window": 200000,
-      "cost": {
-        "cache_read": 0.55,
-        "cache_write": 6.875,
-        "input": 5.5,
-        "output": 27.5
-      },
-      "id": "eu.anthropic.claude-opus-4-5-20251101-v1:0",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Opus 4.5 (EU)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
       ]
     },
     {
@@ -933,7 +876,7 @@
       "context_window": 1000000,
       "cost": {
         "cache_read": 0.075,
-        "cache_write": 0.3,
+        "cache_write": 0,
         "input": 0.3,
         "output": 2.5
       },
@@ -1072,35 +1015,6 @@
         "high",
         "xhigh",
         "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
-        "bedrock_invoke": true,
-        "thinking_budget": true
-      },
-      "context_window": 200000,
-      "cost": {
-        "cache_read": 0.5,
-        "cache_write": 6.25,
-        "input": 5,
-        "output": 25
-      },
-      "id": "global.anthropic.claude-opus-4-5-20251101-v1:0",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Opus 4.5 (Global)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
       ]
     },
     {
@@ -1381,17 +1295,17 @@
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 1050000,
       "cost": {
-        "cache_read": 0.4,
-        "cache_write": 5,
-        "input": 4,
-        "output": 20,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "input": 5,
+        "output": 30,
         "tiers": [
           {
-            "cache_read": 0.8,
-            "cache_write": 10,
-            "input": 8,
+            "cache_read": 1,
+            "cache_write": 12.5,
+            "input": 10,
             "input_tokens_above": 272000,
-            "output": 30
+            "output": 45
           }
         ]
       },
@@ -1565,7 +1479,7 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 500000,
+      "context_window": 524288,
       "cost": {
         "cache_read": 0.5,
         "input": 2,
@@ -1576,7 +1490,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 500000,
+      "max_output_tokens": 524288,
       "name": "Grok 4.7 (Global)",
       "protocol": "bedrock-converse",
       "thinking_levels": []
@@ -1882,34 +1796,6 @@
       },
       "context_window": 1000000,
       "cost": {
-        "cache_read": 0.55,
-        "cache_write": 6.875,
-        "input": 5.5,
-        "output": 27.5
-      },
-      "id": "jp.anthropic.claude-opus-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Claude Opus 5 (JP)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
-        "bedrock_invoke": true
-      },
-      "context_window": 1000000,
-      "cost": {
         "cache_read": 0.22,
         "cache_write": 5.5,
         "input": 4.4,
@@ -1956,35 +1842,6 @@
         "low",
         "medium",
         "high",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
-        "bedrock_invoke": true
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0.22,
-        "cache_write": 2.75,
-        "input": 2.2,
-        "output": 11
-      },
-      "id": "jp.anthropic.claude-sonnet-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Claude Sonnet 5 (JP)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
         "max"
       ]
     },
@@ -2320,7 +2177,7 @@
       "context_window": 1000000,
       "cost": {
         "cache_read": 0.0825,
-        "cache_write": 0.33,
+        "cache_write": 0,
         "input": 0.33,
         "output": 2.75
       },
@@ -2347,7 +2204,7 @@
       "context_window": 300000,
       "cost": {
         "cache_read": 0.015,
-        "cache_write": 0.06,
+        "cache_write": 0,
         "input": 0.06,
         "output": 0.24
       },
@@ -2369,7 +2226,7 @@
       "context_window": 128000,
       "cost": {
         "cache_read": 0.00875,
-        "cache_write": 0.035,
+        "cache_write": 0,
         "input": 0.035,
         "output": 0.14
       },
@@ -2390,7 +2247,7 @@
       "context_window": 300000,
       "cost": {
         "cache_read": 0.2,
-        "cache_write": 0.8,
+        "cache_write": 0,
         "input": 0.8,
         "output": 3.2
       },
@@ -2524,35 +2381,6 @@
         "high",
         "xhigh",
         "max"
-      ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "compat": {
-        "bedrock_invoke": true,
-        "thinking_budget": true
-      },
-      "context_window": 200000,
-      "cost": {
-        "cache_read": 0.55,
-        "cache_write": 6.875,
-        "input": 5.5,
-        "output": 27.5
-      },
-      "id": "us.anthropic.claude-opus-4-5-20251101-v1:0",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Opus 4.5 (US)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
       ]
     },
     {
@@ -2833,17 +2661,17 @@
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 1050000,
       "cost": {
-        "cache_read": 0.44,
-        "cache_write": 5.5,
-        "input": 4.4,
-        "output": 22,
+        "cache_read": 0.55,
+        "cache_write": 6.875,
+        "input": 5.5,
+        "output": 33,
         "tiers": [
           {
-            "cache_read": 0.88,
-            "cache_write": 11,
-            "input": 8.8,
+            "cache_read": 1.1,
+            "cache_write": 13.75,
+            "input": 11,
             "input_tokens_above": 272000,
-            "output": 33
+            "output": 49.5
           }
         ]
       },
@@ -3017,7 +2845,7 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 500000,
+      "context_window": 524288,
       "cost": {
         "cache_read": 0.55,
         "input": 2.2,
@@ -3028,7 +2856,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 500000,
+      "max_output_tokens": 524288,
       "name": "Grok 4.7 (US)",
       "protocol": "bedrock-converse",
       "thinking_levels": []
@@ -3115,16 +2943,10 @@
       "eu.amazon.nova-pro-v1:0": [
         "compat"
       ],
-      "eu.anthropic.claude-fable-5": [
-        "compat"
-      ],
       "eu.anthropic.claude-haiku-4-5-20251001-v1:0": [
         "compat"
       ],
       "eu.anthropic.claude-haiku-5-5": [
-        "compat"
-      ],
-      "eu.anthropic.claude-opus-4-5-20251101-v1:0": [
         "compat"
       ],
       "eu.anthropic.claude-opus-4-6-v1": [
@@ -3164,9 +2986,6 @@
         "compat"
       ],
       "global.anthropic.claude-haiku-5-5": [
-        "compat"
-      ],
-      "global.anthropic.claude-opus-4-5-20251101-v1:0": [
         "compat"
       ],
       "global.anthropic.claude-opus-4-6-v1": [
@@ -3217,16 +3036,10 @@
       "jp.anthropic.claude-opus-4-8": [
         "compat"
       ],
-      "jp.anthropic.claude-opus-5": [
-        "compat"
-      ],
       "jp.anthropic.claude-opus-5-5": [
         "compat"
       ],
       "jp.anthropic.claude-sonnet-4-6": [
-        "compat"
-      ],
-      "jp.anthropic.claude-sonnet-5": [
         "compat"
       ],
       "openai.gpt-oss-120b-1:0": [
@@ -3263,9 +3076,6 @@
         "compat"
       ],
       "us.anthropic.claude-haiku-5-5": [
-        "compat"
-      ],
-      "us.anthropic.claude-opus-4-5-20251101-v1:0": [
         "compat"
       ],
       "us.anthropic.claude-opus-4-6-v1": [

@@ -227,9 +227,7 @@ fn held_refusal_parts(
     let mut seen = BTreeSet::new();
     let mut ids = Vec::with_capacity(held.len());
     for value in held {
-        let id = value
-            .as_str()
-            .filter(|id| contract::is_minted_session_id(id))?;
+        let id = value.as_str().filter(|id| SessionId::parse(id).is_ok())?;
         if !seen.insert(id) || !allowed.contains(id) {
             return None;
         }

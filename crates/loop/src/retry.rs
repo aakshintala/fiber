@@ -324,8 +324,9 @@ impl crate::Loop {
     /// a clock move before the wait starts never shortens it. The wake is
     /// subscribed to the clock and the cancel first, then the deadline and
     /// the cancel are checked, and re-checked after every wake, so a bump
-    /// that lands before the park is still seen.
-    fn wait_retry(&self, until: std::time::Instant) -> bool {
+    /// that lands before the park is still seen. The reviewer shares it for
+    /// its one retry wait (`docs/permissions.md`, "Its verdict").
+    pub(crate) fn wait_retry(&self, until: std::time::Instant) -> bool {
         let wake = Arc::new(SharedWake::default());
         let keeper: Arc<dyn Wake> = wake.clone();
         let clock = self.log.clock().clone();

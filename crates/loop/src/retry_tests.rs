@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use crate::{Loop, Model};
 use contract::ErrorCode;
@@ -368,19 +368,12 @@ impl RetryRun {
         let clock = FakeClock::new();
         let origin = clock.origin();
         let session_log = home.path().join("s_retry_deadline/events.jsonl");
-        let test_clock = Arc::new(AdvanceOnScheduledClock {
-            advance: advance_before_park,
-            advanced: AtomicBool::new(false),
-            scheduled: AtomicBool::new(false),
-            watcher: Mutex::new(None),
-            inner: Arc::clone(&clock),
-            subscriptions: Mutex::new(Vec::new()),
-        });
+        let (test_clock, clock_state) = scheduled_clock(&clock, advance_before_park);
         let clock_for_loop: Arc<dyn Clock> = test_clock.clone();
         let log = Arc::new(
             Log::create(
                 home.path(),
-                SessionId("s_retry_deadline".into()),
+                SessionId::parse("s_3332b388f99acf1e").expect("canonical session ID"),
                 clock_for_loop.clone(),
             )
             .unwrap(),
@@ -388,7 +381,7 @@ impl RetryRun {
         // The test clock's own watcher: registered before the turn starts,
         // so the loop's later `retry_scheduled` is already queued when its
         // thread next calls `now()`.
-        test_clock.set_watcher(log.watch());
+        clock_state.set_watcher(log.watch());
         let (inbox, receiver) = mpsc::channel();
         let provider = Arc::new(ScriptedProvider::new(vec![
             Scripted::failed(Failure {
@@ -522,15 +515,10 @@ impl RetryRun {
     }
 }
 
-/// A test clock whose `now()` advances the inner [`FakeClock`] once, on the
-/// first call that sees `retry_scheduled` on its own log watcher.
-/// `retry_scheduled` is ephemeral, so it never reaches the log file: the
-/// wrapper polls its watcher in `now()` instead. The poll is deterministic
-/// because the loop appends the line, queueing it under the log lock, on its
-/// own thread before its next `now()`; a flag set from the test's own
-/// watcher could land after that `now()` already ran.
-struct AdvanceOnScheduledClock {
-    inner: Arc<FakeClock>,
+/// State for the retry-scheduled clock hooks. The state polls the loop's
+/// own log watcher from `now()` instead of depending on a separate test
+/// watcher: the loop appends the line before its next `now()` call.
+struct ScheduledState {
     advance: Duration,
     advanced: AtomicBool,
     scheduled: AtomicBool,
@@ -538,13 +526,13 @@ struct AdvanceOnScheduledClock {
     subscriptions: Mutex<Vec<Weak<dyn Wake>>>,
 }
 
-impl AdvanceOnScheduledClock {
+impl ScheduledState {
     fn set_watcher(&self, watcher: log::Watcher) {
         *support::lock(&self.watcher) = Some(watcher);
     }
 
-    /// Latches `scheduled` once `retry_scheduled` reaches the wrapper's own
-    /// watcher. Only drains what is already queued, so `now()` never waits.
+    /// Latches `scheduled` once `retry_scheduled` reaches the hook's watcher.
+    /// Only drains what is already queued, so `now()` never waits.
     fn poll_scheduled(&self) {
         if self.scheduled.load(Ordering::SeqCst) {
             return;
@@ -567,49 +555,54 @@ impl AdvanceOnScheduledClock {
     }
 }
 
-impl Clock for AdvanceOnScheduledClock {
-    /// Advances once on the first call after the line is queued, then
-    /// returns the (advanced) time. Fixed production reads `now()` for its
-    /// deadline before appending the line, so that read advances nothing and
-    /// this fires on `wait_retry`'s own check; a regressed read after the
-    /// append fires here and pushes its deadline a full delay out.
-    fn now(&self) -> Instant {
-        self.poll_scheduled();
-        if self.scheduled.load(Ordering::SeqCst) && !self.advanced.swap(true, Ordering::SeqCst) {
-            // No code under test waits on the clock here: the advance runs on the loop's own thread inside `now()`, before the retry wait starts, and a helper would wait for a park of the thread that calls it (ruling 6179406086).
+fn scheduled_clock(
+    inner: &Arc<FakeClock>,
+    advance: Duration,
+) -> (Arc<fakes::Overridden>, Arc<ScheduledState>) {
+    let state = Arc::new(ScheduledState {
+        advance,
+        advanced: AtomicBool::new(false),
+        scheduled: AtomicBool::new(false),
+        watcher: Mutex::new(None),
+        subscriptions: Mutex::new(Vec::new()),
+    });
+    let clock = Arc::new(fakes::Overridden::wrap(inner));
+    let now_state = Arc::clone(&state);
+    let advance_clock = Arc::clone(inner);
+    // Advance once after the retry event is queued and before the retry wait
+    // starts. This runs on the loop thread inside `now()`, so the transition
+    // does not wait for a park that cannot occur until `now()` returns.
+    *support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        now_state.poll_scheduled();
+        if now_state.scheduled.load(Ordering::SeqCst)
+            && !now_state.advanced.swap(true, Ordering::SeqCst)
+        {
             #[allow(
                 clippy::disallowed_methods,
-                reason = "no code under test waits on the clock (ruling 6179406086)"
+                reason = "the retry wait starts only after this now hook returns"
             )]
-            self.inner.advance(self.advance);
+            advance_clock.advance(now_state.advance);
         }
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: Duration) {
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
+        now()
+    }));
+    let wait_state = Arc::clone(&state);
+    let wait_clock = Arc::clone(inner);
+    // Install recorded subscriptions at wait entry, before the inner park.
+    *support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
         let subscriptions = {
-            let mut pending = support::lock(&self.subscriptions);
+            let mut pending = support::lock(&wait_state.subscriptions);
             std::mem::take(&mut *pending)
         };
         for waker in subscriptions {
-            self.inner.subscribe(waker);
+            wait_clock.subscribe(waker);
         }
-        self.inner.wait_until(until, wait);
-    }
-
-    // Install subscriptions at wait entry: an advance from `now()` must
-    // not re-enter SharedWake while its park lock is held.
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        support::lock(&self.subscriptions).push(waker);
-    }
+        delegate(until, wait);
+    }));
+    let subscribe_state = Arc::clone(&state);
+    *support::lock(&clock.on_subscribe) = Some(Box::new(move |waker, _subscribe| {
+        support::lock(&subscribe_state.subscriptions).push(waker);
+    }));
+    (clock, state)
 }
 
 #[test]

@@ -83,25 +83,34 @@ fn exists(path: &Path) -> bool {
 }
 
 fn key_of(repo: &Path) -> String {
-    log::project_key(&project(repo))
+    config::ProjectKey::for_project(&project(repo))
+        .as_str()
+        .to_owned()
 }
 
 fn held(sessions: &Path, id: &str, workspace: &str) -> Log {
     let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
-    let log = Log::create(sessions, SessionId(id.into()), Arc::clone(&clock)).unwrap();
+    let log = Log::create(
+        sessions,
+        SessionId::parse(id).expect("valid session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: workspace.to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace.to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -223,7 +232,7 @@ fn create_opens_one_stamped_line_and_a_second_open_writes_nothing() {
             let home = fakes::TempDir::new("doors-timing-create-home");
             let repo = repo("doors-timing-create");
             let clock = FakeClock::new();
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             let clock_add = Arc::clone(&clock);
             let add = move |command: &mut Command| -> io::Result<Output> {
                 let out = command.output()?;
@@ -274,7 +283,7 @@ fn recreation_stamp_excludes_the_lock_claim_and_the_downgrade() {
         || {
             let home = fakes::TempDir::new("doors-timing-recreate-home");
             let repo = repo("doors-timing-recreate");
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             let first_clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
             let isolation = isolate(repo.path(), home.path(), &id, first_clock, &direct).unwrap();
             let recorded = isolation.worktree();
@@ -353,7 +362,7 @@ fn a_failed_add_makes_no_isolation_and_no_opener() {
             match isolate(
                 repo.path(),
                 home.path(),
-                &SessionId("s_0123456789abcdef".into()),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                 clock,
                 &failing,
             ) {
@@ -368,7 +377,7 @@ fn a_failed_add_makes_no_isolation_and_no_opener() {
                 &home.path().join("wt"),
                 "fiber/x",
                 home.path(),
-                &SessionId("s_0123456789abcdef".into()),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
                 clock,
                 &failing,
             ) {
@@ -389,7 +398,7 @@ fn a_clean_removal_times_the_one_remove_call() {
             let home = fakes::TempDir::new("doors-timing-remove-home");
             let repo = repo("doors-timing-remove");
             let clock = FakeClock::new();
-            let id = SessionId("s_0123456789abcdef".into());
+            let id = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
             let isolation = isolate(
                 repo.path(),
                 home.path(),
@@ -430,7 +439,7 @@ fn a_clean_removal_times_the_one_remove_call() {
             assert_eq!(calls.load(Ordering::SeqCst), 1, "exactly one remove scope");
             assert!(!exists(&path), "the path is gone");
             assert!(
-                !branch_exists(repo.path(), &format!("fiber/{}", id.0)),
+                !branch_exists(repo.path(), &format!("fiber/{}", id.as_str())),
                 "the branch is gone"
             );
         },
@@ -466,7 +475,7 @@ fn failed_and_branch_kept_removals_write_one_line_with_the_warn_unchanged() {
             let isolation = isolate(
                 repo_dir.path(),
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                 &direct,
             )
@@ -507,7 +516,7 @@ fn failed_and_branch_kept_removals_write_one_line_with_the_warn_unchanged() {
             let isolation = isolate(
                 repo.path(),
                 home.path(),
-                &SessionId(id.into()),
+                &SessionId::parse(id).expect("valid session ID"),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                 &direct,
             )
@@ -559,7 +568,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -582,7 +591,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -604,7 +613,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -628,7 +637,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -650,7 +659,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -677,7 +686,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -699,7 +708,7 @@ fn kept_paths_write_no_remove_line() {
                 let isolation = isolate(
                     repo.path(),
                     home.path(),
-                    &SessionId(id.into()),
+                    &SessionId::parse(id).expect("valid session ID"),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
                     &direct,
                 )
@@ -714,7 +723,8 @@ fn kept_paths_write_no_remove_line() {
                 holder
                     .append(
                         &Event::Rewound(contract::events::Rewound {
-                            new_session_id: SessionId("s_ffffffffffffffff".into()),
+                            new_session_id: SessionId::parse("s_ffffffffffffffff")
+                                .expect("valid session ID"),
                             seq: contract::Seq(1),
                             from_session_id: None,
                             summary: None,

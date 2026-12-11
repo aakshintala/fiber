@@ -6,32 +6,18 @@ use crate::app::testkit::{hello, home_with};
 use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::ImportedNames;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 /// The launch home opens: local /w with no model chip.
 pub(super) fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    let mut launch = crate::app::testkit::launch();
+    launch.model = None;
+    launch
 }
 
 /// Links the app: the feed and recent ids, both waiting for their
@@ -74,16 +60,11 @@ fn live(session: &str, state: Value, clients: u32, jobs: u32, delegates: u32) ->
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "session_status",
+        payload,
+    ))
 }
 
 /// A hub `session_left` for `session`, ending `how`.
@@ -389,7 +370,7 @@ fn esc_stays_and_shows_no_hint() {
     assert!(!app.hint());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -399,6 +380,7 @@ fn other_keys_and_ctrl_c_do_nothing_while_it_is_open() {
     linked(&mut app);
     working(&mut app, "s_aaaaaaaaaaaaaaaa");
     assert_eq!(ctrl_c(&mut app), Effect::None);
+    assert_eq!(app.quit_question(), Some((1, 0)));
     let clock = fakes::clock::FakeClock::new();
     let shown = foot(&app);
     assert_eq!(app.on_key(Key::Char('x'), clock.now()), Effect::None);
@@ -1466,18 +1448,11 @@ fn quit_close_session_answer_settles_its_tag() {
         .as_str()
         .unwrap_or_else(|| panic!("close session"));
     assert_eq!(app.outbox.waiting(id), Some(Waiting::Close));
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(id.to_owned()))]
-            .into_iter()
-            .collect(),
-    });
+    let answer = Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        json!({"command_id": id}),
+    ));
     assert!(app.on_line(answer).is_empty());
     assert_eq!(app.outbox.waiting(id), None);
 }
@@ -1679,4 +1654,45 @@ fn a_failed_quit_close_all_settles_closes_by_their_carried_ids() {
     assert!(app.home.questions.closing.is_empty());
     assert!(app.outbox.pending.is_empty());
     assert!(app.outbox.waiting("c_tampered").is_none());
+}
+
+#[test]
+fn delete_on_a_focused_unreadable_exited_row_asks_nothing() {
+    let mut app = unreadable_exited_row();
+    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    assert!(app.home.questions.prompt().is_none());
+}
+
+#[test]
+fn shift_backspace_on_a_focused_unreadable_exited_row_asks_nothing() {
+    let mut app = unreadable_exited_row();
+    let stroke =
+        crate::stroke::Stroke::parse("shift+backspace").unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        app.on_press(stroke, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(app.home.questions.prompt().is_none());
+}
+
+/// An exited row whose status cannot be read, focused for Delete routing.
+fn unreadable_exited_row() -> App {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    let mut status = live("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}), 0, 0, 0);
+    if let Line::Session(envelope) = &mut status {
+        envelope.schema_version = contract::SCHEMA_VERSION + 1;
+    }
+    app.on_line(status);
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    let key = app
+        .home
+        .sessions
+        .all()
+        .iter()
+        .find(|row| row.id.0 == "s_aaaaaaaaaaaaaaaa")
+        .map(|row| row.key)
+        .expect("unreadable exited row");
+    app.focus = Some(crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)));
+    app
 }

@@ -1,17 +1,16 @@
 ---
 source: crates/tui/src/rules_view_tests.rs
+assertion_line: 863
 expression: "drawn(&rules, 80, 24)"
 ---
- Rules  /rules                                                       Esc returns
-  Global
-› allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕
-  deny shell:(any) · ✕
+ Rules  /rules
 
-  This project
-  /home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.
+    Global
+  › allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕
+    deny shell:(any) · ✕
 
-
-
+    This project
+    /home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.
 
 
 
@@ -25,4 +24,6 @@ expression: "drawn(&rules, 80, 24)"
 
 
 
-Ctrl+G opens the rules file
+
+
+↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close

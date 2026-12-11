@@ -15,8 +15,8 @@
 )]
 
 use crate::extension_harness;
-use crate::hooks::run_from;
 use crate::support;
+use crate::support::run_from;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -76,7 +76,7 @@ impl Setup {
     /// first.
     #[track_caller]
     fn hooks_entries_run(&self, args: &[&str]) -> Run {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -175,6 +175,196 @@ const RELOAD_PREAMBLE_DOC: &str = r#"`docs/events.md`, "`reloaded`": `reloaded` 
 
 /// The reload order the reload test's second promised-order assertion cites.
 const RELOAD_EXTENSIONS_DOC: &str = r#"`docs/events.md`, "`job_delta`": Durable. The full set of extensions the session loaded. Written at each process start, a resume included, before the first model request; again before the process's first `preamble_built` when its offer approved an extension, which then loads in that process, with no `reloaded` (`docs/extensions.md`, "Code a repository ships"); and again after every `reload`, following `reloaded`. It always carries the whole set, never a"#;
+
+const ENTRY_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const ENTRY_PLAIN_TURN_START: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+const ENTRY_PLAIN_TURN_END: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const ENTRY_STATE_TURN_START: &[&str] = &[
+    "preamble_built",
+    "opening_message",
+    "extension_state_set",
+    "turn_started",
+];
+const RELOAD_FIRST_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "extension_state_set",
+    "turn_started",
+    "step_started",
+    "extension_exec",
+];
+const RELOAD_FIRST_TOOL: &[&str] = &[
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "extension_exec",
+    "assistant_message_started",
+    "text_completed",
+];
+const RELOAD_BOUNDARY: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "reloaded",
+    "command_accepted",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+    "command_accepted",
+    "step_started",
+];
+const RELOAD_SECOND_TOOL: &[&str] = &[
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "extension_exec",
+    "assistant_message_started",
+    "text_completed",
+];
+const RELOAD_FINAL_TURN: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "command_accepted",
+    "fiber_exited",
+];
+const RELOAD_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    RELOAD_FIRST_START,
+    RELOAD_FIRST_TOOL,
+    RELOAD_BOUNDARY,
+    RELOAD_SECOND_TOOL,
+    RELOAD_FINAL_TURN,
+];
+const ENTRY_NOTICE: &[&str] = &["notice"];
+const ENTRY_NOTICE_STATE_TURN_START: &[&str] = &[
+    "notice",
+    "preamble_built",
+    "opening_message",
+    "extension_state_set",
+    "turn_started",
+];
+const EMPTY_TOOLS_FIRST_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+];
+const EMPTY_TOOLS_TURN_END: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const EMPTY_TOOLS_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_NOTICE,
+    ENTRY_STATE_TURN_START,
+    EMPTY_TOOLS_FIRST_STEP,
+    EMPTY_TOOLS_TURN_END,
+];
+const NO_HOOKS_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_PLAIN_TURN_START,
+    ENTRY_PLAIN_TURN_END,
+];
+const EMPTY_SETTINGS_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_STATE_TURN_START,
+    ENTRY_PLAIN_TURN_END,
+];
+const REMOVED_NOTICE_TURN_START: &[&str] = &[
+    "notice",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+];
+const REMOVED_NON_BLOCKING_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    REMOVED_NOTICE_TURN_START,
+    ENTRY_PLAIN_TURN_END,
+];
+const WATCHER_FAILURE_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_NOTICE_STATE_TURN_START,
+    ENTRY_PLAIN_TURN_END,
+];
+const WATCH_ENTRY_ACTION: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "extension_exec",
+    "assistant_message_started",
+];
+const WATCH_ENTRY_REPLY_END: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const WATCH_ENTRY_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_NOTICE_STATE_TURN_START,
+    WATCH_ENTRY_ACTION,
+    WATCH_ENTRY_REPLY_END,
+];
+const EXIT_TWO_BEFORE_TOOL: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "notice",
+    "tool_call_completed",
+    "step_started",
+    "extension_exec",
+];
+const EXIT_TWO_REPLY_END: &[&str] = &[
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const EXIT_TWO_EXPECTED_SEGMENTS: &[&[&str]] = &[
+    ENTRY_SESSION_START,
+    ENTRY_STATE_TURN_START,
+    EXIT_TWO_BEFORE_TOOL,
+    EXIT_TWO_REPLY_END,
+];
 
 /// Asserts `actual` holds exactly `expected` as a multiset: the sorted
 /// kinds must match, so a duplicated or missing event fails. The fake
@@ -304,7 +494,7 @@ fn the_workspace_survives_a_reload_and_entries_still_run_rooted() {
     write_hook_script(&setup);
     fs::write(setup.workspace().join("note.txt"), "note text\n").unwrap();
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &["--prompt", "read the note"]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -342,53 +532,7 @@ fn the_workspace_survives_a_reload_and_entries_still_run_rooted() {
     let kinds = support::kinds(&lines);
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "reloaded",
-            "command_accepted",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &RELOAD_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
@@ -464,33 +608,11 @@ fn an_entry_with_empty_tools_is_not_registered_and_names_the_field() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &EMPTY_TOOLS_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -568,24 +690,11 @@ fn no_hooks_key_loads_no_hooks_vm() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &NO_HOOKS_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -611,25 +720,11 @@ fn empty_hooks_settings_load_silently() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &EMPTY_SETTINGS_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -674,7 +769,7 @@ fn the_door_stays_closed_for_a_removed_blocking_guard() {
         }),
     );
     setup.remove_hooks();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let output = support::run_to_exit(
         setup.deadline,
         "fiber session",
@@ -718,25 +813,11 @@ fn a_removed_package_with_only_non_blocking_entries_warns_and_runs() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &REMOVED_NON_BLOCKING_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -780,24 +861,11 @@ fn a_removed_package_with_watcher_only_declarations_runs_quietly() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &NO_HOOKS_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -838,26 +906,11 @@ fn an_entry_with_misplaced_tools_is_not_registered_and_names_the_field() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &WATCHER_FAILURE_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -919,34 +972,11 @@ fn a_watch_entry_is_not_registered_and_names_the_entry() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &WATCH_ENTRY_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -1027,34 +1057,11 @@ fn entries_without_a_string_command_are_not_registered_and_name_the_entry() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &WATCH_ENTRY_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",
@@ -1116,34 +1123,11 @@ fn an_after_tool_exit_two_with_non_blocking_keeps_the_output() {
     let kinds = run.kinds();
     assert_kinds_without_deltas(
         &kinds,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "extension_state_set",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "notice",
-            "tool_call_completed",
-            "step_started",
-            "extension_exec",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &EXIT_TWO_EXPECTED_SEGMENTS.concat(),
         IGNORE_DELTA_DOC,
         COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
     assert_each_followed_by(
         &kinds,
         "assistant_message_started",

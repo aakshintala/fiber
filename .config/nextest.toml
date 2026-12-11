@@ -29,6 +29,12 @@ priority = 100
 filter = 'package(main) & (test(=continue_session::continues_keeps_the_worktree_in_both_exit_orders) | test(=continue_session::continues_takes_supervised_from_the_new_request_only))'
 priority = 50
 
+# session_command.rs handover guard: false loses a running job; true restores
+# an empty handover. These two keeper tests catch both outcomes before timeout.
+[[profile.mutants.overrides]]
+filter = 'package(main) & (test(=keeper::a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending) | test(=keeper::a_resume_with_an_empty_handover_starts_without_restoring))'
+priority = 50
+
 # docs/ci.md, "On every pull request that changes code": the stress job runs
 # nextest under this profile, so a selected test fails instead of passing
 # on retry, and the selected tests share every core.
@@ -74,4 +80,11 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 # proofs ~ms local run: 2×80 + ms rounds to 9 periods (270 s).
 [[profile.default.overrides]]
 filter = 'package(main) & (test(=support_helpers::a_click_found_before_a_row_is_inserted_lands_on_the_target_row) | test(=support_helpers::an_absent_target_panics_naming_the_wait_and_the_last_grid) | test(=support_helpers::a_held_writer_sends_nothing_even_after_it_is_released) | test(=support_helpers::an_open_synchronized_frame_waits_for_its_close_then_refinds))'
+slow-timeout = { period = "30s", terminate-after = 9 }
+
+# docs/testing.md, "Waits and timeouts": the terminal refusal test allows
+# 100 s for its bounded setup, real 30 s bind deadline and clean quit; 270 s
+# is at least twice the root deadline plus run time.
+[[profile.default.overrides]]
+filter = 'package(main) & test(=resume_bind_timeout::bind_timeout_refusal_is_shown_on_screen)'
 slow-timeout = { period = "30s", terminate-after = 9 }

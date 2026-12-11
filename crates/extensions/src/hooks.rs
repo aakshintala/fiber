@@ -101,8 +101,7 @@ pub struct SessionExtensions {
     /// The session's backend-neutral callback owner: Lua extensions
     /// register their VMs here, process extensions their generations, and
     /// every hook, watcher, tool, search and command dispatch resolves
-    /// through it. Provider and harness calls stay on `LuaExtension`
-    /// directly.
+    /// through it. Provider calls stay on `LuaExtension` directly.
     runtime: Runtime,
     /// Every watcher the loaded extensions registered, in extension-name
     /// order then registration order: what [`SessionExtensions::deliver`]
@@ -1885,7 +1884,7 @@ impl SessionExtensions {
     /// as what the wait answered. A watcher with no cursor drains from the
     /// watermark, so lines before registration never reach it. No-op when
     /// the session holds no watchers.
-    pub fn drain_watchers(&self, log: &log::Log, dir: &Path) -> (Vec<WatcherError>, bool) {
+    pub fn drain_watchers(&self, end: u64, dir: &Path) -> (Vec<WatcherError>, bool) {
         if self.watchers.is_empty() {
             return (Vec::new(), false);
         }
@@ -1911,10 +1910,8 @@ impl SessionExtensions {
         let watermark = *lock(&self.watermark);
         let mut errors = Vec::new();
         let mut replay = Vec::new();
-        // The range the drain replays: what the log held when the session
-        // ended, so nothing appended after — there is nothing after — can
+        // The range ends at `end`, the session-end count, so nothing can
         // slip in while the drain runs.
-        let end = log.count();
         // A log the drain cannot read replays nothing, and the failure is
         // collected like a watcher failure: the drain is the report, since
         // the log is closed to new lines.

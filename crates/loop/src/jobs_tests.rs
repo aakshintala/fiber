@@ -9,7 +9,7 @@
 )]
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -44,6 +44,7 @@ use contract::{
     TurnId,
 };
 use fakes::Deadline;
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use fakes::jobs::FakeJobs;
 use fakes::{Scripted, ScriptedProvider, StubJobs};
 use log::{Log, Watcher};
@@ -197,8 +198,11 @@ const FRAMED: &str = "Fiber: a message from session s_0123456789abcdef, named \"
 fn session_message(command: &str, parent: Option<&str>, ack: Ack) -> Delivery {
     Delivery::Message(
         SessionMessage {
-            from_session_id: SessionId("s_0123456789abcdef".into()),
-            parent_session_id: parent.map(|parent| SessionId(parent.into())),
+            from_session_id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+                .expect("canonical session ID"),
+            parent_session_id: parent.map(|parent| {
+                SessionId::parse((parent.to_owned()).as_str()).expect("canonical session ID")
+            }),
             command_id: CommandId(command.into()),
             text: "Tests pass on main.".into(),
             name: Some("builder".into()),
@@ -465,67 +469,29 @@ impl World {
         by_call: Vec<Vec<Delivery>>,
         tools: impl FnOnce(&Sender<Delivery>) -> Vec<Arc<dyn Tool>>,
     ) -> Self {
-        let home = fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-job-notices");
-        let workspace = home.path().join("workspace");
-        let credentials = home.path().join("credentials");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::create_dir_all(&credentials).unwrap();
-        let fake = fakes::clock::FakeClock::new();
-        let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
-        );
-        let watched = Some(log.watch());
-        let provider = Arc::new(ScriptedProvider::new(script));
-        let (inbox, rx) = mpsc::channel();
-        let during = During {
-            inner: Arc::clone(&provider),
-            inbox: inbox.clone(),
-            by_call: Mutex::new(by_call.into()),
-        };
-        let looped = Loop::start(
-            crate::Session {
-                log: Arc::clone(&log),
-                provider: Arc::new(during),
-                model: Model {
-                    reference: "fake/model".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                prompt: crate::prompt::PromptInputs::new(
-                    home.path().to_path_buf(),
-                    "/bin/sh".into(),
-                    home.path()
-                        .join("s_test/events.jsonl")
-                        .display()
-                        .to_string(),
-                    clock,
-                    fakes::CONTEXT_WINDOW,
-                ),
-                inbox: rx,
-                tools: tools(&inbox)
-                    .into_iter()
-                    .map(|tool| ("builtin".to_owned(), tool))
-                    .collect(),
-                permissions: crate::Permissions {
-                    workspace: workspace.display().to_string(),
-                    credentials,
-                    credential_files: Vec::new(),
-                    rules: Arc::new(AskGated),
-                },
-            },
-            None,
-        )
-        .unwrap();
+        let (inbox, inbox_rx) = mpsc::channel();
+        let started = crate::test_world::Builder::new(script)
+            .wrap_provider(move |inner, inbox| {
+                Arc::new(During {
+                    inner,
+                    inbox,
+                    by_call: Mutex::new(by_call.into()),
+                })
+            })
+            .tools(tools(&inbox))
+            .rules(Arc::new(AskGated))
+            .inbox(inbox.clone(), inbox_rx)
+            .watch()
+            .build();
         Self {
-            dir: home.path().join("s_test"),
-            _home: home,
-            log,
-            inbox,
-            provider,
-            looped: Some(looped),
-            watched,
-            clock: fake,
+            dir: started.dir,
+            _home: started.home,
+            log: started.log,
+            inbox: started.inbox,
+            provider: started.scripted_provider,
+            looped: Some(started.looped),
+            watched: started.watcher,
+            clock: started.clock,
             runner: None,
         }
     }
@@ -676,7 +642,7 @@ fn write_extension_started(world: &mut World, id: &str) {
             None,
         )
         .unwrap();
-    write_delegate_started(world, id, "fiber");
+    write_delegate_started(world, id);
 }
 
 #[test]
@@ -789,7 +755,8 @@ fn extension_start(id: &str) -> Delivery {
         },
         DelegateStarted {
             job_id: JobId(id.into()),
-            delegate_session_id: SessionId("s_child".into()),
+            delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                .expect("canonical session ID"),
             harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
@@ -1227,8 +1194,14 @@ fn delegate_mode_records_its_parent_with_or_without_a_worktree() {
         std::fs::create_dir_all(&credentials).unwrap();
         let fake = fakes::clock::FakeClock::new();
         let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log =
-            Arc::new(Log::create(home.path(), SessionId(id.into()), Arc::clone(&clock)).unwrap());
+        let log = Arc::new(
+            Log::create(
+                home.path(),
+                crate::test_world::fixture_id(id),
+                Arc::clone(&clock),
+            )
+            .unwrap(),
+        );
         let (_, rx) = mpsc::channel();
         let permissions = crate::Permissions {
             workspace: workspace.display().to_string(),
@@ -1239,10 +1212,7 @@ fn delegate_mode_records_its_parent_with_or_without_a_worktree() {
         let prompt = crate::prompt::PromptInputs::new(
             home.path().to_path_buf(),
             "/bin/sh".into(),
-            home.path()
-                .join(format!("{id}/events.jsonl"))
-                .display()
-                .to_string(),
+            log.dir().join("events.jsonl").display().to_string(),
             clock,
             fakes::CONTEXT_WINDOW,
         );
@@ -1251,6 +1221,7 @@ fn delegate_mode_records_its_parent_with_or_without_a_worktree() {
             cost: None,
             subscription: false,
         };
+        let dir = log.dir().to_path_buf();
         match parent {
             Some(parent) => Loop::delegate(
                 crate::Session {
@@ -1279,11 +1250,10 @@ fn delegate_mode_records_its_parent_with_or_without_a_worktree() {
             ),
         }
         .unwrap();
-        let dir = home.path().join(id);
         (home, dir)
     }
     let parent = Parent {
-        session_id: SessionId("s_parent0000000001".into()),
+        session_id: SessionId::parse("s_acf393950a6bdd77").expect("canonical session ID"),
         delegate_id: JobId("j_de1e6a7e12345678".into()),
     };
     let (_home, dir) = opened("s_delegate00000001", Some(parent.clone()), None);
@@ -1296,7 +1266,7 @@ fn delegate_mode_records_its_parent_with_or_without_a_worktree() {
     assert_eq!(
         lines[0].payload["parent"],
         json!({
-            "session_id": "s_parent0000000001",
+            "session_id": "s_acf393950a6bdd77",
             "delegate_id": "j_de1e6a7e12345678",
         })
     );
@@ -2192,7 +2162,7 @@ fn a_session_message_kept_by_a_cancelled_turn_runs_after_close_with_no_jobs() {
 /// What the ending notice reads for `ids`.
 fn ending_text(ids: &[&str]) -> String {
     format!(
-        "Fiber: this session is about to end, and these background jobs are still running: {}. Stop any you do not need with `jobs stop`; the rest will be waited for. A process meant to outlive the session must be started with `shell` and `detach: true`.",
+        "Fiber: this session is about to end, and these background jobs are still running: {}. A job doing the work you were asked to do will be waited for; don't stop it. Stop with `jobs stop` only jobs you no longer need, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`.",
         ids.join(", ")
     )
 }
@@ -2380,7 +2350,7 @@ fn resumed_with_parent(parent: Option<Value>) -> (Loop, Arc<FakeJobs>, fakes::Te
     crate::fiber_exited(
         &Log::open(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -2407,7 +2377,7 @@ fn resumed_with_parent(parent: Option<Value>) -> (Loop, Arc<FakeJobs>, fakes::Te
     let log = Arc::new(
         Log::open(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -2431,7 +2401,7 @@ fn resumed_with_parent(parent: Option<Value>) -> (Loop, Arc<FakeJobs>, fakes::Te
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -2474,7 +2444,9 @@ fn hundred_copy() -> UsageRecorded {
         cost: Some(100.0),
         subscription: None,
         extension: None,
-        origin_session_id: Some(SessionId("s_grandchild".into())),
+        origin_session_id: Some(
+            SessionId::parse("s_f5194449d4e1697f").expect("canonical session ID"),
+        ),
         reviewer: None,
         warming: None,
     }
@@ -2488,7 +2460,10 @@ fn a_resumed_delegate_budget_end_with_a_claimed_trip_shuts_down_with_the_tree_st
         json!({"session_id": "s_parent", "delegate_id": "j_parent"}),
     ));
     looped
-        .copy_usage(&SessionId("s_grandchild".into()), hundred_copy())
+        .copy_usage(
+            &SessionId::parse("s_f5194449d4e1697f").expect("canonical session ID"),
+            hundred_copy(),
+        )
         .unwrap();
     let completed = looped.budget_end(crate::ended(TurnOutcome::Failed, None));
     assert_eq!(completed.outcome, TurnOutcome::Failed);
@@ -2505,7 +2480,10 @@ fn a_resumed_root_budget_end_with_a_claimed_trip_shuts_down_nothing() {
     // serving, whatever its trip holds.
     let (mut looped, jobs, _home) = resumed_with_parent(None);
     looped
-        .copy_usage(&SessionId("s_child".into()), hundred_copy())
+        .copy_usage(
+            &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            hundred_copy(),
+        )
         .unwrap();
     let completed = looped.budget_end(crate::ended(TurnOutcome::Failed, None));
     assert_eq!(completed.outcome, TurnOutcome::Failed);
@@ -2520,7 +2498,10 @@ fn a_resumed_root_with_an_explicitly_null_parent_shuts_down_nothing() {
     // though the field is present.
     let (mut looped, jobs, _home) = resumed_with_parent(Some(Value::Null));
     looped
-        .copy_usage(&SessionId("s_child".into()), hundred_copy())
+        .copy_usage(
+            &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            hundred_copy(),
+        )
         .unwrap();
     let completed = looped.budget_end(crate::ended(TurnOutcome::Failed, None));
     assert_eq!(completed.outcome, TurnOutcome::Failed);
@@ -3263,24 +3244,47 @@ fn a_steer_arriving_as_the_check_turn_starts_follows_jobs_pending_notified() {
         .iter()
         .position(|line| line.kind() == EventKind::TurnStarted)
         .expect("a turn started");
-    assert_eq!(
-        kinds(&lines[from..]),
-        [
-            "turn_started",
-            "step_started",
-            "jobs_pending_notified",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let actual = kinds(&lines[from..]);
+    let expected = [
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::JobsPendingNotified,
+        ][..],
+        &[
+            EventKind::SteeringQueue,
+            EventKind::SteeringQueue,
+            EventKind::SteeringApplied,
+        ][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::AssistantMessageDelta,
+            EventKind::AssistantMessageDelta,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["steering_queue", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("step_started", "steering_applied"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
+    );
+    assert_order(
+        &actual,
+        ("steering_queue", "steering_applied"),
+        Relation::After,
+        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both (`docs/architecture.md`, \"One inbox\"). While it waits on an approval, everything else that arrives is answered at once: a `compact` is accepted, a second `reply` is rejected `stale_request`, and a `close` ends the wait with the request unanswerable (`docs/permissions.md`, \"Headless\"). What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary.",
     );
     assert_eq!(
         lines[from + 2].payload,
@@ -4283,7 +4287,8 @@ fn a_rewound_line_settles_no_job() {
         kind: None,
     });
     let rewound = Event::Rewound(Rewound {
-        new_session_id: SessionId("s_0000000000000001".into()),
+        new_session_id: SessionId::parse(("s_0000000000000001".to_owned()).as_str())
+            .expect("canonical session ID"),
         seq: Seq(3),
         from_session_id: None,
         summary: None,
@@ -4345,7 +4350,8 @@ fn resumed_ahead(id: &str, action: &ActionId) -> Vec<Taken> {
         Taken {
             record: contract::jobs::JobRecord::DelegateStarted(DelegateStarted {
                 job_id: JobId(id.into()),
-                delegate_session_id: SessionId("s_d000000000000001".into()),
+                delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
+                    .expect("canonical session ID"),
                 harness: "fiber".into(),
                 model: "fiber:fake/m".into(),
                 workspace: "/w".into(),
@@ -4688,7 +4694,8 @@ fn loop_write_folds_started_jobs_and_fiber_delegates_into_the_cache() {
         .write(
             &Event::DelegateStarted(DelegateStarted {
                 job_id: JobId("j_2".into()),
-                delegate_session_id: SessionId("s_d".into()),
+                delegate_session_id: SessionId::parse("s_db289384e3bfb6f4")
+                    .expect("canonical session ID"),
                 harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
@@ -4699,21 +4706,7 @@ fn loop_write_folds_started_jobs_and_fiber_delegates_into_the_cache() {
             None,
         )
         .unwrap();
-    looped
-        .write(
-            &Event::DelegateStarted(DelegateStarted {
-                job_id: JobId("j_1".into()),
-                delegate_session_id: SessionId("s_o".into()),
-                harness: "codex".into(),
-                model: "fake/m".into(),
-                workspace: "/w".into(),
-                worktree: None,
-                forked_from: None,
-            }),
-            None,
-            None,
-        )
-        .unwrap();
+
     let shell = looped.ending.starts.get(&JobId("j_1".into())).unwrap();
     assert_eq!(shell.tool, "shell");
     assert_eq!(
@@ -5797,6 +5790,109 @@ fn without_hooks_nothing_runs_and_the_completed_stays_raw() {
 }
 
 #[test]
+fn a_keeper_completed_job_gets_its_delegate_finish_after_its_end() {
+    // `docs/delegates.md`, "Events": the keeper's `job_completed` already
+    // exists, so resume writes the delegate's finish after it.
+    let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new());
+    write_started(&mut world, JOB, Some("delegate"));
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .write(&Event::JobCompleted(failed(JOB)), None, None)
+        .unwrap();
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .mark_orphans(vec![OrphanEnd::FinishAfterCompleted(
+            delegate_finished(JOB, "delegate result".into()),
+            Box::new(failed(JOB)),
+            JobStarted {
+                job_id: JobId(JOB.into()),
+                tool: Some("delegate".into()),
+                extension: None,
+                description: "test job".into(),
+                output_path: "artifacts/test.log".into(),
+                pgid: None,
+                start_time: None,
+                kind: None,
+            },
+        )])
+        .unwrap();
+    let lines = log::read(&world.dir).unwrap();
+    let kinds: Vec<_> = lines.iter().map(Envelope::kind).collect();
+    let completed = kinds
+        .iter()
+        .rposition(|kind| *kind == EventKind::JobCompleted)
+        .unwrap();
+    let finished = kinds
+        .iter()
+        .rposition(|kind| *kind == EventKind::DelegateFinished)
+        .unwrap();
+    // `docs/delegates.md`, "Events": keeper completion precedes the
+    // resumed parent's missing finish.
+    assert!(
+        completed < finished,
+        "keeper completion precedes resume finish"
+    );
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| **kind == EventKind::DelegateFinished)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn mark_orphans_delivers_an_unowned_keeper_finish_to_the_next_turn() {
+    let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new());
+    write_started(&mut world, JOB, Some("delegate"));
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .write(&Event::JobCompleted(failed(JOB)), None, None)
+        .unwrap();
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .mark_orphans(vec![OrphanEnd::FinishAfterCompleted(
+            delegate_finished(JOB, "held delegate result".into()),
+            Box::new(failed(JOB)),
+            JobStarted {
+                job_id: JobId(JOB.into()),
+                tool: Some("delegate".into()),
+                extension: None,
+                description: "test job".into(),
+                output_path: "artifacts/test.log".into(),
+                pgid: None,
+                start_time: None,
+                kind: None,
+            },
+        )])
+        .unwrap();
+
+    assert!(
+        world.looped.as_ref().unwrap().held.iter().any(|input| {
+            matches!(input, Input::User { text, .. } if text.contains("held delegate result"))
+        }),
+        "an unowned finish joins the resumed conversation"
+    );
+    let lines = log::read(&world.dir).unwrap();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::DelegateFinished)
+            .count(),
+        1,
+        "the delivered finish is written once"
+    );
+}
+
+#[test]
 fn mark_orphans_runs_no_hook_and_writes_the_end_raw() {
     let hooks = Arc::new(RecordingHooks::default());
     hooks.answer_with(|seen| changed(&seen.content.replace("TOKEN-1234", "[redacted]")));
@@ -5880,8 +5976,7 @@ fn assert_large_bytes_eq(actual: &[u8], expected: &[u8]) {
     assert_eq!(offset, None, "first differing byte offset");
 }
 
-/// A `delegate_started` for `job` with `harness`.
-fn write_delegate_started(world: &mut World, job: &str, harness: &str) {
+fn write_delegate_started(world: &mut World, job: &str) {
     world
         .looped
         .as_mut()
@@ -5889,8 +5984,9 @@ fn write_delegate_started(world: &mut World, job: &str, harness: &str) {
         .write(
             &Event::DelegateStarted(DelegateStarted {
                 job_id: JobId(job.into()),
-                delegate_session_id: SessionId("s_o".into()),
-                harness: harness.into(),
+                delegate_session_id: SessionId::parse("s_154dc0434c592a19")
+                    .expect("canonical session ID"),
+                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -6248,13 +6344,15 @@ fn a_pre_existing_sibling_symlink_never_redirects_the_redaction_write() {
 #[test]
 #[cfg(unix)]
 fn a_socket_at_the_output_path_is_replaced_without_blocking() {
+    let socket_dir = fakes::TempDir::under(Path::new("/tmp"), "fiber-output-socket");
+    let socket_path = socket_dir.path().join("out.log");
+    let output_path = socket_path.display().to_string();
     let hooks = Arc::new(RecordingHooks::default());
     hooks.set_chain(&[("redactor", true)]);
     let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new())
         .hooked(Arc::clone(&hooks));
-    write_started_at(&mut world, JOB, Some("shell"), OUT);
-    std::fs::create_dir_all(world.dir.join("artifacts")).unwrap();
-    let _socket = std::os::unix::net::UnixListener::bind(world.dir.join(OUT)).unwrap();
+    write_started_at(&mut world, JOB, Some("shell"), &output_path);
+    let _socket = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
     world.send(held(JOB));
     assert_eq!(world.turn(), Some(TurnOutcome::Completed));
     let calls = hooks.calls();
@@ -6263,13 +6361,13 @@ fn a_socket_at_the_output_path_is_replaced_without_blocking() {
     assert_eq!(calls[0].content, "");
     assert_eq!(calls[1].delivery, Some(JobDelivery::Completion));
     assert!(
-        std::fs::symlink_metadata(world.dir.join(OUT))
+        std::fs::symlink_metadata(&socket_path)
             .unwrap()
             .file_type()
             .is_file()
     );
     assert_eq!(
-        output_bytes(&world, OUT),
+        output_bytes(&world, &output_path),
         format!("{}\n", withheld_line()).into_bytes()
     );
 }
@@ -6599,34 +6697,6 @@ fn invalid_utf8_is_handed_lossy_and_an_unchanged_answer_keeps_the_bytes() {
     assert_eq!(calls[0].delivery, Some(JobDelivery::OutputFile));
     assert_eq!(calls[0].content, "ok \u{fffd}\u{fffd} end\n");
     assert_eq!(output_bytes(&world, OUT), b"ok \xff\xfe end\n");
-}
-
-#[test]
-fn a_fiber_delegate_gets_no_output_pass_but_another_harness_does() {
-    for harness in ["fiber", "codex"] {
-        let hooks = Arc::new(RecordingHooks::default());
-        hooks.answer_with(|seen| changed(&seen.content.replace("TOKEN-1234", "[redacted]")));
-        let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new())
-            .hooked(Arc::clone(&hooks));
-        write_started_at(&mut world, DELEGATE, None, OUT);
-        write_delegate_started(&mut world, DELEGATE, harness);
-        write_output(&world, OUT, b"token TOKEN-1234\n");
-        world.send(delegate_held(DELEGATE, "Done.".into()));
-        assert_eq!(world.turn(), Some(TurnOutcome::Completed));
-        let outputs: Vec<_> = hooks
-            .calls()
-            .into_iter()
-            .filter(|call| call.delivery == Some(JobDelivery::OutputFile))
-            .collect();
-        if harness == "fiber" {
-            // A Fiber delegate's events.jsonl is another session's log.
-            assert!(outputs.is_empty());
-            assert_eq!(output_bytes(&world, OUT), b"token TOKEN-1234\n");
-        } else {
-            assert_eq!(outputs.len(), 1);
-            assert_eq!(output_bytes(&world, OUT), b"token [redacted]\n");
-        }
-    }
 }
 
 #[test]

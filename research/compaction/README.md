@@ -525,3 +525,4 @@ an independent mid-session tool-result-clearing mechanism.
   recovery cost" analysis materially: a precomputed swap is much cheaper
   than pi's or codex's synchronous compact-then-retry. This is inferred from
   string names only; no source confirms the mechanism.
+  [background.md](background.md) confirms the mechanism in 2.1.337 and measures its stall time.

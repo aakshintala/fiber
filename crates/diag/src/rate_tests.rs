@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 fn envelope(kind: &str, action: Option<&str>, payload: Map<String, Value>) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_1".into()),
+        session_id: SessionId::parse("s_0000000000000001").unwrap(),
         ts: 1,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -128,6 +128,16 @@ fn assert_tokens(lines: Vec<Envelope>, expected: Vec<Option<u64>>) {
         fold.fold(&line);
         assert_eq!(fold.rate().tokens(12), want, "after {}", line.kind().name());
     }
+}
+
+#[test]
+fn source_values_keep_the_numerator_and_denominator() {
+    let rate = Rate {
+        input_tokens: Some(17),
+        input_bytes: 103,
+    };
+    assert_eq!(rate.source_values(), (Some(17), 103));
+    assert_eq!(Rate::default().source_values(), (None, 0));
 }
 
 #[test]
@@ -272,7 +282,7 @@ fn only_the_builds_first_own_usage_counts() {
         usage_line(
             Some("a_1"),
             UsageRecorded {
-                origin_session_id: Some(SessionId("s_2".into())),
+                origin_session_id: Some(SessionId::parse("s_0000000000000002").unwrap()),
                 ..recorded("g_x")
             },
         ),

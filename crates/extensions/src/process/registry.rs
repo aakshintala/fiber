@@ -18,10 +18,6 @@ use super::validate;
 
 /// What one registration call answers on the wire: accepted with its
 /// result, rejected with the refusal's sentence, or failing the package.
-#[allow(
-    dead_code,
-    reason = "answered by the transport once processes register; asserted by tests"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RegisterOutcome {
     /// The registration stands; the `call` answers `command_accepted`
@@ -60,10 +56,6 @@ pub(crate) struct ToolEntry {
 }
 
 /// One command a `fiber.command` call registered.
-#[allow(
-    dead_code,
-    reason = "timeouts are enforced when the command runs; asserted by tests"
-)]
 #[derive(Debug, Clone)]
 pub(crate) struct CommandEntry {
     /// Its description, as the session lists it.
@@ -75,7 +67,6 @@ pub(crate) struct CommandEntry {
 }
 
 /// One provider a `fiber.provider` call registered.
-#[allow(dead_code, reason = "read by provider dispatch; asserted by tests")]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProviderEntry {
     /// Each function's timeout, by function name.
@@ -84,24 +75,8 @@ pub(crate) struct ProviderEntry {
     pub(crate) runs: BTreeMap<String, FunctionRef>,
 }
 
-/// One harness a `fiber.harness` call registered.
-#[allow(dead_code, reason = "read by harness consumption; asserted by tests")]
-#[derive(Debug, Clone)]
-pub(crate) struct HarnessEntry {
-    /// The timeout every harness function runs under.
-    pub(crate) timeout: Duration,
-    /// The harness's data, carried for the delegate runner.
-    pub(crate) data: BTreeMap<String, Value>,
-    /// Each function's `run` behind the runtime, by function name.
-    pub(crate) runs: BTreeMap<String, FunctionRef>,
-}
-
 /// A process extension's validated registrations: declarations beside the
 /// references that run them.
-#[allow(
-    dead_code,
-    reason = "filled by the transport once processes register; views asserted by tests"
-)]
 pub(crate) struct Registry {
     /// The extension that registers, as `extensions_loaded` carries it.
     owner: String,
@@ -113,6 +88,10 @@ pub(crate) struct Registry {
     /// The manifest's declared providers.
     manifest_providers: Vec<String>,
     /// The manifest's declared replacements.
+    #[allow(
+        dead_code,
+        reason = "the process registry has no production reader for manifest replacements"
+    )]
     manifest_replaces: Vec<String>,
     /// Each tool by name, in registration order.
     tools: BTreeMap<String, ToolEntry>,
@@ -130,8 +109,6 @@ pub(crate) struct Registry {
     providers: BTreeMap<String, ProviderEntry>,
     /// Each search backend by name, with its timeout.
     search: BTreeMap<String, (Duration, FunctionRef)>,
-    /// Each harness by name.
-    harness: BTreeMap<String, HarnessEntry>,
     /// Every refusal but the watch ones, for the notice.
     problems: Vec<String>,
     /// Every watch refusal, for the notice.
@@ -141,10 +118,6 @@ pub(crate) struct Registry {
     failure: Option<(ErrorCode, String)>,
 }
 
-#[allow(
-    dead_code,
-    reason = "the register pathway and its views: the transport answers through it; asserted by tests"
-)]
 impl Registry {
     /// An empty registry for `owner` on `runtime`, constrained by
     /// `manifest`: its `commands` key, providers and replacements. The
@@ -172,7 +145,6 @@ impl Registry {
             commands: BTreeMap::new(),
             providers: BTreeMap::new(),
             search: BTreeMap::new(),
-            harness: BTreeMap::new(),
             problems: Vec::new(),
             watch_problems: Vec::new(),
             failure: None,
@@ -180,6 +152,10 @@ impl Registry {
     }
 
     /// The extension this registry collects.
+    #[allow(
+        dead_code,
+        reason = "registry tests assert which extension owns the collected calls"
+    )]
     pub(crate) fn owner(&self) -> &str {
         &self.owner
     }
@@ -224,11 +200,6 @@ impl Registry {
         &self.search
     }
 
-    /// Each harness by name.
-    pub(crate) fn harness(&self) -> &BTreeMap<String, HarnessEntry> {
-        &self.harness
-    }
-
     /// Every refusal but the watch ones, for the notice.
     pub(crate) fn problems(&self) -> &[String] {
         &self.problems
@@ -271,7 +242,6 @@ impl Registry {
             "fiber.command" => self.register_command(command, args),
             "fiber.provider" => self.register_provider(command, args),
             "fiber.search_backend" => self.register_search(command, args),
-            "fiber.harness" => self.register_harness(command, args),
             _ => RegisterOutcome::Rejected {
                 code: ErrorCode::InvalidArguments,
                 message: format!("unknown call `{call}`"),
@@ -284,11 +254,11 @@ impl Registry {
     }
 
     /// Resets the collected registrations for the restart's fresh child:
-    /// every declared tool, hook, watcher, command, provider, search and
-    /// harness registration leaves, with their notices and run
-    /// references, so the new child registers the same set again under
-    /// the bumped generation. Manifest declarations and a latched
-    /// package failure stay: a failed package stays failed.
+    /// every declared tool, hook, watcher, command, provider and search
+    /// registration leaves, with their notices and run references, so the
+    /// new child registers the same set again under the bumped generation.
+    /// Manifest declarations and a latched package failure stay: a failed
+    /// package stays failed.
     pub(crate) fn restart(&mut self) {
         self.tools.clear();
         self.hooks.by_point.clear();
@@ -300,7 +270,6 @@ impl Registry {
         self.commands.clear();
         self.providers.clear();
         self.search.clear();
-        self.harness.clear();
         self.problems.clear();
     }
 
@@ -348,7 +317,6 @@ pub(super) fn in_callback_message(call: &str) -> String {
         "fiber.watch" => "fiber.watch: registers only while `init.lua` runs",
         "fiber.search_backend" => "fiber.search_backend: registers only while `init.lua` runs",
         "fiber.provider" => "fiber.provider: registers only while its provider file loads",
-        "fiber.harness" => "fiber.harness: registers only while `init.lua` runs",
         _ => "registers only while `init.lua` runs",
     }
     .to_owned()
@@ -407,7 +375,7 @@ impl Registry {
             &self.owner,
             command,
             key.to_owned(),
-            FunctionTarget::Process(Arc::new(move |_, _, _, _| {
+            FunctionTarget::Process(Arc::new(move |_, _, _, _, _| {
                 Err(Error::Stopped {
                     extension: owner.clone(),
                 })
@@ -554,41 +522,5 @@ impl Registry {
                 RegisterOutcome::FailedPackage { code, message }
             }
         }
-    }
-
-    /// Registers `fiber.harness` from `command` with `args`: the validated
-    /// harness, inserted with its references. The checks live in
-    /// `validate`, with the Lua call's naming and timeout rules, since no
-    /// Lua registry exists to mirror. Data keys ride along for the
-    /// delegate runner; only the functions run.
-    fn register_harness(&mut self, command: CommandId, args: &[Value]) -> RegisterOutcome {
-        if let Some(fatal) = self.reject_lazy("fiber.harness") {
-            return fatal;
-        }
-        let valid = match validate::check_harness(args) {
-            Ok(valid) => valid,
-            Err(why) => return refuse(&mut self.problems, why),
-        };
-        if self.harness.contains_key(&valid.name) {
-            let message = format!("`{}` harness is already registered", valid.name);
-            self.problems.push(message.clone());
-            return RegisterOutcome::Rejected {
-                code: ErrorCode::ExtensionFailed,
-                message,
-            };
-        }
-        let mut runs = BTreeMap::new();
-        for key in &valid.funcs {
-            runs.insert(key.clone(), self.mint(command.clone(), key));
-        }
-        self.harness.insert(
-            valid.name.clone(),
-            HarnessEntry {
-                timeout: valid.timeout,
-                data: valid.data,
-                runs,
-            },
-        );
-        RegisterOutcome::Accepted
     }
 }

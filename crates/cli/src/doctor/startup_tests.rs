@@ -125,6 +125,7 @@ impl Setup {
                 .collect::<Vec<_>>(),
             &|name| env.get(name).cloned(),
             &|url| url.contains('@'),
+            std::time::SystemTime::UNIX_EPOCH,
         )
     }
 
@@ -199,10 +200,131 @@ fn failure(code: ErrorCode, message: &str) -> Failure {
 }
 
 #[test]
+fn doctor_composition_parity() {
+    let setup = Setup::new();
+    let model = json!({
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    });
+    let mut data = provider("acme", &[model], None, None);
+    data["placeholders"] = json!({"host": {}});
+    data["models_dev"] = json!({"source": "acme", "pins": {}});
+    setup.place(
+        "acme-ext",
+        &[data],
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": 1,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        }),
+    );
+    setup.store("acme", "default", "key");
+    setup.write_config(&json!({
+        "model": "acme/m",
+        "model_lists": {"models_dev": true}
+    }));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup.home().join("config/acme-ext.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+
+    let lines = setup.ready(&[], &env_of(&[("FIBER_TEST_UNSET_KEY", "key")]));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "model: acme/m (provider acme)"),
+        "doctor did not report its composed model: {lines:?}"
+    );
+}
+
+#[test]
+fn doctor_reports_a_composition_failure_as_a_blocker() {
+    let setup = Setup::new();
+    let mut data = provider(
+        "acme",
+        &[model("m", "openai-responses", 1_000, None)],
+        None,
+        None,
+    );
+    data["models"][0]["base_url"] = json!("https://{host}.example/v1");
+    data["placeholders"] = json!({"host": {}});
+    setup.place(
+        "acme-ext",
+        &[data],
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": 1,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        }),
+    );
+    setup.store("acme", "default", "key");
+    setup.write_config(&json!({"model": "acme/m"}));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(setup.home().join("config/acme-ext.json"), "not JSON").unwrap();
+
+    let checked = setup.check(&[], &HashMap::new());
+    let blocker = checked.blocker.unwrap();
+    assert_eq!(blocker.code, ErrorCode::ConfigInvalid);
+    assert!(
+        blocker.line.starts_with("extensions do not load:"),
+        "composition failure is reported: {}",
+        blocker.line
+    );
+    assert_eq!(checked.lines, [blocker.line]);
+}
+
+#[test]
+fn doctor_keeps_a_deprecated_model_resolvable() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "model_lists": {"models_dev": true}
+    }));
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", json!({"m": {"status": "deprecated"}})),
+    )
+    .unwrap();
+
+    let lines = setup.ready(&[], &HashMap::new());
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "model: fake/m (provider fake)"),
+        "a deprecated model named by id remains resolvable: {lines:?}"
+    );
+}
+
+#[test]
 fn an_empty_missing_home_gives_no_model() {
     let setup = Setup::new();
     let home = setup.home().join("missing");
-    let checked = startup(&home, &setup.workspace(), &[], &|_| None, &|_| false);
+    let checked = startup(
+        &home,
+        &setup.workspace(),
+        &[],
+        &|_| None,
+        &|_| false,
+        std::time::SystemTime::UNIX_EPOCH,
+    );
     let blocker = checked.blocker.unwrap();
     assert_eq!(blocker.code, ErrorCode::NoModel);
     assert!(!blocker.key);
@@ -487,10 +609,7 @@ fn an_unreadable_configured_key_file_reads_as_io() {
     let key = setup.home().join("keys").join("fake");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     fs::write(&key, "k").unwrap();
-    let mut permissions = fs::metadata(&key).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&key, permissions).unwrap();
+    fakes::set_mode(&key, 0o0);
     setup.write_config(&json!({
         "model": "fake/m",
         "providers": {"fake": {"credentials": {"default": {"file": key.to_str().unwrap()}}}},
@@ -558,10 +677,8 @@ fn an_unselected_unreadable_file_shows_its_origin_only() {
     let key = setup.home().join("keys").join("other");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     fs::write(&key, "k").unwrap();
-    let mut permissions = fs::metadata(&key).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&key, permissions).unwrap();
+    fakes::set_mode(&key, 0o0);
+
     setup.write_config(&json!({
         "model": "fake/m",
         "providers": {"fake": {"credentials": {"other": {"file": key.to_str().unwrap()}}}},
@@ -698,6 +815,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
         let model_data = ModelData {
             is_new: false,
             id: "m".to_owned(),
+            wire_model: None,
             name: None,
             protocol: Protocol::OpenaiResponses,
             base_url: "http://127.0.0.1:1/v1".to_owned(),
@@ -723,7 +841,17 @@ fn a_windowless_model_blocks_through_the_window_check() {
         let mut checked = Checked {
             lines: Vec::new(),
             blocker: None,
+            blockers: Vec::new(),
             chosen: None,
+            selected_label: None,
+            model: contract::feedback::DoctorModel {
+                name: None,
+                provider: None,
+                credential: None,
+            },
+            providers: Vec::new(),
+            permissions: None,
+            mcp_servers: None,
             workspace: &workspace,
             config: &config,
             inventory: &providers,
@@ -776,10 +904,8 @@ fn an_unreadable_configuration_names_reading() {
     setup.fake();
     let path = setup.home().join("config.json");
     fs::write(&path, "{}").unwrap();
-    let mut permissions = fs::metadata(&path).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&path, permissions).unwrap();
+    fakes::set_mode(&path, 0o0);
+
     let checked = setup.check(&[], &env_of(&[]));
     let blocker = checked.blocker.unwrap();
     assert!(
@@ -993,10 +1119,7 @@ fn a_scripted_directory_or_unreadable_script_blocks_as_io() {
         } else {
             let path = setup.workspace().join(name);
             fs::write(&path, "return {}").unwrap();
-            let mut permissions = fs::metadata(&path).unwrap().permissions();
-            use std::os::unix::fs::PermissionsExt;
-            permissions.set_mode(0o0);
-            fs::set_permissions(&path, permissions).unwrap();
+            fakes::set_mode(&path, 0o0);
         }
         setup.write_config(&json!({"model": format!("scripted/{name}")}));
         let checked = setup.check(&[], &env_of(&[]));

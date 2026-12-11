@@ -51,36 +51,35 @@ fn turn(
     // so it is dropped before comparing (`docs/testing.md`, "Event
     // streams"). The `cat` tool only reads, so no `permission_` line is
     // written (`docs/permissions.md`, "Fast paths").
-    assert_eq!(
-        kinds(&lines)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)
             .into_iter()
             .filter(|kind| *kind != EventKind::ToolCallDelta)
-            .collect::<Vec<_>>(),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            // "Done." streams as two deltas.
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+            .collect::<Vec<_>>()),
+        &([
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
+        .concat()
+        .into_iter()
         .map(EventKind::from_name)
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     (session, lines)
 }

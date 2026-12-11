@@ -6,6 +6,7 @@
     reason = "a failure is the test's"
 )]
 
+use std::ffi::{OsStr, OsString};
 use std::time::Duration;
 
 use contract::clock::Clock;
@@ -223,6 +224,66 @@ fn dismiss_sends_nothing_when_the_prompt_is_already_there() {
         !drawn(&terminal).contains(&0x1b),
         "no Esc goes out without an offer"
     );
+}
+
+#[test]
+fn without_a_prefix_the_binary_runs_with_its_args() {
+    let (program, argv) = Terminal::prefixed_argv(OsStr::new("fiber"), &["resume", "s_1"], None);
+    assert_eq!(program, OsStr::new("fiber"));
+    assert_eq!(argv, [OsString::from("resume"), OsString::from("s_1")]);
+}
+
+#[test]
+fn a_prefix_runs_first_with_the_binary_and_args_after_it() {
+    let before = [OsString::from("-f"), OsString::from("trace")];
+    let (program, argv) = Terminal::prefixed_argv(
+        OsStr::new("fiber"),
+        &["resume", "s_1"],
+        Some((OsStr::new("strace"), before.as_slice())),
+    );
+    assert_eq!(program, OsStr::new("strace"));
+    assert_eq!(
+        argv,
+        [
+            OsString::from("-f"),
+            OsString::from("trace"),
+            OsString::from("fiber"),
+            OsString::from("resume"),
+            OsString::from("s_1"),
+        ]
+    );
+}
+
+#[test]
+fn an_empty_prefix_still_runs_the_binary_under_the_wrapper() {
+    let (program, argv) = Terminal::prefixed_argv(
+        OsStr::new("fiber"),
+        &["resume", "s_1"],
+        Some((OsStr::new("strace"), &[])),
+    );
+    assert_eq!(program, OsStr::new("strace"));
+    assert_eq!(
+        argv,
+        [
+            OsString::from("fiber"),
+            OsString::from("resume"),
+            OsString::from("s_1"),
+        ]
+    );
+}
+
+#[test]
+fn byte_count_is_the_bytes_drawn_so_far() {
+    use std::io::Write;
+
+    let (terminal, mut drawer) = loopback();
+    assert_eq!(terminal.byte_count(), 0);
+    drawer.write_all(b"hello").expect("drawing bytes");
+    terminal
+        .wait_for(&System, System.now() + DISMISS_WITHIN, "hello")
+        .expect("the bytes draw");
+    assert_eq!(terminal.byte_count(), drawn(&terminal).len());
+    assert!(terminal.byte_count() >= 5, "the draw counts its bytes");
 }
 
 #[test]

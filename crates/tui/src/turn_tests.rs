@@ -34,15 +34,16 @@ fn app() -> App {
 
 /// Folds one line of `kind` at `ts` milliseconds.
 fn feed(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }));
 }
 
@@ -2633,15 +2634,16 @@ fn hook_rewrite_line(
     action: &str,
     payload: Value,
 ) -> bool {
-    let envelope = contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 5,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let envelope = {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            5,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     };
     super::fold_action(
         turns,

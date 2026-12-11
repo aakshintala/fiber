@@ -4,6 +4,7 @@
 use super::{App, Effect};
 use crate::app::Waiting;
 use crate::app::outbox::RecentAsk;
+use crate::app::testkit::home_rows as rows;
 use crate::app::testkit::{SENDER, hello, home_with, sender_status};
 use crate::home::{Chip, Header, Launch, ListLine, PickerScreen, Spot, TypedScreen};
 use crate::keys::{Edit, Key};
@@ -22,42 +23,22 @@ use crate::configure_fake::Fake;
 
 /// The launch home opens: local /w with the model chip set.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    crate::app::testkit::launch()
 }
 
 /// A `permission_requested` review, which opens the approval panel.
 fn review() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::PermissionRequested,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "request_id": "r_1", "effects": ["executes"], "reversible": true,
-            "step": "review", "rule": {"subject": "npm test", "prefix": "npm test"},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        let mut envelope = crate::app::testkit::envelope(
+            "s_aaaaaaaaaaaaaaaa",
+            "permission_requested",
+            serde_json::json!({
+                "request_id": "r_1", "effects": ["executes"], "reversible": true,
+                "step": "review", "rule": {"subject": "npm test", "prefix": "npm test"},
+            }),
+        );
+        envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+        envelope
     })
 }
 
@@ -98,6 +79,7 @@ fn home_renderer_input_projects_source_values_without_terminal_state() {
         wait: None,
     }];
     screen.picker = Some(PickerScreen {
+        forking: false,
         escapes: true,
         recents: vec!["/recent".into()],
         focus: None,
@@ -143,11 +125,18 @@ fn home_renderer_input_projects_source_values_without_terminal_state() {
 #[test]
 fn remote_home_ignores_the_launch_project_in_sections_and_row_text() {
     let mut app = home_with(80, 24, launch());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     linked(&mut app);
     app.on_line(live(
@@ -431,22 +420,23 @@ fn an_unnamed_home_row_with_a_display_name_still_labels_by_sender_id() {
 /// A `turn_started` in `session` carrying the sender's message beside
 /// the driver's.
 fn turn_with_sender_message(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [
-            {"type": "message", "source": "driver", "content": [{"type": "text", "text": "go"}]},
-            {"type": "message", "source": "session", "from_session_id": "s_bbbbbbbbbbbbbbbb",
-             "content": [{"type": "text", "text": "please check"}]},
-        ]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"input": [
+                        {"type": "message", "source": "driver", "content": [{"type": "text", "text": "go"}]},
+                        {"type": "message", "source": "session", "from_session_id": "s_bbbbbbbbbbbbbbbb",
+                         "content": [{"type": "text", "text": "please check"}]},
+                    ]})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     })
 }
 
@@ -512,29 +502,7 @@ fn refused(id: &str, message: &str) -> Line {
 
 /// A `session_status` for `session`, idle and named.
 fn status(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
+    crate::app::testkit::status(session)
 }
 
 /// A `session_status` for `session` whose hub accepted `close`: the row
@@ -552,20 +520,21 @@ fn closing(session: &str) -> Line {
 
 /// A `turn_started` for `session` with one message.
 fn turn_started(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [{"type": "message",
-            "source": "driver",
-            "content": [{"type": "text", "text": "hi"}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"input": [{"type": "message",
+                        "source": "driver",
+                        "content": [{"type": "text", "text": "hi"}]}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -580,18 +549,19 @@ fn turn_started_answered(app: &mut App, session: &str) {
     let id = asked[0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("commands id"));
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id, "result": {"commands": []}})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let answer = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"command_id": id, "result": {"commands": []}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     });
     assert!(app.on_line(answer).is_empty());
 }
@@ -602,18 +572,6 @@ fn commands(lines: Vec<String>) -> Vec<serde_json::Value> {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
         .collect()
-}
-
-/// The rows home draws, as lines.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Every listed row's line, drawn or not: what the feed and `recent` folded.
@@ -1073,52 +1031,55 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// A session `command_accepted` for `id` from `session`.
 fn session_accepted(session: &str, id: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(id.to_owned()))]
-            .into_iter()
-            .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), Value::String(id.to_owned()))]
+                .into_iter()
+                .collect(),
+        )
     })
 }
 
 /// A session `command_rejected` for `id` from `session`, with `code` and
 /// `message`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            ("code".to_owned(), Value::String(code.to_owned())),
-            ("message".to_owned(), Value::String(message.to_owned())),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(id.to_owned())),
+                ("code".to_owned(), Value::String(code.to_owned())),
+                ("message".to_owned(), Value::String(message.to_owned())),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -3134,15 +3095,12 @@ fn a_pending_choice_level_follows_the_thinking_chip() {
 /// level, and no pending choice changes that (`docs/tui.md`, "Home").
 #[test]
 fn the_thinking_chip_names_the_configured_level_with_no_launch_model() {
-    let app = home_with(
-        80,
-        24,
-        Launch {
-            model: None,
-            thinking: Some("high".to_owned()),
-            ..launch()
-        },
-    );
+    let app = home_with(80, 24, {
+        let mut test_value = launch();
+        test_value.model = None;
+        test_value.thinking = Some("high".to_owned());
+        test_value
+    });
     assert_eq!(
         chips(&app),
         [
@@ -3356,22 +3314,29 @@ fn the_file_listing_follows_the_picked_workspace() {
 /// An app on home inside git: scoped to the launch project.
 fn git_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -3688,6 +3653,7 @@ fn first_run_login_escape_restores_blocker_and_key_only_click_reopens_login() {
     // clicking a credential blocker line opens `/login`, and a keyless
     // one never reopens.
     let mut app = home_with(80, 24, launch());
+    app.set_configure(Arc::new(Fake::new(Vec::new())));
     app.set_doctor_blocker(Some(Arc::new(|| {
         Some((
             "No provider key. Run `fiber login` to fix it.".to_owned(),
@@ -3705,6 +3671,7 @@ fn first_run_login_escape_restores_blocker_and_key_only_click_reopens_login() {
     assert!(app.config_view_open());
 
     let mut no_model = home_with(80, 24, launch());
+    no_model.set_configure(Arc::new(Fake::new(Vec::new())));
     no_model.set_doctor_blocker(Some(Arc::new(|| {
         Some((
             "No model was chosen. Set `model` in configuration.".to_owned(),
@@ -3888,7 +3855,7 @@ fn the_foot_names_the_key_maps_bound_key() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F2 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F2 keys · Ctrl+C quit"
     );
 }
 
@@ -3900,7 +3867,7 @@ fn the_foot_leaves_the_key_map_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit"
     );
 }
 
@@ -3912,7 +3879,7 @@ fn x_with_the_link_down_sends_nothing() {
     assert_eq!(click_stop(&mut app), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4043,6 +4010,27 @@ fn delete_on_a_focused_crashed_row_asks() {
 }
 
 #[test]
+fn backspace_on_a_focused_crashed_row_archives_without_a_question() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [crashed("s_aaaaaaaaaaaaaaaa", "dead work")]}),
+    ));
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Up, now), Effect::None);
+    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
+        panic!("Backspace archives a crashed row");
+    };
+    let lines = commands(lines);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "archive");
+    assert_eq!(lines[0]["args"]["session"], "s_aaaaaaaaaaaaaaaa");
+    assert!(app.home.questions.prompt().is_none());
+}
+
+#[test]
 fn backspace_on_a_focused_live_row_does_nothing() {
     let mut app = home_with(80, 24, launch());
     two_rows(&mut app);
@@ -4053,7 +4041,7 @@ fn backspace_on_a_focused_live_row_does_nothing() {
     assert_eq!(app.on_key(Key::Backspace, now), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete stop · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4104,7 +4092,7 @@ fn backspace_with_focus_on_another_stop_is_still_swallowed() {
     assert!(!app.quit_open());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
     assert!(app.input().expand().is_empty());
 }
@@ -4135,7 +4123,7 @@ fn esc_sends_nothing() {
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4456,7 +4444,7 @@ fn an_accepted_delete_removes_the_row_and_asks_recent_again() {
     assert_eq!(rows(&app), ["○  older work"]);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4593,7 +4581,7 @@ fn a_dependents_refusal_with_no_other_ids_notes_the_row() {
     assert_eq!(app.notice(), Some(message));
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
     // The notice carries the refusal's own code, not a default.
     assert!(app.notices().iter().any(|line| matches!(
@@ -4661,7 +4649,7 @@ fn a_refused_cascade_delete_notes_the_row() {
     assert_eq!(app.notice(), Some(message));
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4776,7 +4764,7 @@ fn backspace_with_the_box_focused_edits_the_draft() {
     assert!(app.input().expand().is_empty());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4799,7 +4787,7 @@ fn stop_on_a_key_with_no_row_does_nothing() {
     assert_eq!(app.home_click(Spot::Stop(999)), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5498,7 +5486,7 @@ fn the_foot_names_the_default_keys() {
     let app = home_with(80, 24, launch());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5518,18 +5506,7 @@ fn the_foot_bolds_each_key_and_dims_the_rest() {
         .map(|span| span.content.to_string())
         .collect();
     // `docs/tui.md`, "Home" (the foot names the keys in this order, each bold with the rest dim).
-    assert_eq!(
-        bold,
-        [
-            "Enter",
-            "↑↓",
-            "Shift+↑↓",
-            "Delete",
-            "Backspace",
-            "F1",
-            "Ctrl+C"
-        ]
-    );
+    assert_eq!(bold, ["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
     for span in &foot_line.spans {
         if bold.contains(&span.content.to_string()) {
@@ -5572,7 +5549,7 @@ fn the_foot_uses_rebound_labels_in_their_slots() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Ctrl+O opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · x stops a live one, deletes an exited one · Backspace archives an exited one · F2 the key map · Ctrl+C twice to quit"
+        "Ctrl+O open · ↑↓ move · Shift+↑↓ project · F2 keys · Ctrl+C quit"
     );
     let screen = app.home_screen().expect("home draws");
     let foot_line = screen.foot.line();
@@ -5587,10 +5564,7 @@ fn the_foot_uses_rebound_labels_in_their_slots() {
         .map(|span| span.content.to_string())
         .collect();
     // `docs/tui.md`, "Home" (the foot names the keys in this order, each bold with the rest dim).
-    assert_eq!(
-        bold,
-        ["Ctrl+O", "↑↓", "Shift+↑↓", "x", "Backspace", "F2", "Ctrl+C"]
-    );
+    assert_eq!(bold, ["Ctrl+O", "↑↓", "Shift+↑↓", "F2", "Ctrl+C"]);
 }
 
 #[test]
@@ -5601,7 +5575,7 @@ fn the_foot_lists_only_the_first_key_of_a_multi_key_list() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · F7 stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5613,7 +5587,7 @@ fn the_foot_leaves_open_focused_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5625,7 +5599,7 @@ fn the_foot_leaves_delete_session_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5637,7 +5611,7 @@ fn the_foot_leaves_archive_session_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5648,17 +5622,14 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     user.insert("key_map".to_owned(), json!([]));
     user.insert("open_focused".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(
-        foot(&app),
-        "↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
-    );
+    assert_eq!(foot(&app), "↑↓ move · Shift+↑↓ project · Ctrl+C quit");
     let mut user = serde_json::Map::new();
     user.insert("key_map".to_owned(), json!([]));
     user.insert("delete_session".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit"
     );
     let mut user = serde_json::Map::new();
     user.insert("open_focused".to_owned(), json!([]));
@@ -5666,7 +5637,7 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "↑↓ move · Shift+↑↓ project · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
     let mut user = serde_json::Map::new();
     user.insert("delete_session".to_owned(), json!([]));
@@ -5674,7 +5645,7 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5688,7 +5659,7 @@ fn the_foot_with_nothing_bound_shows_only_move_and_quit() {
     user.insert("delete_session".to_owned(), json!([]));
     user.insert("archive_session".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(foot(&app), "↑↓ move · Ctrl+C twice to quit");
+    assert_eq!(foot(&app), "↑↓ move · Ctrl+C quit");
 }
 
 #[test]
@@ -5697,10 +5668,7 @@ fn the_foot_leaves_focus_project_out_when_unbound() {
     let mut user = serde_json::Map::new();
     user.insert("focus_project".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(
-        foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
-    );
+    assert_eq!(foot(&app), "Enter open · ↑↓ move · F1 keys · Ctrl+C quit");
 }
 
 #[test]
@@ -5711,7 +5679,7 @@ fn the_foot_keeps_the_project_wording_on_rebound_keys() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5756,12 +5724,13 @@ fn home_from(app: &mut App, session: &str) {
 
 #[test]
 fn the_foot_names_the_back_key_after_home_from_a_live_session() {
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → or Esc back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → or Esc back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5773,9 +5742,10 @@ fn the_foot_names_the_rebound_back_key() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → or F5 back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → or F5 back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5787,9 +5757,10 @@ fn the_foot_leaves_the_back_key_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5802,16 +5773,17 @@ fn the_foot_keeps_quit_named_when_the_key_map_is_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · Ctrl+C quit"
     );
 }
 
 #[test]
 fn the_launch_home_foot_names_no_back_key() {
     let app = home_with(80, 24, launch());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5819,7 +5791,7 @@ fn opening_a_row_then_closing_names_no_back_key() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     app.on_line(live(
         "s_bbbbbbbbbbbbbbbb",
         "other work",
@@ -5840,7 +5812,7 @@ fn opening_a_row_then_closing_names_no_back_key() {
     assert!(app.on_home());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5849,7 +5821,7 @@ fn a_card_switch_then_closing_names_no_back_key() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     app.on_line(live(
         "s_bbbbbbbbbbbbbbbb",
         "other work",
@@ -5871,7 +5843,7 @@ fn a_card_switch_then_closing_names_no_back_key() {
         panic!("/close sends");
     };
     assert!(app.on_home());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5883,7 +5855,7 @@ fn closing_straight_from_a_session_names_no_back_key() {
         panic!("/close sends");
     };
     assert!(app.on_home());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5893,7 +5865,7 @@ fn home_on_home_keeps_the_back_key() {
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     let _ = enter_text(&mut app, "/home");
     assert!(app.on_home());
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
 }
 
 #[test]
@@ -5903,7 +5875,7 @@ fn new_on_home_keeps_the_back_key() {
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     let _ = enter_text(&mut app, "/new");
     assert!(app.on_home());
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
 }
 
 #[test]
@@ -5931,7 +5903,7 @@ fn the_back_hint_bolds_the_key_and_dims_the_rest() {
             "{key} is not dim"
         );
     }
-    for label in [" or ", " back to the session"] {
+    for label in [" or ", " back"] {
         let style = span(label).style;
         assert!(
             style.add_modifier.contains(ratatui::style::Modifier::DIM),
@@ -5946,22 +5918,23 @@ fn the_back_hint_bolds_the_key_and_dims_the_rest() {
 
 /// A steering queue with one row for `session`.
 fn steering_queue(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SteeringQueue,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"messages": [{
-            "content": [{"type": "text", "text": "steer me"}],
-            "source": "driver",
-            "command_id": "c_1",
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SteeringQueue,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"messages": [{
+                "content": [{"type": "text", "text": "steer me"}],
+                "source": "driver",
+                "command_id": "c_1",
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -6716,9 +6689,9 @@ fn an_exited_came_from_session_hides_the_back_hint() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     assert!(app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited")).is_empty());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -7203,18 +7176,19 @@ fn an_accept_arriving_while_its_session_reopens_falls_through_the_gate() {
     assert_eq!(raise["args"]["level"], "full");
     // The import's accept arrives while gated: it still opens the
     // report, with no notices, closing the pending entry.
-    let accepted = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id, "result": import_result()})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let accepted = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": id, "result": import_result()})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     });
     assert!(app.on_line(accepted).is_empty());
     let report = app
@@ -8099,18 +8073,19 @@ fn a_gated_opening_session_still_hands_an_import_answer_to_its_handler() {
     // The import's answer arrives on the opening session's stream
     // while gated: the ask consumes it, opening no report here, and
     // the gate still holds for the subscribe's own answer.
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: session.clone(),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id, "result": import_result()})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let answer = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            session.clone(),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": id, "result": import_result()})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     });
     app.on_line(answer);
     assert_eq!(app.outbox.waiting(&id), None);
@@ -8178,11 +8153,18 @@ fn only_a_remote_launch_owes_the_hubs_import_offer() {
     // terminal has no hub home to read), so the field is the proof.
     let mut app = App::new(PathBuf::from("/w"));
     assert!(!app.home.import_owed);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     assert!(app.home.import_owed);
     app.set_home(launch());
@@ -8223,9 +8205,10 @@ fn set_home_replaces_the_seeded_home() {
     assert_eq!(asked[0]["args"]["project"], "-w");
     // A launch that saved the rail hidden hides it; one that did not, does not.
     assert!(app.chrome().layout().expect("a layout").rail.is_some());
-    app.set_home(Launch {
-        rail_hidden: true,
-        ..launch()
+    app.set_home({
+        let mut test_value = launch();
+        test_value.rail_hidden = true;
+        test_value
     });
     app.settle();
     assert_eq!(app.chrome().layout().expect("a layout").rail, None);
@@ -8755,6 +8738,10 @@ fn read_only_open_shows_the_bar_with_no_input_box_or_card() {
         "the bar row: {text}"
     );
     assert!(
+        text.contains("Fork to continue ›"),
+        "the fork action: {text}"
+    );
+    assert!(
         app.input().expand().is_empty(),
         "no draft rows behind the bar"
     );
@@ -8805,6 +8792,96 @@ fn read_only_open_shows_the_bar_with_no_input_box_or_card() {
     assert!(app.session().is_none(), "Esc leaves the session");
     assert!(app.on_home(), "Esc goes home");
     assert_eq!(listed(&app), ["○  old work"], "the row stays home");
+}
+
+#[test]
+fn read_only_fork_action_opens_picker_and_esc_cancels() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(&mut app, &recent, &[("s_aaaaaaaaaaaaaaaa", "old work")]);
+    open_read_only(&mut app, "s_aaaaaaaaaaaaaaaa", "/w");
+
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buffer, None);
+    let fork = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::Home(crate::home::Spot::Workspace))
+        .unwrap_or_else(|| panic!("the fork action has a click target"));
+    assert_eq!(
+        fork.rect.right(),
+        area.right(),
+        "the action is right aligned"
+    );
+    assert_eq!(
+        buffer[(fork.rect.x, fork.rect.y)].fg,
+        crate::theme::Role::Secondary.color(),
+        "the action uses secondary style"
+    );
+
+    assert!(
+        matches!(app.on_click(fork.id), crate::app::Effect::Send(_)),
+        "clicking the action opens the picker and sends its initial listing",
+    );
+    assert!(
+        app.home.chooser.picker().is_some(),
+        "click opens the picker"
+    );
+    let mut picker_buffer = ratatui::buffer::Buffer::empty(area);
+    let picker_targets = crate::view::render(&app, area, &mut picker_buffer, None);
+    let shown = crate::view::text(&picker_buffer);
+    assert!(
+        shown.contains("Fork to continue"),
+        "fork picker title: {shown}"
+    );
+    assert!(
+        !shown.contains("Workspaces"),
+        "fork picker replaces the title"
+    );
+    let press = crate::keys::Mouse {
+        kind: crate::keys::MouseKind::Press(crate::keys::Button::Left),
+        col: 0,
+        row: 0,
+    };
+    let mut pointer = crate::mouse::Pointer::default();
+    app.on_mouse(
+        &press,
+        &picker_targets,
+        &mut pointer,
+        false,
+        fakes::clock::FakeClock::new().now(),
+    );
+    assert!(app.home.chooser.picker().is_none(), "outside click cancels");
+    assert_eq!(
+        app.unwritable(),
+        Some("/w"),
+        "outside click stays read only"
+    );
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::Enter, now);
+    assert!(
+        app.home.chooser.picker().is_some(),
+        "Enter opens the picker"
+    );
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::Esc, now);
+    assert!(
+        app.home.chooser.picker().is_none(),
+        "Esc cancels the picker"
+    );
+    assert_eq!(app.unwritable(), Some("/w"), "cancellation stays read only");
+}
+
+#[test]
+fn read_only_alt_zero_keeps_its_home_action() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(&mut app, &recent, &[("s_aaaaaaaaaaaaaaaa", "old work")]);
+    open_read_only(&mut app, "s_aaaaaaaaaaaaaaaa", "/w");
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::AltDigit(0), now);
+    assert!(app.on_home(), "Alt+0 still goes home");
+    assert_eq!(listed(&app), ["○  old work"], "the exited row stays listed");
 }
 
 #[test]

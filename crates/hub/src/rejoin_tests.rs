@@ -1200,7 +1200,9 @@ fn accepted_local_connection_retains_its_kernel_attribution() {
     let expected_session_process_pids = support::peer::walk_ancestors(
         support::peer::Pid(std::process::id()),
         &support::peer::KernelProcessRead,
+        support::clock::Manual::new().as_ref(),
         contract::session_process::is_session_process,
+        contract::session_process::is_keeper_process,
     )
     .expect("the test process ancestry is readable")
     .matched_pids;
@@ -1966,12 +1968,13 @@ impl crate::Starter for GateStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&contract::SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -2007,6 +2010,8 @@ fn route_and_the_sweep_open_only_one_relay() {
     // Forward: the client's command pauses after taking the opening while
     // the sweep runs.
     let (hub, clock) = temp.hub(FakeStarter::hang(&temp.dir));
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     wire(&hub);
     start(&hub.feed, &clock);
     let sid = id(20);
@@ -2239,7 +2244,7 @@ fn follow_and_the_sweep_open_only_one_relay() {
     let (release_tx, release) = mpsc::channel::<()>();
     let starter = GateStarter {
         inner: FakeStarter::hang(&temp.dir),
-        held: contract::SessionId(next.clone()),
+        held: contract::SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
         entered: entered_tx,
         release: Mutex::new(Some(release)),
     };

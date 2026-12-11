@@ -138,7 +138,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `cache.warm_cap` | `2` | yes | How many cache lifetimes after the last turn warming stops, an integer; less than 12 (`docs/prompt-cache.md`, "Warming while idle"). |
 | `cache.diagnostics` | false | yes | Whether a debug `http_request` line for a model call also carries redacted prefix hashes and the reported cache use (`docs/prompt-cache.md`, "Cache diagnostics"). |
 | `keys."<action>"` | the binding in `docs/tui.md` | no | A key, or a list of keys, for a terminal action; `[]` unbinds it (`docs/tui.md`, "Bindings"). |
-| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). |
+| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer request retries at most once (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
@@ -164,18 +164,13 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `providers."<name>".credentials."<label>"` | none | no | Where that label's key comes from, when it is not stored in Fiber home ("Secrets"). |
 | `providers.databricks.request_tags` | none | no | An object of string values merged into the `Databricks-Ai-Gateway-Request-Tags` header of the session's Databricks model calls, such as `{"run": "r1"}` ("A provider's data"). The person's global and project files and `-c` set it; a repository's value is ignored with a notice. |
 | `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. |
-| `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"). The input box's status line, shown while the panel is not, follows the same order. |
+| `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"); a `"-<extension>/<widget>"` entry hides that widget even when it is installed. The input box's status line, shown while the panel is not, follows the same order. |
 | `tui.rail.shown` | `true` | no | Whether the terminal's rail shows; ⌥R and `/rail` write it (`docs/tui.md`, "The rail"). |
 | `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |
 | `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, kept from 30 to 60 columns; dragging its edge writes it. |
 | `tui.theme` | none | no | The theme's name: `auto`, `dark`, `light` or the name of a theme file in Fiber home's `themes/` or an installed, enabled extension's `themes/`. A switched-off extension's themes are not listed, and naming one reads as a missing file. With none or `auto`, the theme follows the terminal's light or dark appearance (`docs/tui.md`, "Themes"). |
 | `tui.editor` | none | no | The command Ctrl+G and "Open in editor" run, such as `nvim` or `code --wait`; with none, `$VISUAL`, then `$EDITOR` (`docs/tui.md`, "The editor"). |
-| `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #1506) (`docs/tui.md`, "Reduced motion"). |
-
-**Not built yet: see #1506.**
-
-| Key | Default | Needs approval | What it sets |
-|---|---|---|---|
+| `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #686) (`docs/tui.md`, "Reduced motion"). |
 | `tui.attention.notification` | true | no | Whether the terminal sends an OSC 9 desktop notification when a session starts waiting on the person (`docs/tui.md`, "Getting the person's attention"). |
 | `tui.attention.bell` | true | no | Whether it rings the bell where OSC 9 is not supported. |
 | `tui.attention.title` | true | no | Whether the terminal title shows the session's state. |
@@ -746,8 +741,8 @@ What each source item maps to:
 
 | Source | Fiber destination |
 |---|---|
-| Claude Code `skills/*/SKILL.md` | A personal skill: one directory per skill in `skills/` in Fiber home, discovered at session start like every other personal skill (`docs/system-prompt.md`, "Skills") |
-| Claude Code `commands/*.md` | A prompt template: the same directory shape holding a synthesized header (its name from the file stem, its description from the first non-empty line, model invocation disabled) plus the file's bytes as the body, so the person runs it by name and the model listing leaves it out |
+| Claude Code `skills/*/SKILL.md` | A personal skill: one directory per skill in `~/.agents/skills/`, discovered at session start like every other personal skill (`docs/system-prompt.md`, "Skills") |
+| Claude Code `commands/*.md` | A prompt template in `~/.agents/skills/`: the same directory shape holding a synthesized header (its name from the file stem, its description from the first non-empty line, model invocation disabled) plus the file's bytes as the body, so the person runs it by name and the model listing leaves it out |
 | Claude Code `CLAUDE.md` | `CLAUDE.md` at the top of Fiber home |
 | Claude Code `settings.json` `mcpServers` | User-scope MCP servers in the global layer, with the field map `docs/mcp.md` ("Configuration") lists |
 | Codex `skills/*/SKILL.md` | A personal skill, as above |
@@ -766,11 +761,13 @@ reason; nothing is lost silently.
 
 Each source directory (`skills/`, `commands/`, `prompts/`) is read for at most 512 entries. A directory holding more keeps 512 of them, which 512 is unspecified, and adds one left-behind line for that item: "more than 512 entries, keeping the first 512". The kept entries are imported in name order.
 
-The import never overwrites: a colliding skill, command or server name is
-suffixed and reported, while a colliding instruction target is never
-suffixed, since a suffixed fixed name is never read — the existing file
-stands and the item goes to left-behind with the occupied target as its
-reason. Identical bytes are skipped without error.
+The import never overwrites: a skill or template whose name already exists in
+`~/.agents/skills/` goes to left-behind, never overwritten or suffixed.
+Colliding server names are suffixed and reported. A colliding instruction
+target is never suffixed, since a suffixed fixed name is never read — the
+existing file stands and the item goes to left-behind with the occupied
+target as its reason. Identical bytes are skipped without error for servers
+and instructions.
 
 A skill Fiber already reads from another source, such as a Claude Code skill whose directory is a link into `~/.agents/skills/` or one whose name is already in `~/.agents/skills/`, is not copied: it goes to left-behind with "already read from <path>", whatever other reason would also leave it behind. Here "already read" means that discovery would load it.
 
@@ -779,9 +776,13 @@ One receipt file per source sits at the top of Fiber home,
 time and counts (`docs/state.md`, "What each part holds"). A completed
 receipt short-circuits the command for that source: with a completed
 receipt the command succeeds without reading the source at all. The receipt
-is written last, and only on full success. Over a remote hub connection
-the import runs on that machine: `/import` in the terminal imports the
-hub machine's `~/.claude` or `~/.codex`, never the terminal's own home.
+is written last, and only on full success. If a run fails after copying some
+files but before writing its receipt, a retry leaves those files in place.
+Skills and commands are reported as already existing, and the retry completes
+the remaining import. Identical instruction files and MCP entries are skipped
+silently. Over a remote hub connection the import runs on that machine: `/import`
+in the terminal imports the hub machine's `~/.claude` or `~/.codex`, never the
+terminal's own home.
 
 A provider with a `models()` function returns a list in exactly the shape of
 `models`. Fiber caches it at `cache/models/<name>.json`.

@@ -208,6 +208,14 @@ pub(crate) struct SessionServers {
     pub later: repository_servers::Later,
 }
 
+/// The composed tool registry and the servers whose lifetime it owns.
+pub(crate) type SessionToolSet = (
+    Vec<(String, Arc<dyn Tool>)>,
+    Vec<ToolInfo>,
+    Arc<dyn Tool>,
+    SessionServers,
+);
+
 /// MCP startup runs beside extension loading; this owner joins it when
 /// tools are composed, and joins then stops its servers if composition is
 /// abandoned. Its image driver is shared with MCP and the session tools.
@@ -217,6 +225,31 @@ pub(crate) struct PendingMcp {
     >,
     started: Option<(repository_servers::Prepared, mcp::Started)>,
     images: Arc<dyn contract::images::Images>,
+    progress: mcp::StartProgress,
+}
+
+impl PendingMcp {
+    /// The names whose session-start attempts are in flight or already
+    /// settled. Cache-only servers are absent.
+    pub(crate) fn session_start_names(&self) -> std::collections::BTreeSet<String> {
+        loop {
+            if let Some(snapshot) = self
+                .progress
+                .session_start_snapshot_timeout(Duration::from_millis(10))
+            {
+                return snapshot.into_keys().collect();
+            }
+            // A worker that returned or panicked before classification has
+            // no future names to publish. Its ordinary join owns the error.
+            if self
+                .worker
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished)
+            {
+                return self.progress.snapshot().into_keys().collect();
+            }
+        }
+    }
 }
 
 impl PendingMcp {
@@ -292,14 +325,23 @@ pub(crate) fn start_session_tools(
     let project = project.clone();
     let clock = Arc::clone(clock);
     let worker_images = Arc::clone(&images);
+    let progress = mcp::StartProgress::default();
+    let worker_progress = progress.clone();
     let worker = std::thread::Builder::new()
         .name("session MCP startup".to_owned())
         .spawn(move || {
-            let (mut specs, repository) = specs?;
+            let (mut specs, repository) = match specs {
+                Ok(specs) => specs,
+                Err(failure) => {
+                    worker_progress.finish_classification();
+                    return Err(failure);
+                }
+            };
             let prepared = repository_servers::prepare(
                 &home, &project, &workspace, &clock, &skipped, repository,
             );
             if let Some(failure) = &prepared.required_failed {
+                worker_progress.finish_classification();
                 return Err(Failure {
                     code: ErrorCode::McpRequiredServerFailed,
                     message: failure.error.message.clone(),
@@ -309,7 +351,7 @@ pub(crate) fn start_session_tools(
             }
             specs.extend(prepared.ready.iter().cloned());
             let cache = config::mcp_cache_dir(&home);
-            let started = mcp::start_observed(
+            let started = mcp::start_observed_tracked(
                 specs,
                 &workspace,
                 &artifacts,
@@ -321,6 +363,7 @@ pub(crate) fn start_session_tools(
                 // The session's sink observes each MCP request at
                 // debug; at any other level the servers stay silent.
                 debug,
+                Some(worker_progress),
             );
             Ok((prepared, started))
         })
@@ -331,6 +374,7 @@ pub(crate) fn start_session_tools(
         worker: Some(worker),
         started: None,
         images,
+        progress,
     })
 }
 
@@ -342,16 +386,13 @@ pub(crate) fn start_session_tools(
 /// `debug` observes each `web_fetch` request the session makes; `None`
 /// stays silent.
 #[allow(
-    clippy::type_complexity,
-    reason = "one session's tools, as builtin's tuple carries them"
-)]
-#[allow(
     clippy::too_many_arguments,
     reason = "one session's tools needs home and the recorded executable alongside builtin's arguments"
 )]
 pub(crate) fn session_tools(
     fiber: PathBuf,
     session_id: contract::SessionId,
+    session_env: Vec<String>,
     home: &Path,
     workspace: &Path,
     artifacts: &Path,
@@ -370,26 +411,14 @@ pub(crate) fn session_tools(
     sandbox: crate::settings::SandboxHandle,
     protection: Option<Arc<tools::ProtectedPaths>>,
     seen: BTreeMap<PathBuf, u64>,
-) -> Result<
-    (
-        Vec<(String, Arc<dyn Tool>)>,
-        Vec<ToolInfo>,
-        Arc<dyn Tool>,
-        SessionServers,
-    ),
-    Failure,
-> {
+) -> Result<SessionToolSet, Failure> {
     pending.join()?;
     let images = Arc::clone(&pending.images);
-    let keeper = crate::keeper::Host::session(
-        fiber.clone(),
-        home.to_path_buf(),
-        delegates.session().clone(),
-        Arc::clone(clock),
-    );
-    let (mut tools, mut infos, driver, forget, images) = crate::builtin::builtin_timed(
+    let keeper = delegates.host();
+    let (mut tools, mut infos, driver, forget, images) = crate::builtin::builtin_timed_with_env(
         fiber,
         session_id,
+        session_env,
         home,
         workspace,
         artifacts,
@@ -450,6 +479,158 @@ pub(crate) fn session_tools(
         later,
     };
     Ok((tools, infos, driver, servers))
+}
+
+/// The built-in and extension tools available before the session-start
+/// servers join. `early_infos` is the complete `tools` answer until MCP
+/// finishes; `join` installs the full ordered set before a model request.
+pub(crate) struct PendingSessionTools {
+    pending: PendingMcp,
+    base_tools: Vec<(String, Arc<dyn Tool>)>,
+    base_infos: Vec<ToolInfo>,
+    extension_tools: Vec<(String, Arc<dyn Tool>)>,
+    pub(crate) early_infos: Vec<ToolInfo>,
+    pub(crate) driver: Arc<dyn Tool>,
+    pub(crate) keeper: Arc<crate::keeper::Host>,
+    pub(crate) forget: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) images: Arc<dyn contract::images::Images>,
+    home: PathBuf,
+    workspace: PathBuf,
+    artifacts: PathBuf,
+    project: config::ProjectKey,
+    clock: Arc<dyn contract::clock::Clock>,
+}
+
+impl PendingSessionTools {
+    /// The exact session-start attempts, ready for the door's reconnect
+    /// no-op set before it begins accepting commands.
+    pub(crate) fn session_start_names(&self) -> std::collections::BTreeSet<String> {
+        self.pending.session_start_names()
+    }
+
+    pub(crate) fn progress(&self) -> mcp::StartProgress {
+        self.pending.progress.clone()
+    }
+
+    /// Joins startup and composes the complete tool and server snapshot.
+    pub(crate) fn join(mut self) -> Result<SessionToolSet, Failure> {
+        self.pending.join()?;
+        let (prepared, started) = self.pending.take_started()?;
+        let mut tools = self.base_tools;
+        let mut infos = self.base_infos;
+        tools.extend(started.tools);
+        infos.extend(started.infos);
+        let base_tools = tools.clone();
+        let kept_infos = infos.clone();
+        if let Err(failure) = add_extension_tools(&mut tools, &mut infos, self.extension_tools) {
+            started.servers.stop();
+            return Err(failure);
+        }
+        if declares_resources(&tools) {
+            started.servers.mark_resources_declared();
+        }
+        let mut failed = prepared.failed;
+        failed.extend(started.failed);
+        let servers = Arc::new(started.servers);
+        let later = repository_servers::Later {
+            home: self.home.clone(),
+            project: self.project.clone(),
+            workspace: self.workspace.clone(),
+            artifacts: self.artifacts.clone(),
+            images: Arc::clone(&self.images),
+            cache: config::mcp_cache_dir(&self.home),
+            clock: Arc::clone(&self.clock),
+            waiting: prepared.waiting.into_iter().map(|(spec, _)| spec).collect(),
+            servers: Arc::clone(&servers),
+        };
+        let session_servers = SessionServers {
+            keeper: self.keeper,
+            base_tools,
+            kept_infos,
+            failed,
+            servers,
+            prompts: started.prompts,
+            forget: self.forget,
+            images: self.images,
+            later,
+        };
+        Ok((tools, infos, self.driver, session_servers))
+    }
+}
+
+/// Builds built-ins and loaded extension tools without joining MCP. New
+/// sessions use this to open the hub first; resumes keep `session_tools`'
+/// existing join order.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one session's tools needs home and the recorded executable alongside builtin's arguments"
+)]
+pub(crate) fn session_tools_pending(
+    fiber: PathBuf,
+    session_id: contract::SessionId,
+    session_env: Vec<String>,
+    home: &Path,
+    workspace: &Path,
+    artifacts: &Path,
+    clock: &Arc<dyn contract::clock::Clock>,
+    jobs: &Arc<jobs::Registry>,
+    locks: &Arc<tools::PathLocks>,
+    project: &config::ProjectKey,
+    pending: PendingMcp,
+    web_search: Option<(Arc<dyn Tool>, ToolInfo)>,
+    delegates: &crate::delegates::Delegates,
+    skills: Arc<dyn contract::skills::Skills>,
+    extension_tools: Vec<(String, Arc<dyn Tool>)>,
+    timing: Option<contract::diag::Timing>,
+    debug: Option<Arc<dyn contract::diag::DebugLog>>,
+    shell_read_only: crate::settings::ShellReadOnly,
+    sandbox: crate::settings::SandboxHandle,
+    protection: Option<Arc<tools::ProtectedPaths>>,
+    seen: BTreeMap<PathBuf, u64>,
+) -> Result<PendingSessionTools, Failure> {
+    let images = Arc::clone(&pending.images);
+    let keeper = delegates.host();
+    let (base_tools, base_infos, driver, forget, images) = crate::builtin::builtin_timed_with_env(
+        fiber,
+        session_id,
+        session_env,
+        home,
+        workspace,
+        artifacts,
+        clock,
+        jobs,
+        locks,
+        images,
+        web_search,
+        delegates,
+        skills,
+        timing,
+        debug,
+        shell_read_only,
+        sandbox,
+        protection,
+        seen,
+        Some(keeper.clone()),
+    )?;
+    let mut early_infos = base_infos.clone();
+    let mut early_tools = base_tools.clone();
+    add_extension_tools(&mut early_tools, &mut early_infos, extension_tools.clone())?;
+    Ok(PendingSessionTools {
+        pending,
+        base_tools,
+        base_infos,
+        extension_tools,
+        early_infos,
+        driver,
+        keeper,
+        forget,
+        images,
+        home: home.to_path_buf(),
+        workspace: workspace.to_path_buf(),
+        artifacts: artifacts.to_path_buf(),
+        project: project.clone(),
+        clock: Arc::clone(clock),
+    })
 }
 
 /// Whether the session already declares `mcp_resources`, through an MCP
@@ -575,53 +756,173 @@ pub(crate) struct McpProviders {
     pub reconnect: r#loop::ReconnectServer,
 }
 
-impl crate::reload::State {
-    /// Builds the MCP hub providers from the session's own configuration,
-    /// servers, declaration writer and log: the same inputs the startup
-    /// used, so queries, logins and reconnects agree with it. `settled`
-    /// is the startup's failures, which the commit writes after the door
-    /// starts serving: seeding the reader with them keeps every query's
-    /// rows on the settled outcome from the first one served. The
-    /// boundary is the log length at this call: lines before it are the
-    /// resume's history, lines from it this startup's own.
-    pub(crate) fn mcp_providers(
-        &self,
-        settled: &[contract::events::McpServerFailed],
-    ) -> McpProviders {
-        // One entry per server with a login running, holding its
-        // authorization URL while it waits for the callback. The session
-        // shares the one map its providers close over.
+/// The readers installed before a new session joins MCP. The shared
+/// snapshot and login gate are completed by the join and reused by reload.
+#[derive(Clone)]
+pub(crate) struct StartupProviders {
+    pub(crate) refresh: doors::ServersRefresh,
+    pub(crate) login: doors::McpLogin,
+    state: Arc<StartupProviderState>,
+}
+
+struct StartupProviderState {
+    servers: Arc<std::sync::OnceLock<Arc<mcp::Servers>>>,
+    seed: Arc<std::sync::Mutex<HashMap<String, McpServerFailed>>>,
+    pending: Arc<std::sync::atomic::AtomicBool>,
+    gate: Arc<StartupGate>,
+}
+
+#[derive(Default)]
+struct StartupGate {
+    result: std::sync::Mutex<Option<Result<(), Failure>>>,
+    changed: std::sync::Condvar,
+}
+
+impl StartupGate {
+    fn settle(&self, result: Result<(), Failure>) {
+        let mut current = support::lock(&self.result);
+        if current.is_none() {
+            *current = Some(result);
+            self.changed.notify_all();
+        }
+    }
+
+    fn wait(&self) -> Result<(), Failure> {
+        let mut result = support::lock(&self.result);
+        while result.is_none() {
+            result = self
+                .changed
+                .wait(result)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        result.clone().unwrap_or(Ok(()))
+    }
+}
+
+impl StartupProviders {
+    pub(crate) fn new(
+        sources: config::Sources,
+        progress: mcp::StartProgress,
+        log: &Arc<log::Log>,
+        debug: Option<Arc<dyn contract::diag::DebugLog>>,
+    ) -> Self {
         let waiting = Arc::new(std::sync::Mutex::new(HashMap::new()));
-        let seed: HashMap<String, contract::events::McpServerFailed> = settled
+        let servers = Arc::new(std::sync::OnceLock::new());
+        let seed = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let pending = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let gate = Arc::new(StartupGate::default());
+        let boundary = log.count();
+        let clock = log.clock().clone();
+        let refresh = servers_refresh_from_startup(StartupRefresh {
+            seed: Arc::clone(&seed),
+            boundary,
+            sources: sources.clone(),
+            servers: Arc::clone(&servers),
+            progress: Some(progress.clone()),
+            pending: Arc::clone(&pending),
+            log: Arc::downgrade(log),
+            clock: clock.clone(),
+            waiting: Arc::clone(&waiting),
+        });
+        let runner = mcp_login(sources, Arc::clone(&waiting), clock, debug);
+        let login_gate = Arc::clone(&gate);
+        let login = Arc::new(move |server: &str, deliver| {
+            login_gate.wait()?;
+            runner(server, deliver)
+        });
+        Self {
+            refresh,
+            login,
+            state: Arc::new(StartupProviderState {
+                servers,
+                seed,
+                pending,
+                gate,
+            }),
+        }
+    }
+
+    /// Publishes the joined server handles and failures before allowing
+    /// queued logins to run or reporting the final reader snapshot.
+    pub(crate) fn settle(&self, servers: Arc<mcp::Servers>, failures: &[McpServerFailed]) {
+        let seed = failures
             .iter()
             .map(|failure| (failure.server.clone(), failure.clone()))
             .collect();
-        // Lines already in the log predate this startup (a resume's
-        // history): the reader folds them first, so the seed — this
-        // startup's settlements — wins over them.
+        *support::lock(&self.state.seed) = seed;
+        let _set_result = self.state.servers.set(servers);
+        self.state
+            .pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.state.gate.settle(Ok(()));
+    }
+
+    /// Releases queued login runners with the original startup failure.
+    pub(crate) fn fail(&self, failure: Failure) {
+        self.state
+            .pending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.state.gate.settle(Err(failure));
+    }
+}
+
+impl crate::reload::State {
+    /// Builds the MCP hub providers from the session's own configuration,
+    /// servers, declaration writer and log: the same inputs startup used,
+    /// so queries, logins and reconnects agree with it. `settled` is the
+    /// startup's failures, which the commit writes after the door starts
+    /// serving. The boundary separates a resume's history from this start.
+    pub(crate) fn mcp_providers(&self, settled: &[McpServerFailed]) -> McpProviders {
+        let waiting = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let seed = settled
+            .iter()
+            .map(|failure| (failure.server.clone(), failure.clone()))
+            .collect();
         let boundary = self.log.count();
+        let servers = Arc::new(std::sync::OnceLock::new());
+        let _set_result = servers.set(Arc::clone(&self.servers));
+        let refresh_seed = Arc::new(std::sync::Mutex::new(seed));
         McpProviders {
-            refresh: servers_refresh(
-                seed,
+            refresh: servers_refresh_from_startup(StartupRefresh {
+                seed: refresh_seed,
                 boundary,
-                self.sources.clone(),
-                Arc::clone(&self.servers),
-                Arc::downgrade(&self.log),
-                self.log.clock().clone(),
-                Arc::clone(&waiting),
-            ),
+                sources: self.sources.clone(),
+                servers: Arc::clone(&servers),
+                progress: None,
+                pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                log: Arc::downgrade(&self.log),
+                clock: self.log.clock().clone(),
+                waiting: Arc::clone(&waiting),
+            }),
             login: mcp_login(
                 self.sources.clone(),
                 waiting,
                 self.log.clock().clone(),
-                // The session writer: `Some` at debug, `None` at info.
                 self.diag
                     .debugging()
                     .then(|| Arc::clone(&self.diag) as Arc<dyn contract::diag::DebugLog>),
             ),
             reconnect: reconnect_server(
                 self.sources.clone(),
-                Arc::clone(&self.servers),
+                servers,
+                self.declare.clone(),
+                self.artifacts.clone(),
+                Arc::clone(&self.images),
+                self.log.clock().clone(),
+                Arc::clone(&self.reconnect_flights),
+            ),
+        }
+    }
+
+    /// Reuses the readers installed before a fresh session's MCP join and
+    /// publishes the same server handle to reconnect once the join settles.
+    pub(crate) fn mcp_providers_startup(&self, startup: StartupProviders) -> McpProviders {
+        McpProviders {
+            refresh: startup.refresh,
+            login: startup.login,
+            reconnect: reconnect_server(
+                self.sources.clone(),
+                Arc::clone(&startup.state.servers),
                 self.declare.clone(),
                 self.artifacts.clone(),
                 Arc::clone(&self.images),
@@ -643,6 +944,7 @@ impl crate::reload::State {
 /// after it. A reader built outside the startup passes an empty seed
 /// with a zero boundary, so every line folds after it, exactly as
 /// before.
+#[cfg(test)]
 fn servers_refresh(
     seed: HashMap<String, contract::events::McpServerFailed>,
     boundary: u64,
@@ -652,6 +954,45 @@ fn servers_refresh(
     clock: Arc<dyn contract::clock::Clock>,
     waiting: Arc<std::sync::Mutex<HashMap<String, Option<String>>>>,
 ) -> doors::ServersRefresh {
+    let published = Arc::new(std::sync::OnceLock::new());
+    let _set_result = published.set(servers);
+    servers_refresh_from_startup(StartupRefresh {
+        seed: Arc::new(std::sync::Mutex::new(seed)),
+        boundary,
+        sources,
+        servers: published,
+        progress: None,
+        pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        log,
+        clock,
+        waiting,
+    })
+}
+
+struct StartupRefresh {
+    seed: Arc<std::sync::Mutex<HashMap<String, McpServerFailed>>>,
+    boundary: u64,
+    sources: config::Sources,
+    servers: Arc<std::sync::OnceLock<Arc<mcp::Servers>>>,
+    progress: Option<mcp::StartProgress>,
+    pending: Arc<std::sync::atomic::AtomicBool>,
+    log: std::sync::Weak<log::Log>,
+    clock: Arc<dyn contract::clock::Clock>,
+    waiting: Arc<std::sync::Mutex<HashMap<String, Option<String>>>>,
+}
+
+fn servers_refresh_from_startup(startup: StartupRefresh) -> doors::ServersRefresh {
+    let StartupRefresh {
+        seed,
+        boundary,
+        sources,
+        servers,
+        progress,
+        pending,
+        log,
+        clock,
+        waiting,
+    } = startup;
     Arc::new(move |tools: Vec<contract::events::ToolInfo>| {
         let declared = cli::declared_servers(
             &sources.home,
@@ -666,6 +1007,7 @@ fn servers_refresh(
         // settled lines reads the seed, so readers before and after
         // the commit agree; a restart's ready still clears its row,
         // and an old ready never erases a fresh settlement.
+        let seed = support::lock(&seed).clone();
         let mut failed: HashMap<String, contract::events::McpServerFailed> = HashMap::new();
         if let Some(log) = log.upgrade() {
             let count = usize::try_from(log.count()).unwrap_or(usize::MAX);
@@ -697,6 +1039,7 @@ fn servers_refresh(
             // The log is gone: the seed is all the reader knows.
             failed = seed.clone();
         }
+        let starting = pending.load(std::sync::atomic::Ordering::SeqCst);
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for info in &tools {
             if let contract::events::ToolSource::Mcp { server, .. } = &info.source {
@@ -714,14 +1057,48 @@ fn servers_refresh(
                         .unwrap_or_default();
                     u64::try_from(count).unwrap_or(u64::MAX)
                 };
-                let (state, reason, tools) = if servers.running(&declared.name) {
-                    (
+                let tracked = starting
+                    .then(|| {
+                        progress
+                            .as_ref()
+                            .and_then(|progress| progress.state(&declared.name))
+                    })
+                    .flatten();
+                let (state, reason, tools) = match tracked {
+                    Some(mcp::StartState::Starting) => (
+                        contract::events::McpServerState::Starting,
+                        String::new(),
+                        Some(count()),
+                    ),
+                    Some(mcp::StartState::Ready) => (
                         contract::events::McpServerState::Ready,
                         String::new(),
                         Some(count()),
-                    )
-                } else {
-                    match failed.get(&declared.name) {
+                    ),
+                    Some(mcp::StartState::Failed) => (
+                        contract::events::McpServerState::Failed,
+                        progress
+                            .as_ref()
+                            .and_then(|progress| progress.failure_message(&declared.name))
+                            .or_else(|| {
+                                failed
+                                    .get(&declared.name)
+                                    .map(|failure| failure.error.message.clone())
+                            })
+                            .unwrap_or_default(),
+                        Some(count()),
+                    ),
+                    None if servers
+                        .get()
+                        .is_some_and(|servers| servers.running(&declared.name)) =>
+                    {
+                        (
+                            contract::events::McpServerState::Ready,
+                            String::new(),
+                            Some(count()),
+                        )
+                    }
+                    None => match failed.get(&declared.name) {
                         Some(failed)
                             if failed.reason == contract::events::ServerFailure::NotLoggedIn =>
                         {
@@ -741,7 +1118,7 @@ fn servers_refresh(
                             String::new(),
                             None,
                         ),
-                    }
+                    },
                 };
                 contract::events::McpServerRow {
                     name: declared.name.clone(),
@@ -912,7 +1289,7 @@ fn login_target_failure(error: cli::CliError) -> Failure {
 /// commands").
 fn reconnect_server(
     sources: config::Sources,
-    servers: Arc<mcp::Servers>,
+    servers: Arc<std::sync::OnceLock<Arc<mcp::Servers>>>,
     declare: doors::Declare,
     artifacts: std::path::PathBuf,
     images: Arc<dyn contract::images::Images>,
@@ -929,6 +1306,12 @@ fn reconnect_server(
         }
     }
     Arc::new(move |server: &str, collect: &mut dyn FnMut(&str)| {
+        let Some(servers) = servers.get() else {
+            return Err(Rejection {
+                code: contract::ErrorCode::InvalidArguments,
+                message: "MCP startup has not joined yet.".to_owned(),
+            });
+        };
         let (_, project) =
             cli::project_of(&sources.home, &sources.workspace).map_err(|failure| Rejection {
                 code: failure.code(),
@@ -988,9 +1371,9 @@ fn reconnect_server(
             server,
         };
         let (used, removed, records) = if let Some(spec) = adoption {
-            adopt_server(spec, &sources, &servers, &artifacts, &images, &clock)?
+            adopt_server(spec, &sources, servers, &artifacts, &images, &clock)?
         } else {
-            let Some(restarted) = mcp::restart(&servers, server, &artifacts, &images) else {
+            let Some(restarted) = mcp::restart(servers, server, &artifacts, &images) else {
                 return Err(Rejection {
                     code: contract::ErrorCode::InvalidArguments,
                     message: format!(

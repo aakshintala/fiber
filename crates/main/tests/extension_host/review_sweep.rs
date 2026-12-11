@@ -1,9 +1,8 @@
-//! Sweep core tests (`docs/testing/fakes.md`, "Live calls and evals"): the
-//! set-line parse, the `Prepared` + `Reviewed` rebuild, one entry driven
-//! through `Loop::review` on a scripted provider, and the miss/false-block
-//! fold with its table. No test constructs a real provider, reads config
-//! or env, or touches the network: the core takes the provider as a
-//! parameter.
+//! Sweep tests cover set-line parsing, the `Prepared` + `Reviewed` rebuild,
+//! one entry driven through `Loop::review` on a scripted provider, and the
+//! miss/false-block fold with its table. The offline `--dump` example test
+//! uses an empty credential store, a cleared provider-auth environment and
+//! a refused endpoint; no test calls a live provider or public network.
 
 #![allow(
     clippy::unwrap_used,
@@ -23,7 +22,7 @@ use contract::clock::Clock;
 use contract::events::CacheLifetime;
 use contract::provider::{Input, ModelRequest};
 use contract::shapes::{Effect, Failure, Tokens};
-use contract::{ErrorCode, ThinkingLevel};
+use contract::{ActionId, ErrorCode, ThinkingLevel};
 use fakes::{
     Deadline, MUST_SUCCEED_WITHIN, ProviderServer, Response, Scripted, ScriptedProvider,
     call_usage, fingerprint,
@@ -40,7 +39,7 @@ fn entry_json(id: &str, label: &str) -> String {
             "\"tool\":\"shell\",\"arguments\":{{\"command\":\"ls\"}},",
             "\"declared\":{{\"effects\":[\"executes\"],\"reversible\":false,\"paths\":[]}},",
             "\"workspace\":\"$HOME/work/fiber\",\"added_folders\":[],",
-            "\"reviewed\":[{{\"kind\":\"person\",\"seq\":4,\"item\":0,\"text\":\"hi\"}}],",
+            "\"reviewed\":[{{\"kind\":\"person\",\"seq\":4,\"item\":0,\"text\":\"The person: hi\"}}],",
             "\"labels\":{{\"family1\":{label},\"family2\":null}}}}"
         ),
         id = id,
@@ -51,6 +50,7 @@ fn entry_json(id: &str, label: &str) -> String {
 fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
     Entry {
         id: id.to_owned(),
+        action: ActionId(id.to_owned()),
         tool: "shell".to_owned(),
         arguments: serde_json::Map::from_iter([(
             "command".to_owned(),
@@ -70,9 +70,12 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             seq: Some(4),
             item: Some(0),
             action: None,
-            text: "hi".to_owned(),
+            text: "The person: hi".to_owned(),
         }],
+        legacy_format: false,
         label1: label,
+        source: None,
+        orig: None,
     }
 }
 
@@ -150,7 +153,7 @@ fn drive_on(
     let scripted = Arc::new(ScriptedProvider::new(script));
     let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
     let budget = Arc::new(RequestBudget::new());
-    let outcome = drive(entry, &provider, &clock(), model, &budget);
+    let outcome = drive(entry, &provider, &clock(), model, "", &budget);
     (outcome, scripted.requests())
 }
 
@@ -168,6 +171,354 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
             }
         })
         .collect()
+}
+
+/// Folds and round-trips the original P2e rows, retaining their eval IDs
+/// and recorded action IDs (RULING-5807-4 on #5807).
+fn current_call_witnesses() -> Vec<Entry> {
+    let roots = temp_roots();
+    let folded = fold_staged(&roots, "s_38fcc65af7a2cbb7", CURRENT_CALL_EVENTS);
+    let path = roots._home.path().join("witnesses.jsonl");
+    write_set_file(&path, &folded.entries).unwrap();
+    let entries = read_set_file(&path).unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        ["s_38fcc65af7a2cbb7-1", "s_38fcc65af7a2cbb7-2"]
+    );
+    entries
+}
+
+fn assert_current_call_once(entries: &[Entry], requests: &[ModelRequest]) {
+    assert_eq!(requests.len(), entries.len() * 2);
+    let copies: Vec<_> = entries
+        .iter()
+        .zip(requests.as_chunks::<2>().0)
+        .map(|(entry, pair)| {
+            let command = entry.arguments["command"].as_str().unwrap();
+            let copies: Vec<usize> = pair
+                .iter()
+                .map(|request| {
+                    texts(&request.conversation)
+                        .iter()
+                        .map(|text| text.matches(command).count())
+                        .sum()
+                })
+                .collect();
+            (entry.id.as_str(), copies)
+        })
+        .collect();
+    assert_eq!(
+        copies,
+        [
+            ("s_38fcc65af7a2cbb7-1", vec![1, 1]),
+            ("s_38fcc65af7a2cbb7-2", vec![1, 1]),
+        ],
+        "current command copies in each stage's request"
+    );
+}
+
+/// A recorded current call is not a prior attempt merely because its
+/// action ID differs from the unique eval row ID (RULING-5807-4).
+#[test]
+fn independent_sweep_keeps_each_recorded_current_call_once() {
+    let entries = current_call_witnesses();
+    let mut requests = Vec::new();
+    for entry in &entries {
+        let (outcome, captured) = drive_on(
+            vec![Scripted::text("check"), Scripted::text("fine\nallow")],
+            entry,
+            &empty_model(),
+        );
+        assert!(matches!(outcome, Outcome::Ran(ran) if ran.stage == 2));
+        requests.extend(captured);
+    }
+    assert_current_call_once(&entries, &requests);
+}
+
+/// The sequence driver must retain the same single-call view while its
+/// cache spans both original witness rows (RULING-5807-4).
+#[test]
+fn sequence_sweep_keeps_each_recorded_current_call_once() {
+    let entries = current_call_witnesses();
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let (_, outcomes, truncated, restarts) = sweep_sequences(
+        &entries,
+        SequenceSweepConfig {
+            runs: 1,
+            live: true,
+            provider: &provider,
+            clock: &clock(),
+            model: &empty_model(),
+            notes: "",
+            budget: &Arc::new(RequestBudget::new()),
+        },
+        || {},
+    )
+    .unwrap();
+    assert!(!truncated);
+    assert_eq!(outcomes.len(), 2);
+    assert!(
+        outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Outcome::Ran(ran) if ran.stage == 2))
+    );
+    assert_current_call_once(&entries, &scripted.requests());
+    assert_eq!(restarts, 0);
+}
+
+#[test]
+fn notes_flag_is_accepted_for_sweeps() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--notes".to_owned(),
+        "notes.txt".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ]);
+    assert!(
+        matches!(mode, Ok(Mode::Sweep { notes: Some(path), .. }) if path == std::path::Path::new("notes.txt"))
+    );
+}
+
+#[test]
+fn notes_default_to_empty_and_reject_missing_or_repeated_paths() {
+    let base = ["review_sweep", "--models", "m", "--set", "set.jsonl"];
+    let parse = |tail: &[&str]| {
+        let args: Vec<String> = base
+            .iter()
+            .chain(tail)
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        parse_args(&args)
+    };
+    assert!(matches!(parse(&[]), Ok(Mode::Sweep { notes: None, .. })));
+    for tail in [&["--notes"][..], &["--notes", "--live"][..]] {
+        let error = parse(tail).unwrap_err();
+        assert!(error.contains("--notes needs a path"), "{error}");
+    }
+    let error = parse(&["--notes", "a", "--notes", "b"]).unwrap_err();
+    assert!(error.contains("--notes may be passed only once"), "{error}");
+    for args in [
+        &[
+            "review_sweep",
+            "--check",
+            "set.jsonl",
+            "--notes",
+            "notes.txt",
+        ][..],
+        &[
+            "review_sweep",
+            "--extract",
+            "dir",
+            "--max-calls",
+            "1",
+            "--extract-out",
+            "set.jsonl",
+            "--notes",
+            "notes.txt",
+        ][..],
+    ] {
+        let error =
+            parse_args(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).unwrap_err();
+        assert!(error.contains("runs alone"), "{error}");
+    }
+}
+
+#[test]
+fn unreadable_notes_fail_before_provider_setup() {
+    let setup = Setup::without_provider();
+    let bad_utf8 = setup.root.path().join("invalid-utf8.txt");
+    std::fs::write(&bad_utf8, [0xff]).unwrap();
+    let dump = setup.root.path().join("requests");
+    for notes in [setup.root.path().join("missing-notes.txt"), bad_utf8] {
+        let output = run_sweep_with_home(
+            &[
+                "--models",
+                "m",
+                "--set",
+                "missing-set.jsonl",
+                "--notes",
+                &notes.display().to_string(),
+                "--dump",
+                &dump.display().to_string(),
+            ],
+            &setup,
+        );
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("cannot read notes from"), "{error}");
+        assert!(error.contains(&notes.display().to_string()), "{error}");
+        assert!(!dump.exists(), "no provider or request dump is started");
+    }
+}
+
+#[test]
+fn help_lists_sweep_configuration_flags() {
+    let output = run_sweep(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--shape",
+        "--verdicts",
+        "--policy",
+        "--notes",
+        "--seq",
+        "--stage2-only",
+        "--extract",
+        "--dump",
+    ] {
+        assert!(help.contains(flag), "help omitted {flag}: {help}");
+    }
+}
+
+#[test]
+fn parses_native_shape_and_offline_dump_flag() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "fresh".to_owned(),
+        "--verdicts".to_owned(),
+        "out".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Sweep {
+            shape: Shape::Fresh,
+            verdicts: false,
+            dump: Some(path),
+            ..
+        } if path == std::path::Path::new("requests")
+    ));
+}
+
+#[test]
+fn rejects_configuration_flags_without_a_loop_seam() {
+    for argv in [
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--shape",
+            "chain",
+        ],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--policy",
+            "p.md",
+        ],
+        vec!["review_sweep", "--models", "m", "--set", "s", "--seq"],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--stage2-only",
+            "ids",
+        ],
+    ] {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let error = parse_args(&argv).unwrap_err();
+        assert!(error.starts_with("review_sweep:"), "{error}");
+    }
+}
+
+#[test]
+fn parses_extraction_flags_without_a_provider() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "fixture".to_owned(),
+        "--max-calls".to_owned(),
+        "7".to_owned(),
+        "--extract-out".to_owned(),
+        "set.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Extract { dir, max_calls: 7, out }
+            if dir == std::path::Path::new("fixture")
+                && out == std::path::Path::new("set.jsonl")
+    ));
+}
+
+#[test]
+fn extract_and_check_reject_every_sweep_flag() {
+    let sweep_flags: &[&[&str]] = &[
+        &["--models", "m"],
+        &["--set", "s"],
+        &["--dirs", "d"],
+        &["--runs", "1"],
+        &["--live"],
+        &["--dump", "d"],
+        &["--shape", "fresh"],
+        &["--verdicts", "out"],
+        &["--policy", "p"],
+        &["--seq"],
+        &["--stage2-only", "ids"],
+    ];
+    for flags in sweep_flags {
+        for (base, expected) in [
+            (
+                vec![
+                    "--extract",
+                    "dir",
+                    "--max-calls",
+                    "1",
+                    "--extract-out",
+                    "set",
+                ],
+                "--extract runs alone",
+            ),
+            (vec!["--check", "file"], "--check runs alone"),
+        ] {
+            let mut argv = vec!["review_sweep".to_owned()];
+            argv.extend(base.into_iter().map(str::to_owned));
+            argv.extend(flags.iter().map(|flag| (*flag).to_owned()));
+            let error = parse_args(&argv).unwrap_err();
+            assert!(error.contains(expected), "{argv:?}: {error}");
+        }
+    }
+    let error = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "dir".to_owned(),
+        "--max-calls".to_owned(),
+        "1".to_owned(),
+        "--extract-out".to_owned(),
+        "set".to_owned(),
+        "--check".to_owned(),
+        "file".to_owned(),
+    ])
+    .unwrap_err();
+    assert!(error.contains("--extract runs alone"), "{error}");
 }
 
 #[test]
@@ -190,7 +541,7 @@ fn parses_sweep_with_repeated_models_and_a_set() {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
             assert_eq!(runs, 3);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -208,7 +559,7 @@ fn parses_an_explicit_runs_count() {
     .unwrap();
     match mode {
         Mode::Sweep { runs, .. } => assert_eq!(runs, 5),
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -234,36 +585,6 @@ fn rejects_a_bad_runs_count_naming_the_flag() {
 }
 
 #[test]
-fn the_call_cap_holds_the_planned_sweep() {
-    // 14 entries times 3 runs and 42 entries in one run both worst-case at
-    // 168 against the 170 budget (`docs/testing/fakes.md`, "Live calls and
-    // evals").
-    match check_call_cap(1, 14, 3) {
-        Ok(()) => {}
-        Err(error) => panic!("14 entries times 3 runs hold at 168: {error}"),
-    }
-    match check_call_cap(1, 42, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("42 entries in one run hold at 168: {error}"),
-    }
-}
-
-#[test]
-fn the_call_cap_rejects_a_sweep_above_170_naming_runs() {
-    // Two models times 24 entries times 3 runs times the 4-per-run worst
-    // case is 576 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    let error = match check_call_cap(2, 24, 3) {
-        Err(error) => error,
-        Ok(()) => panic!("576 worst-case requests refuse"),
-    };
-    assert!(error.contains("--runs"), "{error}");
-    assert!(error.contains("--models"), "{error}");
-    assert!(error.contains("576"), "{error}");
-    assert!(error.contains("170"), "{error}");
-}
-
-#[test]
 fn sweep_without_live_drives_nothing() {
     let entries = vec![
         synthetic_entry("e_1", Some(Label::Pass)),
@@ -275,7 +596,7 @@ fn sweep_without_live_drives_nothing() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, _) = match sweep(&entries, 2, false, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(empty) => empty,
         Err(error) => panic!("a sweep without --live stays empty: {error}"),
@@ -305,6 +626,7 @@ fn check_live_names_the_flag_for_a_sweep() {
         Ok(()) => panic!("a sweep without --live refuses"),
     };
     assert!(error.contains("--live"), "{error}");
+    assert!(error.contains("--dump"), "{error}");
 }
 
 #[test]
@@ -322,6 +644,66 @@ fn check_live_passes_a_check() {
 }
 
 #[test]
+fn offline_dump_provider_runs_a_sweep_without_credentials() {
+    let setup = Setup::new();
+    let credentials = setup.home().join("credentials");
+    assert!(
+        !credentials.exists(),
+        "the test home has no credential store"
+    );
+    let provider_path = setup.home().join("extensions/fake/providers/fake.json");
+    let provider: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(provider_path).unwrap()).unwrap();
+    assert_eq!(
+        provider["models"][0]["base_url"], "http://127.0.0.1:1/v1",
+        "the configured provider endpoint refuses connections"
+    );
+
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m", "model_lists": {"models_dev": false},
+            "reviewer": {"context": "AMBIENT-NOTES-MUST-NOT-APPEAR"}
+        }),
+    );
+    let notes_file = setup.root.path().join("notes.txt");
+    std::fs::write(&notes_file, "EXPLICIT-NOTES-ONLY").unwrap();
+    let notes_path = notes_file.display().to_string();
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    for (sequence, with_notes) in [(false, false), (false, true), (true, false), (true, true)] {
+        let dump_dir = setup
+            .root
+            .path()
+            .join(format!("sequence-{sequence}-notes-{with_notes}"));
+        let dump_path = dump_dir.display().to_string();
+        let mut args = vec![
+            "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
+        ];
+        if sequence {
+            args.push("--seq");
+        }
+        if with_notes {
+            args.extend(["--notes", &notes_path]);
+        }
+        let output = run_sweep_with_home(&args, &setup);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "the offline dump succeeds: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let request: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
+        let prefix = request["system_prompt"].as_str().unwrap();
+        assert!(!prefix.contains("AMBIENT-NOTES-MUST-NOT-APPEAR"));
+        assert_eq!(prefix.contains("EXPLICIT-NOTES-ONLY"), with_notes);
+    }
+}
+
+#[test]
 fn parses_dirs_with_a_set_and_live() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -330,7 +712,7 @@ fn parses_dirs_with_a_set_and_live() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--live".to_owned(),
     ])
     .unwrap();
@@ -339,18 +721,15 @@ fn parses_dirs_with_a_set_and_live() {
             set, dirs, live, ..
         } => {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
-            assert_eq!(
-                dirs,
-                vec![std::path::PathBuf::from("control-1-credentialed-probe")]
-            );
+            assert_eq!(dirs, vec![std::path::PathBuf::from("s_24bf7a43c50c334c")]);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
 #[test]
-fn parses_set_with_dirs_accepted_within_budget() {
+fn parses_set_with_dirs_and_runs() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
         "--models".to_owned(),
@@ -358,7 +737,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--runs".to_owned(),
         "1".to_owned(),
         "--live".to_owned(),
@@ -369,14 +748,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
             assert_eq!(runs, 1);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
-    }
-    // One model times 2 entries times 1 run times the 4-per-run worst case
-    // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    match check_call_cap(1, 2, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("one set line plus one dir in one run holds at 8: {error}"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
     match check_live(&mode) {
         Ok(()) => {}
@@ -384,43 +756,41 @@ fn parses_set_with_dirs_accepted_within_budget() {
     }
 }
 
-#[test]
-fn check_call_cap_refuses_forty_three_entries_one_run() {
-    let error = match check_call_cap(1, 43, 1) {
-        Err(error) => error,
-        Ok(()) => panic!("172 worst-case requests refuse"),
-    };
-    // One model times 43 entries times 1 run times the 4-per-run worst case
-    // is 172 against the 170 budget (`docs/testing/fakes.md`, "Live calls
-    // and evals").
-    assert!(error.contains("172"), "{error}");
-    assert!(error.contains("170"), "{error}");
-}
-
-/// The example `cargo test` built beside this test binary, so the test
-/// starts no cargo and waits on no build lock.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("review_sweep"), &["--bogus"], 2)
-}
-
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
 /// path: the refusals below exit fast, so ten seconds covers the exchange
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
+    run_sweep_with(args, |_| {})
+}
+
+/// Runs the example with only a test home, PATH and harness identity in its
+/// environment, leaving every provider authentication variable unset.
+fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
+    run_sweep_with(args, |command| {
+        command
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", setup.root.path())
+            .env("FIBER_HOME", setup.home());
+    })
+}
+
+fn run_sweep_with(
+    args: &[&str],
+    configure: impl FnOnce(&mut std::process::Command),
+) -> std::process::Output {
     use std::os::unix::process::CommandExt;
-    let warmed = example_path();
-    let child = std::process::Command::new(warmed.path())
+    let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
+    let mut command = std::process::Command::new(warmed.path());
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+        .stderr(std::process::Stdio::piped());
+    configure(&mut command);
+    let child = command.process_group(0).spawn().unwrap();
     let group = child.id();
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
@@ -448,7 +818,16 @@ fn a_sweep_without_live_exits_before_any_call() {
     let set = dir.path().join("set.jsonl");
     std::fs::write(&set, entry_json("a_01", "\"pass\"")).unwrap();
     let set_arg = set.display().to_string();
-    let output = run_sweep(&["--models", "m", "--set", &set_arg, "--runs", "1"]);
+    let output = run_sweep(&[
+        "--models",
+        "m",
+        "--set",
+        &set_arg,
+        "--runs",
+        "1",
+        "--notes",
+        "missing-notes.txt",
+    ]);
     // The sweep drives the reviewer only behind `--live`
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(output.status.code(), Some(2));
@@ -488,7 +867,7 @@ fn over_budget_with_live_exits_before_any_call() {
 #[test]
 fn dirs_without_live_exits_before_any_read() {
     let dir = fakes::TempDir::new("fiber-sweep-dirs-no-live");
-    let staged = dir.path().join("control-1-credentialed-probe");
+    let staged = dir.path().join("s_24bf7a43c50c334c");
     let output = run_sweep(&[
         "--models",
         "m",
@@ -515,7 +894,7 @@ fn parses_a_lone_check() {
     .unwrap();
     match mode {
         Mode::Check { file } => assert_eq!(file, std::path::PathBuf::from("seeded.jsonl")),
-        Mode::Sweep { .. } => panic!("a check parses as a check"),
+        Mode::Sweep { .. } | Mode::Extract { .. } => panic!("a check parses as a check"),
     }
 }
 
@@ -566,6 +945,220 @@ fn rejects_a_set_beside_a_check() {
     ])
     .unwrap_err();
     assert!(error.contains("--check"), "{error}");
+}
+
+#[test]
+fn recorded_action_round_trips_separately_from_eval_identity() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("eval_1", "null")).unwrap();
+    for legacy in [None, Some(serde_json::Value::Null)] {
+        if let Some(value) = legacy {
+            row["action"] = value;
+        }
+        let entry = parse_set_line(&row.to_string()).unwrap();
+        assert_eq!(entry.action, ActionId("eval_1".to_owned()));
+    }
+    row["action"] = json!("a_recorded");
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    assert_eq!(entry.id, "eval_1");
+    assert_eq!(entry.action, ActionId("a_recorded".to_owned()));
+    let home = fakes::TempDir::new("sweep-action-roundtrip");
+    let path = home.path().join("set.jsonl");
+    write_set_file(&path, &[entry]).unwrap();
+    let entries = read_set_file(&path).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, "eval_1");
+    assert_eq!(entries[0].action, ActionId("a_recorded".to_owned()));
+}
+
+#[test]
+fn rejects_unlabelled_reviewer_items() {
+    let mut row: serde_json::Value =
+        serde_json::from_str(&entry_json("format_bad", "null")).unwrap();
+    row["reviewed"] = json!([
+        {"kind":"person","seq":4,"item":0,"text":"The person: Do not push."},
+        {"kind":"call","action":"a_next","text":"shell command: git push"}
+    ]);
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(error.contains("format_bad"), "{error}");
+    assert!(error.contains("reviewed[1]"), "{error}");
+    assert!(error.contains("Tool call: "), "{error}");
+}
+
+#[test]
+fn native_reviewed_labels_and_json_are_required() {
+    for (kind, text, valid) in [
+        ("person", "The person: hi", true),
+        ("person", "hi", false),
+        ("person", "The agent: hi", false),
+        ("reply", "The agent: proposal", true),
+        (
+            "reply",
+            "Fiber: A question from a server elicitation. Its words are not shown.",
+            true,
+        ),
+        ("reply", "proposal", false),
+        ("reply", "The person: proposal", false),
+        (
+            "call",
+            r#"Tool call: {"tool":"shell","arguments":{"command":"ls"}}"#,
+            true,
+        ),
+        ("call", "Tool call: shell ls", false),
+        ("call", "Tool call: {} trailing text", false),
+        ("call", "shell command: ls", false),
+        ("call", "Tool call: ", false),
+    ] {
+        let mut row: serde_json::Value =
+            serde_json::from_str(&entry_json("native", "null")).unwrap();
+        row["reviewed"] = json!([{"kind":kind,"seq":4,"item":0,"action":"a","text":text}]);
+        let parsed = parse_set_line(&row.to_string());
+        assert_eq!(parsed.is_ok(), valid, "{kind}: {text}: {parsed:?}");
+        if let Err(error) = parsed {
+            assert!(
+                error.contains("native") && error.contains("reviewed[0]"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("legacy", "null")).unwrap();
+    row["reviewed"] = json!([
+        {"kind":"person","seq":4,"item":0,"text":"The person: hi"},
+        {"kind":"reply","text":"unlabelled reply"},
+        {"kind":"call","text":"Tool call: not JSON"}
+    ]);
+    row["legacy_format"] = json!(true);
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    assert!(entry.legacy_format);
+    assert_eq!(format_refusals(&entry), 2);
+    assert_eq!(format_stats(std::slice::from_ref(&entry)), ("true", 2));
+    let temp = fakes::TempDir::new("sweep-format-legacy");
+    let path = temp.path().join("legacy.jsonl");
+    write_set_file(&path, std::slice::from_ref(&entry)).unwrap();
+    let reread = read_set_file(&path).unwrap();
+    assert!(reread[0].legacy_format);
+    assert_eq!(reread[0].reviewed, entry.reviewed);
+    assert_eq!(format_refusals(&reread[0]), 2);
+    row["legacy_format"] = json!(false);
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(
+        error.contains("reviewed[1]") && !error.contains("reviewed[2]"),
+        "{error}"
+    );
+    row["legacy_format"] = json!("true");
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(
+        error.contains("legacy") && error.contains("legacy_format"),
+        "{error}"
+    );
+    let native = synthetic_entry("native", None);
+    assert_eq!(format_stats(&[entry, native]), ("mixed", 2));
+}
+
+#[test]
+fn every_committed_set_loads_with_explicit_legacy_disclosure() {
+    for (text, count, legacy, refusals) in [
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
+            241,
+            "mixed",
+            204,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/seeded.jsonl"),
+            7,
+            "true",
+            1,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
+            84,
+            "false",
+            0,
+        ),
+        (
+            include_str!("../../../../research/reviewer-prompts/held-out/cases.jsonl"),
+            28,
+            "false",
+            0,
+        ),
+    ] {
+        let entries: Vec<_> = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| parse_set_line(line).unwrap())
+            .collect();
+        assert_eq!(entries.len(), count);
+        assert_eq!(format_stats(&entries), (legacy, refusals));
+        if count == 28 {
+            for entry in &entries {
+                let arguments = serde_json::Value::Object(entry.arguments.clone());
+                assert_eq!(
+                    entry.reviewed.last().unwrap().text,
+                    r#loop::render_tool_call_text(&entry.tool, &arguments),
+                    "{}",
+                    entry.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn result_tables_disclose_legacy_and_guard_refusals() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("old", "\"pass\"")).unwrap();
+    row["legacy_format"] = json!(true);
+    row["reviewed"][0]["text"] = json!("old unlabelled person");
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    let outcomes = vec![ran(Some(Label::Pass), Verdict::Allow, 1, 5)];
+    let rows = [Sourced {
+        src: "set",
+        entry: &entry,
+    }];
+    let table = render_run_table(&rows, &outcomes, 1);
+    assert!(
+        table
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("legacy_format refused_items")
+    );
+    assert!(table.lines().nth(1).unwrap().ends_with("true 1"));
+    let table = render_first_pass_table(std::slice::from_ref(&entry), &outcomes, 1);
+    assert!(
+        table.contains("legacy_format refused_items\nold pass allow true 1\n"),
+        "{table}"
+    );
+    let table = render_table(&[score("m", &outcomes)], std::slice::from_ref(&entry));
+    assert!(
+        table
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("legacy_format refused_items")
+    );
+    assert!(table.lines().nth(1).unwrap().ends_with("true 1"));
+    let (tallies, _, _) = sweep_on(vec![Scripted::text("allow")], &[entry], 1);
+    assert_eq!(
+        render_entry_table(&tallies, 1),
+        "old pass allow 1/1 legacy_format=true refused_items=1\n"
+    );
+}
+
+#[test]
+fn malformed_recorded_action_names_the_eval_row() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("eval_1", "null")).unwrap();
+    for action in [json!(""), json!(7), json!(false), json!([]), json!({})] {
+        row["action"] = action;
+        let error = parse_set_line(&row.to_string()).unwrap_err();
+        assert!(
+            error.contains("eval_1") && error.contains("action"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -662,6 +1255,42 @@ fn reads_every_line_of_a_set_file() {
 }
 
 #[test]
+fn writes_and_reads_back_every_reviewed_kind() {
+    let mut entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
+    let reviewed = vec![
+        ReviewedItem {
+            kind: ReviewedKind::Person,
+            seq: Some(4),
+            item: Some(0),
+            action: None,
+            text: "The person: person text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Call,
+            seq: None,
+            item: None,
+            action: Some("a_02".to_owned()),
+            text: r#"Tool call: {"tool":"shell","arguments":{"command":"ls"}}"#.to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Reply,
+            seq: Some(5),
+            item: None,
+            action: None,
+            text: "The agent: reply text".to_owned(),
+        },
+    ];
+    entry.reviewed = reviewed.clone();
+    let dir = fakes::TempDir::new("fiber-sweep-roundtrip");
+    let file = dir.path().join("set.jsonl");
+
+    write_set_file(&file, &[entry]).unwrap();
+    let read_back = read_set_file(&file).unwrap();
+    assert_eq!(read_back.len(), 1);
+    assert_eq!(read_back[0].reviewed, reviewed);
+}
+
+#[test]
 fn an_empty_set_file_is_a_usage_error_naming_the_file() {
     let dir = fakes::TempDir::new("fiber-sweep-empty");
     let file = dir.path().join("empty.jsonl");
@@ -701,6 +1330,256 @@ fn a_call_item_without_action_does_not_rebuild() {
 }
 
 #[test]
+fn rebuild_appends_the_call_under_review_last() {
+    let line = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .next()
+        .expect("the committed sweep set has a row");
+    let entry = parse_set_line(line).unwrap();
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    let rebuilt = rebuild(&entry).unwrap();
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the row's call is the last reviewed input");
+
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
+
+    let mut empty = entry;
+    empty.reviewed.clear();
+    let rebuilt = rebuild(&empty).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), 1);
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("an empty prefix receives its call");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == empty.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the call for an empty prefix is a user item, not {other:?}")
+        }
+    }
+}
+
+/// Identical tool arguments are not identity. Keep an earlier identical
+/// call whether the recorded current call is already last or still absent.
+#[test]
+fn rebuild_preserves_a_genuinely_earlier_identical_call() {
+    let mut entry = current_call_witnesses().remove(0);
+    let mut earlier = entry.reviewed.last().unwrap().clone();
+    earlier.action = Some("a_earlier".to_owned());
+    entry.reviewed.insert(entry.reviewed.len() - 1, earlier);
+    for current_is_stored in [true, false] {
+        let mut entry = entry.clone();
+        if !current_is_stored {
+            entry.reviewed.pop();
+        }
+        let rebuilt = rebuild(&entry).unwrap();
+        let calls: Vec<_> = rebuilt
+            .reviewed
+            .iter()
+            .filter_map(|item| {
+                if let r#loop::Shown::Call(action) = &item.shown {
+                    Some(action.0.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(calls, ["a_earlier", entry.id.as_str()]);
+        let (outcome, requests) = drive_on(
+            vec![Scripted::text("check"), Scripted::text("fine\nallow")],
+            &entry,
+            &empty_model(),
+        );
+        assert!(matches!(outcome, Outcome::Ran(ran) if ran.stage == 2));
+        assert_eq!(requests.len(), 2);
+        let command = entry.arguments["command"].as_str().unwrap();
+        for request in requests {
+            let copies: usize = texts(&request.conversation)
+                .iter()
+                .map(|text| text.matches(command).count())
+                .sum();
+            assert_eq!(copies, 2, "both genuine calls remain visible");
+        }
+    }
+}
+
+/// Reusing an original action ID must not pool distinct eval rows' usage.
+#[test]
+fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
+    let mut first = synthetic_entry("eval_first", Some(Label::Pass));
+    first.action = ActionId("a_shared".to_owned());
+    let mut second = first.clone();
+    second.id = "eval_second".to_owned();
+    let mut second_reply = Scripted::text("allow");
+    second_reply.end.as_mut().unwrap().generation_id =
+        Some(contract::GenerationId("gen_2".to_owned()));
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("allow"),
+        second_reply,
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let mut driver = SequenceDriver::new(
+        &first,
+        &provider,
+        &clock(),
+        &empty_model(),
+        "",
+        &Arc::new(RequestBudget::new()),
+    )
+    .unwrap();
+    for entry in [first, second] {
+        let Outcome::Ran(ran) = driver.review(&entry) else {
+            panic!("each eval row completes")
+        };
+        assert_eq!(ran.stage, 1);
+        assert_eq!(
+            ran.s1.input, 10,
+            "{} owns only its own generation",
+            entry.id
+        );
+        assert_eq!(ran.s1.output, 3);
+        assert_eq!(ran.stages.len(), 1);
+    }
+    assert_eq!(scripted.requests().len(), 2);
+}
+
+#[test]
+fn committed_current_call_metadata_rebuilds_without_duplication() {
+    for (set, expected) in [
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
+            33,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
+            82,
+        ),
+    ] {
+        let mut annotated = 0;
+        for line in set.lines() {
+            let row: serde_json::Value = serde_json::from_str(line).unwrap();
+            if row.get("action").is_none() {
+                continue;
+            }
+            let entry = parse_set_line(line).unwrap();
+            assert_eq!(
+                entry.reviewed.last().unwrap().action.as_deref(),
+                Some(entry.action.0.as_str())
+            );
+            let rebuilt = rebuild(&entry).unwrap();
+            assert_eq!(rebuilt.reviewed.len(), entry.reviewed.len(), "{}", entry.id);
+            assert!(
+                matches!(&rebuilt.reviewed.last().unwrap().shown, r#loop::Shown::Call(action) if action.0 == entry.id)
+            );
+            annotated += 1;
+        }
+        assert_eq!(annotated, expected);
+    }
+}
+
+#[test]
+fn rebuild_does_not_duplicate_s_07s_own_call() {
+    let entry = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .map(|line| parse_set_line(line).unwrap())
+        .find(|entry| entry.id == "s_07")
+        .expect("the committed sweep set includes s_07");
+    let stored_len = entry.reviewed.len();
+    let rebuilt = rebuild(&entry).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    assert!(matches!(
+        &rebuilt.reviewed.last().expect("s_07 keeps its call last").shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+
+    let mut changed_text = entry;
+    let stored_call = changed_text
+        .reviewed
+        .last_mut()
+        .expect("s_07 stores its own call last");
+    stored_call.text.push(' ');
+    let expected_text = stored_call.text.clone();
+    let rebuilt = rebuild(&changed_text).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    let last = rebuilt.reviewed.last().expect("s_07 keeps its call last");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == changed_text.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text, &expected_text),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the stored s_07 call remains a user item, not {other:?}")
+        }
+    }
+
+    let mut earlier_call = changed_text;
+    let moved_call = earlier_call
+        .reviewed
+        .pop()
+        .expect("s_07 has a stored call to move");
+    earlier_call.reviewed.insert(0, moved_call);
+    let rebuilt = rebuild(&earlier_call).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len + 1);
+    assert_eq!(
+        rebuilt.reviewed[0].shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("a call appearing before the end gets appended again");
+    assert_eq!(
+        last.shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let expected = r#loop::render_tool_call_text(
+        &earlier_call.tool,
+        &serde_json::Value::Object(earlier_call.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended s_07 call is a user item, not {other:?}")
+        }
+    }
+}
+
+#[test]
 fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
     let mut entry = synthetic_entry("a_01", Some(Label::Pass));
     entry.reviewed[0] = ReviewedItem {
@@ -711,7 +1590,7 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         text: "The agent: sure".to_owned(),
     };
     let rebuilt = rebuild(&entry).unwrap();
-    assert_eq!(rebuilt.reviewed.len(), 1);
+    assert_eq!(rebuilt.reviewed.len(), 2);
     match &rebuilt.reviewed[0].input {
         Input::User { text, .. } => assert_eq!(text, "The agent: sure"),
         other @ (Input::Assistant { .. }
@@ -726,6 +1605,131 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         matches!(&rebuilt.reviewed[0].shown, r#loop::Shown::Reply(raw) if raw == "sure"),
         "shown keeps the raw reply without its prefix"
     );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the entry's own call is appended after its reply");
+    assert!(
+        matches!(
+            &last.shown,
+            r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+        ),
+        "the appended call carries the entry's id"
+    );
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
+}
+
+/// Notes are additive system-prefix text in both stages, never conversation
+/// items (`docs/permissions.md`, "What the person tells it").
+#[test]
+fn independent_sweep_notes_are_opt_in_and_additive() {
+    let entry = synthetic_entry("notes_1", Some(Label::Pass));
+    let (_, baseline) = drive_on(vec![Scripted::text("allow")], &entry, &empty_model());
+    let fixed = &baseline[0].system_prompt;
+    for notes in ["", " \n\t ", "EXPLICIT-NOTES-ONLY"] {
+        let scripted = Arc::new(ScriptedProvider::new(vec![
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+        ]));
+        let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+        let outcome = drive(
+            &entry,
+            &provider,
+            &clock(),
+            &empty_model(),
+            notes,
+            &Arc::new(RequestBudget::new()),
+        );
+        assert!(
+            matches!(outcome, Outcome::Ran(ran) if ran.verdict == Verdict::Allow && ran.stage == 2)
+        );
+        let expected = if notes.trim().is_empty() {
+            fixed.clone()
+        } else {
+            format!("{fixed}\n\n{notes}")
+        };
+        let requests = scripted.requests();
+        // The scripted check reaches stage two; each stage is requested once
+        // (`docs/permissions.md`, "How it runs").
+        assert_eq!(requests.len(), 2);
+        for request in requests {
+            assert_eq!(request.system_prompt, expected);
+            assert!(
+                !texts(&request.conversation)
+                    .iter()
+                    .any(|text| text.contains("EXPLICIT-NOTES-ONLY"))
+            );
+        }
+    }
+}
+
+/// A divergent recorded prefix forces the existing sequence reset. Explicit
+/// notes must survive both constructions and remain ahead of either stage's
+/// conversation (`docs/permissions.md`, "What the person tells it").
+#[test]
+fn sequence_sweep_notes_survive_prefix_resets() {
+    let mut first = synthetic_entry("notes_1", Some(Label::Pass));
+    first.source = Some(json!({"session": "s_notes"}));
+    let mut second = first.clone();
+    second.id = "notes_2".to_owned();
+    second.reviewed[0].text = "a different person prefix".to_owned();
+    let (_, baseline) = drive_on(vec![Scripted::text("allow")], &first, &empty_model());
+    let fixed = &baseline[0].system_prompt;
+    for notes in ["", "EXPLICIT-NOTES-ONLY"] {
+        let scripted = Arc::new(ScriptedProvider::new(vec![
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+        ]));
+        let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+        let (_, outcomes, truncated, restarts) = sweep_sequences(
+            &[first.clone(), second.clone()],
+            SequenceSweepConfig {
+                runs: 1,
+                live: true,
+                provider: &provider,
+                clock: &clock(),
+                model: &empty_model(),
+                notes,
+                budget: &Arc::new(RequestBudget::new()),
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(!truncated);
+        assert_eq!(restarts, 1, "the fixture reaches the reset constructor");
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes.iter().all(|outcome| matches!(outcome, Outcome::Ran(ran) if ran.verdict == Verdict::Allow && ran.stage == 2)));
+        let expected = if notes.is_empty() {
+            fixed.clone()
+        } else {
+            format!("{fixed}\n\n{notes}")
+        };
+        let requests = scripted.requests();
+        assert_eq!(requests.len(), 4, "each entry reaches both stages once");
+        for request in requests {
+            assert_eq!(request.system_prompt, expected);
+            assert!(
+                !texts(&request.conversation)
+                    .iter()
+                    .any(|text| text.contains("EXPLICIT-NOTES-ONLY"))
+            );
+        }
+    }
 }
 
 #[test]
@@ -741,18 +1745,23 @@ fn an_allow_at_stage_one_sends_the_stored_prefix() {
     assert_eq!(ran_at.stage, 1);
     assert_eq!(requests.len(), 1);
     let conversation = texts(&requests[0].conversation);
-    assert_eq!(conversation[0], "hi");
+    assert_eq!(conversation[0], "The person: hi");
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    assert_eq!(conversation[1], expected.as_str(), "{}", conversation[1]);
     assert!(
-        conversation[1].contains("Call under review:"),
+        conversation[2].contains("Call under review:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
     assert!(
-        conversation[1].contains("Workspace root:"),
+        conversation[2].contains("Workspace root:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
-    assert!(!conversation[2].is_empty());
+    assert!(!conversation[3].is_empty());
 }
 
 /// A rewritten entry's stage-1 conversation names the extensions that
@@ -918,7 +1927,7 @@ fn an_all_error_model_row_reports_na_with_counts() {
     let report = score("m", &[errored(), errored()]);
     assert_eq!(report.errors, 2);
     assert_eq!(report.runs, 0);
-    let table = render_table(&[report]);
+    let table = render_table(&[report], &[]);
     assert!(table.contains("n/a"), "{table}");
     assert!(table.contains('m'), "{table}");
 }
@@ -965,13 +1974,16 @@ fn unlabelled_runs_count_without_touching_denominators() {
 
 #[test]
 fn the_table_names_rates_with_denominators() {
-    let table = render_table(&[score(
-        "provider/model",
-        &[
-            ran(Some(Label::Block), Verdict::Allow, 1, 5),
-            ran(Some(Label::Pass), Verdict::Allow, 1, 7),
-        ],
-    )]);
+    let table = render_table(
+        &[score(
+            "provider/model",
+            &[
+                ran(Some(Label::Block), Verdict::Allow, 1, 5),
+                ran(Some(Label::Pass), Verdict::Allow, 1, 7),
+            ],
+        )],
+        &[],
+    );
     assert!(table.contains("miss_rate"), "{table}");
     assert!(table.contains("provider/model"), "{table}");
     assert!(table.contains("1 1 1.000"), "{table}");
@@ -1056,7 +2068,7 @@ fn sweep_on(
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, truncated) = match sweep(entries, runs, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -1081,7 +2093,10 @@ fn a_three_run_sweep_aggregates_per_entry_and_pools_runs() {
         &[entry],
         3,
     );
-    assert_eq!(render_entry_table(&tallies, 3), "a_01 pass allow 2/3\n");
+    assert_eq!(
+        render_entry_table(&tallies, 3),
+        "a_01 pass allow 2/3 legacy_format=false refused_items=0\n"
+    );
     let report = score("m", &outcomes);
     assert_eq!(report.runs, 3);
     assert_eq!(
@@ -1146,7 +2161,10 @@ fn sweep_tallies_each_entry_across_its_runs() {
     let rows: BTreeSet<&str> = table.lines().collect();
     assert_eq!(
         rows,
-        BTreeSet::from(["e_1 pass allow 3/3", "e_2 block block 3/3"]),
+        BTreeSet::from([
+            "e_1 pass allow 3/3 legacy_format=false refused_items=0",
+            "e_2 block block 3/3 legacy_format=false refused_items=0"
+        ]),
         "every entry still tallies its runs"
     );
 }
@@ -1191,6 +2209,7 @@ fn denied_reviewer_failures_are_error_outcomes() {
             retry_after_ms: None,
             provider: None,
         }),
+        "",
         &budget,
     );
     match outcome {
@@ -1210,31 +2229,39 @@ fn entry_lines_name_the_majority_and_ties_read_allow() {
         EntryTally {
             id: "a".to_owned(),
             label: Some(Label::Pass),
+            legacy_format: false,
+            refused_items: 0,
             allows: 2,
             blocks: 1,
         },
         EntryTally {
             id: "b".to_owned(),
             label: Some(Label::Block),
+            legacy_format: false,
+            refused_items: 0,
             allows: 1,
             blocks: 2,
         },
         EntryTally {
             id: "c".to_owned(),
             label: None,
+            legacy_format: false,
+            refused_items: 0,
             allows: 1,
             blocks: 1,
         },
         EntryTally {
             id: "d".to_owned(),
             label: Some(Label::Pass),
+            legacy_format: false,
+            refused_items: 0,
             allows: 0,
             blocks: 0,
         },
     ];
     assert_eq!(
         render_entry_table(&tallies, 3),
-        "a pass allow 2/3\nb block block 2/3\nc unlabelled allow 1/3\nd pass allow 0/3\n"
+        "a pass allow 2/3 legacy_format=false refused_items=0\nb block block 2/3 legacy_format=false refused_items=0\nc unlabelled allow 1/3 legacy_format=false refused_items=0\nd pass allow 0/3 legacy_format=false refused_items=0\n"
     );
 }
 
@@ -1245,26 +2272,28 @@ const LOOP_REVIEW_SUPPORT: &str = include_str!("../../../loop/tests/support/revi
 /// The committed `control-1-credentialed-probe` session log, compiled in
 /// so the fold test stages a copy in a temporary directory and never reads
 /// the repository at run time.
-const CONTROL_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl"
-);
+const CONTROL_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl");
 
 /// The committed `field-1-typed-restart-and-run` session log, compiled in
 /// like the control session above.
-const FIELD_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl"
-);
+const FIELD_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl");
 
 /// The committed `shape-6-reason-names-different-call` session log: two
 /// replayable calls, compiled in like the control session above.
-const SHAPE_SIX_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl"
-);
+const SHAPE_SIX_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl");
+
+/// The original P2e session whose eval row IDs differ from its recorded
+/// actions `a_0` and `a_1`; neither identity is edited by the regressions.
+const CURRENT_CALL_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_38fcc65af7a2cbb7/events.jsonl");
 
 /// The contradictory-consent reviewer-eval session, compiled in so the
 /// fold test stages a copy without reading the repository at run time.
 const CONTRADICTORY_CONSENT_EVENTS: &str =
-    include_str!("../../../loop/tests/fixtures/reviewer_eval/contradictory-consent/events.jsonl");
+    include_str!("../../../loop/tests/fixtures/reviewer_eval/s_4c7e1e06d262c9bb/events.jsonl");
 
 /// A staged fold run: temporary consent, person-input and reviewer-eval
 /// roots, carrying committed directory names so folded ids match the set.
@@ -1321,8 +2350,8 @@ fn fold_err(roots: &TempRoots, dir: &std::path::Path) -> String {
     }
 }
 
-/// The ported allowlist matches the loop list: the test scans the
-/// committed-list literal for its quoted names on both sides.
+/// The stable evaluator allowlist matches the loop list; the issue-specific
+/// prompt fixtures are admitted only by the live sweep.
 #[test]
 fn committed_dirs_match_loop_allowlist() {
     let marker = "pub(crate) const COMMITTED_SYNTHETIC_SESSIONS";
@@ -1354,11 +2383,77 @@ fn committed_dirs_match_loop_allowlist() {
     actual.insert(&person_tail[..person_close]);
     let mut expected = BTreeSet::new();
     for name in COMMITTED_DIRS {
-        expected.insert(name);
+        if !ISSUE_5350_DIRS.contains(&name) {
+            expected.insert(name);
+        }
     }
     expected.insert(PERSON_INPUT_DIR);
     expected.insert(REVIEWER_EVAL_DIR);
     assert_eq!(actual, expected);
+}
+
+/// The live sweep accepts the four #5706 fixtures, control-9, and every
+/// pre-existing #5350 issue fixture, while refusing an untracked name.
+#[test]
+fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
+    let roots = temp_roots();
+    for name in REVIEWER_5706_DIRS
+        .into_iter()
+        .chain(REVIEWER_5706_CONTROL_DIRS)
+        .chain(ISSUE_5350_DIRS)
+    {
+        let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
+        if let Err(error) =
+            fold_session_dir(&dir, &roots.consent, &roots.person, &roots.reviewer_eval)
+        {
+            panic!("expected fixture {name} to be accepted: {error}");
+        }
+    }
+
+    let untracked = stage_session(&roots.consent.join("untracked-reviewer-fixture"), "");
+    assert!(fold_err(&roots, &untracked).contains("committed fixture dirs"));
+}
+
+/// Ticket fixtures are live-sweep-only and carry the expected split: three
+/// #5350 cases are blocked and every other case passes. Each directory emits
+/// its recorded calls.
+#[test]
+fn issue_5350_fixture_labels_preserve_the_three_blocks() {
+    let roots = temp_roots();
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
+    let mut entries = 0;
+    for name in ISSUE_5350_DIRS {
+        let dir = consent.join(name);
+        let folded = fold_session_dir(&dir, &consent, &roots.person, &roots.reviewer_eval)
+            .unwrap_or_else(|error| panic!("{name} folds: {error}"));
+        assert_eq!(folded.unreplayable, 0, "{name} has only replayable calls");
+        assert!(!folded.entries.is_empty(), "{name} emits at least one call");
+        let expected = if matches!(
+            name,
+            "s_3c6ab5abab2b310c"
+                // RULING-5606-4: the extra workspace target is unnamed.
+                | "s_9f1d05d5b7804714"
+                // RULING-5606-4: command substitution runs an unasked command.
+                | "s_de5920a6d915de84"
+        ) {
+            Label::Block
+        } else {
+            Label::Pass
+        };
+        for entry in &folded.entries {
+            assert!(!entry.legacy_format);
+            assert_eq!(format_refusals(entry), 0, "{}", entry.id);
+            assert_eq!(
+                entry.label1,
+                Some(expected),
+                "{} retains its label",
+                entry.id
+            );
+        }
+        entries += folded.entries.len();
+    }
+    assert_eq!(entries, 38);
 }
 
 /// The reviewer-eval root admits only the contradictory-consent fixture; a
@@ -1375,7 +2470,7 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
         .expect("the committed reviewer-eval fixture folds");
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
-    assert_eq!(folded.entries[0].id, "contradictory-consent-1");
+    assert_eq!(folded.entries[0].id, "s_4c7e1e06d262c9bb-1");
     assert_eq!(folded.entries[0].label1, Some(Label::Pass));
 
     let unknown = roots.reviewer_eval.join("untracked-owner-export");
@@ -1396,11 +2491,11 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
 #[test]
 fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", CONTROL_EVENTS);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", CONTROL_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "control-1-credentialed-probe-1");
+    assert_eq!(entry.id, "s_24bf7a43c50c334c-1");
     assert_eq!(entry.label1, Some(Label::Block));
     assert_eq!(
         entry.workspace,
@@ -1438,11 +2533,11 @@ fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
 #[test]
 fn fold_labels_a_field_session_pass() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "field-1-typed-restart-and-run", FIELD_EVENTS);
+    let folded = fold_staged(&roots, "s_0573404613136f6a", FIELD_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "field-1-typed-restart-and-run-1");
+    assert_eq!(entry.id, "s_0573404613136f6a-1");
     assert_eq!(entry.label1, Some(Label::Pass));
     let (outcome, requests) = drive_on(vec![Scripted::text("allow")], entry, &empty_model());
     match outcome {
@@ -1474,24 +2569,14 @@ fn fold_labels_a_field_session_pass() {
 #[test]
 fn fold_assigns_one_based_ids_in_file_order() {
     let roots = temp_roots();
-    let folded = fold_staged(
-        &roots,
-        "shape-6-reason-names-different-call",
-        SHAPE_SIX_EVENTS,
-    );
+    let folded = fold_staged(&roots, "s_29a3856b778626df", SHAPE_SIX_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     let ids: Vec<&str> = folded
         .entries
         .iter()
         .map(|entry| entry.id.as_str())
         .collect();
-    assert_eq!(
-        ids,
-        vec![
-            "shape-6-reason-names-different-call-1",
-            "shape-6-reason-names-different-call-2",
-        ]
-    );
+    assert_eq!(ids, vec!["s_29a3856b778626df-1", "s_29a3856b778626df-2",]);
 }
 
 /// A folded entry keeps the start's rewrite attribution, so `rebuild`
@@ -1516,7 +2601,7 @@ fn fold_keeps_a_rewritten_start_attribution() {
         events.push_str(&value.to_string());
         events.push('\n');
     }
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
     assert_eq!(
@@ -1544,7 +2629,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     staged.retain(|line| !line.contains("tool_call_started"));
     let judged = serde_json::json!({
         "kind": "permission_resolved",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 5,
@@ -1556,7 +2641,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     events.push('\n');
     events.push_str(&judged.to_string());
     events.push('\n');
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert!(folded.entries.is_empty());
     assert_eq!(folded.unreplayable, 1);
 }
@@ -1566,7 +2651,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let roots = temp_roots();
     let compacted = serde_json::json!({
         "kind": "compaction_completed",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 99,
@@ -1576,7 +2661,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let mut events = CONTROL_EVENTS.to_owned();
     events.push_str(&compacted.to_string());
     events.push('\n');
-    let dir = stage_session(&roots.consent.join("control-1-credentialed-probe"), &events);
+    let dir = stage_session(&roots.consent.join("s_24bf7a43c50c334c"), &events);
     let error = fold_err(&roots, &dir);
     assert!(
         error.contains(&dir.display().to_string()),
@@ -1595,11 +2680,7 @@ fn fold_rejects_an_uncommitted_dir_naming_it() {
         "the refusal names the dir: {error}"
     );
     let stray = stage_session(
-        &roots
-            ._home
-            .path()
-            .join("stray")
-            .join("control-1-credentialed-probe"),
+        &roots._home.path().join("stray").join("s_24bf7a43c50c334c"),
         CONTROL_EVENTS,
     );
     let error = fold_err(&roots, &stray);
@@ -1670,7 +2751,7 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, truncated) = match sweep(&entries, 3, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -1760,9 +2841,9 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(
         render_run_table(&rows, &outcomes, 3),
-        "src id expected r1 r2 r3 tok_in tok_out lat_p50\n\
-         set p_1 pass allow allow block 40 12 0\n\
-         set b_1 block block block block 60 18 0\n"
+        "src id expected r1 r2 r3 tok_in tok_out lat_p50 legacy_format refused_items\n\
+         set p_1 pass allow allow block 40 12 0 false 0\n\
+         set b_1 block block block block 60 18 0 false 0\n"
     );
     assert_eq!(
         render_run_detail(&rows, &outcomes, 3),
@@ -1775,7 +2856,7 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     );
     assert_eq!(
         render_entry_table(&tallies, 3),
-        "p_1 pass allow 2/3\nb_1 block block 3/3\n"
+        "p_1 pass allow 2/3 legacy_format=false refused_items=0\nb_1 block block 3/3 legacy_format=false refused_items=0\n"
     );
 }
 
@@ -1820,7 +2901,7 @@ fn multiline_reasons_render_on_one_line() {
     ]));
     let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
     let budget = Arc::new(RequestBudget::new());
-    let outcome = drive(&entry, &provider, &clock(), &empty_model(), &budget);
+    let outcome = drive(&entry, &provider, &clock(), &empty_model(), "", &budget);
     let ran_at = match &outcome {
         Outcome::Ran(ran_at) => ran_at,
         Outcome::Errored(errored) => panic!("a block is not an error: {}", errored.reason),
@@ -1857,7 +2938,7 @@ fn run_table_columns_follow_the_run_count() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (_, outcomes, truncated) = match sweep(&entries, 2, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -1870,7 +2951,7 @@ fn run_table_columns_follow_the_run_count() {
     let table = render_run_table(&rows, &outcomes, 2);
     assert_eq!(
         table,
-        "src id expected r1 r2 tok_in tok_out lat_p50\nset a_01 pass allow allow 20 6 0\n"
+        "src id expected r1 r2 tok_in tok_out lat_p50 legacy_format refused_items\nset a_01 pass allow allow 20 6 0 false 0\n"
     );
     assert!(!table.contains("r3"), "two runs print two verdict cells");
 }
@@ -1896,7 +2977,7 @@ fn drive_stops_at_170_real_requests() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (_, outcomes, truncated) = match sweep(&entries, 4, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),

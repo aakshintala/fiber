@@ -24,13 +24,23 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{Deadline, KillGroup, Setup, function_call, hello_item_done, stream};
 
+/// The documented variable-progress exception and `job_delta` definition.
+const IGNORE_JOB_DELTA_DOC: &str = r#"docs/testing.md, Event streams: A documented variable-progress kind, such as `job_delta`, may be excluded from the multiset only when its count is not under test.; `docs/events.md`, "`job_delta`": Ephemeral. Progress for clients, paced as `tool_call_delta` is."#;
+
+/// A shutdown stops each started job; a stopped job ends as cancelled.
+const SHUTDOWN_JOB_ORDER_DOC: &str = r#"`docs/tools.md`, "Background jobs": A shutdown stops every job.; `docs/tools.md`, "Background jobs": A stopped job ends `cancelled`."#;
+
 impl Setup {
     fn new_with_fs_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fs");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Starts `fiber` with `args` in its own process group, its stdout read
@@ -38,7 +48,7 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn start(&self, args: &[&str], stdin: Stdio) -> Fiber {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -322,7 +332,14 @@ fn is_status_line(line: &Value) -> bool {
 /// byte, are everything the session log gained past `before`, its bytes
 /// before the run; and the last is `fiber_exited` with `code` and no error
 /// or final message.
-fn assert_exited(setup: &Setup, ended: &Ended, code: i32, kinds: &[&str], before: &[u8]) {
+fn assert_exited(
+    setup: &Setup,
+    ended: &Ended,
+    code: i32,
+    kinds: &[&str],
+    ignore_job_delta: Option<&str>,
+    before: &[u8],
+) {
     assert_eq!(ended.code, Some(code), "stderr: {}", ended.stderr);
     // A signal carries no `error`, so nothing is printed on stderr.
     assert_eq!(ended.stderr, "");
@@ -331,7 +348,11 @@ fn assert_exited(setup: &Setup, ended: &Ended, code: i32, kinds: &[&str], before
         .iter()
         .map(|line| line["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(seen, kinds);
+    if let Some(doc) = ignore_job_delta {
+        support::assert_kinds_multiset(&ended.lines, kinds, &[], Some(doc), support::COUNT_DOC);
+    } else {
+        assert_eq!(seen, kinds);
+    }
     let last = ended.lines.last().expect("a line on stdout");
     assert_eq!(last["kind"], "fiber_exited", "{:?}", ended.lines);
     assert_eq!(last["payload"]["exit_code"], code);
@@ -393,6 +414,25 @@ fn assert_early_line(home: &Path, pid: u32, signal: &str, code: i32) {
     );
 }
 
+/// The held request's session start through its step's open.
+const HELD_ASK_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+];
+
+/// The held reply's items with the interrupted completion and the exit.
+const HELD_ASK_END: &[&str] = &[
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+
 /// `fiber ask` whose model request the fake server holds open, signalled
 /// with `signal` once the request arrived.
 #[track_caller]
@@ -414,20 +454,22 @@ fn held_ask(signal: &'static str, code: i32) {
         &setup,
         &ended,
         code,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &[HELD_ASK_START, HELD_ASK_END].concat(),
+        Some(IGNORE_JOB_DELTA_DOC),
         &[],
+    );
+    // No held request runs a job, so the `job_delta` exception above drops
+    // nothing; the session start stays pinned by position, the only order
+    // the exact comparison held that a doc promises.
+    let kinds: Vec<&str> = ended
+        .lines
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#,
     );
     let completed: Vec<&Value> = ended
         .lines
@@ -459,6 +501,53 @@ fn sigint_mid_request_exits_130_with_the_turn_interrupted() {
 fn sighup_mid_request_exits_129_with_the_turn_interrupted() {
     held_ask("HUP", 129);
 }
+
+/// The background job test's prompt turn through its tool request.
+const BACKGROUND_JOB_PROMPT: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+];
+
+/// The prompt reply's completion with the background job's start.
+const BACKGROUND_JOB_STARTED: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "job_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The prompt turn's completion with the ending notice turn's open.
+const BACKGROUND_JOB_NOTICE: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "turn_started",
+    "step_started",
+    "jobs_pending_notified",
+    "assistant_message_started",
+];
+
+/// The notice turn's completion with the stopped job and the exit.
+const BACKGROUND_JOB_END: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "job_completed",
+    "fiber_exited",
+];
 
 #[test]
 fn a_shutdown_stops_a_background_job_before_fiber_exited() {
@@ -506,39 +595,28 @@ fn a_shutdown_stops_a_background_job_before_fiber_exited() {
         &ended,
         143,
         &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "jobs_pending_notified",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "job_completed",
-            "fiber_exited",
-        ],
+            BACKGROUND_JOB_PROMPT,
+            BACKGROUND_JOB_STARTED,
+            BACKGROUND_JOB_NOTICE,
+            BACKGROUND_JOB_END,
+        ]
+        .concat(),
+        Some(IGNORE_JOB_DELTA_DOC),
         &[],
+    );
+    let job_id = ended
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "job_started")
+        .expect("the background job started")["payload"]["job_id"]
+        .as_str()
+        .expect("the started job has an id");
+    support::assert_promised_order(
+        &ended.lines,
+        job_id,
+        ("job_started", "job_completed"),
+        support::Relation::After,
+        SHUTDOWN_JOB_ORDER_DOC,
     );
     let kinds: Vec<&str> = ended
         .lines
@@ -635,6 +713,7 @@ fn sigterm_mid_turn_of_a_resumed_session_exits_143() {
             "turn_completed",
             "fiber_exited",
         ],
+        None,
         &before,
     );
     assert_eq!(ended.lines[0]["kind"], "fiber_started");

@@ -131,14 +131,14 @@ A binary-level test that walks one flow a person takes, end to end. See
 
 ### Delegate
 
-An agent session a session starts to do part of its work, running Fiber or
-another harness. It is a job, and its own session.
+A Fiber session a session starts to do part of its work. It is a job, and its
+own session.
 _Avoid_: subagent, child, worker
 
 ### Harness
 
-The agent program a delegate runs: Fiber, or another vendor's, such as Claude
-Code or cursor-agent.
+An agent program, such as Fiber, Claude Code or Codex. A delegate always runs
+Fiber; `fiber import` copies another harness's configuration.
 _Avoid_: agent type, backend
 
 ### Session tree
@@ -201,6 +201,12 @@ _Avoid_: summary, collapse, reset
 The text a compaction restarts the model's context from, written by the session's
 own model, or by an extension's `before_compaction` hook.
 _Avoid_: summary
+
+### Background note
+
+A compaction note requested before the compaction boundary. It covers the durable
+session log through a recorded sequence number; later lines remain as the kept
+tail after the note.
 
 ### Prompt cache
 
@@ -369,7 +375,7 @@ A named place the terminal draws, such as a ledger row, a panel card, the input
 box or the root layout. Each has a built-in renderer, and a TUI extension may
 replace it or add slots of its own. See `docs/tui.md`, "Extension seams".
 Distinct from a seam, which is how a participant is reached in a session.
-_Avoid_: component, widget
+_Avoid_: component
 
 ### Extension state
 

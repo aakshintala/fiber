@@ -96,66 +96,181 @@ impl RawRun {
     }
 }
 
-/// The event kinds of a turn whose first reply calls one tool and whose
-/// second is `hello`. A reads-only workspace call is a fast path, so no
-/// `permission_` line is written (`docs/permissions.md`, "Fast paths").
+const TOOL_SESSION_START: [&str; 10] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const TOOL_CALL_AND_REPLY: [&str; 10] = [
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const TOOL_TURN_END: [&str; 2] = ["turn_completed", "fiber_exited"];
+
+const RESUMED_TOOL_START: [&str; 10] = [
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+];
+const RESUMED_TOOL_END: [&str; 10] = [
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// Expected kinds for a turn whose first reply calls one tool and whose
+/// second is `hello`. The reads-only call takes the fast path, with no
+/// `permission_` line (`docs/permissions.md`, "Fast paths").
 fn tool_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["assistant_message_delta"; 2]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    kinds
+    [
+        &TOOL_SESSION_START[..],
+        &TOOL_CALL_AND_REPLY[..],
+        &TOOL_TURN_END[..],
+    ]
+    .concat()
 }
 
-/// The event kinds of a resumed turn whose first reply calls one tool and
-/// whose second is `hello`: as [`tool_kinds`], without `session_started`
-/// and `opening_message`.
 fn resumed_tool_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["assistant_message_delta"; 2]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    kinds
+    [&RESUMED_TOOL_START[..], &RESUMED_TOOL_END[..]].concat()
+}
+
+/// Keeps process, call, step, and reply positions promised by the docs.
+fn assert_tool_event_order(run: &RawRun) {
+    let position = |kind| {
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("missing {kind}"))
+    };
+    let kinds = support::kinds(&run.lines);
+    if kinds.first() == Some(&"session_started") {
+        support::assert_session_process_boundaries(
+            &run.lines,
+            run.session_id(),
+            "`docs/events.md`, `session_started`: the first line of every session's log",
+            "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+            "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+        );
+    } else {
+        assert_eq!(kinds.first(), Some(&"fiber_started"));
+        assert_eq!(kinds.last(), Some(&"fiber_exited"));
+    }
+    let preamble = position("preamble_built");
+    let process = position("fiber_started");
+    assert!(
+        process < preamble,
+        "the process starts before its preamble (`docs/events.md`, `Preamble`)"
+    );
+    if let Some(session) = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+    {
+        assert!(
+            session < preamble,
+            "the session starts before its preamble (`docs/events.md`, `Preamble`)"
+        );
+    }
+    let turn = position("turn_started");
+    let requested = position("tool_call_requested");
+    let started = position("tool_call_started");
+    let first_message = position("assistant_message_started");
+    let request_message_completed = position("assistant_message_completed");
+    let completed = position("tool_call_completed");
+    assert!(
+        requested < started,
+        "a call starts after it is requested (`docs/tools.md`, `Before a call runs`)"
+    );
+    assert!(
+        started < completed,
+        "a call completes after it starts (`docs/events.md`, `tool_call_completed`)"
+    );
+    let steps: Vec<usize> = run
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "step_started")
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(
+        steps.len(),
+        2,
+        "one step per model reply (`docs/loop.md`, `One step`)"
+    );
+    assert!(
+        turn < steps[0] && steps[0] < first_message && first_message < requested,
+        "the turn and step open before the tool reply's request (`docs/loop.md`, `Starting a turn` and `One step`; `docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        requested < request_message_completed,
+        "the request is an item of its assistant reply (`docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        completed < steps[1],
+        "the next step follows the call result (`docs/loop.md`, `One step`)"
+    );
+    let reply_started = run
+        .lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_started")
+        .expect("the text reply starts");
+    let text = position("text_completed");
+    let reply_completed = run
+        .lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_completed")
+        .expect("the text reply completes");
+    assert!(
+        steps[1] < reply_started,
+        "the reply starts in the next step (`docs/loop.md`, `One step`)"
+    );
+    assert!(
+        reply_started < text,
+        "reply items follow `assistant_message_started` (`docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        text < reply_completed,
+        "reply items precede `assistant_message_completed` (`docs/events.md`, `text_completed`)"
+    );
+    let turn = position("turn_completed");
+    let exit = position("fiber_exited");
+    assert!(
+        reply_completed < turn,
+        "the turn completes after its reply (`docs/loop.md`, `Ending a turn`)"
+    );
+    assert!(
+        turn < exit,
+        "the process exits after the turn (`docs/events.md`, `fiber_exited`)"
+    );
 }
 
 /// 300 bytes of `a`–`z` repeating with no newline.
@@ -196,7 +311,8 @@ fn a_new_session_cuts_a_shell_result_to_its_configured_cap() {
     let run = RawRun::from(output);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), tool_kinds());
+    support::assert_kinds_multiset(&run.lines, &tool_kinds(), &[], None, support::COUNT_DOC);
+    assert_tool_event_order(&run);
     let completed = run
         .lines
         .iter()
@@ -257,7 +373,14 @@ fn a_resumed_session_cuts_a_shell_result_to_its_configured_cap() {
         setup.fiber(&["ask", "--resume", &id, "go"]),
     ));
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.kinds(), resumed_tool_kinds());
+    support::assert_kinds_multiset(
+        &second.lines,
+        &resumed_tool_kinds(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_tool_event_order(&second);
 
     let completed = second
         .lines
@@ -315,7 +438,8 @@ fn a_new_session_cuts_a_read_at_its_configured_cap_with_no_artifact() {
     let run = RawRun::from(output);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), tool_kinds());
+    support::assert_kinds_multiset(&run.lines, &tool_kinds(), &[], None, support::COUNT_DOC);
+    assert_tool_event_order(&run);
     let completed = run
         .lines
         .iter()

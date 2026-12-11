@@ -40,41 +40,55 @@ fn dim_row(text: &str) -> Row {
     }
 }
 
-/// The tabs row: "All" and then each area, two columns apart. The chosen
-/// tab is bold dark on white, the rest dim.
-fn tabs_row(tab: usize) -> Row {
-    let mut spans = Vec::new();
-    for (at, name) in std::iter::once("All").chain(keymap::areas()).enumerate() {
-        if at != 0 {
-            spans.push(Span::raw("  ".to_owned()));
-        }
-        if at == tab {
-            spans.push(Span::styled(
-                name.to_owned(),
-                Style::new()
-                    .fg(crate::look::BAR_TEXT)
-                    .bg(crate::look::TAB_BAR)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        } else {
-            spans.push(Span::styled(
-                name.to_owned(),
-                Style::new().add_modifier(Modifier::DIM),
-            ));
-        }
-    }
-    Row {
-        spans,
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+/// The tabs, greedily packed into rows with a two-column gap. Each tab's
+/// content columns are its click target; the gap has no target.
+fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
+    let names = std::iter::once("All")
+        .chain(keymap::areas())
+        .collect::<Vec<_>>();
+    keymap::tab_layout(inner)
+        .into_iter()
+        .map(|cells| {
+            let mut row = Row {
+                spans: Vec::new(),
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            };
+            let mut used = 0u16;
+            for cell in cells {
+                if cell.start > used {
+                    row.spans
+                        .push(Span::raw(" ".repeat(usize::from(cell.start - used))));
+                }
+                let style = if cell.tab == tab {
+                    Style::new()
+                        .fg(crate::look::BAR_TEXT)
+                        .bg(crate::look::TAB_BAR)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().add_modifier(Modifier::DIM)
+                };
+                // `names` and the layout cells come from the same tab
+                // iterator, so `cell.tab` is always in range; the `else`
+                // keeps the row instead of panicking.
+                let Some(name) = names.get(cell.tab) else {
+                    continue;
+                };
+                row.spans.push(Span::styled(name.to_owned(), style));
+                row.targets
+                    .push((cell.start, cell.end, TargetId::KeymapTab(cell.tab)));
+                used = cell.end;
+            }
+            row
+        })
+        .collect()
 }
 
 /// The search line: what it matches, the prompt, the typed query and its
 /// cursor after it.
 fn search_row(query: &str) -> Row {
-    let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+    let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
     Row {
         spans: vec![
             Span::styled(
@@ -83,7 +97,7 @@ fn search_row(query: &str) -> Row {
             ),
             Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
             Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled("█".to_owned(), style),
+            Span::styled(symbol, style),
         ],
         right: Vec::new(),
         targets: Vec::new(),
@@ -208,7 +222,8 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let inner = overlay::inner(area.width);
     let cols = keymap::columns(&visible, keys, inner);
     let grown = keymap::heights(&visible, keys, &cols);
-    let chrome = keymap::chrome(usize::from(area.height));
+    let footer = keymap::footer();
+    let chrome = keymap::chrome(usize::from(area.height), inner, &footer);
     // The columns wrap and the body shortens after the last key
     // settled the scroll: settle again from this layout, so the
     // focused binding stays whole instead of vanishing below the
@@ -237,7 +252,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
             barred: false,
         });
     }
-    body.push(tabs_row(map.tab()));
+    body.extend(tabs_rows(map.tab(), inner));
     body.push(search_row(map.query()));
     // While bindings hide above, the last line counts them by binding.
     let counts = top > 0;
@@ -274,9 +289,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
         title: Some(("Key map".to_owned(), Some(Span::raw("✕")))),
         close: Some(TargetId::CloseOverlay),
         body,
-        footer: chrome
-            .footer
-            .then(|| overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "closes")])),
+        footer: chrome.footer.then_some(footer),
         prefer: u16::MAX,
     };
     let slab = overlay::draw(buf, area, &framed, Place::Dock, targets);

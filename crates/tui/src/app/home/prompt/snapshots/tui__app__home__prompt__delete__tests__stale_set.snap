@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/app/home/prompt/delete_tests.rs
-assertion_line: 1126
 expression: frame(&app)
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
@@ -22,8 +21,8 @@ w +  0 live · $0.00
 
   ⚠ stale_request · The sessions this delete would remove are now `s_aaaaaaaa… ✕
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › █? for shortcuts
+▌ ›  ? for shortcuts
 ▌
 ▌ [w]  [test/model]  [thinking: default]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                     F1 the key map · Ctrl+C twice to quit
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

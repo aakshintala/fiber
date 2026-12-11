@@ -346,9 +346,15 @@ impl Loop {
                 Queued::Steer(message, hooked) => {
                     state.extend(hooked.state);
                     contexts.extend(hooked.context);
+                    let git = crate::status::driver_git(
+                        &message.sender,
+                        &self.workspace,
+                        self.log.clock().as_ref(),
+                    );
                     input.push(InputItem::Message {
                         content: message.content,
                         sender: message.sender,
+                        git,
                         changed_by: hooked.changed_by,
                     });
                 }
@@ -408,10 +414,16 @@ impl Loop {
                 Queued::Steer(message, hooked) => {
                     steered = true;
                     self.write_carried(hooked.state, Some(turn))?;
+                    let git = crate::status::driver_git(
+                        &message.sender,
+                        &self.workspace,
+                        self.log.clock().as_ref(),
+                    );
                     self.append(
                         &Event::SteeringApplied(contract::events::SteeringApplied {
                             content: message.content,
                             sender: message.sender,
+                            git,
                             changed_by: hooked.changed_by,
                         }),
                         turn,
@@ -475,7 +487,7 @@ impl Loop {
             self.write_taken_raw(taken, Some(turn), None)?;
         }
         if let Some(finished) = delegate {
-            let event = super::calls::job_event(&self.log, JobRecord::DelegateFinished(finished));
+            let event = super::calls::job_event(JobRecord::DelegateFinished(finished));
             self.append(&event, turn, None)?;
         }
         self.append(&Event::JobCompleted(completed), turn, None)?;
@@ -501,39 +513,74 @@ impl Loop {
             .collect()
     }
 
-    /// Writes `orphans` in start order ([`Orphans`]): each entry is the
-    /// orphaned completion as-is, or the settled pair the delegate's own
-    /// log supplied, `delegate_finished` immediately before its
-    /// `job_completed` (`docs/delegates.md`, "Lifetime"). The orphaned
+    /// Writes orphan ends in start order ([`Orphans`]): each orphan is its
+    /// orphaned completion as-is, or the settled pair the delegate's own log
+    /// supplied, `delegate_finished` immediately before `job_completed`;
+    /// a keeper-completed job gets its missing `delegate_finished` after its
+    /// existing completion (`docs/delegates.md`, "Lifetime"). The orphaned
     /// completion says the process that ran the job died with the one
     /// that wrote the log; a settled pair reports the exit the delegate
     /// wrote itself. Nothing touches a process (`docs/events.md`,
-    /// "Resume"). Settled finishes run `after_tool` before either record is
-    /// written. A suspended turn's batch is still open, and a message there
+    /// "Resume"). Settled finishes run `after_tool` before their new records
+    /// are written. A suspended turn's batch is still open, and a message there
     /// would separate its calls from their results, so those notices join the
     /// conversation once [`Loop::finish_suspended`] has written the batch's
-    /// results, where `rebuild` renders them too; a settled pair's final text
-    /// joins `held` alongside its notice, as a live finish does.
+    /// results, where `rebuild` renders them too; a settled finish's final text
+    /// joins `held`, as a live finish does.
     pub(crate) fn mark_orphans(&mut self, orphans: Vec<OrphanEnd>) -> Result<(), Error> {
         for orphan in orphans {
-            let (mut finished, completed, start) = match orphan {
-                OrphanEnd::Orphaned(completed) => (None, completed, None),
+            let (mut finish, completed, start) = match orphan {
+                OrphanEnd::Orphaned(completed) => (OrphanFinish::Pair(None), completed, None),
                 #[cfg(test)]
-                OrphanEnd::Settled(finished, completed) => (Some(finished), *completed, None),
-                OrphanEnd::SettledForDelivery(finished, completed, start) => {
-                    (Some(finished), *completed, Some(start))
+                OrphanEnd::Settled(finished, completed) => {
+                    (OrphanFinish::Pair(Some(finished)), *completed, None)
                 }
-                OrphanEnd::FinishedAlready(completed) => (None, *completed, None),
+                OrphanEnd::SettledForDelivery(finished, completed, start) => {
+                    (OrphanFinish::Pair(Some(finished)), *completed, Some(start))
+                }
+                OrphanEnd::FinishedAlready(completed) => {
+                    (OrphanFinish::Pair(None), *completed, None)
+                }
+                OrphanEnd::FinishAfterCompleted(finished, completed, start) => {
+                    (OrphanFinish::Only(finished), *completed, Some(start))
+                }
             };
             if let Some(start) = start {
                 self.ending.starts.fold(&Event::JobStarted(start));
-                if let Some(raw) = finished.take() {
-                    let process = completed.process.clone();
-                    let delivered =
-                        self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                    finished = Some(crate::delegated::bounded(&self.log, delivered));
-                }
+                finish = match finish {
+                    OrphanFinish::Pair(Some(raw)) => {
+                        let process = completed.process.clone();
+                        let delivered =
+                            self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
+                        OrphanFinish::Pair(Some(crate::delegated::bounded(delivered)))
+                    }
+                    OrphanFinish::Pair(None) => OrphanFinish::Pair(None),
+                    OrphanFinish::Only(raw) => {
+                        let process = completed.process.clone();
+                        let delivered =
+                            self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
+                        OrphanFinish::Only(crate::delegated::bounded(delivered))
+                    }
+                };
             }
+            let finished = match finish {
+                OrphanFinish::Only(finished) => {
+                    if self.suspended.is_some() {
+                        self.log
+                            .append(&Event::DelegateFinished(finished.clone()), None, None)?;
+                    } else {
+                        self.write(&Event::DelegateFinished(finished.clone()), None, None)?;
+                    }
+                    if !self.compaction.carry.owned(&finished.job_id.0) {
+                        self.held.push(Input::User {
+                            text: delegate_text(&finished),
+                            images: Vec::new(),
+                        });
+                    }
+                    continue;
+                }
+                OrphanFinish::Pair(finished) => finished,
+            };
             if self.suspended.is_some() {
                 if let Some(finished) = &finished {
                     let event = Event::DelegateFinished(finished.clone());
@@ -578,9 +625,16 @@ fn name_job(input: &mut Vec<InputItem>, id: &JobId) {
     }
 }
 
-/// One orphan's resume write, in start order: the orphaned completion
-/// as-is, or the settled pair the delegate's own log supplied. The settle
-/// in [`Loop::resume`] builds the list; [`Loop::mark_orphans`] writes it.
+/// A resume end's finish, keeping the finish-only delivery case explicit.
+enum OrphanFinish {
+    Pair(Option<DelegateFinished>),
+    Only(DelegateFinished),
+}
+
+/// One resume end: the orphaned completion as-is, the settled pair the
+/// delegate's own exit line supplied, or the missing finish after an existing
+/// keeper completion. [`Loop::resume`] builds the list;
+/// [`Loop::mark_orphans`] writes it.
 pub(crate) enum OrphanEnd {
     /// No `fiber_exited` settled the job: the orphan marking stands.
     Orphaned(JobCompleted),
@@ -597,6 +651,13 @@ pub(crate) enum OrphanEnd {
     /// Settled pair used by direct unit tests of orphan writing.
     #[cfg(test)]
     Settled(DelegateFinished, Box<JobCompleted>),
+    /// The keeper already wrote `job_completed`; deliver only the finish
+    /// after it, from the delegate's own exited run.
+    FinishAfterCompleted(
+        DelegateFinished,
+        Box<JobCompleted>,
+        contract::events::JobStarted,
+    ),
 }
 
 /// Resume work staged by history and drained at the start of `Loop::run`.

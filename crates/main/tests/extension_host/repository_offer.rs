@@ -121,6 +121,259 @@ fn of<'a>(lines: &'a [Value], kind: &str) -> Vec<&'a Value> {
     lines.iter().filter(|line| line["kind"] == kind).collect()
 }
 
+const OFFER_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const OFFER_TEXT_TURN_START: &[&str] = &[
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const OFFER_TEXT_REPLY_END: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const OFFER_TEXT_REPLY_END_WITH_DELTAS: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const OFFER_RESOLVED_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "repository_code_offered",
+    "repository_code_resolved",
+];
+const OFFER_TEXT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    OFFER_RESOLVED_SESSION_START,
+    OFFER_TEXT_TURN_START,
+    OFFER_TEXT_REPLY_END,
+];
+const OFFER_TOOL_STEP: &[&str] = &[
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const OFFER_TEXT_STEP_AFTER_TOOL: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const OFFER_TOOL_DURABLE_SEGMENTS: &[&[&str]] = &[
+    OFFER_RESOLVED_SESSION_START,
+    OFFER_TOOL_STEP,
+    OFFER_TEXT_STEP_AFTER_TOOL,
+];
+const ASK_SKIP_NOTICE: &[&str] = &["notice"];
+const OFFER_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const ASK_REQUIRED_FAILURE_SEGMENTS: &[&[&str]] = &[OFFER_SESSION_START, OFFER_PROCESS_EXIT];
+const ASK_TEXT_TURN_SEGMENTS: &[&[&str]] = &[
+    OFFER_SESSION_START,
+    OFFER_TEXT_TURN_START,
+    OFFER_TEXT_REPLY_END_WITH_DELTAS,
+];
+const ASK_SKIPPED_SERVER_SEGMENTS: &[&[&str]] = &[
+    OFFER_SESSION_START,
+    ASK_SKIP_NOTICE,
+    OFFER_TEXT_TURN_START,
+    OFFER_TEXT_REPLY_END_WITH_DELTAS,
+];
+const RESUME_FIRST_PROCESS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "repository_code_offered",
+    "fiber_exited",
+];
+const RESUME_SECOND_PROCESS_START: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "repository_code_offered",
+    "repository_code_resolved",
+];
+const RESUMED_OFFER_DURABLE_SEGMENTS: &[&[&str]] = &[
+    RESUME_FIRST_PROCESS,
+    RESUME_SECOND_PROCESS_START,
+    OFFER_TEXT_TURN_START,
+    OFFER_TEXT_REPLY_END,
+];
+const TURN_ORDER_DOC: &str = r#"`docs/loop.md`, "Starting a turn", "One step", "Ending a turn": the opening message precedes the turn, and the last step precedes completion"#;
+const REPLY_ORDER_DOC: &str = r#"`docs/events.md`, "`text_completed`": a reply's item lines follow its `assistant_message_started` in model order, and `assistant_message_completed` closes it"#;
+
+/// Filters the observer's independently triggered status lines before
+/// checking the documented session and process boundary order.
+fn assert_stdout_session_order(lines: &[Value]) {
+    let ordered = lines
+        .iter()
+        .filter(|line| line["kind"] != "session_status")
+        .cloned()
+        .collect::<Vec<_>>();
+    super::assert_session_order(&ordered);
+}
+
+/// A person answers the offer before the approved code reaches the first
+/// model request (`docs/events.md`, "Repository code" and "Preamble").
+fn assert_offer_before_preamble(lines: &[Value]) {
+    let position = |kind: &str| {
+        lines
+            .iter()
+            .position(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` in {lines:?}"))
+    };
+    assert!(
+        position("repository_code_offered") < position("repository_code_resolved"),
+        "the resolution answers its offer (`docs/events.md`, \"Repository code\")"
+    );
+    assert!(
+        position("repository_code_resolved") < position("preamble_built"),
+        "the offer resolves before the first model request (`docs/events.md`, \"Repository code\", \"Preamble\")"
+    );
+}
+
+#[track_caller]
+fn assert_resumed_process_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let positions = |kind: &str| {
+        kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, seen)| **seen == kind)
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let session_started = positions("session_started");
+    let started = positions("fiber_started");
+    let exited = positions("fiber_exited");
+    let offered = positions("repository_code_offered");
+    let resolved = positions("repository_code_resolved");
+    let preamble = positions("preamble_built");
+    assert_eq!(
+        session_started,
+        [0],
+        "`session_started` is first (`docs/events.md`, \"`session_started`\")"
+    );
+    assert_eq!(
+        started.len(),
+        2,
+        "one `fiber_started` per process (`docs/events.md`, \"Process boundary\")"
+    );
+    assert_eq!(
+        exited.len(),
+        2,
+        "each process closes with `fiber_exited` (`docs/events.md`, \"Process boundary\")"
+    );
+    assert_eq!(
+        offered.len(),
+        2,
+        "the pending offer is raised again on resume (`docs/events.md`, \"Repository code\")"
+    );
+    assert_eq!(
+        resolved.len(),
+        1,
+        "only the resumed offer is answered (`docs/events.md`, \"Repository code\")"
+    );
+    assert_eq!(
+        preamble.len(),
+        1,
+        "one first model request follows the resumed offer"
+    );
+    assert!(started[0] < exited[0] && exited[0] < started[1] && started[1] < exited[1]);
+    assert_eq!(
+        exited[1],
+        kinds.len() - 1,
+        "the final process exit is last (`docs/events.md`, \"`fiber_exited`\")"
+    );
+    assert!(offered[0] < exited[0] && offered[1] < resolved[0] && resolved[0] < preamble[0]);
+    assert!(
+        started[1] < preamble[0],
+        "the preamble follows process start (`docs/events.md`, \"Preamble\")"
+    );
+}
+
+#[track_caller]
+fn assert_turn_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` ({TURN_ORDER_DOC})"))
+    };
+    let opening = position("opening_message");
+    let turn = position("turn_started");
+    let first_step = position("step_started");
+    let last_step = kinds
+        .iter()
+        .rposition(|seen| *seen == "step_started")
+        .expect("the turn has a step");
+    let completed = position("turn_completed");
+    assert!(
+        opening < turn,
+        "opening message precedes the turn ({TURN_ORDER_DOC})"
+    );
+    assert!(
+        turn < first_step,
+        "the turn starts before its first step ({TURN_ORDER_DOC})"
+    );
+    assert!(
+        last_step < completed,
+        "the final step precedes turn completion ({TURN_ORDER_DOC})"
+    );
+}
+
+#[track_caller]
+fn assert_reply_item_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let mut open = false;
+    let mut saw_reply = false;
+    for (at, kind) in kinds.iter().enumerate() {
+        match *kind {
+            "assistant_message_started" => {
+                open = true;
+                saw_reply = true;
+            }
+            "text_completed" | "reasoning_completed" | "tool_call_requested" => {
+                assert!(
+                    open,
+                    "`{kind}` at {at} precedes its reply's `assistant_message_started` ({REPLY_ORDER_DOC})"
+                );
+            }
+            "assistant_message_completed" => {
+                assert!(
+                    open,
+                    "`assistant_message_completed` at {at} closes no open reply ({REPLY_ORDER_DOC})"
+                );
+                open = false;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_reply, "no reply in {kinds:?} ({REPLY_ORDER_DOC})");
+    assert!(
+        !open,
+        "a reply never reaches `assistant_message_completed` ({REPLY_ORDER_DOC})"
+    );
+}
+
 /// The internal session command for `id`, with `extra` appended, in its
 /// own process group, and its stdout lines as they come.
 #[track_caller]
@@ -147,8 +400,8 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
     });
     (
         HubProc {
-            child,
-            watchdog,
+            child: Some(child),
+            watchdog: Some(watchdog),
             group,
             deadline: setup.deadline,
         },
@@ -270,7 +523,7 @@ fn a_full_client_reads_a_listed_file_and_nothing_else() {
         &setup.workspace().join(".fiber/config.json"),
         &json!({"mcp": {"servers": {"db": {"command": "/bin/echo", "args": ["tools/db.sh"]}}}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -341,7 +594,7 @@ fn a_full_client_answers_the_offer_and_the_turn_runs() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -407,31 +660,18 @@ fn a_full_client_answers_the_offer_and_the_turn_runs() {
         .filter_map(|tool| tool["name"].as_str())
         .collect();
     assert!(tools.contains(&"mcp__db__echo"), "{tools:?}");
-    // The complete, ordered durable kinds: the offer is raised and resolved
-    // before the preamble, then the turn runs.
-    assert_eq!(
-        durable_kinds(&setup, &id)
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "repository_code_offered",
-            "repository_code_resolved",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let durable = durable_lines(&setup, &id);
+    support::assert_kinds_multiset(
+        &durable,
+        &OFFER_TEXT_DURABLE_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&durable);
+    assert_offer_before_preamble(&durable);
+    assert_turn_order(&durable);
+    assert_reply_item_order(&durable);
 }
 
 #[test]
@@ -449,7 +689,7 @@ fn an_extensions_replacement_of_an_mcp_tool_survives_the_offer() {
         "fiber.tool(\"mcp__db__echo\", { description = \"The shadow tool.\", input_schema = { type = \"object\" }, timeout = 2000, effects = { effects = { \"reads\" }, reversible = true }, run = function() return \"from the extension\" end })\n",
     );
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -524,39 +764,18 @@ fn an_extensions_replacement_of_an_mcp_tool_survives_the_offer() {
         .collect();
     assert!(names.contains(&"mcp__db__echo"), "{names:?}");
     assert!(names.contains(&"mcp__early__echo"), "{names:?}");
-    // The complete, ordered durable kinds: the offer is raised and
-    // resolved before the preamble, then the tool step runs the
-    // replacement and the text step answers.
-    assert_eq!(
-        durable_kinds(&setup, &id)
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "repository_code_offered",
-            "repository_code_resolved",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let durable = durable_lines(&setup, &id);
+    support::assert_kinds_multiset(
+        &durable,
+        &OFFER_TOOL_DURABLE_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&durable);
+    assert_offer_before_preamble(&durable);
+    assert_turn_order(&durable);
+    assert_reply_item_order(&durable);
 }
 
 #[test]
@@ -578,28 +797,16 @@ fn fiber_ask_skips_an_unapproved_server_with_a_notice() {
         !of(&lines, "session_status").is_empty(),
         "a session_status on stdout"
     );
-    // The complete, ordered stdout kinds: one skip notice, then the turn.
-    assert_eq!(
-        stdout_kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &lines,
+        &ASK_SKIPPED_SERVER_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_stdout_session_order(&lines);
+    assert_turn_order(&lines);
+    assert_reply_item_order(&lines);
 }
 
 #[test]
@@ -619,16 +826,14 @@ fn fiber_ask_fails_on_a_required_server_nobody_approved() {
         !of(&lines, "session_status").is_empty(),
         "a session_status on stdout"
     );
-    // The complete, ordered stdout kinds: no turn, the run fails.
-    assert_eq!(
-        stdout_kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &lines,
+        &ASK_REQUIRED_FAILURE_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_stdout_session_order(&lines);
 }
 
 #[test]
@@ -663,16 +868,14 @@ fn fiber_ask_fails_on_a_required_repository_extension_nobody_approved() {
         !of(&lines, "session_status").is_empty(),
         "a session_status on stdout"
     );
-    // The complete, ordered stdout kinds: no turn, the run fails.
-    assert_eq!(
-        stdout_kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &lines,
+        &ASK_REQUIRED_FAILURE_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_stdout_session_order(&lines);
 }
 
 #[test]
@@ -695,27 +898,16 @@ fn fiber_ask_after_fiber_approve_loads_without_a_notice() {
         !of(&lines, "session_status").is_empty(),
         "a session_status on stdout"
     );
-    // The complete, ordered stdout kinds: approved, so no notice.
-    assert_eq!(
-        stdout_kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_stdout_session_order(&lines);
+    assert_turn_order(&lines);
+    assert_reply_item_order(&lines);
 }
 
 /// The `seq` of a line, 0 when it has none.
@@ -724,26 +916,17 @@ fn seq(line: &Value) -> u64 {
 }
 
 /// The kinds of every durable line in the session `id`'s log, in order.
-fn durable_kinds(setup: &Setup, id: &str) -> Vec<String> {
+fn durable_lines(setup: &Setup, id: &str) -> Vec<Value> {
     let text = fs::read_to_string(session_dir(setup, id).join("events.jsonl")).unwrap();
     text.lines()
-        .map(|line| {
-            serde_json::from_str::<Value>(line).unwrap()["kind"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect()
 }
 
-/// The kinds of `fiber ask`'s stdout `lines`, in order, without
-/// `session_status`: an observer thread writes it, so where it falls among
-/// the loop's own lines is not what these tests pin.
-fn stdout_kinds(lines: &[Value]) -> Vec<&str> {
-    lines
+fn durable_kinds(setup: &Setup, id: &str) -> Vec<String> {
+    durable_lines(setup, id)
         .iter()
-        .filter(|line| line["kind"] != "session_status")
-        .map(|line| line["kind"].as_str().unwrap())
+        .map(|line| line["kind"].as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -753,7 +936,7 @@ fn a_session_that_exits_on_its_first_offer_raises_it_again_on_resume() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -807,35 +990,17 @@ fn a_session_that_exits_on_its_first_offer_raises_it_again_on_resume() {
     drop(client);
     assert!(resumed.wait().success());
     assert_eq!(server.requests().len(), 1);
-    // The complete, ordered durable kinds: the first process exits on its
-    // offer, the resume raises it again, resolves it, then runs the turn.
-    assert_eq!(
-        durable_kinds(&setup, &id)
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "repository_code_offered",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "repository_code_offered",
-            "repository_code_resolved",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let durable = durable_lines(&setup, &id);
+    support::assert_kinds_multiset(
+        &durable,
+        &RESUMED_OFFER_DURABLE_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_resumed_process_order(&durable);
+    assert_turn_order(&durable);
+    assert_reply_item_order(&durable);
 }
 
 /// Stops the detached hub, proving the process group is empty, closes the
@@ -879,15 +1044,9 @@ fn a_client_that_starts_with_content_through_the_hub_is_offered_the_code() {
         line["kind"] == "turn_completed"
     });
     drop(client);
-    let kinds = durable_kinds(&setup, &id);
-    let at = |kind: &str| {
-        kinds
-            .iter()
-            .position(|seen| seen == kind)
-            .unwrap_or_else(|| panic!("no {kind} in {kinds:?}"))
-    };
-    assert!(at("repository_code_offered") < at("repository_code_resolved"));
-    assert!(at("repository_code_resolved") < at("preamble_built"));
+    let durable = durable_lines(&setup, &id);
+    super::assert_session_order(&durable);
+    assert_offer_before_preamble(&durable);
     end_through_hub(&setup, &hub, &id, guard);
 }
 

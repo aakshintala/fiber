@@ -56,26 +56,27 @@ fn loop_with_viewer(
         payload: serde_json::Map::new(),
     }));
     app.attach(contract::SessionId(SESSION.to_owned()));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": "artifacts/shot.png",
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": "artifacts/shot.png",
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
     let screen =
@@ -274,26 +275,27 @@ fn a_failed_viewer_draws_the_notice() {
 /// A turn whose prompt pasted a JPEG image: drawn inline while the
 /// converter is available.
 fn turn_started_jpeg() -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": "artifacts/shot.jpg",
-                    "mime_type": "image/jpeg",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": "artifacts/shot.jpg",
+                        "mime_type": "image/jpeg",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }
 }
 
@@ -319,15 +321,22 @@ fn converting_loop() -> (
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        fiber: Some(PathBuf::from("/fiber")),
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value.fiber = Some(PathBuf::from("/fiber"));
+        test_value
     });
     app.set_graphics();
     app.set_cell((10, 20));
@@ -715,22 +724,29 @@ fn sixel_with_an_out_of_bound_cell_keeps_the_pixels() {
 fn logo_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_size(80, 24);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "v9.9.9".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "\u{2307}".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "v9.9.9".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "\u{2307}".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app
 }
@@ -1074,6 +1090,51 @@ fn logo_iterm_rewrites_after_touch() {
     assert_logo_iterm_file(&lp, &second, "touched home frame");
 }
 
+/// A 4096-byte tty pipe cannot hold the 320-by-80 Sixel frame; the step
+/// must finish within the floor deadline.
+#[cfg(target_os = "linux")]
+#[test]
+fn tty_pipe_step_drains_while_it_writes() {
+    use std::os::fd::AsFd as _;
+
+    let (mut lp, tty, rx) = logo_loop();
+    assert_eq!(
+        rustix::pipe::fcntl_setpipe_size(tty.as_fd(), 4096)
+            .unwrap_or_else(|err| panic!("shrink tty pipe: {err}")),
+        4096
+    );
+    lp.app.set_measured_cell(Some((10, 20)));
+    lp.app.set_sixel();
+
+    let drained = spawn_read(tty, SIXEL_TAIL.to_vec());
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("loop-sixel-step".to_owned())
+        .spawn(move || {
+            done.send(lp.step(Input::Bytes(Vec::new()), &rx))
+                .unwrap_or(());
+        })
+        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    let within = Deadline::after(MUST_SUCCEED_WITHIN);
+    match within.recv(&finished) {
+        Ok(result) => assert_eq!(result.expect("event loop result succeeds"), None),
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel emission: {err}"),
+    }
+    let (sent, _tty) = match within.recv(&drained) {
+        Ok(done) => done,
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel bytes: {err}"),
+    };
+    assert!(
+        String::from_utf8_lossy(&sent).contains("\"1;1;320;80"),
+        "the 320-by-80 Sixel frame was emitted"
+    );
+    assert!(
+        sent.len() > 4096,
+        "the 320-by-80 Sixel frame exceeds the 4096-byte pipe: {} bytes",
+        sent.len()
+    );
+}
+
 /// Sixel scales to the measured cell: 10 by 20 pixels draws a 320 by
 /// 80 image.
 #[test]
@@ -1085,17 +1146,15 @@ fn logo_sixel_scales_to_the_measured_cell() {
 }
 
 fn logo_sixel_scales_to_the_measured_cell_body() {
-    let (mut lp, mut tty, rx) = logo_loop();
+    let (mut lp, tty, rx) = logo_loop();
     lp.app.set_measured_cell(Some((10, 20)));
-    assert_eq!(
-        (lp.step(Input::Bytes(b"\x1b[?62;4c".to_vec()), &rx)).expect("event loop result succeeds"),
-        None
-    );
-    assert_eq!(
-        (lp.step(Input::Bytes(Vec::new()), &rx)).expect("event loop result succeeds"),
-        None
-    );
-    let sent = drain_tty(&mut tty);
+    let drained = spawn_read(tty, SIXEL_TAIL.to_vec());
+    let (lp, rx) = stepped(lp, rx, Input::Bytes(b"\x1b[?62;4c".to_vec()));
+    let (_lp, _) = stepped(lp, rx, Input::Bytes(Vec::new()));
+    let (sent, _tty) = match Deadline::after(MUST_SUCCEED_WITHIN).recv(&drained) {
+        Ok(done) => done,
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel bytes: {err}"),
+    };
     let sent = String::from_utf8_lossy(&sent);
     assert!(sent.contains("\"1;1;320;80"), "320 by 80: {sent:?}");
     assert!(sent.contains('P'), "the Sixel data writes");

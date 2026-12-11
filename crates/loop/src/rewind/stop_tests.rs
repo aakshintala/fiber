@@ -28,17 +28,19 @@ use crate::{Loop, Model};
 
 fn session_start() -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -137,7 +139,7 @@ fn turn_done() -> Event {
 
 fn rewound_line() -> Event {
     Event::Rewound(contract::events::Rewound {
-        new_session_id: SessionId("s_new000000000001".into()),
+        new_session_id: SessionId::parse("s_e7125d5e8c71ac5a").expect("canonical session ID"),
         seq: Seq(12),
         from_session_id: None,
         summary: None,
@@ -151,7 +153,7 @@ fn session_log(events: &[Event]) -> (fakes::TempDir, PathBuf) {
     let clock = fakes::clock::FakeClock::new();
     let log = Log::create(
         home.path(),
-        SessionId("s_old000000000001".into()),
+        SessionId::parse("s_19486a33cf310b19").expect("canonical session ID"),
         Arc::clone(&clock) as _,
     )
     .unwrap();
@@ -415,8 +417,14 @@ fn transition_loop() -> (Loop, fakes::TempDir) {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(home.path().join("credentials")).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (_inbox, inbox_rx) = std::sync::mpsc::channel::<Delivery>();
     let looped = Loop::start(
         crate::Session {
@@ -431,7 +439,7 @@ fn transition_loop() -> (Loop, fakes::TempDir) {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,

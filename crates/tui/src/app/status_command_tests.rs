@@ -3,6 +3,7 @@
 
 use super::commands_testkit::{attached, connected, enter, session_line, table_lines};
 use crate::app::Effect;
+use crate::app::testkit::session_rows as rows;
 use serde_json::json;
 
 #[test]
@@ -79,16 +80,6 @@ fn the_list_carries_the_status_row() {
     );
 }
 
-/// The status view's rows on `app`, each row's cells joined.
-fn rows(app: &crate::app::App) -> Vec<String> {
-    app.session_view_screen(80)
-        .expect("the view is open")
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
-        .collect()
-}
-
 #[test]
 fn status_names_the_hub_and_the_version_from_the_launch() {
     for (location, hub) in [
@@ -108,10 +99,16 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
         ),
     ] {
         let mut app = connected();
-        app.set_home(crate::home::Launch {
-            location,
-            version: "0.4.0".to_owned(),
-            ..Default::default()
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = location;
+            test_value.version = "0.4.0".to_owned();
+            test_value
         });
         app.attach(contract::SessionId(
             super::commands_testkit::SESSION.to_owned(),

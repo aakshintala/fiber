@@ -3,7 +3,7 @@
 
 use super::draw;
 use crate::app::{App, Effect};
-use crate::home::{Launch, QuitChoice, Spot};
+use crate::home::{QuitChoice, Spot};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::TargetId;
@@ -17,22 +17,29 @@ use std::path::PathBuf;
 /// An app on home at `width` by `height`.
 fn home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -50,31 +57,32 @@ fn hello() -> Line {
 
 /// A live `session_status` for `session` with `clients`.
 fn live(session: &str, clients: u32) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model",
-            "delegates": 0,
-            "jobs": 0,
-            "clients": clients,
-            "state": "streaming",
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "name": "fix the parser",
+                "workspace": "/w",
+                "project": "-w",
+                "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model",
+                "delegates": 0,
+                "jobs": 0,
+                "clients": clients,
+                "state": "streaming",
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -353,6 +361,9 @@ fn quit_draws_over_the_model_picker_on_home() {
 #[test]
 fn quit_draws_over_the_config_view_on_home() {
     let mut app = home(80, 24);
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.open_config_view(crate::app::ConfigView::Settings);
     assert!(app.config_view_open());
     ask_quit(&mut app);

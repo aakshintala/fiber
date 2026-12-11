@@ -5,7 +5,6 @@
 //! screen).
 
 use contract::Envelope;
-use contract::events::EventKind;
 use serde_json::Value;
 
 use super::super::App;
@@ -18,135 +17,100 @@ impl App {
     /// that job's output in order, and `job_completed` drops it unless
     /// that job's view is open.
     pub(in crate::app) fn output_line(&mut self, envelope: &Envelope) {
-        match envelope.kind() {
-            EventKind::ToolCallRequested => {
-                if let Some(requested) =
-                    super::super::read!(envelope, contract::events::ToolCallRequested)
-                    && requested.name == "shell"
-                    && let Some(action) = envelope.action_id.clone()
-                {
-                    let tty = requested.repair.as_ref().map_or_else(
-                        || tty_of(&requested.arguments),
-                        |repair| map_tty(&repair.repaired),
-                    );
-                    if tty {
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(kind) => match kind {
+                contract::events::ActionKind::ToolCallRequested => {
+                    if let Some(requested) =
+                        super::super::read!(envelope, contract::events::ToolCallRequested)
+                        && requested.name == "shell"
+                        && let Some(action) = envelope.action_id.clone()
+                    {
+                        let tty = requested.repair.as_ref().map_or_else(
+                            || tty_of(&requested.arguments),
+                            |repair| map_tty(&repair.repaired),
+                        );
+                        if tty {
+                            self.items.tty_marks.insert(action);
+                        }
+                    }
+                }
+                contract::events::ActionKind::ToolCallStarted => {
+                    if let Some(started) =
+                        super::super::read!(envelope, contract::events::ToolCallStarted)
+                        && let Some(action) = envelope.action_id.clone()
+                        && let Some(arguments) = started.arguments.as_ref()
+                        && map_tty(arguments)
+                    {
                         self.items.tty_marks.insert(action);
                     }
                 }
-            }
-            EventKind::ToolCallStarted => {
-                if let Some(started) =
-                    super::super::read!(envelope, contract::events::ToolCallStarted)
-                    && let Some(action) = envelope.action_id.clone()
-                    && let Some(arguments) = started.arguments.as_ref()
-                    && map_tty(arguments)
-                {
-                    self.items.tty_marks.insert(action);
-                }
-            }
-            EventKind::JobStarted => {
-                if let Some(started) = super::super::read!(envelope, contract::events::JobStarted) {
-                    let tty = envelope
-                        .action_id
-                        .as_ref()
-                        .is_some_and(|action| self.items.tty_marks.remove(action));
-                    if let Some(record) = self.items.jobs.get_mut(&started.job_id) {
-                        record.output = Some(if tty { Output::tty() } else { Output::plain() });
-                        record.tty = tty;
-                    }
-                }
-            }
-            EventKind::JobDelta => {
-                if let Some(delta) = super::super::read!(envelope, contract::events::JobDelta)
-                    && let Some(text) = delta.progress.text.as_deref()
-                    && let Some(record) = self.items.jobs.get_mut(&delta.job_id)
-                    && let Some(output) = record.output.as_mut()
-                {
-                    output.feed(text);
-                }
-            }
-            EventKind::JobCompleted => {
-                if let Some(done) = super::super::read!(envelope, contract::events::JobCompleted) {
-                    let open = self.items.open.as_ref().map(|open| open.job_id.clone());
-                    if let Some(record) = self.items.jobs.get_mut(&done.job_id)
-                        && open.as_ref() != Some(&done.job_id)
+                contract::events::ActionKind::AssistantMessageStarted
+                | contract::events::ActionKind::AssistantMessageDelta
+                | contract::events::ActionKind::AssistantMessageCompleted
+                | contract::events::ActionKind::TextCompleted
+                | contract::events::ActionKind::ToolCallArgumentsDelta
+                | contract::events::ActionKind::ReasoningStarted
+                | contract::events::ActionKind::ReasoningDelta
+                | contract::events::ActionKind::ReasoningCompleted
+                | contract::events::ActionKind::ToolCallDelta
+                | contract::events::ActionKind::ToolCallCompleted => {}
+            },
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(_) => {}
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(kind) => match kind {
+                contract::events::section_kinds::JobKind::JobStarted => {
+                    if let Some(started) =
+                        super::super::read!(envelope, contract::events::JobStarted)
                     {
-                        record.output = None;
+                        let tty = envelope
+                            .action_id
+                            .as_ref()
+                            .is_some_and(|action| self.items.tty_marks.remove(action));
+                        if let Some(record) = self.items.jobs.get_mut(&started.job_id) {
+                            record.output = Some(if tty { Output::tty() } else { Output::plain() });
+                            record.tty = tty;
+                        }
                     }
                 }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::DelegateStarted
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::CommandAccepted
-            | EventKind::CommandRejected
-            | EventKind::Unknown(_) => {}
+                contract::events::section_kinds::JobKind::JobDelta => {
+                    if let Some(delta) = super::super::read!(envelope, contract::events::JobDelta)
+                        && let Some(text) = delta.progress.text.as_deref()
+                        && let Some(record) = self.items.jobs.get_mut(&delta.job_id)
+                        && let Some(output) = record.output.as_mut()
+                    {
+                        output.feed(text);
+                    }
+                }
+                contract::events::section_kinds::JobKind::JobCompleted => {
+                    if let Some(done) =
+                        super::super::read!(envelope, contract::events::JobCompleted)
+                    {
+                        let open = self.items.open.as_ref().map(|open| open.job_id.clone());
+                        if let Some(record) = self.items.jobs.get_mut(&done.job_id)
+                            && open.as_ref() != Some(&done.job_id)
+                        {
+                            record.output = None;
+                        }
+                    }
+                }
+                contract::events::section_kinds::JobKind::DelegateStarted
+                | contract::events::section_kinds::JobKind::JobLine
+                | contract::events::section_kinds::JobKind::DelegateFinished
+                | contract::events::section_kinds::JobKind::JobsPendingNotified
+                | contract::events::section_kinds::JobKind::KeeperStarted
+                | contract::events::section_kinds::JobKind::KeeperBound => {}
+            },
+            contract::events::Section::CommandAcknowledgements(_) => {}
+            contract::events::Section::Unknown => {}
         }
     }
 

@@ -15,7 +15,7 @@ const MENU: &str = r#"Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--model <model>] [-c <key>=<value>]...                                                                   Open the terminal
+  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
   ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
@@ -179,6 +179,10 @@ pub(crate) struct TestBaseUrl {
     pub(crate) base_url: Option<String>,
 }
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the hidden session command carries its full invocation arguments"
+)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Commands {
     /// Update the Fiber binary and every installed extension together;
@@ -290,13 +294,6 @@ pub(crate) enum Commands {
             value_name = "args"
         )]
         args: Vec<OsString>,
-    },
-    /// The shell process host: hidden and free to change.
-    #[command(hide = true)]
-    Keeper {
-        /// The session whose shell processes this keeper owns.
-        #[arg(long, value_parser = parse_session_id)]
-        id: String,
     },
     /// The image child behind `read`: hidden and free to change.
     #[command(hide = true, disable_help_flag = true)]
@@ -830,6 +827,10 @@ pub(crate) struct SessionArgs {
     #[arg(short = 'c', value_name = "key>=<value", value_parser = parse_override)]
     pub(crate) overrides: Vec<String>,
 
+    /// Environment pairs passed by the hub to the session's tool commands.
+    #[arg(long = "env", value_name = "NAME=value", hide = true)]
+    pub(crate) env: Vec<String>,
+
     /// The first prompt. With none the session waits for a client.
     #[arg(long, value_name = "text")]
     pub(crate) prompt: Option<String>,
@@ -878,18 +879,14 @@ pub(crate) struct SessionArgs {
     )]
     pub(crate) continues: Option<String>,
     /// Continue the session this fork names from its point: hidden and
-    /// free to change, passed by the parent that starts a fork's new
-    /// session. Requires its sequence, the parent, the delegate job and
-    /// the prompt, and conflicts with every other way to start.
+    /// free to change. `--forked-seq` is required; when `--parent` is
+    /// absent, the session is a hub-started fork.
     #[arg(
         long = "forked-from",
         value_name = "session_id",
         value_parser = parse_session_id,
         hide = true,
         requires = "forked_seq",
-        requires = "parent",
-        requires = "delegate_id",
-        requires = "prompt",
         conflicts_with_all = ["resume", "model", "rewound_from", "continues"]
     )]
     pub(crate) forked_from: Option<String>,
@@ -901,9 +898,6 @@ pub(crate) struct SessionArgs {
         value_name = "seq",
         hide = true,
         requires = "forked_from",
-        requires = "parent",
-        requires = "delegate_id",
-        requires = "prompt",
         conflicts_with_all = ["resume", "model", "rewound_from", "continues"]
     )]
     pub(crate) forked_seq: Option<u64>,
@@ -965,6 +959,7 @@ impl From<&SessionArgs> for contract::session_argv::SessionArgv {
             workspace: args.workspace.clone(),
             model: args.model.clone(),
             overrides: args.overrides.clone(),
+            env: args.env.clone(),
             prompt: args.prompt.clone(),
             resume: args.resume,
             credential: args.credential.clone(),
@@ -1032,20 +1027,8 @@ pub(crate) fn parse() -> Invocation {
     parse_from(std::env::args_os())
 }
 
-/// A session id: `s_` followed by exactly 16 lowercase hex digits, the
-/// shape `doors::mint("s_")` makes. Anything else cannot name a session
-/// directory, so it is a usage error before anything is read or created.
 fn parse_session_id(text: &str) -> Result<String, String> {
-    let hex = text.strip_prefix("s_").unwrap_or("");
-    let valid = hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-    if valid {
-        Ok(text.to_owned())
-    } else {
-        Err("a session id is `s_` followed by 16 lowercase hex digits".to_owned())
-    }
+    crate::session_id::parse(text)
 }
 
 /// One `-c` override: a dotted key and a value, as in
@@ -1177,6 +1160,21 @@ fn parse_from(args: impl IntoIterator<Item = impl Into<OsString>>) -> Invocation
                             .to_owned(),
                     }
                 }
+                Some(Commands::Session(args))
+                    if args.forked_from.is_some()
+                        && args.parent.is_none()
+                        && (args.prompt.is_some() || args.delegate_id.is_some()) =>
+                {
+                    Invocation::Usage {
+                        ask,
+                        sentence: "A hub fork requires --forked-seq and refuses --prompt and \
+                                  --delegate-id without --parent. \
+                                  Run `fiber --help` for usage."
+                            .to_owned(),
+                    }
+                }
+                // `--forked-from` with `--parent` is a delegate fork: its
+                // complete launch contract is checked again before startup.
                 command => Invocation::Run(
                     command,
                     TopLevel {

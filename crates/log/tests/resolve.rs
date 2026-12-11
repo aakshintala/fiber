@@ -2,6 +2,7 @@
 
 #![allow(
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     reason = "test helpers; a failure is the test's"
 )]
@@ -10,7 +11,7 @@ mod common;
 
 use std::fs;
 
-use common::{event, session_log, tool_call_started};
+use common::{event, id, selector, session_log, tool_call_started};
 use contract::SessionId;
 use contract::events::Event;
 use log::Log;
@@ -23,6 +24,22 @@ fn setup() -> (fakes::TempDir, std::path::PathBuf) {
     (root, sessions)
 }
 
+/// Resolves readable aliases through their canonical fixture IDs. A full
+/// alias names its own directory; otherwise its encoded prefix is selected.
+fn resolve(
+    sessions: &std::path::Path,
+    alias: &str,
+    in_project: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, log::Error> {
+    let full = id(alias);
+    let selector = if sessions.join(full.as_str()).exists() {
+        full.as_str().to_owned()
+    } else {
+        selector(alias)
+    };
+    log::resolve(sessions, &selector, in_project)
+}
+
 /// Session `id` whose log begins with `session_started` in `workspace`.
 fn session(sessions: &std::path::Path, id: &str, workspace: &str) {
     session_with_worktree(sessions, id, workspace, Value::Null)
@@ -31,12 +48,7 @@ fn session(sessions: &std::path::Path, id: &str, workspace: &str) {
 /// Session `id` whose `session_started` records `workspace` and `worktree`:
 /// `Value::Null` writes no `worktree` key, any other value writes it whole.
 fn session_with_worktree(sessions: &std::path::Path, id: &str, workspace: &str, worktree: Value) {
-    let log = Log::create(
-        sessions,
-        SessionId(id.into()),
-        fakes::clock::FakeClock::new(),
-    )
-    .unwrap();
+    let log = Log::create(sessions, common::id(id), fakes::clock::FakeClock::new()).unwrap();
     let mut started = started(workspace);
     if !worktree.is_null() {
         let Event::SessionStarted(ref mut session) = started else {
@@ -58,12 +70,7 @@ fn started(workspace: &str) -> Event {
 /// Session `id` with an empty log: `Log::create` before any write, as a
 /// crash between them leaves it.
 fn empty(sessions: &std::path::Path, id: &str) {
-    Log::create(
-        sessions,
-        SessionId(id.into()),
-        fakes::clock::FakeClock::new(),
-    )
-    .unwrap();
+    Log::create(sessions, common::id(id), fakes::clock::FakeClock::new()).unwrap();
 }
 
 #[test]
@@ -73,8 +80,8 @@ fn full_id_resolves() {
     session(&sessions, "s_def", "/w");
 
     assert_eq!(
-        log::resolve(&sessions, "s_abc", &|_| true).unwrap().0,
-        "s_abc"
+        resolve(&sessions, "s_abc", &|_| true).unwrap().as_str(),
+        common::id("s_abc").as_str()
     );
 }
 
@@ -85,8 +92,8 @@ fn unique_prefix_resolves() {
     session(&sessions, "s_def", "/w");
 
     assert_eq!(
-        log::resolve(&sessions, "s_a", &|_| true).unwrap().0,
-        "s_abc"
+        resolve(&sessions, "s_a", &|_| true).unwrap().as_str(),
+        common::id("s_abc").as_str()
     );
 }
 
@@ -97,8 +104,8 @@ fn exact_id_wins_over_a_longer_name_it_prefixes() {
     session(&sessions, "s_abc", "/w");
 
     assert_eq!(
-        log::resolve(&sessions, "s_ab", &|_| true).unwrap().0,
-        "s_ab"
+        resolve(&sessions, "s_ab", &|_| true).unwrap().as_str(),
+        common::id("s_ab").as_str()
     );
 }
 
@@ -109,10 +116,16 @@ fn two_matches_are_ambiguous_sorted() {
     session(&sessions, "s_b1", "/w");
     session(&sessions, "s_c", "/w");
 
-    match log::resolve(&sessions, "s_b", &|_| true) {
+    match resolve(&sessions, "s_b", &|_| true) {
         Err(log::Error::Ambiguous { selector, matches }) => {
-            assert_eq!(selector, "s_b");
-            assert_eq!(matches, vec!["s_b1".to_owned(), "s_b2".to_owned()]);
+            assert_eq!(selector, common::selector("s_b"));
+            assert_eq!(
+                matches,
+                vec![
+                    common::id("s_b1").as_str().to_owned(),
+                    common::id("s_b2").as_str().to_owned(),
+                ]
+            );
         }
         other => panic!("expected Ambiguous, got {other:?}"),
     }
@@ -124,7 +137,7 @@ fn no_match_is_not_found() {
     session(&sessions, "s_abc", "/w");
 
     assert!(matches!(
-        log::resolve(&sessions, "s_zzz", &|_| true),
+        resolve(&sessions, "s_zzz", &|_| true),
         Err(log::Error::NotFound(_))
     ));
 }
@@ -132,20 +145,20 @@ fn no_match_is_not_found() {
 #[test]
 fn a_directory_without_events_jsonl_is_ignored() {
     let (_root, sessions) = setup();
-    fs::create_dir_all(sessions.join("s_ghost")).unwrap();
+    fs::create_dir_all(sessions.join(common::id("s_ghost").as_str())).unwrap();
     session(&sessions, "s_real", "/w");
 
     assert!(matches!(
-        log::resolve(&sessions, "s_ghost", &|_| true),
+        resolve(&sessions, "s_ghost", &|_| true),
         Err(log::Error::NotFound(_))
     ));
     assert_eq!(
-        log::resolve(&sessions, "s_r", &|_| true).unwrap().0,
-        "s_real"
+        resolve(&sessions, "s_r", &|_| true).unwrap().as_str(),
+        common::id("s_real").as_str()
     );
     assert_eq!(
-        log::resolve(&sessions, "s_", &|_| true).unwrap().0,
-        "s_real"
+        resolve(&sessions, "s_", &|_| true).unwrap().as_str(),
+        common::id("s_real").as_str()
     );
 }
 
@@ -156,14 +169,17 @@ fn empty_and_path_selectors_match_nothing() {
     // A directory outside the sessions directory that a traversal could
     // reach. The selector is only compared with listed names, never joined
     // into a path, so these match nothing and read nothing outside.
-    let outside = sessions.parent().unwrap().join("s_abc");
+    let outside = sessions
+        .parent()
+        .unwrap()
+        .join(common::id("s_abc").as_str());
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("events.jsonl"), "").unwrap();
 
     for selector in ["", "s_a/b", "../s_abc", "..", "s_abc/..", "s_..x", "\\"] {
         assert!(
             matches!(
-                log::resolve(&sessions, selector, &|_| true),
+                resolve(&sessions, selector, &|_| true),
                 Err(log::Error::NotFound(_))
             ),
             "{selector:?}"
@@ -179,7 +195,7 @@ fn ambiguous_maps_to_usage() {
     session(&sessions, "s_b1", "/w");
     session(&sessions, "s_b2", "/w");
 
-    let Err(e) = log::resolve(&sessions, "s_b", &|_| true) else {
+    let Err(e) = resolve(&sessions, "s_b", &|_| true) else {
         panic!("expected Ambiguous");
     };
     assert_eq!(e.code(), contract::ErrorCode::Usage);
@@ -194,12 +210,12 @@ fn an_empty_log_is_ignored() {
     // The empty log is not found by its own id, and does not make the
     // shared prefix ambiguous with the real session.
     assert!(matches!(
-        log::resolve(&sessions, "s_ab1", &|_| true),
+        resolve(&sessions, "s_ab1", &|_| true),
         Err(log::Error::NotFound(_))
     ));
     assert_eq!(
-        log::resolve(&sessions, "s_ab", &|_| true).unwrap().0,
-        "s_ab2"
+        resolve(&sessions, "s_ab", &|_| true).unwrap().as_str(),
+        common::id("s_ab2").as_str()
     );
 }
 
@@ -208,7 +224,7 @@ fn a_log_whose_first_line_is_not_session_started_is_ignored() {
     let (_root, sessions) = setup();
     let log = Log::create(
         &sessions,
-        SessionId("s_xx1".into()),
+        SessionId::parse("s_5698a51458ecd36c").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -216,12 +232,12 @@ fn a_log_whose_first_line_is_not_session_started_is_ignored() {
     session(&sessions, "s_xx2", "/w");
 
     assert!(matches!(
-        log::resolve(&sessions, "s_xx1", &|_| true),
+        resolve(&sessions, "s_xx1", &|_| true),
         Err(log::Error::NotFound(_))
     ));
     assert_eq!(
-        log::resolve(&sessions, "s_xx", &|_| true).unwrap().0,
-        "s_xx2"
+        resolve(&sessions, "s_xx", &|_| true).unwrap().as_str(),
+        common::id("s_xx2").as_str()
     );
 }
 
@@ -237,23 +253,23 @@ fn only_sessions_in_this_project_resolve() {
     // The other workspace's id is not found, and the shared prefix is not
     // ambiguous: it resolves to the one session in this project.
     assert!(matches!(
-        log::resolve(&sessions, "s_x1", &in_project),
+        resolve(&sessions, "s_x1", &in_project),
         Err(log::Error::NotFound(_))
     ));
     assert_eq!(
-        log::resolve(&sessions, "s_x", &in_project).unwrap().0,
-        "s_x2"
+        resolve(&sessions, "s_x", &in_project).unwrap().as_str(),
+        common::id("s_x2").as_str()
     );
     assert_eq!(
-        log::resolve(&sessions, "s_x2", &in_project).unwrap().0,
-        "s_x2"
+        resolve(&sessions, "s_x2", &in_project).unwrap().as_str(),
+        common::id("s_x2").as_str()
     );
 }
 
 #[test]
 fn a_torn_first_line_is_ignored() {
     let (_root, sessions) = setup();
-    let dir = sessions.join("s_t1");
+    let dir = sessions.join(common::id("s_t1").as_str());
     fs::create_dir_all(&dir).unwrap();
     // A crash mid-line: the first line has no newline, so there is no
     // first complete line.
@@ -261,20 +277,23 @@ fn a_torn_first_line_is_ignored() {
     session(&sessions, "s_t2", "/w");
 
     assert!(matches!(
-        log::resolve(&sessions, "s_t1", &|_| true),
+        resolve(&sessions, "s_t1", &|_| true),
         Err(log::Error::NotFound(_))
     ));
-    assert_eq!(log::resolve(&sessions, "s_t", &|_| true).unwrap().0, "s_t2");
+    assert_eq!(
+        resolve(&sessions, "s_t", &|_| true).unwrap().as_str(),
+        common::id("s_t2").as_str()
+    );
 }
 
 /// Session `id` whose log holds `text` byte for byte.
 fn logged_text(sessions: &std::path::Path, id: &str, text: &str) {
-    session_log(&sessions.join(id), text.as_bytes());
+    session_log(&sessions.join(common::id(id).as_str()), text.as_bytes());
 }
 
 /// A `session_started` envelope line for `id` at `ts` in `workspace`.
 fn started_line(id: &str, ts: u64, workspace: &str) -> Value {
-    json!({"kind": "session_started", "session_id": id, "ts": ts, "schema_version": 1,
+    json!({"kind": "session_started", "session_id": common::id(id).as_str(), "ts": ts, "schema_version": 1,
         "payload": {"workspace": workspace,
             "variables": {"path": "/usr/bin", "names": [], "source": "inherited"}}})
 }
@@ -282,7 +301,7 @@ fn started_line(id: &str, ts: u64, workspace: &str) -> Value {
 /// An envelope line of `kind` for `id` with `ts`, a JSON value so the test
 /// can hold a non-numeric one.
 fn line(id: &str, kind: &str, ts: Value) -> Value {
-    json!({"kind": kind, "session_id": id, "ts": ts, "schema_version": 1, "payload": {}})
+    json!({"kind": kind, "session_id": common::id(id).as_str(), "ts": ts, "schema_version": 1, "payload": {}})
 }
 
 /// Session `id` whose log is `lines`, each one complete line.
@@ -316,7 +335,10 @@ fn the_session_with_the_newest_last_line_wins() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_new");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_new").as_str()
+    );
 }
 
 #[test]
@@ -339,7 +361,10 @@ fn a_tie_goes_to_the_greater_id() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_m2");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_m2").as_str()
+    );
 }
 
 #[test]
@@ -362,7 +387,10 @@ fn a_delegate_is_skipped_even_when_latest() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_n");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_n").as_str()
+    );
 }
 
 #[test]
@@ -375,7 +403,7 @@ fn directories_no_resolve_would_accept_are_skipped() {
         &[line("s_bad", "tool_call_started", json!(999))],
     );
     // No log at all.
-    fs::create_dir_all(sessions.join("s_ghost")).unwrap();
+    fs::create_dir_all(sessions.join(common::id("s_ghost").as_str())).unwrap();
     // Another workspace's session, newest of all.
     logged_lines(
         &sessions,
@@ -396,8 +424,8 @@ fn directories_no_resolve_would_accept_are_skipped() {
     let in_project = |workspace: &str| workspace == "/w";
 
     assert_eq!(
-        log::most_recent(&sessions, &in_project).unwrap().0,
-        "s_good"
+        log::most_recent(&sessions, &in_project).unwrap().as_str(),
+        common::id("s_good").as_str()
     );
 }
 
@@ -421,7 +449,10 @@ fn a_torn_suffix_is_ignored() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_t");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_t").as_str()
+    );
 }
 
 #[test]
@@ -440,7 +471,10 @@ fn an_unparseable_last_line_falls_back_to_the_started_ts() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_f");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_f").as_str()
+    );
 }
 
 #[test]
@@ -463,7 +497,10 @@ fn a_last_line_without_a_numeric_ts_falls_back_to_the_started_ts() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_f");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_f").as_str()
+    );
 }
 
 #[test]
@@ -494,9 +531,16 @@ fn a_symlink_to_a_session_directory_is_skipped() {
     );
     // `resolve` rejects a symlink; a link that ties the real session and
     // wins on id would be chosen if the walk followed it.
-    std::os::unix::fs::symlink(sessions.join("s_real"), sessions.join("s_zlink")).unwrap();
+    std::os::unix::fs::symlink(
+        sessions.join(common::id("s_real").as_str()),
+        sessions.join(common::id("s_zlink").as_str()),
+    )
+    .unwrap();
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_real");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_real").as_str()
+    );
 }
 
 #[test]
@@ -510,13 +554,13 @@ fn resolve_checks_the_recorded_repository_when_present() {
     );
 
     assert_eq!(
-        log::resolve(&sessions, "s_repo", &|recorded| recorded == "/r/.git")
+        resolve(&sessions, "s_repo", &|recorded| recorded == "/r/.git")
             .unwrap()
-            .0,
-        "s_repo"
+            .as_str(),
+        common::id("s_repo").as_str()
     );
     assert!(matches!(
-        log::resolve(&sessions, "s_repo", &|recorded| recorded == "/gone"),
+        resolve(&sessions, "s_repo", &|recorded| recorded == "/gone"),
         Err(log::Error::NotFound(_))
     ));
 }
@@ -534,8 +578,8 @@ fn most_recent_checks_the_recorded_repository_when_present() {
     assert_eq!(
         log::most_recent(&sessions, &|recorded| recorded == "/r/.git")
             .unwrap()
-            .0,
-        "s_repo"
+            .as_str(),
+        common::id("s_repo").as_str()
     );
     assert!(log::most_recent(&sessions, &|recorded| recorded == "/gone").is_none());
 }
@@ -551,20 +595,20 @@ fn lookup_checks_the_workspace_without_a_recorded_repository() {
     );
 
     assert_eq!(
-        log::resolve(&sessions, "s_legacy", &|recorded| recorded == "/w")
+        resolve(&sessions, "s_legacy", &|recorded| recorded == "/w")
             .unwrap()
-            .0,
-        "s_legacy"
+            .as_str(),
+        common::id("s_legacy").as_str()
     );
     assert!(matches!(
-        log::resolve(&sessions, "s_legacy", &|recorded| recorded == "/r/.git"),
+        resolve(&sessions, "s_legacy", &|recorded| recorded == "/r/.git"),
         Err(log::Error::NotFound(_))
     ));
     assert_eq!(
         log::most_recent(&sessions, &|recorded| recorded == "/w")
             .unwrap()
-            .0,
-        "s_legacy"
+            .as_str(),
+        common::id("s_legacy").as_str()
     );
     assert!(log::most_recent(&sessions, &|recorded| recorded == "/r/.git").is_none());
 }
@@ -590,7 +634,10 @@ fn an_archived_current_maximum_is_skipped_for_the_next() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_old");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_old").as_str()
+    );
 }
 
 #[test]
@@ -616,7 +663,10 @@ fn a_resumed_archived_session_is_a_candidate_again() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_new");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_new").as_str()
+    );
 }
 
 #[test]
@@ -658,12 +708,14 @@ fn explicit_resolve_still_finds_an_archived_session() {
     );
 
     assert_eq!(
-        log::resolve(&sessions, "s_arch", &|_| true).unwrap().0,
-        "s_arch"
+        resolve(&sessions, "s_arch", &|_| true).unwrap().as_str(),
+        common::id("s_arch").as_str()
     );
     assert_eq!(
-        log::resolve(&sessions, "s_a", &|_| true).unwrap().0,
-        "s_arch"
+        resolve(&sessions, "s_61726368", &|_| true)
+            .unwrap()
+            .as_str(),
+        common::id("s_arch").as_str()
     );
 }
 
@@ -708,8 +760,8 @@ fn archived_selection_keeps_project_and_delegate_filtering() {
     let in_project = |workspace: &str| workspace == "/w";
 
     assert_eq!(
-        log::most_recent(&sessions, &in_project).unwrap().0,
-        "s_good"
+        log::most_recent(&sessions, &in_project).unwrap().as_str(),
+        common::id("s_good").as_str()
     );
 }
 
@@ -734,7 +786,10 @@ fn an_archived_tie_falls_to_the_next_candidate() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_m1");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_m1").as_str()
+    );
 }
 
 #[test]
@@ -759,7 +814,10 @@ fn archive_state_follows_file_order_not_timestamps() {
         ],
     );
 
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_plain");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_plain").as_str()
+    );
 }
 
 #[test]
@@ -782,5 +840,8 @@ fn a_torn_archived_tail_keeps_the_last_complete_marker() {
 
     // The torn marker is skipped: the session counts as not archived,
     // and its last complete line beats the competitor.
-    assert_eq!(log::most_recent(&sessions, &|_| true).unwrap().0, "s_t");
+    assert_eq!(
+        log::most_recent(&sessions, &|_| true).unwrap().as_str(),
+        common::id("s_t").as_str()
+    );
 }

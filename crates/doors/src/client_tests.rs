@@ -26,7 +26,7 @@ mod import_tests {
         reason = "test helpers; a failure is the test's"
     )]
 
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -191,6 +191,7 @@ mod import_tests {
             "failed" => failed(),
             "missing" => missing(),
             "nohome" => nohome(),
+            "relative-home" => relative_home(),
             other => panic!("unknown import case {other}"),
         }
     }
@@ -200,6 +201,8 @@ mod import_tests {
     #[track_caller]
     fn bare() {
         with_session(|client, home| {
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
             send(client, r#"{"id":"imp","command":"import"}"#);
             let result = accepted(client, "imp");
             assert_eq!(
@@ -224,9 +227,10 @@ mod import_tests {
                 assert!(!left["reason"].as_str().unwrap().is_empty());
             }
             assert_eq!(
-                std::fs::read(home.join("skills/review/SKILL.md")).unwrap(),
+                std::fs::read(agents_skills.join("review/SKILL.md")).unwrap(),
                 b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n"
             );
+            assert!(!home.join("skills").exists());
             assert_eq!(
                 std::fs::read(home.join("CLAUDE.md")).unwrap(),
                 b"Be kind.\n"
@@ -269,9 +273,11 @@ mod import_tests {
                 ),
                 "{result}"
             );
-            assert!(home.join("import-codex.json").exists());
-            assert!(!home.join("import-claude-code.json").exists());
-            assert!(!home.join("skills/review").exists());
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
+            assert!(agents_skills.join("plan/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
+            assert!(!agents_skills.join("review").exists());
         });
     }
 
@@ -321,13 +327,17 @@ mod import_tests {
     fn failed() {
         with_session(|client, home| {
             std::fs::create_dir_all(home.join("config.json")).unwrap();
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
+            assert!(!agents_skills.join("review/SKILL.md").exists());
             send(
                 client,
                 r#"{"id":"imp1","command":"import","args":{"source":"claude-code"}}"#,
             );
             assert_eq!(rejection(&response(client, "imp1")).0, "io_failed");
             assert!(!home.join("import-claude-code.json").exists());
-            assert!(!home.join("skills/review/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
+            assert!(!agents_skills.join("review/SKILL.md").exists());
             std::fs::remove_dir_all(home.join("config.json")).unwrap();
             send(
                 client,
@@ -336,7 +346,8 @@ mod import_tests {
             let result = accepted(client, "imp2");
             assert_eq!(imported(&result).0, vec!["review"]);
             assert!(home.join("import-claude-code.json").exists());
-            assert!(home.join("skills/review/SKILL.md").exists());
+            assert!(agents_skills.join("review/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
         });
     }
 
@@ -358,6 +369,37 @@ mod import_tests {
             assert!(result["left_behind"].as_array().unwrap().is_empty());
             assert!(home.join("import-codex.json").exists());
         });
+    }
+
+    #[track_caller]
+    fn relative_home() {
+        assert_eq!(
+            std::env::var_os("HOME").as_deref(),
+            Some(std::ffi::OsStr::new("relative-home"))
+        );
+        with_session(|client, _| {
+            send(client, r#"{"id":"imp","command":"import"}"#);
+            assert_eq!(
+                rejection(&response(client, "imp")),
+                (
+                    "io_failed",
+                    "HOME must be an absolute path, so the source home cannot be found.",
+                )
+            );
+        });
+    }
+
+    #[test]
+    fn relative_home_is_refused_io_failed() {
+        if let Some(case) = std::env::var_os(CHILD) {
+            run_child(case.to_str().unwrap());
+            return;
+        }
+        parent(
+            "relative_home_is_refused_io_failed",
+            "relative-home",
+            Some(Path::new("relative-home")),
+        );
     }
 
     /// Without `HOME` the dispatch refuses `io_failed`, as `fiber import`
@@ -920,6 +962,11 @@ fn until_carries_the_shared_must_succeed_bound() {
         fakes::MUST_SUCCEED_WITHIN,
         "until's whole-wait bound matches the shared must-succeed bound"
     );
+    assert_eq!(
+        contract::keeper::LIFELINE_QUERY_BOUND,
+        support::UNTIL,
+        "keeper queries keep the existing bounded-check interval"
+    );
 }
 
 /// Tests for the session-socket attribution boundary: the session-process
@@ -933,12 +980,26 @@ mod attribution_tests {
         reason = "test helpers; a failure is the test's"
     )]
 
-    use std::collections::HashMap;
-
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer, from_session_message,
-        unreadable_target_message,
+        Attribution, FromSessionRefusal, attribute_peer as attribute_peer_clocked,
+        attribute_peer_until as attribute_peer_until_clocked, command_attribution,
+        from_session_message, hub_pid_for, take_forwarded_peer_pid, unreadable_target_message,
     };
+
+    fn attribute_peer(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_clocked(peer, read, support::clock::Manual::new().as_ref())
+    }
+
+    fn attribute_peer_until(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        boundary: Option<support::peer::Pid>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_until_clocked(peer, boundary, read, support::clock::Manual::new().as_ref())
+    }
 
     fn ask_argv() -> Vec<Vec<u8>> {
         ["/path/to/fiber", "ask", "--prompt=hi"]
@@ -978,14 +1039,16 @@ mod attribution_tests {
             ]
             .into_iter()
             .collect(),
-            unreadable_euid: vec![],
-            unreadable_argv: vec![],
+            ..Default::default()
         }
     }
 
     #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
-        let attribution = attribute_peer(Ok(support::peer::Pid(10)), &host_walk(ask_argv()));
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(ask_argv())),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
@@ -1000,7 +1063,7 @@ mod attribution_tests {
     fn extension_case_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
-            &host_walk(extension_case_argv()),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(extension_case_argv())),
         );
         let Attribution::Local {
             session_process_pids,
@@ -1012,56 +1075,7 @@ mod attribution_tests {
         assert!(session_process_pids.contains(&support::peer::Pid(20)));
     }
 
-    struct PeerScript {
-        current: support::peer::EffectiveUid,
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-        unreadable_euid: Vec<support::peer::Pid>,
-        unreadable_argv: Vec<support::peer::Pid>,
-    }
-
-    impl support::peer::ProcessRead for PeerScript {
-        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            Ok(self.current)
-        }
-
-        fn euid(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            if self.unreadable_euid.contains(&pid) {
-                return Err(support::peer::ReadError::Unreadable { pid, what: "euid" });
-            }
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::Pid, support::peer::ReadError> {
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-            if self.unreadable_argv.contains(&pid) {
-                return Err(support::peer::ReadError::Unreadable { pid, what: "argv" });
-            }
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
-    }
+    type PeerScript = fakes::process_read::ScriptedReads;
 
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
         [
@@ -1073,6 +1087,334 @@ mod attribution_tests {
         .iter()
         .map(|word| word.as_bytes().to_vec())
         .collect()
+    }
+
+    fn two_hub_tree() -> PeerScript {
+        PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), session_argv("s_0123456789abcdef")),
+                (support::peer::Pid(30), vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(40), session_argv("s_fedcba9876543210")),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn bounded_walk_counts_only_session_processes_before_its_hub() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = Some(support::peer::Pid(30));
+        *::support::lock(&gate.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(two_hub_tree()),
+        ));
+        let caller = Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
+        };
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = command_attribution(&gate, Some(&caller), "prompt", false).unwrap()
+        else {
+            panic!("a complete boundary walk is local");
+        };
+        assert_eq!(session_process_pids, [support::peer::Pid(20)]);
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: vec![support::peer::Pid(20)],
+            }),
+            "approval attribution remains bounded by a known hub"
+        );
+        let incomplete = Attribution::Incomplete {
+            peer_pid: None,
+            pid: None,
+            peer_error: Some("credential failed".to_owned()),
+            walk: None,
+        };
+        assert_eq!(
+            command_attribution(&gate, Some(&incomplete), "prompt", false),
+            Some(incomplete)
+        );
+        drop(gate);
+        opened.close();
+    }
+
+    #[test]
+    fn a_missing_hub_does_not_attribute_sessions_from_an_unknown_hub() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = None;
+        let caller = Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
+        };
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "prompt", false),
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: Vec::new(),
+            })
+        );
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(caller.clone()),
+            "approval attribution survives when the hub boundary is unavailable"
+        );
+        drop(gate);
+        opened.close();
+    }
+
+    #[test]
+    fn a_late_hub_identity_is_cached_for_command_attribution() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = None;
+        let run = gate.home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+        let hub_pid = support::peer::Pid(std::process::id());
+
+        assert_eq!(hub_pid_for(&gate), Some(hub_pid));
+        drop(listener);
+        assert_eq!(hub_pid_for(&gate), Some(hub_pid));
+
+        drop(gate);
+        opened.close();
+    }
+
+    #[test]
+    fn a_complete_boundary_miss_has_no_session_attribution() {
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [(support::peer::Pid(20), session_argv("s_0123456789abcdef"))]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            Some(support::peer::Pid(30)),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        )
+        else {
+            panic!("a complete boundary miss remains local");
+        };
+        assert!(session_process_pids.is_empty());
+    }
+
+    #[test]
+    fn a_missing_session_hub_boundary_fails_closed() {
+        let attribution = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            None,
+            &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
+        );
+        assert!(matches!(attribution, Attribution::Incomplete { .. }));
+    }
+
+    #[test]
+    fn non_json_without_forwarded_marker_is_left_untouched() {
+        let bytes = b"plain text that is not json and has no marker at all";
+        let temp = fakes::TempDir::new("d");
+        assert_eq!(
+            take_forwarded_peer_pid(bytes, temp.path(), None, None),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn forwarded_peer_pid_is_stripped_only_from_the_session_hub() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let home = temp.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let hub_pid = support::peer::Pid(std::process::id());
+        let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+        let (line, peer_pid, hub_pid) =
+            take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(hub_pid))
+                .unwrap()
+                .unwrap();
+        assert_eq!(peer_pid, support::peer::Pid(10));
+        assert_eq!(hub_pid, support::peer::Pid(std::process::id()));
+        let value: serde_json::Value = serde_json::from_slice(&line).unwrap();
+        assert!(value.get("__fiber_caller_pid").is_none());
+        assert_eq!(value["command"], "prompt");
+    }
+
+    #[test]
+    fn a_recorded_hub_match_authenticates_without_reopening_the_hub_socket() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let hub_pid = support::peer::Pid(30);
+        assert!(!temp.path().join("run/hub").exists());
+
+        let (_, forwarded_pid, authenticated_hub_pid) =
+            take_forwarded_peer_pid(bytes, temp.path(), Some(hub_pid), Some(hub_pid))
+                .unwrap()
+                .expect("the recorded hub matches the kernel-reported socket peer");
+        assert_eq!(forwarded_pid, support::peer::Pid(10));
+        assert_eq!(authenticated_hub_pid, hub_pid);
+    }
+
+    #[test]
+    fn a_stale_recorded_hub_uses_the_kernel_authenticated_hub_identity() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let run = temp.path().join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let socket_peer_pid = support::peer::Pid(std::process::id());
+        let recorded_hub_pid = support::peer::Pid(socket_peer_pid.0.checked_add(1).unwrap());
+        let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+
+        let (_, forwarded_pid, authenticated_hub_pid) = take_forwarded_peer_pid(
+            bytes,
+            temp.path(),
+            Some(recorded_hub_pid),
+            Some(socket_peer_pid),
+        )
+        .unwrap()
+        .expect("the hub socket authenticates the caller's recorded hub");
+        assert_eq!(forwarded_pid, support::peer::Pid(10));
+        assert_eq!(authenticated_hub_pid, socket_peer_pid);
+    }
+
+    #[test]
+    fn a_non_hub_session_client_gets_malformed_for_a_forwarded_peer_pid() {
+        use std::sync::Arc;
+
+        use super::support::{Opened, next, send};
+
+        let opened = Opened::open(Vec::new());
+        let socket_peer = support::peer::Pid(std::process::id());
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (socket_peer, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (socket_peer, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        *opened.session.gate_for_test().test_read.lock().unwrap() = Some(Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(read),
+        ));
+
+        opened.run(|opened, _| {
+            let client = fakes::Client::connect(&opened.socket).unwrap();
+            send(
+                &client,
+                r#"{"id":"c_1","command":"subscribe","args":{"level":"summary"},"__fiber_caller_pid":10}"#,
+            );
+            let rejected = next(&client);
+            assert_eq!(rejected["kind"], "command_rejected");
+            assert_eq!(rejected["payload"]["code"], "malformed");
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn a_non_hub_peer_cannot_supply_a_forwarded_peer_pid() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let home = temp.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+        let hub_pid = support::peer::Pid(std::process::id());
+        let fake_peer_pid = support::peer::Pid(hub_pid.0.checked_add(1).unwrap());
+        assert!(take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(fake_peer_pid)).is_err());
+    }
+
+    #[test]
+    fn a_forwarded_peer_can_be_authenticated_when_the_hub_appears_late() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let home = temp.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let peer_pid = support::peer::Pid(std::process::id());
+        let recorded_hub_pid = None;
+
+        assert!(!run.join("hub").exists());
+        let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+        let forwarded = take_forwarded_peer_pid(bytes, home, recorded_hub_pid, Some(peer_pid))
+            .unwrap()
+            .expect("the socket peer matches the hub started after the session");
+        assert_eq!(forwarded.1, support::peer::Pid(10));
+        assert_eq!(forwarded.2, peer_pid);
+        let value: serde_json::Value = serde_json::from_slice(&forwarded.0).unwrap();
+        assert!(value.get("__fiber_caller_pid").is_none());
+    }
+
+    #[test]
+    fn a_missing_recorded_hub_makes_a_forwarded_peer_pid_malformed() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let home = temp.path();
+        assert!(take_forwarded_peer_pid(bytes, home, None, Some(support::peer::Pid(30)),).is_err());
+    }
+
+    #[test]
+    fn a_malformed_forwarded_peer_pid_is_rejected() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":0}"#;
+        let temp = fakes::TempDir::new("d");
+        let home = temp.path();
+        assert!(
+            take_forwarded_peer_pid(
+                bytes,
+                home,
+                Some(support::peer::Pid(30)),
+                Some(support::peer::Pid(30)),
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1101,13 +1443,15 @@ mod attribution_tests {
             ]
             .into_iter()
             .collect(),
-            unreadable_euid: vec![],
-            unreadable_argv: vec![],
+            ..Default::default()
         };
         let Attribution::Local {
             session_process_pids,
             ..
-        } = attribute_peer(Ok(support::peer::Pid(10)), &read)
+        } = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        )
         else {
             panic!("a session descendant is a local session-caller peer");
         };
@@ -1138,15 +1482,26 @@ mod attribution_tests {
             argvs: [(support::peer::Pid(1), session_argv(id))]
                 .into_iter()
                 .collect(),
-            unreadable_euid: vec![support::peer::Pid(20)],
-            unreadable_argv: vec![],
+            unreadable_euid: [support::peer::Pid(20)].into_iter().collect(),
+            ..Default::default()
         };
         assert_eq!(
-            attribute_peer(Ok(support::peer::Pid(10)), &unreadable),
+            attribute_peer(
+                Ok(support::peer::Pid(10)),
+                &fakes::process_read::ProcessReadScript::scripted(unreadable)
+            ),
             Attribution::Incomplete {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: support::peer::Pid(20),
+                    what: "euid",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: support::peer::Pid(10),
+                }),
             }
         );
         let unreadable = PeerScript {
@@ -1167,22 +1522,33 @@ mod attribution_tests {
             argvs: [(support::peer::Pid(1), session_argv(id))]
                 .into_iter()
                 .collect(),
-            unreadable_euid: vec![],
-            unreadable_argv: vec![support::peer::Pid(20)],
+            unreadable_argv: [support::peer::Pid(20)].into_iter().collect(),
+            ..Default::default()
         };
         assert_eq!(
-            attribute_peer(Ok(support::peer::Pid(10)), &unreadable),
+            attribute_peer(
+                Ok(support::peer::Pid(10)),
+                &fakes::process_read::ProcessReadScript::scripted(unreadable)
+            ),
             Attribution::Incomplete {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: support::peer::Pid(20),
+                    what: "argv",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: support::peer::Pid(10),
+                }),
             }
         );
     }
 
     #[test]
     fn refusal_messages_name_the_target_pid_and_peer_error() {
-        let target = contract::SessionId("s_fedcba9876543210".to_owned());
+        let target = contract::SessionId::parse("s_fedcba9876543210").expect("valid session ID");
         let local = Attribution::Local {
             peer_pid: support::peer::Pid(555),
             session_process_pids: vec![support::peer::Pid(20)],
@@ -1212,6 +1578,7 @@ mod attribution_tests {
             peer_pid: Some(support::peer::Pid(555)),
             pid: Some(support::peer::Pid(999)),
             peer_error: None,
+            walk: None,
         };
         let incomplete = from_session_message(
             &incomplete,
@@ -1222,6 +1589,7 @@ mod attribution_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let unknown = from_session_message(
             &unknown,
@@ -1248,9 +1616,21 @@ mod refusal_tests {
         reason = "test helpers; a failure is the test's"
     )]
 
-    use std::collections::HashMap;
+    use std::sync::Arc;
 
-    use super::super::{Attribution, attribute_peer, session_command_refusal};
+    use super::super::{
+        Attribution, SessionRefusalContext, TargetBoundary,
+        attribute_peer as attribute_peer_clocked, session_command_refusal_at_boundary,
+        session_command_refusal_inner, unreadable_target_message,
+    };
+
+    fn attribute_peer(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_clocked(peer, read, support::clock::Manual::new().as_ref())
+    }
+
     use contract::RequestId;
     use contract::SessionId;
     use contract::commands::{Command, ContentArgs, Reply, ReplyAnswer, SentPart};
@@ -1264,58 +1644,16 @@ mod refusal_tests {
     const OTHER: &str = "s_fedcba9876543210";
 
     fn owned_id() -> SessionId {
-        SessionId(OWNED.to_owned())
+        SessionId::parse(OWNED).expect("valid session ID")
     }
 
     fn other_id() -> SessionId {
-        SessionId(OTHER.to_owned())
+        SessionId::parse(OTHER).expect("valid session ID")
     }
 
     /// Scripted kernel reads: the refusal paths answer from these tables,
     /// and a missing entry reads as unreadable.
-    #[derive(Default)]
-    struct Script {
-        current: support::peer::EffectiveUid,
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-    }
-
-    impl support::peer::ProcessRead for Script {
-        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            Ok(self.current)
-        }
-
-        fn euid(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::Pid, support::peer::ReadError> {
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
-    }
+    type Script = fakes::process_read::ScriptedReads;
 
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
         [
@@ -1345,8 +1683,8 @@ mod refusal_tests {
 
     /// The target's walk with no session above it: the target session
     /// itself decides.
-    fn plain_target() -> Script {
-        Script {
+    fn plain_target() -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, support::peer::Pid(1)),
@@ -1363,13 +1701,45 @@ mod refusal_tests {
             argvs: [(support::peer::Pid(1), vec![b"/sbin/init".to_vec()])]
                 .into_iter()
                 .collect(),
-        }
+            ..Default::default()
+        })
     }
 
-    /// The target's walk with a session host above it: the target shares a
-    /// session process with a caller below that host.
-    fn host_target(argv: Vec<Vec<u8>>) -> Script {
-        Script {
+    /// A target whose direct parent is its keeper, itself a child of the
+    /// session process that owns it.
+    fn keeper_parent_target(parent: support::peer::Pid) -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, parent),
+                (parent, HOST),
+                (HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (parent, support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (parent, vec![b"/path/fiber-keeper".to_vec()]),
+                (HOST, session_argv(OWNED)),
+                (PEER, session_argv(OWNED)),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        })
+    }
+
+    fn host_target(argv: Vec<Vec<u8>>) -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, HOST),
@@ -1390,34 +1760,69 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
-        }
+            ..Default::default()
+        })
     }
 
-    /// The target's readable walk with the peer as its kernel parent: the
-    /// direct-parent exception admits every command but an approval answer.
-    fn parent_target() -> Script {
-        Script {
+    /// The target's direct parent is the peer, but a bare shell parent
+    /// does not satisfy the keeper parent-of-parent exception.
+    fn parent_target() -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, HOST),
+                (HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
             euids: [
                 (PEER, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (HOST, session_argv(OWNED)),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
             .collect(),
-        }
+            ..Default::default()
+        })
+    }
+
+    /// A keeper-parented target whose keeper's kernel parent is the peer.
+    fn keeper_grandparent_target() -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, HOST),
+                (HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (HOST, vec![b"/path/fiber-keeper".to_vec()]),
+                (PEER, session_argv(OWNED)),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        })
     }
 
     fn local(peer: support::peer::Pid, matches: &[support::peer::Pid]) -> Attribution {
@@ -1435,6 +1840,7 @@ mod refusal_tests {
             peer_pid: peer,
             pid,
             peer_error: None,
+            walk: None,
         }
     }
 
@@ -1489,9 +1895,114 @@ mod refusal_tests {
         attribution: &Attribution,
         command: &Command,
         target: &SessionId,
-        read: &Script,
+        read: &dyn support::peer::ProcessRead,
     ) -> Option<super::super::Refused> {
-        session_command_refusal(attribution, command, target, TARGET_PID, read)
+        session_command_refusal_inner(attribution, command, target, TARGET_PID, read, None, &[])
+    }
+
+    #[test]
+    fn a_caller_below_a_handed_over_keeper_is_refused_on_the_resumed_socket() {
+        let refused = session_command_refusal_inner(
+            &local(PEER, &[HOST]),
+            &steer(),
+            &owned_id(),
+            TARGET_PID,
+            &fakes::process_read::ProcessReadScript::default(),
+            None,
+            &[HOST],
+        )
+        .expect("the old keeper peer remains a refusal source");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert!(refused.message.contains("steer"), "{}", refused.message);
+    }
+
+    #[test]
+    fn only_a_live_matching_keeper_query_grants_the_keeper_parent_exception() {
+        let parent = support::peer::Pid(
+            u32::try_from(rustix::process::getppid().expect("parent").as_raw_pid())
+                .expect("pid fits"),
+        );
+        let script = keeper_parent_target(parent);
+        let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+        let signals = Arc::new(crate::signals::Signals::new(clock, Box::new(|_| {}), None));
+        let (reader, mut keeper) = std::os::unix::net::UnixStream::pair().expect("lifeline pair");
+        let reader_clone = reader.try_clone().expect("lifeline writer");
+        let _query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+        let query = signals.lifeline_query().expect("installed lifeline query");
+        let server = std::thread::spawn(move || {
+            use std::io::Write as _;
+            for reply_pid in [PEER.0, PEER.0 + 1] {
+                let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+                std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
+                assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+                let mut reply = [b'P', 0, 0, 0, 0];
+                reply[1..].copy_from_slice(&reply_pid.to_le_bytes());
+                keeper.write_all(&reply).expect("query reply");
+            }
+        });
+        let allowed_with_live_keeper = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
+        assert!(
+            allowed_with_live_keeper.is_none(),
+            "a live matching keeper query grants the exception"
+        );
+        let allowed_without_session_caller = session_command_refusal_inner(
+            &local(PEER, &[]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            None,
+            &[],
+        );
+        assert!(
+            allowed_without_session_caller.is_none(),
+            "a caller with no session process remains allowed"
+        );
+        let shell = session_command_refusal_inner(
+            &local(support::peer::Pid(441), &[PEER, parent]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            None,
+            &[],
+        );
+        assert!(shell.is_some(), "a shell under the keeper stays refused");
+
+        let mismatched_query = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
+        let mismatched_query =
+            mismatched_query.expect("a mismatched live keeper reply fails closed");
+        assert_eq!(mismatched_query.code, contract::ErrorCode::FromSession);
+        server.join().expect("keeper query server");
+        assert!(
+            session_command_refusal_inner(
+                &local(PEER, &[PEER]),
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                &script,
+                None,
+                &[],
+            )
+            .is_some(),
+            "without a live keeper query the keeper-parent exception fails closed"
+        );
     }
 
     #[test]
@@ -1696,7 +2207,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_its_session_but_never_an_approval() {
+    fn the_direct_parent_does_not_reach_its_session_or_an_approval() {
         let script = parent_target();
         for command in [
             prompt(),
@@ -1705,10 +2216,9 @@ mod refusal_tests {
             labels_reply(),
             sandbox(true),
         ] {
-            assert!(
-                refused(&local(PEER, &[HOST]), &command, &other_id(), &script).is_none(),
-                "the delegate's own client reaches it"
-            );
+            let denied = refused(&local(PEER, &[HOST]), &command, &other_id(), &script)
+                .expect("a shell that directly parents a session is refused");
+            assert_eq!(denied.code, contract::ErrorCode::FromSession);
         }
         let refused = refused(
             &local(PEER, &[HOST]),
@@ -1739,8 +2249,21 @@ mod refusal_tests {
     }
 
     #[test]
-    fn an_incomplete_caller_with_the_parent_exception_still_reaches() {
+    fn an_incomplete_caller_cannot_use_a_bare_parent_exception() {
         let script = parent_target();
+        let denied = refused(
+            &incomplete(Some(PEER), Some(UNREADABLE)),
+            &steer(),
+            &other_id(),
+            &script,
+        )
+        .expect("an incomplete caller's bare parent is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn an_incomplete_caller_keeps_the_keeper_grandparent_exception() {
+        let script = keeper_grandparent_target();
         assert!(
             refused(
                 &incomplete(Some(PEER), Some(UNREADABLE)),
@@ -1749,8 +2272,95 @@ mod refusal_tests {
                 &script
             )
             .is_none(),
-            "the exception holds on an incomplete walk"
+            "a complete target keeper chain admits the known peer"
         );
+    }
+
+    #[test]
+    fn a_keeper_below_a_shell_does_not_exempt_its_session_grandparent() {
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, HOST),
+                (HOST, UNREADABLE),
+                (UNREADABLE, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (HOST, support::peer::EffectiveUid(1000)),
+                (UNREADABLE, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (HOST, vec![b"/path/fiber-keeper".to_vec()]),
+                (UNREADABLE, vec![b"/bin/sh".to_vec()]),
+                (PEER, session_argv(OWNED)),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let denied = refused(&local(PEER, &[PEER, HOST]), &steer(), &other_id(), &script)
+            .expect("the keeper's shell parent is not the session peer");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_socket_accept_dispatches_an_accepted_command_and_a_refusal() {
+        use super::support::{Opened, kind, rejection, response, send, subscribe};
+
+        let opened = Opened::open(Vec::new());
+        let peer = support::peer::Pid(std::process::id());
+        let host = support::peer::Pid(440);
+        let init = support::peer::Pid(1);
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(peer, host), (host, init), (init, support::peer::Pid(0))]
+                .into_iter()
+                .collect(),
+            euids: [
+                (host, support::peer::EffectiveUid(1000)),
+                (init, support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (host, session_argv(opened.id.as_str())),
+                (init, vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        *support::lock(&opened.session.gate_for_test().test_read) = Some(Arc::new(script));
+        let socket = opened.socket.clone();
+        opened
+            .session
+            .run(Vec::new(), Arc::new(|| false), move |_| {
+                let client = fakes::Client::connect(&socket).expect("connect session socket");
+                subscribe(&client, "sub", "summary");
+                send(&client, r#"{"id":"commands","command":"commands"}"#);
+                let accepted = response(&client, "commands");
+                assert_eq!(kind(&accepted), "command_accepted", "{accepted}");
+
+                send(
+                    &client,
+                    r#"{"id":"refused","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,
+                );
+                let refused = response(&client, "refused");
+                let (code, _message) = rejection(&refused);
+                assert_eq!(code, "from_session");
+                Ok(())
+            })
+            .expect("session run");
+        opened.close();
     }
 
     #[test]
@@ -1759,6 +2369,7 @@ mod refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let script = plain_target();
         let refused = refused(&attribution, &steer(), &other_id(), &script)
@@ -1773,7 +2384,7 @@ mod refusal_tests {
 
     #[test]
     fn an_unreadable_target_names_the_target_session() {
-        let script = Script::default();
+        let script = fakes::process_read::ProcessReadScript::scripted(Script::default());
         let refused = refused(&local(PEER, &[HOST]), &steer(), &other_id(), &script)
             .expect("an unreadable target fails closed");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
@@ -1781,18 +2392,182 @@ mod refusal_tests {
     }
 
     #[test]
+    fn a_missing_hub_peer_fails_closed_without_walking_an_unbounded_target() {
+        let target = other_id();
+        let script = plain_target();
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[HOST]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Missing,
+                read: &script,
+                clock: support::clock::Manual::new().as_ref(),
+                lifeline: None,
+                handover_peers: &[],
+            },
+        )
+        .expect("a missing kernel-authenticated hub fails closed");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
+    }
+
+    #[test]
+    fn a_direct_handover_peer_is_not_lost_when_its_ancestry_is_unreadable() {
+        let target = other_id();
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        });
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Known(HOST),
+                read: &read,
+                clock: support::clock::Manual::new().as_ref(),
+                lifeline: None,
+                handover_peers: &[PEER],
+            },
+        )
+        .expect("the kernel peer itself identifies a handed-over caller");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
+    }
+
+    #[test]
+    fn an_empty_handover_set_does_not_walk_peer_ancestors() {
+        let parent_reads = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(550)),
+                (support::peer::Pid(550), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [(support::peer::Pid(550), support::peer::EffectiveUid(1000))]
+                .into_iter()
+                .collect(),
+            parent_reads: Arc::clone(&parent_reads),
+            ..Default::default()
+        });
+        let target = other_id();
+
+        assert!(
+            session_command_refusal_at_boundary(
+                &local(PEER, &[]),
+                &steer(),
+                SessionRefusalContext {
+                    target: &target,
+                    target_pid: TARGET_PID,
+                    boundary: TargetBoundary::Unbounded,
+                    read: &read,
+                    clock: support::clock::Manual::new().as_ref(),
+                    lifeline: None,
+                    handover_peers: &[],
+                },
+            )
+            .is_none()
+        );
+        assert!(
+            support::lock(&parent_reads).is_empty(),
+            "an empty handover set does not need a peer ancestry walk"
+        );
+    }
+
+    #[test]
+    fn an_unrelated_handover_ancestor_does_not_walk_the_target() {
+        let parent_reads = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(550)),
+                (support::peer::Pid(550), support::peer::Pid(0)),
+                (TARGET_PID, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [(support::peer::Pid(550), support::peer::EffectiveUid(1000))]
+                .into_iter()
+                .collect(),
+            parent_reads: Arc::clone(&parent_reads),
+            ..Default::default()
+        });
+        let target = other_id();
+
+        assert!(
+            session_command_refusal_at_boundary(
+                &local(PEER, &[]),
+                &steer(),
+                SessionRefusalContext {
+                    target: &target,
+                    target_pid: TARGET_PID,
+                    boundary: TargetBoundary::Unbounded,
+                    read: &read,
+                    clock: support::clock::Manual::new().as_ref(),
+                    lifeline: None,
+                    handover_peers: &[HOST],
+                },
+            )
+            .is_none()
+        );
+        assert!(
+            !support::lock(&parent_reads).contains_key(&TARGET_PID),
+            "an unrelated handover ancestor leaves the target walk untouched"
+        );
+    }
+
+    #[test]
+    fn a_complete_boundary_miss_is_not_a_valid_target_walk() {
+        let target = other_id();
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(TARGET_PID, support::peer::Pid(0))].into_iter().collect(),
+            ..Default::default()
+        });
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[HOST]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Known(HOST),
+                read: &read,
+                clock: support::clock::Manual::new().as_ref(),
+                lifeline: None,
+                handover_peers: &[],
+            },
+        )
+        .expect("a target outside the session host boundary is refused");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
+    }
+
+    #[test]
     fn attribute_peer_names_the_unreadable_owner_and_keeps_the_error() {
-        let read = Script {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [(PEER, UNREADABLE)].into_iter().collect(),
             ..Default::default()
-        };
+        });
         assert_eq!(
             attribute_peer(Ok(PEER), &read),
             Attribution::Incomplete {
                 peer_pid: Some(PEER),
                 pid: Some(UNREADABLE),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: UNREADABLE,
+                    what: "euid",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: PEER,
+                }),
             }
         );
         let error = support::peer::PeerCredentialError::Unavailable(std::io::Error::new(
@@ -1806,13 +2581,14 @@ mod refusal_tests {
                 peer_pid: None,
                 pid: None,
                 peer_error: Some(kept),
+                walk: None,
             }
         );
     }
 
     #[test]
     fn an_unreadable_owner_walk_fails_closed_with_its_pid() {
-        let read = Script {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [(support::peer::Pid(1), support::peer::Pid(0))]
                 .into_iter()
@@ -1821,7 +2597,7 @@ mod refusal_tests {
                 .into_iter()
                 .collect(),
             ..Default::default()
-        };
+        });
         let attribution = attribute_peer(Ok(PEER), &read);
         let script = plain_target();
         let refused = refused(&attribution, &steer(), &other_id(), &script)
@@ -1831,5 +2607,74 @@ mod refusal_tests {
             "{}",
             refused.message
         );
+    }
+
+    #[test]
+    fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
+        use super::super::{Conn, Sink, command_attribution, dispatch_with_attribution};
+        use contract::commands::CommandLine;
+        use contract::inbox::Ack;
+        use contract::shapes::Origin;
+
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        let target_pid = support::peer::Pid(std::process::id());
+        let read: std::sync::Arc<dyn support::peer::ProcessRead + Send + Sync> =
+            std::sync::Arc::new(fakes::process_read::ProcessReadScript::scripted(Script {
+                current: support::peer::EffectiveUid(1000),
+                parents: [
+                    (PEER, HOST),
+                    (target_pid, HOST),
+                    (HOST, support::peer::Pid(1)),
+                    (support::peer::Pid(1), support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                euids: [
+                    (HOST, support::peer::EffectiveUid(1000)),
+                    (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [
+                    (HOST, session_argv(OWNED)),
+                    (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+                ]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }));
+        *support::lock(&gate.test_read) = Some(std::sync::Arc::clone(&read));
+        *support::lock(&gate.hub_pid) = None;
+
+        let peer_attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let attribution = command_attribution(&gate, Some(&peer_attribution), "prompt", false)
+            .expect("a local peer keeps its attribution");
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel();
+        let mut conn = Conn {
+            id: 1,
+            gate,
+            sink: Sink::Driven {
+                answer: Ack(Box::new(move |answer| {
+                    answer_tx.send(answer).unwrap_or(());
+                })),
+                origin: Origin::Driver,
+            },
+            full: false,
+            gone: false,
+            attribution: Some(attribution.clone()),
+        };
+        let line = CommandLine {
+            id: contract::CommandId("c_nested".to_owned()),
+            command: prompt(),
+        };
+        dispatch_with_attribution(&mut conn, line, "prompt", Some(&attribution));
+        let answer = answer_rx.try_recv();
+        assert!(
+            !matches!(answer, Ok(Err(ref rejection)) if rejection.code == contract::ErrorCode::FromSession),
+            "a foreign-hub session host must not reject this prompt: {answer:?}"
+        );
+        drop(conn);
+        opened.close();
     }
 }

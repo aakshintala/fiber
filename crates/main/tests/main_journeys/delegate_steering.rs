@@ -46,10 +46,12 @@ fn delegate_session(setup: &Setup) -> String {
     let found = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     let seen = std::sync::Arc::clone(&found);
     fakes::wait_until("the delegate_started line", setup.deadline, move || {
-        let Ok(entries) = std::fs::read_dir(&sessions) else {
+        let entries =
+            super::support::read_dir_entries(&sessions, std::fs::read_dir(&sessions), true);
+        let Some(entries) = entries else {
             return false;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
             let Ok(text) = std::fs::read_to_string(entry.path().join("events.jsonl")) else {
                 continue;
             };

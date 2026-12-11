@@ -32,7 +32,7 @@ use proptest::prelude::*;
 use super::super::Collect;
 use super::super::tests::{After, Home, hit, query};
 use super::count;
-use crate::fixtures::{append_raw as raw, line as fixture_line};
+use crate::fixtures::{append_raw as raw, fixture_id, line as fixture_line};
 
 /// `available_parallelism` reporting `n` threads.
 fn threads(n: usize) -> io::Result<NonZeroUsize> {
@@ -46,7 +46,7 @@ fn unknown() -> io::Result<NonZeroUsize> {
 
 /// One raw log line of session `id`.
 fn line(kind: &str, id: &str, ts: u64, seq: u64, payload: &serde_json::Value) -> Vec<u8> {
-    fixture_line(kind, id, ts, seq, payload).into_bytes()
+    fixture_line(kind, fixture_id(id).as_str(), ts, seq, payload).into_bytes()
 }
 
 fn text(id: &str, ts: u64, seq: u64, text: &str) -> Vec<u8> {
@@ -104,7 +104,7 @@ fn the_worker_count_is_the_parallelism_capped_by_the_sessions() {
 /// session under the own key.
 fn rich(home: &Home) {
     let projects = home.path().join("projects");
-    let own_key = crate::project_key(Path::new("/a"));
+    let own_key = support::project_key::project_key(Path::new("/a"));
     let one = home.session(&own_key, "s_a1", "/a/one", &["needle 1", "needle 2"]);
     raw(&one, &named("s_a1", 10, "alpha"));
     raw(&one, &text("s_a1", 5, 11, "needle tie"));
@@ -135,7 +135,7 @@ fn rich(home: &Home) {
         ),
     );
     bad(&c1, 4);
-    symlink(&one, home.sessions("-c").join("s_c2")).unwrap();
+    symlink(&one, home.sessions("-c").join(fixture_id("s_c2").as_str())).unwrap();
     let c3 = home.session("-c", "s_c3", "/c/two", &["needle c3"]);
     raw(&c3, &named("s_c3", 5, "gamma"));
 }
@@ -290,7 +290,7 @@ impl Cancel for Rendezvous {
 #[test]
 fn three_workers_read_three_sessions_at_once() {
     let home = Home::new();
-    let own_key = crate::project_key(Path::new("/a"));
+    let own_key = support::project_key::project_key(Path::new("/a"));
     for id in ["s_1", "s_2", "s_3"] {
         home.session(&own_key, id, "/a/one", &["needle"]);
     }
@@ -378,7 +378,7 @@ fn a_cancel_at_any_point_returns_part_of_the_answer() {
 #[test]
 fn identity_runs_once_per_workspace_whatever_the_workers() {
     let home = Home::new();
-    let own_key = crate::project_key(Path::new("/a"));
+    let own_key = support::project_key::project_key(Path::new("/a"));
     for n in 0..8 {
         let workspace = if n % 2 == 0 { "/a/one" } else { "/a/two" };
         home.session(&own_key, &format!("s_{n}"), workspace, &["needle"]);

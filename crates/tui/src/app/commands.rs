@@ -16,7 +16,7 @@ use contract::{CommandId, SessionId};
 
 use super::{App, Effect, Kind, Link, Phase, Sent, Surface, hub_line, session_line};
 use crate::editor::{OpenFile, Target};
-use crate::ext::KeyOutcome;
+use crate::ext::{FocusedInput, HandlerResult};
 use crate::import_report::parse_import;
 use crate::input::Draft;
 use crate::keymap::KeyMap;
@@ -326,7 +326,7 @@ pub(crate) static TABLE: &[CommandEntry] = &[
     },
     CommandEntry {
         name: "feedback",
-        description: "Writes a feedback report and prints its path and the issue link.",
+        description: "Writes a feedback report and opens an overlay with its path and the issue link.",
         hint: Some("<description>"),
         run: run_feedback,
     },
@@ -737,15 +737,106 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn on_key_inner(&mut self, key: Key, now: Instant) -> Effect {
+        let is_ctrl_c = key == Key::CtrlC;
+        if is_ctrl_c && self.ctrl_c_is_second(now) {
+            self.copied = false;
+            self.copy_owed = false;
+            self.history.cancel();
+            self.armed_at = None;
+            let effect = self.quit();
+            self.edited();
+            return effect;
+        }
+        let had_draft = !self.draft.is_empty();
+        let text = focused_input_for_key(&key);
+        let input = if matches!(&key, Key::Char(_)) {
+            FocusedInput::Text(&text)
+        } else {
+            FocusedInput::Key(&text)
+        };
+        let (handled, _noticed) = self.offer_focused_input(input);
+        if handled {
+            self.focused_key_handled(input);
+            if is_ctrl_c {
+                self.armed_at = Some(now);
+            } else {
+                self.armed_at = None;
+            }
+            self.edited();
+            return Effect::None;
+        }
+        let effect = self.on_key_builtin_inner(key, now);
+        if is_ctrl_c
+            && self.quit_question().is_none()
+            && self.armed_at.is_none()
+            && !(had_draft && self.draft.is_empty())
+        {
+            self.armed_at = Some(now);
+        }
+        effect
+    }
+
+    /// The built-in route after the focused slot declines a key.
+    pub(super) fn on_key_builtin_inner(&mut self, key: Key, now: Instant) -> Effect {
         if !matches!(
             key,
             Key::Up | Key::PageUp | Key::PageDown | Key::End | Key::CtrlO
         ) {
             self.history.cancel();
         }
-        let effect = self.route_key(key, now);
+        let effect = self.route_key(key, Some(now));
         self.edited();
         effect
+    }
+
+    /// Offers input to the slot that owns keyboard focus. A failure notice
+    /// is drained even when the input falls through to built-in handling.
+    pub(super) fn ctrl_c_is_second(&self, now: Instant) -> bool {
+        self.armed_at
+            .and_then(|armed| armed.checked_add(super::QUIT_WINDOW))
+            .is_some_and(|end| now < end)
+    }
+
+    pub(super) fn focused_key_handled(&mut self, input: FocusedInput<'_>) {
+        if focused_input_cancels_history(input) {
+            self.history.cancel();
+        }
+        self.copied = false;
+        self.copy_owed = false;
+    }
+
+    pub(super) fn offer_focused_input(&mut self, input: FocusedInput<'_>) -> (bool, bool) {
+        let top = self.top_surface();
+        let owner = if matches!(top, Surface::ExtensionView | Surface::ExtensionOverlay) {
+            self.extension_surface()
+                .map(|active| (active.extension.clone(), active.slot.clone()))
+        } else {
+            None
+        };
+        let slot = if top == Surface::Draft {
+            "input_box"
+        } else if let Some((_, slot)) = &owner {
+            slot.as_str()
+        } else {
+            return (false, false);
+        };
+        let Some(renderer) = self.handle.get() else {
+            return (false, false);
+        };
+        let ctx = self.command_ctx();
+        let result = renderer.on_key_result(&ctx, slot, input);
+        let pending = renderer.take_pending();
+        let noticed = !pending.is_empty();
+        for (code, text) in pending {
+            self.push_notice(ErrorCode::from_name(&code), text);
+        }
+        let owner = owner
+            .as_ref()
+            .map(|(extension, slot)| (extension.as_str(), slot.as_str()));
+        // A handled Esc keeps the surface open; an unhandled, erroring or
+        // timed-out one falls through to the built-in close below.
+        let handled = self.apply_handler_result(result, owner);
+        (handled, noticed)
     }
 
     /// Handles one key that edits the draft, the approval panel first.
@@ -761,6 +852,19 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn on_edit_inner(&mut self, edit: Edit) -> Effect {
+        let input = focused_input_for_edit(&edit);
+        let (handled, _noticed) = self.offer_focused_input(input);
+        if handled {
+            self.armed_at = None;
+            self.copy_owed = false;
+            self.history.cancel();
+            return Effect::None;
+        }
+        self.on_edit_builtin_inner(edit)
+    }
+
+    /// The built-in route after the focused slot declines a text edit.
+    pub(super) fn on_edit_builtin_inner(&mut self, edit: Edit) -> Effect {
         self.armed_at = None;
         self.copy_owed = false;
         self.history.cancel();
@@ -885,13 +989,22 @@ impl App {
     fn run_tui_command(&mut self, name: &str, rest: &str) -> Effect {
         let ctx = self.command_ctx();
         let outcome = self.handle.get().map(|renderer| {
-            let outcome = renderer.run_tui_command(&ctx, name, rest.trim());
+            let outcome = renderer.run_tui_command_result(&ctx, name, rest.trim());
             for (code, text) in renderer.take_pending() {
                 self.push_notice(ErrorCode::from_name(&code), text);
             }
             outcome
         });
-        if outcome == Some(KeyOutcome::Handled) {
+        let handled = match outcome {
+            Some(HandlerResult::Handled(handled)) => handled,
+            Some(HandlerResult::Open {
+                extension,
+                slot,
+                value,
+            }) => self.open_extension_surface(extension, slot, value),
+            Some(HandlerResult::Close { .. }) | None => false,
+        };
+        if handled {
             self.draft.clear();
         }
         Effect::None
@@ -1237,6 +1350,13 @@ impl App {
     /// or `steer`, never as a built-in or a `!` command. An unknown slash
     /// command is refused before any of that, keeping the draft.
     pub(super) fn on_enter(&mut self) -> Effect {
+        if self.unwritable().is_some() {
+            return if self.draft.expand().trim().is_empty() {
+                self.home_click(crate::home::Spot::Workspace)
+            } else {
+                Effect::None
+            };
+        }
         if self.refuse_unknown_slash() {
             return Effect::None;
         }
@@ -1293,7 +1413,7 @@ impl App {
                 (Kind::Shell, shell::command(&id, session, command, send))
             }
             (Phase::Attached { session, busy }, None) => {
-                let (kind, command) = if *busy {
+                let (kind, command) = if *busy || self.working_line().is_some() {
                     (Kind::Steer, Command::Steer(args))
                 } else {
                     (Kind::Prompt, Command::Prompt(args))
@@ -1491,13 +1611,7 @@ impl App {
                 if submitted.is_some_and(|sent| self.draft.expand() == sent) {
                     self.draft.clear();
                 }
-                let mut notice = format!("Wrote {}\n{}", done.path.display(), done.link);
-                if done.attach {
-                    notice.push('\n');
-                    notice.push_str(contract::feedback::ATTACH_INSTRUCTION);
-                }
-                self.notices
-                    .push(ErrorCode::Other("feedback".to_owned()), notice);
+                self.open_feedback_overlay(done);
             }
             Err(notice) => {
                 self.feedback_submitted = None;
@@ -1505,6 +1619,63 @@ impl App {
                     .push(ErrorCode::Other("feedback".to_owned()), notice);
             }
         }
+    }
+}
+
+fn focused_input_cancels_history(input: FocusedInput<'_>) -> bool {
+    !matches!(
+        input,
+        FocusedInput::Key("up" | "down" | "pageup" | "pagedown" | "end" | "ctrl+o")
+    )
+}
+
+fn focused_input_for_key(key: &Key) -> String {
+    match key {
+        Key::Char(ch) => ch.to_string(),
+        Key::Backspace => "backspace".into(),
+        Key::Enter => "enter".into(),
+        Key::Esc => "esc".into(),
+        Key::CtrlC => "ctrl+c".into(),
+        Key::CtrlO => "ctrl+o".into(),
+        Key::PageUp => "pageup".into(),
+        Key::PageDown => "pagedown".into(),
+        Key::End => "end".into(),
+        Key::Up => "up".into(),
+        Key::Down => "down".into(),
+        Key::AltA => "alt+a".into(),
+        Key::Tab => "tab".into(),
+        Key::BackTab => "shift+tab".into(),
+        Key::F1 => "f1".into(),
+        Key::CtrlG => "ctrl+g".into(),
+        Key::CtrlR => "ctrl+r".into(),
+        Key::CtrlF => "ctrl+f".into(),
+        Key::AltUp => "alt+up".into(),
+        Key::AltDown => "alt+down".into(),
+        Key::ShiftUp => "shift+up".into(),
+        Key::ShiftDown => "shift+down".into(),
+        Key::AltX => "alt+x".into(),
+        Key::AltP => "alt+p".into(),
+        Key::AltR => "alt+r".into(),
+        Key::AltDigit(digit) => format!("alt+{digit}"),
+        Key::CtrlV => "ctrl+v".into(),
+        Key::CtrlL => "ctrl+l".into(),
+    }
+}
+
+fn focused_input_for_edit(edit: &Edit) -> FocusedInput<'_> {
+    match edit {
+        Edit::Left => FocusedInput::Key("left"),
+        Edit::Right => FocusedInput::Key("right"),
+        Edit::ShiftEnter => FocusedInput::Key("shift+enter"),
+        Edit::CtrlJ => FocusedInput::Key("ctrl+j"),
+        Edit::WordLeft => FocusedInput::Key("alt+left"),
+        Edit::WordRight => FocusedInput::Key("alt+right"),
+        Edit::DeleteWord => FocusedInput::Key("alt+backspace"),
+        Edit::DeleteToLineStart => FocusedInput::Key("ctrl+u"),
+        Edit::LineStart => FocusedInput::Key("ctrl+a"),
+        Edit::LineEnd => FocusedInput::Key("ctrl+e"),
+        Edit::Delete => FocusedInput::Key("delete"),
+        Edit::Paste(text) => FocusedInput::Paste(text),
     }
 }
 

@@ -4,8 +4,8 @@
 use crate::app::{App, Effect};
 use crate::keys::Key;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::clock::Clock;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -36,14 +36,21 @@ pub(crate) fn painted(
 /// no session.
 pub(crate) fn connected() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     let hello = contract::HubLine {
         kind: HubEventKind::HubHello,
@@ -86,42 +93,18 @@ pub(crate) fn enter(app: &mut App, text: &str) -> Effect {
 
 /// The command lines an effect sends, parsed.
 pub(crate) fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
+    match crate::app::testkit::sent_lines(effect) {
+        Ok(lines) => lines
+            .into_iter()
+            .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
             .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| serde_json::from_str(&sent.line).unwrap_or_default())
-            .collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
+        Err(_) => Vec::new(),
     }
 }
 
 /// One session envelope from [`SESSION`].
 pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(SESSION, kind, payload))
 }
 
 /// A `reloaded` line from `session`.
@@ -301,13 +284,20 @@ pub(crate) fn remote_search_app(
     router.set_feed(tx, crate::link::Credits::new(64));
     let mut app = connected();
     // An empty workspace is none: no hub search runs for it.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from(workspace),
             project: String::new(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     // A session on screen, so `@` opens the mention panel in its input box.
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));

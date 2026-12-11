@@ -93,7 +93,7 @@ pub(super) struct Parked {
     draft: Draft,
 }
 
-/// The open item: the job and the attached session's screen while a fiber
+/// The open item: the job and the attached session's screen while a
 /// delegate's transcript is swapped in.
 pub(super) struct Open {
     /// The open job.
@@ -141,7 +141,7 @@ pub(crate) struct ItemView {
     pub(crate) provider: Option<ProviderFailure>,
     /// What opening or steering last refused with.
     pub(crate) message: Option<String>,
-    /// Whether the swapped transcript draws: a running fiber delegate,
+    /// Whether the swapped transcript draws: a running delegate,
     /// or a finished one whose open was not refused (a refused finish
     /// keeps `Open.stashed` while the fallback draws instead).
     pub(crate) has_transcript: bool,
@@ -230,10 +230,8 @@ impl App {
         self.items.open.is_some()
     }
 
-    /// Whether the open item's view shows a transcript: a Fiber
-    /// delegate's, swapped onto the screen. A job's view and another
-    /// harness's delegate show none, and the screen behind is the
-    /// parent's.
+    /// Whether the open item's view shows a transcript: a
+    /// delegate's, swapped onto the screen.
     pub(crate) fn item_transcript(&self) -> bool {
         self.items
             .open
@@ -294,7 +292,7 @@ impl App {
         });
         let (kind_glyph, harness, model, calls, started_ts, session_label, has_transcript) =
             match &record.delegate {
-                Some(delegate) if delegate.harness == "fiber" => (
+                Some(delegate) => (
                     "◆",
                     delegate.harness.clone(),
                     delegate.model.clone(),
@@ -302,15 +300,6 @@ impl App {
                     delegate.started_ts,
                     Some(delegate.session.0.clone()),
                     !refused,
-                ),
-                Some(delegate) => (
-                    "◆",
-                    delegate.harness.clone(),
-                    delegate.model.clone(),
-                    None,
-                    delegate.started_ts,
-                    Some(delegate.session.0.clone()),
-                    false,
                 ),
                 None => (
                     "▸",
@@ -372,10 +361,9 @@ impl App {
         })
     }
 
-    /// The delegate whose running turn the swapped transcript shows: the
-    /// open Fiber delegate's session while its job runs and the shown
-    /// pages hold an open turn. A finished delegate, an idle one or a view
-    /// with no transcript has none, and never falls back to the parent.
+    /// The session whose running turn the swapped transcript shows while
+    /// its pages hold an open turn. A finished or idle delegate, or a view
+    /// without a transcript, has none and never falls back to the parent.
     pub(super) fn item_turn_session(&self) -> Option<SessionId> {
         let open = self.items.open.as_ref()?;
         open.stashed.as_ref()?;
@@ -391,9 +379,8 @@ impl App {
     /// The session whose turn the on-screen conversation runs, while the
     /// terminal is connected to interrupt it: a delegate's own in its
     /// view, else the attached session's when busy, whatever else is open
-    /// over it. A delegate's view of another harness has no turn to
-    /// interrupt and never falls back to its parent; an ordinary job's
-    /// view shows the attached conversation and does.
+    /// over it. A delegate view never falls back to its parent; an
+    /// ordinary job's view shows the attached conversation and does.
     pub(super) fn interrupt_session(&self) -> Option<SessionId> {
         if !self.connected() {
             return None;
@@ -425,9 +412,8 @@ impl App {
         self.items.jobs.get(job).map(|record| record.started_ts)
     }
 
-    /// Opens `job`'s view: a fiber delegate, running or finished,
-    /// swaps a fresh screen in and subscribes at `full`; any other item
-    /// opens without a swap.
+    /// Opens `job`'s view: a delegate, running or finished, swaps a fresh
+    /// screen in and subscribes at `full`; a job opens without a swap.
     /// Opening closes the other views and search first, so drawing,
     /// scrolling and focus act on the shown transcript with no per-call
     /// routing.
@@ -451,11 +437,7 @@ impl App {
             steering: std::mem::take(&mut self.steering),
             draft: std::mem::take(&mut self.draft),
         });
-        let fiber = record
-            .delegate
-            .as_ref()
-            .is_some_and(|delegate| delegate.harness == "fiber");
-        if fiber {
+        if record.delegate.is_some() {
             let mut swapped = super::screen::Screen::new();
             swapped.set_size(self.screen.width(), self.screen.height());
             *swapped.pages_mut() = self.screen.pages().fresh();
@@ -565,15 +547,14 @@ impl App {
     }
 
     /// The session steering commands go to: the attached session, or the
-    /// open fiber delegate while it runs; none for a finished delegate, a
-    /// delegate of another harness or a job, whose views take no steering.
+    /// open delegate while it runs; none for a finished delegate or a job.
     pub(super) fn steering_session(&self) -> Option<SessionId> {
         let Some(open) = self.items.open.as_ref() else {
             return self.session().cloned();
         };
         let record = self.items.jobs.get(&open.job_id)?;
         let delegate = record.delegate.as_ref()?;
-        (delegate.harness == "fiber" && record.outcome.is_none()).then(|| delegate.session.clone())
+        (record.outcome.is_none()).then(|| delegate.session.clone())
     }
 
     /// Esc in an item view closes it, after notices, panels and
@@ -706,15 +687,12 @@ impl App {
         let job_id = open.job_id.clone();
         let record = self.items.jobs.get(&job_id)?.clone();
         let delegate = match record.delegate {
-            Some(delegate) if delegate.harness == "fiber" => delegate,
+            Some(delegate) => delegate,
             _ => {
-                let message = if record.delegate.is_some() {
-                    "This delegate takes no steering here."
-                } else {
-                    "A job takes no input here."
-                };
-                self.notices
-                    .push(ErrorCode::InvalidArguments, message.to_owned());
+                self.notices.push(
+                    ErrorCode::InvalidArguments,
+                    "A job takes no input here.".to_owned(),
+                );
                 return Some(Effect::None);
             }
         };
@@ -755,165 +733,114 @@ impl App {
     /// takes the next serial, `delegate_started` keeps the run's start,
     /// and `job_completed` keeps the outcome frozen at its `ts`.
     pub(super) fn items_line(&mut self, envelope: &Envelope) {
-        match envelope.kind() {
-            EventKind::JobStarted => {
-                if let Some(started) = super::read!(envelope, contract::events::JobStarted) {
-                    let record = self.items.record(&started.job_id);
-                    record.description = started.description;
-                    record.output_path = started.output_path;
-                    record.started_ts = envelope.ts;
-                    // A delegate resumes under the same job id
-                    // (`docs/delegates.md`, "Identity and resume"), so a
-                    // new run clears the previous outcome: the row is
-                    // clickable again and an open view runs again.
-                    record.outcome = None;
-                    let resumed = record.delegate.clone();
-                    // A resume drops a stale refusal with the outcome: the
-                    // running view draws the message beside the stop target,
-                    // so a resumed job would show "Could not open" beside a
-                    // live transcript.
-                    if let Some(open) = self.items.open.as_mut()
-                        && open.job_id == started.job_id
-                    {
-                        open.message = None;
-                        // The previous run's queue went with its outcome.
-                        self.steering.reset(&mut self.draft);
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(_) => {}
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(kind) => match kind {
+                contract::events::section_kinds::JobKind::JobStarted => {
+                    if let Some(started) = super::read!(envelope, contract::events::JobStarted) {
+                        let record = self.items.record(&started.job_id);
+                        record.description = started.description;
+                        record.output_path = started.output_path;
+                        record.started_ts = envelope.ts;
+                        // A delegate resumes under the same job id
+                        // (`docs/delegates.md`, "Identity and resume"), so a
+                        // new run clears the previous outcome: the row is
+                        // clickable again and an open view runs again.
+                        record.outcome = None;
+                        let resumed = record.delegate.clone();
+                        // A resume drops a stale refusal with the outcome: the
+                        // running view draws the message beside the stop target,
+                        // so a resumed job would show "Could not open" beside a
+                        // live transcript.
+                        if let Some(open) = self.items.open.as_mut()
+                            && open.job_id == started.job_id
+                        {
+                            open.message = None;
+                            // The previous run's queue went with its outcome.
+                            self.steering.reset(&mut self.draft);
+                        }
+                        // A resume turns the replay live again: the open
+                        // view of this job re-wants `full` for its session.
+                        if let Some(delegate) = resumed
+                            && self
+                                .items
+                                .open
+                                .as_ref()
+                                .is_some_and(|open| open.job_id == started.job_id)
+                        {
+                            self.items
+                                .wants
+                                .insert(delegate.session, retry::Want::full());
+                        }
                     }
-                    // A resume turns the replay live again: the open
-                    // view of this job re-wants `full` for its session.
-                    if let Some(delegate) = resumed
-                        && delegate.harness == "fiber"
-                        && self
+                }
+                contract::events::section_kinds::JobKind::DelegateStarted => {
+                    if let Some(started) = super::read!(envelope, contract::events::DelegateStarted)
+                    {
+                        let record = self.items.record(&started.job_id);
+                        record.delegate = Some(DelegateRun {
+                            session: started.delegate_session_id,
+                            harness: started.harness,
+                            model: started.model,
+                            started_ts: envelope.ts,
+                            calls: record.delegate.as_ref().map_or(0, |run| run.calls),
+                        });
+                    }
+                }
+                contract::events::section_kinds::JobKind::JobCompleted => {
+                    if let Some(done) = super::read!(envelope, contract::events::JobCompleted) {
+                        let word = match done.status {
+                            contract::events::Outcome::Completed => "completed",
+                            contract::events::Outcome::Failed => "failed",
+                            contract::events::Outcome::Cancelled => "cancelled",
+                        };
+                        let record = self.items.record(&done.job_id);
+                        record.outcome = Some((word.to_owned(), envelope.ts));
+                        record.provider =
+                            done.error.as_ref().and_then(|error| error.provider.clone());
+                        record.protected = done
+                            .protected_paths
+                            .as_ref()
+                            .map(|report| report.warning_lines())
+                            .unwrap_or_default();
+                        // A completed delegate drops its wish: a lowering
+                        // would answer `session_not_found`.
+                        if let Some(delegate) = record.delegate.clone() {
+                            self.items.wants.remove(&delegate.session);
+                        }
+                        // A finished delegate takes no steering: its queue and
+                        // selection go with the outcome, and a late replayed
+                        // queue does not bring them back.
+                        if self
                             .items
                             .open
                             .as_ref()
-                            .is_some_and(|open| open.job_id == started.job_id)
-                    {
-                        self.items
-                            .wants
-                            .insert(delegate.session, retry::Want::full());
+                            .is_some_and(|open| open.job_id == done.job_id)
+                        {
+                            self.steering.reset(&mut self.draft);
+                        }
                     }
                 }
-            }
-            EventKind::DelegateStarted => {
-                if let Some(started) = super::read!(envelope, contract::events::DelegateStarted) {
-                    let record = self.items.record(&started.job_id);
-                    record.delegate = Some(DelegateRun {
-                        session: started.delegate_session_id,
-                        harness: started.harness,
-                        model: started.model,
-                        started_ts: envelope.ts,
-                        calls: record.delegate.as_ref().map_or(0, |run| run.calls),
-                    });
-                }
-            }
-            EventKind::JobCompleted => {
-                if let Some(done) = super::read!(envelope, contract::events::JobCompleted) {
-                    let word = match done.status {
-                        contract::events::Outcome::Completed => "completed",
-                        contract::events::Outcome::Failed => "failed",
-                        contract::events::Outcome::Cancelled => "cancelled",
-                    };
-                    let record = self.items.record(&done.job_id);
-                    record.outcome = Some((word.to_owned(), envelope.ts));
-                    record.provider = done.error.as_ref().and_then(|error| error.provider.clone());
-                    record.protected = done
-                        .protected_paths
-                        .as_ref()
-                        .map(|report| report.warning_lines())
-                        .unwrap_or_default();
-                    // A completed delegate drops its wish: a lowering
-                    // would answer `session_not_found`.
-                    if let Some(delegate) = record.delegate.clone() {
-                        self.items.wants.remove(&delegate.session);
-                    }
-                    // A finished delegate takes no steering: its queue and
-                    // selection go with the outcome, and a late replayed
-                    // queue does not bring them back.
-                    if self
-                        .items
-                        .open
-                        .as_ref()
-                        .is_some_and(|open| open.job_id == done.job_id)
-                    {
-                        self.steering.reset(&mut self.draft);
-                    }
-                }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::CommandAccepted
-            | EventKind::CommandRejected
-            | EventKind::Unknown(_) => {}
+                contract::events::section_kinds::JobKind::JobDelta
+                | contract::events::section_kinds::JobKind::JobLine
+                | contract::events::section_kinds::JobKind::DelegateFinished
+                | contract::events::section_kinds::JobKind::JobsPendingNotified
+                | contract::events::section_kinds::JobKind::KeeperStarted
+                | contract::events::section_kinds::JobKind::KeeperBound => {}
+            },
+            contract::events::Section::CommandAcknowledgements(_) => {}
+            contract::events::Section::Unknown => {}
         }
     }
 
@@ -1001,7 +928,6 @@ impl App {
         if let Some(open) = self.items.open.as_ref()
             && let Some(record) = self.items.jobs.get(&open.job_id)
             && let Some(delegate) = record.delegate.as_ref()
-            && delegate.harness == "fiber"
         {
             return Some(&delegate.session);
         }

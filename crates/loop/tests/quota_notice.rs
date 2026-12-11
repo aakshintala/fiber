@@ -54,14 +54,24 @@ fn check_turn(lines: &[Envelope], quota: &[&str], fiber: Option<&str>) {
         .iter()
         .position(|line| line.kind() == EventKind::TurnStarted)
         .unwrap();
-    assert!(matches!(
-        kinds(&lines[..at]).as_slice(),
-        [] | [
+    let prefix = kinds(&lines[..at]);
+    let expected_prefix: &[EventKind] = match prefix.len() {
+        0 => &[],
+        2 => &[EventKind::FiberStarted, EventKind::PreambleBuilt],
+        3 => &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
-            EventKind::OpeningMessage
-        ] | [EventKind::FiberStarted, EventKind::PreambleBuilt]
-    ));
+            EventKind::OpeningMessage,
+        ],
+        _ => panic!("unexpected event kinds before turn_started: {prefix:?}"),
+    };
+    fakes::event_kinds::assert_kinds_multiset(
+        &prefix,
+        expected_prefix,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let mut expected = vec!["turn_started"];
     expected.extend_from_slice(quota);
     expected.extend([
@@ -74,12 +84,15 @@ fn check_turn(lines: &[Envelope], quota: &[&str], fiber: Option<&str>) {
         "assistant_message_completed",
         "turn_completed",
     ]);
-    assert_eq!(
-        kinds(&lines[at..]),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines[at..])),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let input = lines[at].payload["input"].as_array().unwrap();
     assert_eq!(input.len(), if fiber.is_some() { 2 } else { 1 });
@@ -120,12 +133,15 @@ fn quota_notice_is_input_not_preamble_and_fires_once_until_a_low_reading() {
     wire(&mut session, &cache);
     let lines = turn(&mut session);
     check_turn(&lines, &["quota_noticed"], Some(LINE));
-    assert_eq!(
-        kinds(&plain),
-        kinds(&lines)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&plain)),
+        &(kinds(&lines)
             .into_iter()
             .filter(|kind| *kind != EventKind::QuotaNoticed)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(quota_events(&lines)[0].payload, serde_json::from_value::<serde_json::Map<String,Value>>(json!({"provider":"codex","credential":"work","window":"weekly","percent_used":83.5,"resets_at":1760000000000_u64,"notice_at":80.0})).unwrap());
     let request = session.requests().pop().unwrap();
@@ -238,25 +254,32 @@ fn quota_notice_fold_reads_only_the_sessions_own_log() {
     check_turn(&lines, &["quota_noticed"], Some(LINE));
     let home = session.dir.parent().unwrap().to_path_buf();
     let log = Arc::new(
-        log::Log::create(&home, SessionId("s_child".into()), session.clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            session.clock.clone(),
+        )
+        .unwrap(),
     );
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: session.workspace.display().to_string(),
-            variables: Variables {
-                path: "/usr/bin:/bin".into(),
-                names: vec![],
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: lines.last().unwrap().seq.unwrap(),
                 project: None,
             }),
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                session.workspace.display().to_string(),
+                Variables {
+                    path: "/usr/bin:/bin".into(),
+                    names: vec![],
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

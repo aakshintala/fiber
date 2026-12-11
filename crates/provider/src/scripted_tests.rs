@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::{Clock, Wake};
@@ -26,33 +26,17 @@ use serde_json::json;
 
 use super::{Call, Pause, Script, ScriptError, Scripted};
 
-/// A fake clock that forces one wake between `Call::wait` reading `seq` and
-/// taking the guard, then reports when the first wait closure returns.
-struct WakeRaceClock {
-    inner: Arc<FakeClock>,
+/// State for the wake-race hooks: one forced wake between `Call::wait`
+/// reading `seq` and taking the guard, plus a signal when the first wait
+/// closure returns.
+struct WakeRaceState {
     waker: Mutex<Option<Weak<dyn Wake>>>,
     now_calls: AtomicUsize,
     first_wait: AtomicBool,
     first_entry: mpsc::Sender<()>,
-    closure_returned: Arc<AtomicBool>,
 }
 
-impl WakeRaceClock {
-    fn new(
-        inner: Arc<FakeClock>,
-        first_entry: mpsc::Sender<()>,
-        closure_returned: Arc<AtomicBool>,
-    ) -> Self {
-        Self {
-            inner,
-            waker: Mutex::new(None),
-            now_calls: AtomicUsize::new(0),
-            first_wait: AtomicBool::new(false),
-            first_entry,
-            closure_returned,
-        }
-    }
-
+impl WakeRaceState {
     fn wake_subscriber(&self) {
         let waker = support::lock(&self.waker).as_ref().and_then(Weak::upgrade);
         if let Some(waker) = waker {
@@ -61,43 +45,48 @@ impl WakeRaceClock {
     }
 }
 
-impl Clock for WakeRaceClock {
-    fn now(&self) -> Instant {
-        let now = self.inner.now();
+fn wake_race_clock(
+    inner: &Arc<FakeClock>,
+    first_entry: mpsc::Sender<()>,
+    closure_returned: Arc<AtomicBool>,
+) -> (Arc<fakes::Overridden>, Arc<WakeRaceState>) {
+    let state = Arc::new(WakeRaceState {
+        waker: Mutex::new(None),
+        now_calls: AtomicUsize::new(0),
+        first_wait: AtomicBool::new(false),
+        first_entry,
+    });
+    let clock = Arc::new(fakes::Overridden::wrap(inner));
+    let now_state = Arc::clone(&state);
+    *support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        let value = now();
         // stream() reads now to form the deadline first. Call::wait then reads
         // it after `seen` and before taking the guard, which is the only point
         // where this wake can bump seq without blocking on the held guard.
-        if self.now_calls.fetch_add(1, Ordering::SeqCst) == 1 {
-            self.wake_subscriber();
+        if now_state.now_calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            now_state.wake_subscriber();
         }
-        now
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        if !self.first_wait.swap(true, Ordering::SeqCst) {
-            self.first_entry.send(()).unwrap();
-            let closure_returned = Arc::clone(&self.closure_returned);
-            self.inner.wait_until(until, &mut |bound| {
+        value
+    }));
+    let wait_state = Arc::clone(&state);
+    *support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
+        if !wait_state.first_wait.swap(true, Ordering::SeqCst) {
+            wait_state.first_entry.send(()).unwrap();
+            let returned = Arc::clone(&closure_returned);
+            delegate(until, &mut |bound| {
                 wait(bound);
-                closure_returned.store(true, Ordering::SeqCst);
+                returned.store(true, Ordering::SeqCst);
             });
         } else {
-            self.inner.wait_until(until, wait);
+            delegate(until, wait);
         }
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        *support::lock(&self.waker) = Some(waker.clone());
-        self.inner.subscribe(waker);
-    }
+    }));
+    let subscribe_state = Arc::clone(&state);
+    *support::lock(&clock.on_subscribe) = Some(Box::new(move |waker, delegate| {
+        *support::lock(&subscribe_state.waker) = Some(waker.clone());
+        delegate(waker);
+    }));
+    (clock, state)
 }
 
 fn request(text: &str) -> ModelRequest {
@@ -540,11 +529,7 @@ fn a_wake_before_the_deadline_keeps_the_pause_until_every_ms_passes() {
     let fake = FakeClock::new();
     let (first_entry, entered) = mpsc::channel();
     let closure_returned = Arc::new(AtomicBool::new(false));
-    let clock = Arc::new(WakeRaceClock::new(
-        Arc::clone(&fake),
-        first_entry,
-        Arc::clone(&closure_returned),
-    ));
+    let (clock, race_state) = wake_race_clock(&fake, first_entry, Arc::clone(&closure_returned));
     let script = parse(json!({ "steps": [{ "text": ["a", "b", "c"], "every_ms": 200 }] })).unwrap();
     let pause = Arc::new(Pause::default());
     let call = Arc::new(Call {
@@ -556,7 +541,7 @@ fn a_wake_before_the_deadline_keeps_the_pause_until_every_ms_passes() {
     });
     let (observed, observation) = mpsc::channel();
     let pause_for_helper = Arc::clone(&pause);
-    let clock_for_helper = Arc::clone(&clock);
+    let clock_for_helper = Arc::clone(&race_state);
     thread::spawn(move || {
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&entered)

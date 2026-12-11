@@ -19,7 +19,8 @@ use crate::format;
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, shown_body_rows as shared_shown_body_rows, text_row,
+    Group, Item, area_from_size, blank_row, build, list_footer_for_view as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::login_worker::{LoginStep, LoginTicket, LoginWorker};
 use crate::mouse::{Target, TargetId};
@@ -70,11 +71,6 @@ impl SecretField {
     fn take(&mut self) -> Secret {
         Secret::new(std::mem::take(&mut self.0).trim().to_owned())
     }
-}
-
-/// Login's list body rows, retaining the test module's existing helper seam.
-fn shown_body_rows(height: usize) -> usize {
-    shared_shown_body_rows(height, true)
 }
 
 /// Where the list overlay's window starts so `focused` shows in `shown`
@@ -451,8 +447,7 @@ impl Login {
             .map(|label| format::width(&format!("  ✓ {label}")))
             .max()
             .unwrap_or(0);
-        let budget = usize::from(inner_w)
-            .saturating_sub(4)
+        let budget = crate::swapped::body_width(usize::from(inner_w))
             .saturating_sub(tag)
             .saturating_sub(mark);
         // One choice row per target, each exactly one row: the cut
@@ -484,11 +479,27 @@ impl Login {
             .position(|(at, _, _, _)| *at == self.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
-        // Each target row takes clicks over its whole row; headings,
-        // the gap and the note carry none.
-        for (row, (at, t, _, _)) in choices.iter_mut().zip(cut.iter()) {
-            row.targets
-                .push((0, u16::MAX, TargetId::View(Spot::Row(*at))));
+        let choice_keys = cut
+            .iter()
+            .map(|(_, _, name, _)| format::width(name))
+            .max()
+            .unwrap_or(0);
+        // Each target row takes clicks on its drawn name, tag and saved
+        // mark; the gutter and the spaces between them are not actions.
+        for (row, (at, t, name, tag)) in choices.iter_mut().zip(cut.iter()) {
+            let id = TargetId::View(Spot::Row(*at));
+            let name_start = 2u16;
+            let name_end =
+                name_start.saturating_add(u16::try_from(format::width(name)).unwrap_or(u16::MAX));
+            row.targets.push((name_start, name_end, id));
+            let tag_start = 2u16
+                .saturating_add(u16::try_from(choice_keys).unwrap_or(u16::MAX))
+                .saturating_add(2);
+            let tag_width = u16::try_from(format::width(tag)).unwrap_or(u16::MAX);
+            if tag_width > 0 {
+                row.targets
+                    .push((tag_start, tag_start.saturating_add(tag_width), id));
+            }
             // The tag draws in the text colour, not dim; a signed-in
             // row carries its `✓ <label>` mark in `success` after the
             // tag, two spaces apart. The focused row keeps `bold`
@@ -510,6 +521,13 @@ impl Login {
                     mark = mark.add_modifier(Modifier::BOLD);
                 }
                 row.spans.push(Span::styled(format!("  ✓ {label}"), mark));
+                let mark_start = tag_start.saturating_add(tag_width).saturating_add(2);
+                // No `> 0` guard: "✓ {label}".trim_end() always keeps "✓",
+                // so the mark is always at least one column wide.
+                let mark_width = u16::try_from(format::width(format!("✓ {label}").trim_end()))
+                    .unwrap_or(u16::MAX);
+                row.targets
+                    .push((mark_start, mark_start.saturating_add(mark_width), id));
             }
         }
         let mut choices = choices.into_iter();
@@ -566,7 +584,7 @@ impl Login {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = overlay::legend(&[("↑↓", "move"), ("Enter", "log in"), ("Esc", "close")]);
+        let mut footer = shared_list_footer(true, area.width);
         let have: usize = footer
             .spans
             .iter()
@@ -575,7 +593,7 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shown_body_rows(usize::from(area.height));
+        let shown = shared_shown_body_rows(area, "Log in", &footer);
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -674,8 +692,11 @@ impl Login {
         if !matches!(*key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) {
             return Act::Stay;
         }
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(true, area.width);
+        let shown = shared_shown_body_rows(area, "Log in", &footer);
         // With no body row shown both selections stay put.
-        if shown_body_rows(ctx.height) == 0 {
+        if shown == 0 {
             return Act::Stay;
         }
         let targets = self.target_rows();
@@ -691,7 +712,7 @@ impl Login {
             self.selected = crate::swapped::step_target(&targets, before, true);
         } else {
             // A page is the shown body rows less one, at least one.
-            let page = shown_body_rows(ctx.height).saturating_sub(1).max(1);
+            let page = shown.saturating_sub(1).max(1);
             if *key == Key::PageUp {
                 let land = before.saturating_sub(page);
                 // The nearest target at or above the landing row, else
@@ -728,7 +749,9 @@ impl Login {
         if !matches!(self.mode, Mode::Rows) {
             return Act::Stay;
         }
-        let shown = shown_body_rows(ctx.height);
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(true, area.width);
+        let shown = shared_shown_body_rows(area, "Log in", &footer);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
             up,
@@ -1315,7 +1338,11 @@ impl Login {
     pub(crate) fn click(&mut self, spot: Spot, _ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc
+            | Spot::Switch { .. }
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 if let Mode::Choices(choices) = &mut self.mode {
                     if choices.models.get(at).is_some() {
@@ -1448,8 +1475,8 @@ impl Login {
                     (
                         rows,
                         overlay::legend(&[
-                            ("Tab", "key or label"),
-                            ("Enter", "submit"),
+                            ("Tab/Shift+Tab", "move"),
+                            ("Enter", "save"),
                             ("Esc", "back"),
                         ]),
                     )
@@ -1475,8 +1502,8 @@ impl Login {
                     (
                         rows,
                         overlay::legend(&[
-                            ("Tab", "key or label"),
-                            ("Enter", "submit"),
+                            ("Tab/Shift+Tab", "move"),
+                            ("Enter", "save"),
                             ("Esc", "back"),
                         ]),
                     )
@@ -1533,9 +1560,7 @@ impl Login {
                 }
                 (rows, overlay::legend(&[("Enter", "save"), ("Esc", "back")]))
             }
-            Mode::Choices(choices) => {
-                choice_rows(choices, inner, self.body_count(), usize::from(area.height))
-            }
+            Mode::Choices(choices) => choice_rows(choices, inner, self.body_count(), area, &name),
         };
         let kept = self.body_count();
         let mut body = content_rows;
@@ -1543,7 +1568,6 @@ impl Login {
         while body.len() < kept {
             body.push((blank_row(), Join::Break));
         }
-        body.truncate(shown_body_rows(usize::from(area.height)));
         let mut footer = legend;
         let have: usize = footer
             .spans
@@ -1553,6 +1577,7 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(content.saturating_sub(have))));
+        body.truncate(shared_shown_body_rows(area, &name, &footer));
         let joins = body.iter().map(|(_, join)| *join).collect();
         let framed = overlay::Overlay {
             title: Some((name, Some(Span::raw("✕")))),
@@ -1578,10 +1603,12 @@ fn choice_rows(
     choices: &Choices,
     inner: usize,
     kept: usize,
-    height: usize,
+    area: Rect,
+    title: &str,
 ) -> (Vec<(overlay::Row, Join)>, overlay::Row) {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let budget = kept.min(shown_body_rows(height));
+    let footer = overlay::legend(&[("↑↓", "move"), ("Enter/Space", "save"), ("Esc", "back")]);
+    let budget = kept.min(shared_shown_body_rows(area, title, &footer));
     let mut rows: Vec<(overlay::Row, Join)> = Vec::new();
     // One selectable model row stays visible while the body has room:
     // the stale notice gives up its last row rather than hiding every
@@ -1631,10 +1658,7 @@ fn choice_rows(
         }
         rows.extend(wrapped_rows(notice, inner, dim));
     }
-    (
-        rows,
-        overlay::legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]),
-    )
+    (rows, footer)
 }
 
 /// `text` cut from the left to at most `max` columns, keeping its tail:
@@ -1761,11 +1785,11 @@ fn dots_row(dots: &str, inner: usize, cursor: bool) -> overlay::Row {
     if cursor {
         let room = inner.saturating_sub(1);
         let shown: String = dots.chars().skip(count.saturating_sub(room)).collect();
-        let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         overlay::Row {
             spans: vec![
                 Span::styled(shown, Style::new()),
-                Span::styled("█".to_owned(), style),
+                Span::styled(symbol, style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1800,11 +1824,11 @@ fn host_edit_row(typed: &Draft, inner: usize) -> overlay::Row {
     // left; a caret cut away leaves the plain row, as the block fell off
     // with it before.
     if caret >= text.chars().count() {
-        let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         return overlay::Row {
             spans: vec![
                 Span::raw(tail(&text, inner.saturating_sub(1))),
-                Span::styled("█".to_owned(), style),
+                Span::styled(symbol, style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1859,12 +1883,12 @@ fn label_edit_row(label: &Draft, inner: usize) -> overlay::Row {
     let caret = label.position().min(chars.len());
     if caret >= chars.len() {
         let shown = tail(&text, room.saturating_sub(1));
-        let (_, cursor) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, cursor) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         return overlay::Row {
             spans: vec![
                 Span::styled(prefix.to_owned(), dim),
                 Span::styled(shown, dim),
-                Span::styled("█".to_owned(), cursor),
+                Span::styled(symbol, cursor),
             ],
             right: Vec::new(),
             targets: Vec::new(),

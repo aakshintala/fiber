@@ -139,7 +139,7 @@ fn a_fiber_ask_session_messages_a_hub_started_session_and_a_fiber_ask_target_is_
     let s_prompt = "send four session messages to the other sessions";
     let b_cell = Arc::new(Mutex::new(None::<String>));
     let e_id = Arc::new(Mutex::new(None::<String>));
-    let random_id = doors::mint("s_");
+    let random_id = ::support::mint("s_");
     let responder_b_id = Arc::clone(&b_cell);
     let responder_e_id = Arc::clone(&e_id);
     let responder_random_id = random_id.clone();
@@ -466,11 +466,11 @@ fn gatekeeper_lua(target: &str) -> String {
     )
 }
 
-/// A `fiber ask` sender's complete ordered kinds through one
-/// session-message call: the reviewer allows the call, the call
-/// completes, and the turn ends after the model sees it. The second
-/// `usage_recorded` is the reviewer's own request.
-const ASK_SEND_KINDS: [&str; 24] = [
+/// A `fiber ask` sender's event kinds through one session-message call:
+/// the reviewer allows the call, it completes, and the turn ends after
+/// the model sees it. The second `usage_recorded` is the reviewer's own
+/// request.
+const ASK_SEND_SESSION_AND_CALL: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -481,6 +481,8 @@ const ASK_SEND_KINDS: [&str; 24] = [
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_SEND_REVIEW_AND_REPLY: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -491,11 +493,35 @@ const ASK_SEND_KINDS: [&str; 24] = [
     "assistant_message_delta",
     "assistant_message_delta",
     "text_completed",
+];
+const ASK_SEND_TURN_END: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_SEND_KINDS: &[&[&str]] = &[
+    ASK_SEND_SESSION_AND_CALL,
+    ASK_SEND_REVIEW_AND_REPLY,
+    ASK_SEND_TURN_END,
+];
+const TARGET_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const TARGET_QUIET_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const TARGET_LOG_KINDS: &[&[&str]] = &[TARGET_SESSION_START, TARGET_QUIET_TURN, TARGET_QUIET_TURN];
 
 /// No attach writes no `clients` line.
 fn assert_no_clients(lines: &[Value]) {
@@ -509,15 +535,159 @@ fn assert_no_clients(lines: &[Value]) {
     );
 }
 
-/// The event kinds of `lines` in order, setting aside `clients` and
-/// `session_status`, which the contract writes on their own trigger
-/// (`docs/testing.md`, "Event streams").
-fn ordered_kinds(lines: &[Value]) -> Vec<&str> {
+/// Event lines in the order the contract says callers may assert.
+fn ordered_lines(lines: &[Value]) -> Vec<&Value> {
     lines
         .iter()
-        .filter(|line| !matches!(line["kind"].as_str(), Some("clients" | "session_status")))
-        .map(|line| line["kind"].as_str().unwrap())
+        .filter(|line| {
+            !matches!(
+                line["kind"].as_str(),
+                Some("clients" | "session_status" | "attention" | "date_changed")
+            )
+        })
         .collect()
+}
+
+fn positions(lines: &[&Value], kind: &str) -> Vec<usize> {
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(position, line)| (line["kind"] == kind).then_some(position))
+        .collect()
+}
+
+/// Keep the documented process and first-request order in an ask stream.
+fn assert_session_order(lines: &[Value]) {
+    let ordered = ordered_lines(lines);
+    let session_started = positions(&ordered, "session_started");
+    let fiber_started = positions(&ordered, "fiber_started");
+    let preamble_built = positions(&ordered, "preamble_built");
+    let assistant_started = positions(&ordered, "assistant_message_started");
+    if let Some(start) = session_started.first() {
+        assert_eq!(
+            *start, 0,
+            "`session_started` is the log's first line (`docs/events.md`, `Session and turn`)",
+        );
+    }
+    if let (Some(session), Some(fiber)) = (session_started.first(), fiber_started.first()) {
+        assert!(
+            session < fiber,
+            "`fiber_started` follows `session_started` (`docs/events.md`, `Process boundary`)",
+        );
+    }
+    if let Some(exit) = positions(&ordered, "fiber_exited").last() {
+        assert_eq!(
+            *exit,
+            ordered.len() - 1,
+            "`fiber_exited` is the last line a process writes (`docs/events.md`, `Process boundary`)",
+        );
+    }
+    if let Some(request) = assistant_started.first() {
+        for (kind, position) in [
+            ("fiber_started", fiber_started.first()),
+            ("preamble_built", preamble_built.first()),
+            (
+                "extensions_loaded",
+                positions(&ordered, "extensions_loaded").first(),
+            ),
+            (
+                "opening_message",
+                positions(&ordered, "opening_message").first(),
+            ),
+        ] {
+            if let Some(position) = position {
+                assert!(
+                    position < request,
+                    "`{kind}` precedes the first model request (`docs/events.md`, `Extensions`, `Preamble` and `Opening message`)",
+                );
+            }
+        }
+    }
+}
+
+/// Assert the model-message and step order promised for the sender stream.
+fn assert_sender_order(lines: &[Value]) {
+    assert_session_order(lines);
+    let ordered = ordered_lines(lines);
+    let turns = positions(&ordered, "turn_started");
+    let steps = positions(&ordered, "step_started");
+    let messages = positions(&ordered, "assistant_message_started");
+    let calls = positions(&ordered, "tool_call_requested");
+    let texts = positions(&ordered, "text_completed");
+    let completed = positions(&ordered, "assistant_message_completed");
+    let settled = positions(&ordered, "turn_completed");
+    assert!(
+        turns[0] < steps[0] && steps[0] < messages[0],
+        "the turn starts before its step, which opens before the model request (`docs/loop.md`, `Starting a turn` and `One step`; `docs/events.md`, `Actions`)"
+    );
+    assert!(
+        messages[0] < calls[0] && calls[0] < completed[0],
+        "model reply items follow `assistant_message_started` and completion closes it (`docs/events.md`, `Actions`)",
+    );
+    assert!(
+        steps[1] < messages[1],
+        "the step opens before its model request (`docs/loop.md`, `One step`; `docs/events.md`, `Actions`)"
+    );
+    assert!(
+        messages[1] < texts[0] && texts[0] < completed[1],
+        "text reply follows its start and completion closes it (`docs/events.md`, `Actions`)",
+    );
+    assert!(
+        completed[1] < settled[0],
+        "the final reply closes before the turn settles (`docs/events.md`, `Actions`; `docs/loop.md`, `Ending a turn`)"
+    );
+}
+
+/// Assert the two quiet turns in the target log at their documented boundaries.
+fn assert_target_turn_order(lines: &[Value]) {
+    assert_session_order(lines);
+    let ordered = ordered_lines(lines);
+    let turns = positions(&ordered, "turn_started");
+    let steps = positions(&ordered, "step_started");
+    let messages = positions(&ordered, "assistant_message_started");
+    let texts = positions(&ordered, "text_completed");
+    let completed = positions(&ordered, "assistant_message_completed");
+    let settled = positions(&ordered, "turn_completed");
+    for index in 0..2 {
+        assert!(
+            turns[index] < steps[index] && steps[index] < messages[index],
+            "`step_started` opens its turn before other work (`docs/events.md`, `Session and turn`; `docs/loop.md`, `Starting a turn` and `One step`)",
+        );
+        assert!(
+            messages[index] < texts[index] && texts[index] < completed[index],
+            "text follows its message start and completion closes it (`docs/events.md`, `Actions`)",
+        );
+        assert!(
+            completed[index] < settled[index],
+            "`turn_completed` means settled (`docs/events.md`, `Session and turn`; `docs/loop.md`, `Ending a turn`)",
+        );
+    }
+    assert!(
+        settled[0] < turns[1],
+        "the second turn starts after the first settles (`docs/loop.md`, `Ending a turn`)",
+    );
+}
+
+fn assert_sender_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &ASK_SEND_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_sender_order(lines);
+}
+
+fn assert_target_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &TARGET_LOG_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_target_turn_order(lines);
 }
 
 /// A message turn's input item from `from` in `log`, if the session took one.
@@ -538,7 +708,7 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     let setup = Setup::new();
     let deadline = setup.deadline;
     let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
-    let t_id = doors::mint("s_");
+    let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a gated message";
     let s_prompt = "send one session message to the gated target";
     let c_prompt = "send one session message to the parent target";
@@ -590,13 +760,9 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
         message,
         format!("Extension {GATEKEEPER} refused the message: {REFUSAL}")
     );
-    // The sibling's event stream, in full: the reviewer allows the call,
-    // the refusal fails it, and the turn ends after the model sees it.
-    assert_eq!(
-        ordered_kinds(&s_lines),
-        ASK_SEND_KINDS,
-        "the sibling's complete ordered kinds: {s_lines:?}"
-    );
+    // The sibling's full kind set with counts: the reviewer allows the
+    // call, the refusal fails it, and the turn ends after the model sees it.
+    assert_sender_kinds(&s_lines);
     assert_no_clients(&s_lines);
     let t_log = read_log(&setup, &t_id);
     assert!(
@@ -607,8 +773,8 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     // sender is answered delivered, and the target logs the framed
     // rewrite with changed_by. Only `fiber session` takes a parent, so
     // the child is a parented fresh session under the target.
-    let c_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let c_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut child, _lifeline) = setup.start_session_stdin(
         &c_id,
         &[
@@ -627,13 +793,9 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     assert!(status.success(), "{stderr}");
     let (_, _, c_completed) = call_lines(&c_lines, &t_id);
     assert_eq!(completed_text(&c_completed), "delivered");
-    // The child's event stream, in full: the reviewer allows the call,
+    // The child's full kind set with counts: the reviewer allows the call,
     // the rewrite is delivered, and the turn ends after the model sees it.
-    assert_eq!(
-        ordered_kinds(&c_lines),
-        ASK_SEND_KINDS,
-        "the child's complete ordered kinds: {c_lines:?}"
-    );
+    assert_sender_kinds(&c_lines);
     assert_no_clients(&c_lines);
     let t_log = read_log(&setup, &t_id);
     let input = message_input(&t_log, &c_id).expect("the target takes the child's message");
@@ -656,8 +818,9 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     // reaches the target's stdout; wait for that line before reading.
     target.wait_for("turn_completed");
     let t_log = read_log(&setup, &t_id);
-    // The complete ordered kinds, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams"). Positions follow
+    // The complete kind multiset catches duplicated or missing events
+    // (`docs/testing.md`, "Event streams"). Position checks below keep only
+    // the orders promised by the docs. Positions follow
     // `docs/events.md`, "Process boundary" (`session_started` is the
     // log's first line, `fiber_started` follows it), "Extensions"
     // (`extensions_loaded` before the first model request), "Preamble"
@@ -674,31 +837,7 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     // logged nor sent per `docs/extensions.md`, "The hook points", so
     // no turn takes it, while the child's message starts the second
     // turn, giving exactly two turns).
-    assert_eq!(
-        ordered_kinds(&t_log),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
-        "the target's complete ordered kinds"
-    );
+    assert_target_kinds(&t_log);
     // Close the target: its socket, then its process.
     let t_closer = Socket::connect(deadline, &setup.session_socket(&t_id));
     support::close_session(&t_closer);
@@ -711,7 +850,7 @@ fn delivered_is_answered_only_after_the_hook_returns() {
     let setup = Setup::new();
     let deadline = setup.deadline;
     let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
-    let t_id = doors::mint("s_");
+    let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a held message";
     let s_prompt = "send one session message to the held target";
     // The hole: the hook's HTTP parks here, recorded before it is

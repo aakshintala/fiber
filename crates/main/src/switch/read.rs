@@ -5,10 +5,13 @@
 //! every group a read started (`docs/invocation.md`, "Shutdown").
 
 use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, Command, Output};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -16,12 +19,16 @@ use contract::ErrorCode;
 use contract::clock::{Clock, Wake};
 use contract::shapes::Failure;
 use doors::failure;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, Signal};
 use support::clock::Parker;
 use support::group::GROUP_POLL;
 
 /// Why a read ends once shutdown has started.
 const CLOSING: &str = "The session is shutting down.";
+
+/// Bound for creating an isolated worktree, including its Git hooks.
+pub(crate) const COMMAND_BOUND: Duration = worktree::DELEGATE_WORKTREE_BOUND;
 
 /// The reads of one session: whether shutdown cancelled them, who waits on
 /// one, and the process group of every credential command they started.
@@ -196,6 +203,73 @@ struct GroupScript {
     sent: usize,
 }
 
+/// Private regular files for one command's stdout and stderr. A foreign
+/// descriptor can keep writing after the leader exits, but cannot hold a
+/// regular-file read open as it can a pipe.
+struct CommandOutputFiles {
+    stdout: PathBuf,
+    stderr: PathBuf,
+}
+
+impl CommandOutputFiles {
+    /// Creates exclusive private output files, cleaning up a partial pair.
+    fn create() -> io::Result<(Self, File, File)> {
+        let (stdout_path, stdout) = create_command_output_file()?;
+        let (stderr_path, stderr) = match create_command_output_file() {
+            Ok(files) => files,
+            Err(error) => {
+                fs::remove_file(stdout_path).unwrap_or(());
+                return Err(error);
+            }
+        };
+        Ok((
+            Self {
+                stdout: stdout_path,
+                stderr: stderr_path,
+            },
+            stdout,
+            stderr,
+        ))
+    }
+
+    /// Reads the bytes present when collection starts, not later writes by
+    /// an outside descriptor holder.
+    fn read(path: &Path) -> io::Result<Vec<u8>> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut bytes = Vec::new();
+        file.take(len).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// Builds the child's captured output from its exit status and files.
+    fn collect(&self, status: std::process::ExitStatus) -> io::Result<Output> {
+        Ok(Output {
+            status,
+            stdout: Self::read(&self.stdout)?,
+            stderr: Self::read(&self.stderr)?,
+        })
+    }
+}
+
+impl Drop for CommandOutputFiles {
+    fn drop(&mut self) {
+        fs::remove_file(&self.stdout).unwrap_or(());
+        fs::remove_file(&self.stderr).unwrap_or(());
+    }
+}
+
+/// Creates an exclusive private output file; any failure is returned.
+fn create_command_output_file() -> io::Result<(PathBuf, File)> {
+    let path = std::env::temp_dir().join(support::mint("fiber-command-output-"));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    Ok((path, file))
+}
+
 impl State {
     /// Drops groups with no member left — only SRCH retires one — without
     /// signalling: a new spawn prunes, it never kills another group.
@@ -319,21 +393,101 @@ impl Reads {
         got
     }
 
-    /// Runs a credential source's `command` as the leader of a new process
-    /// group and collects its output, through the shared spawn step below.
-    /// A command cancelled before it starts, or killed by a cancel, is
-    /// `Interrupted`.
-    pub(crate) fn command(&self, command: &mut Command) -> io::Result<Output> {
+    /// Runs a command as the leader of a new process group and collects
+    /// its output under `timeout` on `clock`. A cancel or an expired bound
+    /// kills the whole group and returns `Interrupted` or `TimedOut`; the
+    /// caller never waits for an inherited output descriptor to close.
+    pub(crate) fn command(
+        &self,
+        command: &mut Command,
+        timeout: Duration,
+        clock: &dyn Clock,
+    ) -> io::Result<Output> {
+        let deadline = clock.now().checked_add(timeout).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "its timeout is longer than this system's clock can count",
+            )
+        })?;
+        let (files, stdout, stderr) = CommandOutputFiles::create()?;
+        command
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr));
         let child = self.spawn(command)?;
-        // Held only when a test armed a pause, so the leader stays a
-        // zombie and its group stays listed until the test releases it.
+        let group = child.id();
+        // Held only when a test armed a pause, so the child stays alive
+        // until the test releases it before the wait starts.
         #[cfg(test)]
         self.pause_before_command_reap();
-        let output = child.wait_with_output()?;
-        if self.lock().cancelled {
-            return Err(interrupted());
+
+        // One owner reaps the leader. The caller waits on its answer through
+        // the clock-aware Parker, so cancellation and expiry never block in
+        // `Child::wait`, while the reaper still collects the eventual status.
+        let child = Arc::new(Mutex::new(Some(child)));
+        let reaper = Arc::clone(&child);
+        let (status_sent, status_received) = mpsc::channel();
+        let exit_wake = Arc::clone(&self.wake);
+        let started = std::thread::Builder::new()
+            .name("fiber-switch-command-wait".to_owned())
+            .spawn(move || {
+                let taken = support::lock(&reaper).take();
+                if let Some(mut child) = taken {
+                    let status = child.wait();
+                    match status_sent.send(status) {
+                        Ok(()) | Err(_) => {}
+                    }
+                    exit_wake.bump();
+                }
+            });
+        if let Err(error) = started {
+            kill_group(group);
+            if let Some(mut child) = support::lock(&child).take() {
+                let _reaped = child.wait();
+            }
+            return Err(io::Error::new(
+                error.kind(),
+                format!("a thread for the command wait: {error}"),
+            ));
         }
-        Ok(output)
+
+        let wake = Arc::clone(&self.wake);
+        let subscribing: Arc<dyn Wake> = wake.clone();
+        clock.subscribe(Arc::downgrade(&subscribing));
+        loop {
+            // The generation is captured before the checks: a child exit,
+            // clock move or cancel after this point wakes the park below.
+            let seen = self.wake.generation();
+            let status = match status_received.try_recv() {
+                Ok(Ok(status)) => Some(status),
+                Ok(Err(error)) => return Err(error),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Err(io::Error::other(
+                        "the command wait ended without its leader's exit",
+                    ));
+                }
+            };
+            if self.lock().cancelled {
+                kill_group(group);
+                return Err(interrupted());
+            }
+            if deadline_due(clock.now(), deadline) {
+                kill_group(group);
+                return Err(timed_out());
+            }
+            if let Some(status) = status {
+                let output = files.collect(status)?;
+                if self.lock().cancelled {
+                    return Err(interrupted());
+                }
+                if deadline_due(clock.now(), deadline) {
+                    kill_group(group);
+                    return Err(timed_out());
+                }
+                return Ok(output);
+            }
+            self.wake.park(clock, Some(deadline), seen);
+        }
     }
 
     /// Runs a credential source's `command` as the leader of a new process
@@ -348,7 +502,9 @@ impl Reads {
     /// `TimedOut`; at the bound the group stays listed for later
     /// settlement even if the leader never exits. The stdout reader is never
     /// waited on after the kill, so a process that left the group and holds
-    /// stdout keeps only that reader thread alive, never the caller. Once
+    /// stdout keeps only that reader thread alive, never the caller. If the
+    /// group exits while an outside writer still holds stdout, this returns
+    /// an error without waiting for its deadline. Once
     /// [`Reads::cancel`] ran, this returns `Interrupted`, whether it was
     /// waiting, timing out or not yet spawned. A `timeout` no deadline on
     /// `clock` can hold starts nothing and is `InvalidInput`.
@@ -375,6 +531,17 @@ impl Reads {
         let group = child.id();
         // Taken before the reaper below owns the child.
         let stdout = child.stdout.take();
+        let stdout_probe = match stdout.as_ref() {
+            Some(stdout) => match rustix::io::dup(stdout) {
+                Ok(probe) => Some(probe),
+                Err(error) => {
+                    kill_group(group);
+                    let _reaped = child.wait();
+                    return Err(io::Error::from(error));
+                }
+            },
+            None => None,
+        };
         // The leader's exit wakes the wait on its own: a helper that prints
         // its key, closes stdout, then finishes cleanup bumps here when it
         // exits, after the stdout reader's bump was already spent waiting
@@ -463,6 +630,7 @@ impl Reads {
             // at once, so no wake lands between a check and the park
             // unheard.
             let seen = self.wake.generation();
+            let mut recheck_stdout_writer = false;
             if exit.is_none() {
                 match status_received.try_recv() {
                     Ok(Ok(status)) => exit = Some(status),
@@ -575,10 +743,66 @@ impl Reads {
                 }
                 return Err(timed_out());
             }
-            // The checkpoint holds the wait here, past its checks and
-            // before its park, only when a test armed one.
+            if exit.is_some() && output.is_none() && !alive(group) {
+                let stdout_held = match stdout_probe.as_ref() {
+                    Some(probe) => stdout_has_writer(probe)?,
+                    None => false,
+                };
+                if stdout_held {
+                    let mut state = self.lock();
+                    if state.cancelled {
+                        drop(state);
+                        kill_group(group);
+                        return Err(interrupted());
+                    }
+                    if deadline_due(clock.now(), deadline) {
+                        drop(state);
+                        self.settle_group(group, clock, end);
+                        if self.lock().cancelled {
+                            kill_group(group);
+                            return Err(interrupted());
+                        }
+                        return Err(timed_out());
+                    }
+                    state.prune_empty();
+                    drop(state);
+                    recheck_stdout_writer = true;
+                }
+            }
+            // A point-in-time writer probe is provisional. Wait up to one
+            // group-poll interval for HUP before treating it as a held pipe.
             #[cfg(test)]
             self.checkpoint();
+            if recheck_stdout_writer {
+                let remaining =
+                    stdout_recheck_timeout(deadline.saturating_duration_since(clock.now()));
+                let writer_persists = stdout_probe
+                    .as_ref()
+                    .map(|probe| stdout_writer_persists(probe, remaining))
+                    .transpose()?
+                    .unwrap_or(false);
+                if writer_persists {
+                    let mut state = self.lock();
+                    if state.cancelled {
+                        drop(state);
+                        kill_group(group);
+                        return Err(interrupted());
+                    }
+                    if deadline_due(clock.now(), deadline) {
+                        drop(state);
+                        self.settle_group(group, clock, end);
+                        if self.lock().cancelled {
+                            kill_group(group);
+                            return Err(interrupted());
+                        }
+                        return Err(timed_out());
+                    }
+                    state.prune_empty();
+                    return Err(io::Error::other(
+                        "the credential process group ended before stdout reached end-of-file",
+                    ));
+                }
+            }
             self.wake.park(clock, Some(deadline), seen);
         }
     }
@@ -1074,6 +1298,39 @@ impl Drop for CancelOnDrop {
 fn kill_group(group: u32) {
     if let Some(pid) = signallable(group).then(|| pid(group)).flatten() {
         rustix::process::kill_process_group(pid, Signal::KILL).unwrap_or(());
+    }
+}
+
+/// Whether a pipe still has a writer: `POLLHUP` means every write end closed,
+/// even when unread bytes still make the pipe readable.
+fn stdout_has_writer(stdout: &std::os::fd::OwnedFd) -> io::Result<bool> {
+    let mut fds = [PollFd::new(stdout, PollFlags::IN)];
+    loop {
+        match poll(&mut fds, Some(&Timespec::default())) {
+            Ok(ready) => return Ok(ready == 0 || !fds[0].revents().contains(PollFlags::HUP)),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(io::Error::from(error)),
+        }
+    }
+}
+
+/// Clamps a stdout-writer recheck to one group-poll interval and the remaining
+/// credential deadline.
+fn stdout_recheck_timeout(remaining: Duration) -> Duration {
+    remaining.min(GROUP_POLL)
+}
+
+/// Waits one `GROUP_POLL` interval for every pipe writer to close. Data
+/// readiness is not requested, so unread stdout does not end the recheck.
+fn stdout_writer_persists(stdout: &std::os::fd::OwnedFd, timeout: Duration) -> io::Result<bool> {
+    let timeout = Timespec::try_from(timeout).map_err(io::Error::other)?;
+    let mut fds = [PollFd::new(stdout, PollFlags::HUP)];
+    loop {
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(_) => return Ok(!fds[0].revents().contains(PollFlags::HUP)),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(io::Error::from(error)),
+        }
     }
 }
 /// A read shutdown cancelled: the switch is rejected `closing`.

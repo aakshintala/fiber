@@ -1,8 +1,7 @@
 //! Tests for the panel's card order and widget cards.
 
-use super::{cards, rows};
+use super::{cards, hide_entry, hide_target, hides_pair, is_hide_entry, rows};
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use contract::events::EventKind;
 use ratatui::buffer::Buffer;
@@ -20,16 +19,23 @@ fn list(names: &[&str]) -> Vec<String> {
 /// default card list.
 fn attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(width, height);
@@ -40,16 +46,23 @@ fn attached(width: u16, height: u16) -> App {
 /// `cards` in order.
 fn attached_cards(width: u16, height: u16, cards: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: cards.iter().map(|name| (*name).to_owned()).collect(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = cards.iter().map(|name| (*name).to_owned()).collect();
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(width, height);
@@ -68,15 +81,16 @@ fn timed_line(kind: &str, ts: u64, payload: serde_json::Value) -> Line {
 
 /// One envelope of `session` at `ts`.
 fn timed_line_for(session: &str, kind: &str, ts: u64, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -346,54 +360,56 @@ fn preamble_line_for(session: &str, window: u64, trigger: Option<u64>) -> Line {
 /// A waiting `session_status` for another live session than the
 /// attached one.
 fn other_waiting(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "name": "other", "workspace": "/Users/you/work/fiber",
-            "project": "-w", "state": "waiting", "started": 0, "calls": 0, "since": 0,
-            "waiting": {"request_id": "r_1", "kind": "approval",
-                "summary": "shell ls"},
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0,
-            "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "name": "other", "workspace": "/Users/you/work/fiber",
+                "project": "-w", "state": "waiting", "started": 0, "calls": 0, "since": 0,
+                "waiting": {"request_id": "r_1", "kind": "approval",
+                    "summary": "shell ls"},
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0,
+                "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
 /// An idle `session_status` for another live session than the
 /// attached one.
 fn other_idle(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "name": "other", "workspace": "/Users/you/work/fiber",
-            "project": "-w", "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0,
-            "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "name": "other", "workspace": "/Users/you/work/fiber",
+                "project": "-w", "state": "idle", "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0,
+                "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -558,7 +574,7 @@ fn the_countdown_row_counts_the_rows_before_its_card() {
         }),
     ));
     let mut countdown = None;
-    let (built, _) = super::collect_rows(&app, 80, &mut countdown);
+    let (built, _, _) = super::collect_rows_with_clicks(&app, 80, &mut countdown);
     let texts: Vec<String> = built.iter().map(|row| row.line.to_string()).collect();
     // The rows before the Session card: the changed-files card, the
     // blank separator and the Session card's own top edge.
@@ -1474,6 +1490,38 @@ fn a_name_listed_twice_places_one_card() {
     );
 }
 
+#[test]
+fn hide_target_strips_the_dash_from_hide_entries() {
+    assert_eq!(hide_target("-plan/tasks"), Some("plan/tasks"));
+    assert_eq!(hide_target("plan/tasks"), None);
+    assert_eq!(hide_target("-"), Some(""));
+}
+
+#[test]
+fn hide_entries_round_trip_through_their_target() {
+    assert_eq!(hide_entry("plan/tasks"), "-plan/tasks");
+    assert!(is_hide_entry("-plan/tasks"));
+    assert!(!is_hide_entry("plan/tasks"));
+    assert_eq!(hide_target(&hide_entry("plan/tasks")), Some("plan/tasks"));
+    let widgets = [("plan", "tasks")];
+    assert!(hides_pair("-plan/tasks", &widgets));
+    assert!(!hides_pair("plan/tasks", &widgets));
+    assert!(!hides_pair("-other/list", &widgets));
+}
+
+#[test]
+fn a_hide_entry_keeps_its_widget_off_the_panel() {
+    let widgets = [("plan", "tasks"), ("other", "list")];
+    assert_eq!(
+        cards(&list(&["-plan/tasks"]), &widgets),
+        vec![super::Card::Widget(1)]
+    );
+    assert_eq!(
+        cards(&list(&["session", "-other/list"]), &widgets),
+        vec![super::Card::Session, super::Card::Widget(0)]
+    );
+}
+
 /// Renders `app` on a `width` by `height` screen as text: the whole
 /// in-memory screen, trailing spaces trimmed.
 fn screen(app: &App, width: u16, height: u16) -> String {
@@ -1645,6 +1693,25 @@ fn the_top_five_by_lines_changed_ties_by_path() {
     assert_eq!(
         *last,
         "\u{2026} 1 more".to_owned() + &" ".repeat(21) + "+33 \u{2212}13"
+    );
+}
+
+/// At a 30-column card width, a changed-file path is cut at a slash and
+/// the counts stay right-aligned (`docs/tui.md`, "The panel",
+/// Changed files).
+#[test]
+fn changed_files_card_cuts_paths_at_slashes_at_30_columns() {
+    let mut app = attached_cards(160, 40, &["changed_files"]);
+    fold_changes(&mut app, &[("crates/tui/src/view/panel.rs", 1, 0)]);
+
+    let file = texts(&app, 30)
+        .into_iter()
+        .find(|row| row.starts_with("…/src/"))
+        .unwrap_or_else(|| panic!("a slash-cut file row in {:?}", texts(&app, 30)));
+    assert!(file.starts_with("…/src/view/panel.rs"), "{file:?}");
+    assert!(
+        file.ends_with("+1 \u{2212}0"),
+        "counts stay at the right: {file:?}"
     );
 }
 
@@ -2566,16 +2633,23 @@ fn a_drag_on_a_widget_card_copies_its_text() {
     use crate::mouse::Pointer;
     use contract::clock::Clock;
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: vec!["plan/tasks".to_owned()],
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = vec!["plan/tasks".to_owned()];
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(160, 40);
@@ -3157,4 +3231,301 @@ fn row_text_drops_only_a_filling_cut_marker() {
         super::selection::row_text(&ratatui::text::Line::from("abcd…"), 5),
         "abcd"
     );
+}
+
+/// The Jobs card's rows are replaced by its `card:jobs` renderer.
+#[test]
+fn card_slot_jobs_uses_replacement_lines() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("replacement job row")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    assert!(
+        drawn
+            .iter()
+            .any(|row| row.line.to_string().trim_end() == "replacement job row")
+    );
+    assert!(
+        !drawn
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss.
+    assert_eq!(fake.calls.borrow().len(), 1);
+    assert_eq!(fake.calls.borrow()[0].1, "card:jobs");
+}
+
+/// A decorating card renderer receives the built-in card rows through `builtin()`.
+#[test]
+fn card_slot_builtin_rows_reach_a_decorator() {
+    use crate::app::panel::Spot;
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Decorate {
+            badge: Vec::new(),
+            trim: 0,
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    let text: Vec<String> = drawn.iter().map(|row| row.line.to_string()).collect();
+    assert!(text.iter().any(|row| row.starts_with("Jobs")), "{text:?}");
+    assert!(text.iter().any(|row| row.contains("build")), "{text:?}");
+    // `docs/tui.md`, "What a renderer returns": `builtin(input, width)` supplies the built-in spans.
+    assert_eq!(fake.builtins.borrow().len(), 1);
+}
+
+/// Each panel card uses its named slot once when its input is first drawn.
+#[test]
+fn card_slot_each_panel_card_uses_its_slot() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use std::collections::BTreeSet;
+    let mut app = attached_cards(
+        160,
+        40,
+        &["session", "changed_files", "delegates", "jobs", "e/widget"],
+    );
+    fold_changes(&mut app, &[("src/main.rs", 1, 0)]);
+    fold_job(&mut app, "j_build", "build");
+    delegate_job(&mut app, "j_delegate", DELEGATE, "review", 0);
+    fold_widget(&mut app, "e", "widget", &["widget line"]);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &[
+            "card:session",
+            "card:changed_files",
+            "card:delegates",
+            "card:jobs",
+            "card:e/widget",
+        ],
+        SlotScript::Replace(vec![vec![raw("replacement card row")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    // `docs/tui.md`, "The slots": each listed card draws through its `card:<name>` slot.
+    let calls = fake.calls.borrow();
+    let slots: BTreeSet<String> = calls.iter().map(|(_, slot, _)| slot.clone()).collect();
+    assert_eq!(
+        slots,
+        BTreeSet::from([
+            "card:session".to_owned(),
+            "card:changed_files".to_owned(),
+            "card:delegates".to_owned(),
+            "card:jobs".to_owned(),
+            "card:e/widget".to_owned(),
+        ])
+    );
+    // `docs/tui.md`, "The slots": each named card draws through its `card:<name>` slot.
+    assert_eq!(calls.len(), 5);
+    // `docs/tui.md`, "The slots": each named card draws through its `card:<name>` slot.
+    assert_eq!(
+        drawn
+            .iter()
+            .filter(|row| row.line.to_string().trim_end() == "replacement card row")
+            .count(),
+        5
+    );
+}
+
+/// The Quota card remains built in and never calls a `card:quota` renderer.
+#[test]
+fn card_slot_quota_stays_builtin() {
+    use crate::app::items::testkit::{commands, hello};
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["quota"]);
+    app.on_line(hello());
+    let sent = commands(app.on_line(session_line("clients", serde_json::json!({"clients": []}))));
+    let id = sent
+        .iter()
+        .find(|value| value["command"] == "quota")
+        .and_then(|value| value["id"].as_str())
+        .expect("attach asks for quota")
+        .to_owned();
+    app.on_line(session_line(
+        "command_accepted",
+        serde_json::json!({"command_id": id, "result": {"quota": [
+            {"provider": "codex", "credential": "work", "credit": {"remaining": 4.2}}
+        ], "notice_at": 80.0}}),
+    ));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:quota"],
+        SlotScript::Replace(vec![vec![raw("wrong quota replacement")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    assert!(
+        drawn
+            .iter()
+            .any(|row| row.line.to_string().contains("codex"))
+    );
+    // `docs/tui.md`, "The slots": `card:quota` is not a slot.
+    assert!(fake.calls.borrow().is_empty());
+}
+
+/// A card's one shared target stays on each replacement line.
+#[test]
+fn card_slot_target_keeps_the_shared_target_on_each_line() {
+    use crate::app::panel::Spot;
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("first")], vec![raw("second")]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    let jobs: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::Panel(Spot::Jobs))
+        .collect();
+    // `docs/tui.md`, "The slots": "a card keeps the one target shared by every row it draws, on each replacement line."
+    assert_eq!(jobs.len(), 2);
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    assert!(app.panel_state().jobs_open());
+}
+
+/// Row-varying targets disappear, while keyboard commands still work.
+#[test]
+fn card_slot_target_drops_row_targets_but_keys_still_work() {
+    use crate::app::panel::Spot;
+    use crate::app::testkit::now;
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::keys::{Edit, Key};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    fold_job(&mut app, "j_2", "test");
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("replacement")]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    assert!(
+        targets
+            .iter()
+            .all(|target| !matches!(target.id, TargetId::Panel(Spot::Jobs | Spot::Job(_))))
+    );
+    app.on_edit(Edit::Paste("/jobs".to_owned()));
+    let _ = app.on_key(Key::Enter, now());
+    assert!(app.session_view_open());
+}
+
+/// Click spans on a card replacement become terminal click targets.
+#[test]
+fn card_slot_target_paints_extension_click_ranges() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["session"]);
+    let mut clickable = raw("click me");
+    clickable.click = Some("details".to_owned());
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:session"],
+        SlotScript::Replace(vec![vec![clickable]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    assert!(
+        targets
+            .iter()
+            .any(|target| matches!(target.id, TargetId::Extension(_)))
+    );
+}
+
+/// Scrolling reuses the renderer result while the card input and width stay fixed.
+#[test]
+fn card_slot_scroll_reuses_cached_lines() {
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    let mut app = attached_cards(160, 40, &["plan/tasks"]);
+    big_widget(&mut app);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:plan/tasks"],
+        SlotScript::Decorate {
+            badge: Vec::new(),
+            trim: 0,
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let _ = screen(&app, 160, 40);
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss or frame advance, none on a hit.
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    wheel_down(&mut app);
+    let _ = screen(&app, 160, 40);
+    assert!(app.panel_state().scroll() > 0);
+    assert_eq!(crate::work::take().renderer_calls, 0);
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss.
+    assert_eq!(fake.calls.borrow().len(), 1);
+}
+
+/// Empty cards are omitted without calling their renderer.
+#[test]
+fn card_slot_empty_card_skips_renderer() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("should not draw")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    // `docs/tui.md`, "The panel": a card with no content rows draws nothing.
+    assert!(rows(&app, 40).is_empty());
+    // `docs/tui.md`, "The panel": a card with no content rows draws nothing.
+    assert!(fake.calls.borrow().is_empty());
+}
+
+/// A failed replacement draws the built-in and caches one failure notice.
+#[test]
+fn card_slot_fails_to_builtin_once() {
+    use crate::ext::FailureKind;
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Fail {
+            kind: FailureKind::HookFailed,
+            message: "card renderer failed".to_owned(),
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let first = rows(&app, 40);
+    assert!(
+        first
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    let bound = super::super::notice_rows::frame_bound(&app);
+    // `docs/tui.md`, "When an extension fails": one notice per extension and slot until `/reload`.
+    assert_eq!(bound.cache.take_failures().len(), 1);
+    assert!(
+        rows(&app, 40)
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    // `docs/tui.md`, "When an extension fails": the cached failure prevents another renderer call.
+    assert_eq!(fake.calls.borrow().len(), 1);
+    // `docs/tui.md`, "When an extension fails": the failure is cached until its input changes.
+    assert!(bound.cache.take_failures().is_empty());
 }

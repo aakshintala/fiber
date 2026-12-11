@@ -8,7 +8,6 @@ use crate::keys::Key;
 use crate::link::Line;
 use contract::ErrorCode;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 /// A waiting `session_status` for `session`, held on `kind` with request
 /// `r_1`.
@@ -47,26 +46,19 @@ fn approval(session: &str) -> Line {
 /// A `session_status` for `session` with `workspace`, `model` and
 /// optional `thinking`.
 fn clear_status(session: &str, workspace: &str, model: &str, thinking: Option<&str>) -> Line {
-    let mut payload = json!({
-        "name": "fix the parser", "workspace": workspace, "project": "-w",
-        "state": "idle", "started": 0, "calls": 0, "since": 0,
-        "spend": {"tokens": {"input": 1, "cache_read": 0, "cache_write": {},
-            "output": 2}, "cost": 0.0, "subscription_cost": 0.0},
-        "model": model, "delegates": 0, "jobs": 0, "clients": 0,
-    });
-    if let Some(thinking) = thinking {
-        payload["thinking"] = json!(thinking);
+    let mut line = crate::app::testkit::status(session);
+    if let Line::Session(envelope) = &mut line {
+        envelope
+            .payload
+            .insert("workspace".to_owned(), json!(workspace));
+        envelope.payload.insert("model".to_owned(), json!(model));
+        if let Some(thinking) = thinking {
+            envelope
+                .payload
+                .insert("thinking".to_owned(), json!(thinking));
+        }
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    line
 }
 
 /// A `preamble_built` for `session` naming `credential` or its absence.
@@ -100,29 +92,20 @@ fn clear_model_changed(session: &str, credential: Option<&str>) -> Line {
 
 /// A `kind` line from `session`, parsed from the hub's side.
 fn old_line(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(session, kind, payload))
 }
 
 /// An app with home attached to [`SESSION`], so rows fold.
 fn homed() -> App {
     let mut app = attached();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    app.set_home(launch);
     app
 }
 
@@ -538,25 +521,17 @@ fn clear_keeps_the_learned_sender_names() {
     let id = start_line(&lines)["id"].clone();
     accept_start(&mut app, &id, NEW);
     assert!(app.lines().is_empty());
-    app.on_line(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::TurnStarted,
-        session_id: contract::SessionId(NEW.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "turn_started",
+        json!({"input": [
             {"type": "message", "source": "driver",
              "content": [{"type": "text", "text": "go"}]},
             {"type": "message", "source": "session",
              "from_session_id": crate::app::testkit::SENDER,
              "content": [{"type": "text", "text": "please check"}]},
-        ]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    }));
+        ]}),
+    )));
     let shown: Vec<String> = app.lines().iter().map(ToString::to_string).collect();
     assert!(
         shown.iter().any(|line| line.contains("worker · ")),
@@ -592,15 +567,13 @@ fn clear_waiting_for_start_answer_does_not_send_a_second_start() {
 #[test]
 fn clear_twice_before_any_prompt_keeps_the_start_credential() {
     let mut app = connected();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.hover = false;
+    launch.version = String::new();
+    app.set_home(launch);
     app.set_launch_overrides(vec![r#"providers."fake".credential=L1"#.to_owned()]);
     let first = sent(enter(&mut app, "hi"));
     let start = start_line(&first);

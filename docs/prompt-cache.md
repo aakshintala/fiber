@@ -336,20 +336,28 @@ A cache entry also expires after its lifetime with no request.
 - An extension's `host.model` calls have their own key,
   `"{id}:extension:{name}"`, with the calling session's own id, a fork's
   included (`docs/extensions.md`, "Host calls").
-- The reviewer has its own cache. Its request is the shared instructions and
-  the person's `reviewer.context`, global then per-project, fixed for the
-  session, then the person's messages and the tool calls in log order, then
-  the call under review with its declared effects, then the stage's
-  instruction. Both stages send byte-identical bytes up to the stage
-  instruction, so every reviewer
-  pass of either stage extends one cache chain between compactions. The
-  `reviewer_sent` cursor moves past the whole batch once, so the next review
-  reuses the cache the concurrent requests wrote. At a compaction
-  the chain restarts from the kept messages (`docs/permissions.md`, "At a
-  compaction"), so the reviewer misses the cache once, as the model does. A call
-  must render identically when it later appears in history, because the chain
-  depends on it. Where a provider routes by key, its key is the reviewed
-  session's own id plus `reviewer`, a delegate's included.
+- The reviewer has its own cache. Its fixed preamble is the shared instructions
+  and the person's `reviewer.context`, global then per-project. The conversation
+  then has the person's messages and tool calls in log order, followed by the
+  call under review and its declared effects, then the stage-one instruction.
+  Every later stage-one request starts with the previous stage-one request in
+  full, then appends newly kept history, the new call and its declared effects,
+  and the stage-one instruction. Earlier call items and stage-one instructions
+  stay as inert history; no reviewer reply enters the stage-one chain. The
+  leading bytes therefore match on every protocol. Responses needs no explicit
+  cache marker: its serialized input starts with the same bytes. The first
+  stage-two request starts with that call's complete stage-one request, then
+  adds the second-stage instruction. Every later stage-two request starts with
+  the previous stage-two request in full, then appends new material from the
+  latest stage-one request and the second-stage instruction. Neither chain
+  contains reviewer replies. The stage-one cursor moves past the whole batch
+  once, while stage-two requests extend their own chain serially in request
+  order. At compaction both chains restart from the kept messages
+  (`docs/permissions.md`, "At a compaction"), so the reviewer misses the cache
+  once, as the model does. A call must render identically when it later appears
+  in history, because the chain depends on it. Where a provider routes by key,
+  its key is the reviewed session's own id plus `reviewer`, a delegate's
+  included.
 - The notes proposal request has its own cache key: the session's id plus
   `:notes`, isolating proposals from conversation and reviewer caches.
 - The system prompt holds only what is fixed for the session. What it holds

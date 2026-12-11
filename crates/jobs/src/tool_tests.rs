@@ -8,9 +8,9 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use contract::clock::{Clock, Wake};
 use contract::events::{DelegateFinished, DelegateStarted, JobCompleted, Outcome};
@@ -124,20 +124,18 @@ fn completed(id: &str, status: Outcome) -> JobCompleted {
     }
 }
 
-struct RecordingClock {
-    inner: Arc<FakeClock>,
+struct RecordingState {
     untils: Mutex<Vec<Option<Instant>>>,
     cv: Condvar,
-    /// When set, [`Clock::now`] returns this instead of the inner clock.
+    /// When set, the clock returns this instead of its wrapped fake time.
     /// A `now` near the end of `Instant`'s range makes `u64::MAX`
     /// milliseconds overflow `checked_add`.
     at: Mutex<Option<Instant>>,
 }
 
-impl RecordingClock {
+impl RecordingState {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: FakeClock::new(),
             untils: Mutex::new(Vec::new()),
             cv: Condvar::new(),
             at: Mutex::new(None),
@@ -162,31 +160,45 @@ impl RecordingClock {
     }
 }
 
-impl Clock for RecordingClock {
-    fn now(&self) -> Instant {
-        self.at.lock().unwrap().unwrap_or_else(|| self.inner.now())
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: Duration) {
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
+fn recording_clock() -> (Arc<fakes::Overridden>, Arc<RecordingState>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let state = RecordingState::new();
+    let now_state = Arc::clone(&state);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        (*::support::lock(&now_state.at)).unwrap_or_else(now)
+    }));
+    let wait_state = Arc::clone(&state);
+    *::support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
         {
-            let mut guard = self.untils.lock().unwrap();
+            let mut guard = ::support::lock(&wait_state.untils);
             guard.push(until);
-            self.cv.notify_all();
+            wait_state.cv.notify_all();
         }
-        self.inner.wait_until(until, wait);
-    }
+        delegate(until, wait);
+    }));
+    (clock, state)
+}
 
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+#[test]
+fn schema_explains_wait_notifications_and_timeout_scale() {
+    let clock: Arc<dyn Clock> = FakeClock::new();
+    let (_dir, _registry, tool) = setup(clock);
+    let definition = tool.definition();
+    let action = definition.input_schema["properties"]["action"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        action,
+        "`list` shows the session's jobs, `wait` blocks until a job ends or the timeout; each job's end is reported to the model when it happens, so wait only when there is nothing else to do. `write` types into a job started with `tty`, and `stop` asks a job to stop."
+    );
+    let timeout = definition.input_schema["properties"]["timeout_ms"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        timeout,
+        "How long `wait` blocks, in milliseconds. Required by `wait`. Size it to the job: a test run 120000, a cargo build 600000. For `write`, how long to collect output: 250 by default, at most 30000."
+    );
 }
 
 #[test]
@@ -267,19 +279,13 @@ fn list_is_empty_then_shows_jobs_in_start_order() {
 
 /// Records an ended Fiber delegate that failed with the stored
 /// message: the listing shows that message, and the log path only when
-/// the log is really there. `harness` names the harness the run
-/// recorded, so a foreign harness pins the unchanged format.
-fn failed_delegate(
-    registry: &Arc<Registry>,
-    description: &str,
-    output: &str,
-    harness: &str,
-) -> String {
+/// the log is really there.
+fn failed_delegate(registry: &Arc<Registry>, description: &str, output: &str) -> String {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000001".into()),
-        harness: harness.into(),
+        delegate_session_id: SessionId::parse("s_d000000000000001").expect("canonical session ID"),
+        harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
         worktree: None,
@@ -342,8 +348,7 @@ fn an_ended_fiber_delegate_without_its_log_lists_its_error_and_no_path() {
         .join("s_missing")
         .join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    assert!(std::fs::metadata(&output).is_err());
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     assert_eq!(
@@ -363,7 +368,7 @@ fn an_ended_fiber_delegate_with_its_log_lists_path_and_error() {
     std::fs::create_dir_all(output.parent().unwrap()).unwrap();
     std::fs::write(&output, "x").unwrap();
     let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     // An existing log stays visible even on failure, with the stored
@@ -390,7 +395,8 @@ fn a_running_fiber_delegate_lists_its_prospective_path() {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000002".into()),
+        delegate_session_id: SessionId::parse(("s_d000000000000002".to_owned()).as_str())
+            .expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
@@ -427,7 +433,8 @@ fn a_completed_fiber_delegate_with_its_log_lists_no_error() {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000003".into()),
+        delegate_session_id: SessionId::parse(("s_d000000000000003".to_owned()).as_str())
+            .expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
@@ -500,28 +507,6 @@ fn a_shell_job_lists_its_path_even_when_the_file_is_gone() {
 }
 
 #[test]
-fn a_foreign_delegate_keeps_its_path_and_no_error_suffix() {
-    let clock: Arc<dyn Clock> = FakeClock::new();
-    let (dir, registry, tool) = setup(clock);
-    let cancel = CancelToken::new();
-    // Never created, like the Fiber case above: another harness still
-    // shows the recorded path and no stored error.
-    let output = dir
-        .path()
-        .join("sessions")
-        .join("s_foreign")
-        .join("events.jsonl");
-    let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "cursor-agent");
-    let listed = run(&tool, json!({"action": "list"}), &cancel);
-    assert!(listed.error.is_none());
-    assert_eq!(
-        text_of(&listed),
-        format!("{id} failed scan \u{2014} {output}\n")
-    );
-}
-
-#[test]
 fn an_ended_fiber_delegate_with_an_unreadable_log_keeps_its_path() {
     let clock: Arc<dyn Clock> = FakeClock::new();
     let (dir, registry, tool) = setup(clock);
@@ -532,11 +517,7 @@ fn an_ended_fiber_delegate_with_an_unreadable_log_keeps_its_path() {
     std::fs::write(&blocker, "x").unwrap();
     let output = blocker.join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    assert_eq!(
-        std::fs::metadata(&output).unwrap_err().kind(),
-        std::io::ErrorKind::NotADirectory
-    );
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     assert_eq!(
@@ -556,8 +537,7 @@ fn listing_twice_after_the_end_was_claimed_shows_the_same_error() {
         .join("s_claimed")
         .join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
-    // Claiming the end through `wait` changes nothing the list shows.
+    let id = failed_delegate(&registry, "scan", &output);
     let waited = run(
         &tool,
         json!({"action": "wait", "job_id": id, "timeout_ms": 0}),
@@ -1035,13 +1015,13 @@ fn instant_where_max_millis_overflows(base: Instant) -> Instant {
 
 #[test]
 fn a_timeout_that_overflows_the_clock_waits_until_the_job_ends() {
-    let clock = RecordingClock::new();
+    let (clock, state) = recording_clock();
     let late = instant_where_max_millis_overflows(clock.now());
     assert!(
         late.checked_add(Duration::from_millis(u64::MAX)).is_none(),
         "the timeout still fits on the clock"
     );
-    clock.set_now(late);
+    state.set_now(late);
     let as_clock: Arc<dyn Clock> = clock.clone();
     let (_dir, registry, tool) = setup(as_clock);
     let opened = open(&registry, "npm test", idle_stop());
@@ -1055,7 +1035,7 @@ fn a_timeout_that_overflows_the_clock_waits_until_the_job_ends() {
             &CancelToken::new(),
         ));
     });
-    assert_eq!(clock.await_first(), vec![None]);
+    assert_eq!(state.await_first(), vec![None]);
     assert!(rx.try_recv().is_err(), "the overflow wait returned early");
     (opened.end.0)(completed(&end_id, Outcome::Completed));
     let output = Deadline::after(MUST_SUCCEED_WITHIN)
@@ -1264,7 +1244,7 @@ fn output_id(output: &Output) -> String {
 
 #[test]
 fn cancelling_stop_after_the_stop_was_sent_returns_at_once() {
-    let clock = RecordingClock::new();
+    let (clock, state) = recording_clock();
     let as_clock: Arc<dyn Clock> = clock.clone();
     let (_dir, registry, tool) = setup(as_clock);
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1287,7 +1267,7 @@ fn cancelling_stop_after_the_stop_was_sent_returns_at_once() {
             &in_call,
         ));
     });
-    assert_eq!(clock.await_first(), vec![None]);
+    assert_eq!(state.await_first(), vec![None]);
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(
         rx.try_recv().is_err(),

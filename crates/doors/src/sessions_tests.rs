@@ -244,7 +244,7 @@ fn only_valid_session_names_are_connected_and_stale_paths_are_omitted() {
     assert_eq!(
         result,
         vec![Running {
-            id: SessionId(ID.into()),
+            id: SessionId::parse(ID).expect("valid session ID"),
             status: Some(s)
         }]
     );
@@ -274,7 +274,7 @@ fn every_answer_is_returned_in_id_order_without_advancing_time() {
         .iter()
         .rev()
         .map(|id| Running {
-            id: SessionId((*id).into()),
+            id: SessionId::parse(id).expect("valid session ID"),
             status: Some(status(id)),
         })
         .collect();
@@ -299,11 +299,11 @@ fn a_silent_peer_does_not_delay_an_answers_close_and_is_listed_at_cutoff() {
         deadline.recv_or_fail(&result, "cutoff").unwrap(),
         vec![
             Running {
-                id: SessionId(ID.into()),
+                id: SessionId::parse(ID).expect("valid session ID"),
                 status: Some(s)
             },
             Running {
-                id: SessionId(OTHER.into()),
+                id: SessionId::parse(OTHER).expect("valid session ID"),
                 status: None
             }
         ]
@@ -323,7 +323,7 @@ fn an_unfinished_status_is_not_an_answer() {
     assert_eq!(
         deadline.recv_or_fail(&result, "partial cutoff").unwrap(),
         vec![Running {
-            id: SessionId(ID.into()),
+            id: SessionId::parse(ID).expect("valid session ID"),
             status: None
         }]
     );
@@ -364,7 +364,7 @@ fn the_first_json_line_must_accept_our_command_at_our_version() {
         assert_eq!(
             result,
             vec![Running {
-                id: SessionId(ID.into()),
+                id: SessionId::parse(ID).expect("valid session ID"),
                 status: None
             }],
             "case {case}"
@@ -397,7 +397,7 @@ fn unrelated_and_non_json_lines_are_skipped_after_the_ack() {
             )
             .unwrap(),
         vec![Running {
-            id: SessionId(ID.into()),
+            id: SessionId::parse(ID).expect("valid session ID"),
             status: Some(status("ready"))
         }]
     );
@@ -502,36 +502,21 @@ fn the_line_cap_allows_the_boundary_and_rejects_one_more_unterminated_byte() {
 }
 
 // Signals only on the poll after the read seam has seen the whole prefix.
-struct PrefixClock {
-    clock: Arc<FakeClock>,
-    prefix_read: Arc<std::sync::atomic::AtomicBool>,
+fn prefix_clock(
+    clock: &Arc<FakeClock>,
+    prefix_read: Arc<AtomicBool>,
     polled: Sender<()>,
-}
-
-impl Clock for PrefixClock {
-    fn now(&self) -> Instant {
-        self.clock.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.clock.wall()
-    }
-    fn sleep(&self, duration: Duration) {
-        self.clock.sleep(duration);
-    }
-    fn subscribe(&self, wake: std::sync::Weak<dyn Wake>) {
-        self.clock.subscribe(wake);
-    }
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.clock.wait_until(until, &mut |bound| {
-            if self
-                .prefix_read
-                .swap(false, std::sync::atomic::Ordering::SeqCst)
-            {
-                self.polled.send(()).unwrap();
+) -> fakes::Overridden {
+    let clock = fakes::Overridden::wrap(clock);
+    *support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
+        delegate(until, &mut |bound| {
+            if prefix_read.swap(false, Ordering::SeqCst) {
+                polled.send(()).unwrap();
             }
             wait(bound);
         });
-    }
+    }));
+    clock
 }
 
 #[test]
@@ -553,11 +538,7 @@ fn a_literal_sized_split_summary_survives_below_one_mib() {
     let (polled, next_poll) = mpsc::channel();
     let client = SessionSockets::new(
         home.temp.path(),
-        Arc::new(PrefixClock {
-            clock: home.clock.clone(),
-            prefix_read: prefix_read.clone(),
-            polled,
-        }),
+        Arc::new(prefix_clock(&home.clock, prefix_read.clone(), polled)),
     );
     let cutoff = home.clock.origin() + LIST_DEADLINE.checked_sub(CLEANUP_MARGIN).unwrap();
     let (done, result) = mpsc::channel();
@@ -583,7 +564,10 @@ fn a_literal_sized_split_summary_survives_below_one_mib() {
         .recv_or_fail(&result, "complete split summary")
         .unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].id, SessionId(ID.into()));
+    assert_eq!(
+        entries[0].id,
+        SessionId::parse(ID).expect("valid session ID")
+    );
     let actual = entries[0].status.as_ref().expect("complete status");
     assert_eq!(actual.name.len(), 8192);
     assert!(actual == &expected, "complete status content");
@@ -616,7 +600,7 @@ fn would_block_after_readiness_preserves_the_subscription() {
     assert_eq!(
         answer,
         Ok(vec![Running {
-            id: SessionId(ID.into()),
+            id: SessionId::parse(ID).expect("valid session ID"),
             status: Some(expected),
         }])
     );
@@ -655,7 +639,7 @@ fn a_hard_read_error_closes_the_peer_without_advancing_time() {
     assert_eq!(
         answer,
         Ok(vec![Running {
-            id: SessionId(ID.into()),
+            id: SessionId::parse(ID).expect("valid session ID"),
             status: None
         }])
     );
@@ -726,7 +710,7 @@ fn unending_short_lines_cannot_outlive_the_cutoff_or_cancellation() {
             assert_eq!(
                 deadline.recv_or_fail(&result, "flood cutoff").unwrap(),
                 vec![Running {
-                    id: SessionId(ID.into()),
+                    id: SessionId::parse(ID).expect("valid session ID"),
                     status: None
                 }]
             );
@@ -807,7 +791,7 @@ where
 {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let from = SessionId(FROM.into());
+        let from = SessionId::parse(FROM).expect("valid session ID");
         let mut io = io;
         let message = contract::commands::Message {
             from_session_id: from,
@@ -1021,8 +1005,8 @@ fn send_message(
     let (to, from) = (to.to_owned(), from.to_owned());
     thread::spawn(move || {
         let result = client.message(
-            &SessionId(to),
-            &SessionId(from),
+            &SessionId::parse(&(to)).expect("valid session ID"),
+            &SessionId::parse(&(from)).expect("valid session ID"),
             None,
             &text,
             cancel.as_ref(),
@@ -1157,9 +1141,8 @@ fn a_rejected_subscribe_then_an_accepted_message_is_delivered() {
     let result = send_message(&home, ID, FROM, "hello".into(), cancel);
     let mut stream = accept_message_peer(listener, &deadline);
     let (exchange, _) = read_exchange(&stream);
-    // The parent-bound socket of a delegate on another harness accepts only
-    // `message`, so a subscribe rejection before the message answer is
-    // skipped, not reported.
+    // The exchange ignores answers for other command ids, so a rejected
+    // subscribe is skipped before the message answer.
     writeln!(
         stream,
         "{}",
@@ -1172,70 +1155,13 @@ fn a_rejected_subscribe_then_an_accepted_message_is_delivered() {
 }
 
 #[test]
-fn message_ids_that_are_not_full_session_ids_touch_nothing() {
-    for id in [
-        "fix the parser",
-        "s_0123",
-        "hub",
-        "s_0123456789ABCDEF",
-        "../x",
-        "",
-        "s_0123456789abcde",
-        "s_0123456789abcdefg",
-    ] {
-        let home = Home::new();
-        let listener = home.listener(ID);
-        let cancel = Arc::new(CancelToken::new());
-        assert_eq!(
-            home.client().message(
-                &SessionId(id.into()),
-                &SessionId(FROM.into()),
-                None,
-                "hello",
-                cancel.as_ref()
-            ),
-            Err(MessageError::Unreachable),
-            "id {id:?} is unreachable"
-        );
-        listener.set_nonblocking(true).unwrap();
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            io::ErrorKind::WouldBlock,
-            "id {id:?} connects nowhere"
-        );
-    }
-}
-
-#[test]
-fn a_live_hub_socket_is_not_a_session() {
-    let home = Home::new();
-    let listener = home.listener("hub");
-    let cancel = Arc::new(CancelToken::new());
-    assert_eq!(
-        home.client().message(
-            &SessionId("hub".into()),
-            &SessionId(FROM.into()),
-            None,
-            "hello",
-            cancel.as_ref()
-        ),
-        Err(MessageError::Unreachable)
-    );
-    listener.set_nonblocking(true).unwrap();
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        io::ErrorKind::WouldBlock
-    );
-}
-
-#[test]
 fn message_without_a_listener_is_unreachable() {
     let home = Home::new();
     // No `run/` directory at all.
     assert_eq!(
         home.client().message(
-            &SessionId(ID.into()),
-            &SessionId(FROM.into()),
+            &SessionId::parse(ID).expect("valid session ID"),
+            &SessionId::parse(FROM).expect("valid session ID"),
             None,
             "hello",
             &CancelToken::new()
@@ -1246,8 +1172,8 @@ fn message_without_a_listener_is_unreachable() {
     fs::create_dir_all(home.run()).unwrap();
     assert_eq!(
         home.client().message(
-            &SessionId(ID.into()),
-            &SessionId(FROM.into()),
+            &SessionId::parse(ID).expect("valid session ID"),
+            &SessionId::parse(FROM).expect("valid session ID"),
             None,
             "hello",
             &CancelToken::new()
@@ -1261,8 +1187,8 @@ fn message_without_a_listener_is_unreachable() {
     }
     assert_eq!(
         home.client().message(
-            &SessionId(ID.into()),
-            &SessionId(FROM.into()),
+            &SessionId::parse(ID).expect("valid session ID"),
+            &SessionId::parse(FROM).expect("valid session ID"),
             None,
             "hello",
             &CancelToken::new()
@@ -1386,8 +1312,8 @@ fn a_cancelled_call_connects_nowhere() {
     cancel.cancel();
     assert_eq!(
         home.client().message(
-            &SessionId(ID.into()),
-            &SessionId(FROM.into()),
+            &SessionId::parse(ID).expect("valid session ID"),
+            &SessionId::parse(FROM).expect("valid session ID"),
             None,
             "hello",
             &cancel
@@ -1448,7 +1374,14 @@ fn keeper_published_during_connect_closes_before_any_protocol_bytes() {
     let home = Home::new();
     let sessions = home.temp.path().join("projects/p/sessions");
     let clock = home.clock.clone();
-    drop(log::Log::create(&sessions, SessionId(ID.into()), clock.clone()).unwrap());
+    drop(
+        log::Log::create(
+            &sessions,
+            SessionId::parse(ID).expect("valid session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = sessions.join(ID);
     let (stream, mut peer) = UnixStream::pair().unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(10)))
@@ -1458,7 +1391,13 @@ fn keeper_published_during_connect_closes_before_any_protocol_bytes() {
         let mut keeper = None;
         let connection = guarded_connect(Some(&dir), || {
             keeper = Some(
-                log::Log::open_as(&sessions, SessionId(ID.into()), clock, "keeper 4242").unwrap(),
+                log::Log::open_as(
+                    &sessions,
+                    SessionId::parse(ID).expect("valid session ID"),
+                    clock,
+                    "keeper 4242",
+                )
+                .unwrap(),
             );
             Ok(stream)
         });
@@ -1481,11 +1420,16 @@ fn a_keeper_held_socket_is_not_a_running_session() {
     let clock = home.clock.clone();
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let id = SessionId(ID.into());
+        let id = SessionId::parse(ID).expect("valid session ID");
         let log = log::Log::create(&sessions, id.clone(), clock.clone()).unwrap();
         drop(log);
         let keeper = log::Log::open_as(&sessions, id, clock.clone(), "keeper 4242").unwrap();
-        let session = log::Log::create(&sessions, SessionId(OTHER.into()), clock).unwrap();
+        let session = log::Log::create(
+            &sessions,
+            SessionId::parse(OTHER).expect("valid session ID"),
+            clock,
+        )
+        .unwrap();
         tx.send((keeper, session)).unwrap();
     });
     let (_keeper, _session) = Deadline::after(Duration::from_secs(10))
@@ -1498,10 +1442,7 @@ fn a_keeper_held_socket_is_not_a_running_session() {
         .recv_or_fail(&result, "list without connecting to keeper")
         .unwrap();
     assert_eq!(
-        listed
-            .iter()
-            .map(|row| row.id.0.as_str())
-            .collect::<Vec<_>>(),
+        listed.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
         [OTHER]
     );
     assert_eq!(
@@ -1524,8 +1465,8 @@ fn session_entries_lists_only_session_id_names_sorted() {
     assert_eq!(
         session_entries(dir.path()).unwrap(),
         [
-            SessionId("s_0000000000000001".to_owned()),
-            SessionId("s_ffffffffffffffff".to_owned()),
+            SessionId::parse("s_0000000000000001").expect("valid session ID"),
+            SessionId::parse("s_ffffffffffffffff").expect("valid session ID"),
         ]
     );
 }
@@ -1555,7 +1496,10 @@ fn probe_marks_an_answering_peer_a_session() {
     let deadline = Deadline::after(fakes::deadline::WAIT);
     assert_eq!(
         classify_sockets(home.temp.path(), home.clock.clone()).unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::Session)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::Session
+        )]
     );
     peer.subscribed(&deadline);
     peer.ended(&deadline);
@@ -1572,7 +1516,10 @@ fn probe_marks_an_accept_drop_peer_keeper_or_gone() {
     let deadline = Deadline::after(fakes::deadline::WAIT);
     assert_eq!(
         classify_sockets(home.temp.path(), home.clock.clone()).unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::KeeperOrGone)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::KeeperOrGone
+        )]
     );
     peer.subscribed(&deadline);
     peer.ended(&deadline);
@@ -1642,7 +1589,10 @@ fn probe_marks_a_reset_peer_keeper_or_gone_without_waiting() {
     assert_eq!(
         wall.recv_or_fail(&done_rx, "the probe past its reset peer")
             .unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::KeeperOrGone)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::KeeperOrGone
+        )]
     );
 }
 
@@ -1691,7 +1641,10 @@ fn probe_marks_an_overlong_line_keeper_or_gone_without_waiting() {
     assert_eq!(
         wall.recv_or_fail(&done_rx, "the probe past its overlong peer")
             .unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::KeeperOrGone)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::KeeperOrGone
+        )]
     );
 }
 
@@ -1728,7 +1681,10 @@ fn probe_marks_an_accept_never_answer_peer_gone_only_past_its_bound() {
     assert_eq!(
         wall.recv_or_fail(&done_rx, "the probe past its bound")
             .unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::Gone)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::Gone
+        )]
     );
     held.release();
     held.ended(&wall);
@@ -1741,7 +1697,10 @@ fn probe_marks_a_stale_socket_file_gone() {
     drop(stale);
     assert_eq!(
         classify_sockets(home.temp.path(), home.clock.clone()).unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::Gone)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::Gone
+        )]
     );
 }
 
@@ -1756,7 +1715,10 @@ fn probe_skips_the_hub_entry() {
     let deadline = Deadline::after(fakes::deadline::WAIT);
     assert_eq!(
         classify_sockets(home.temp.path(), home.clock.clone()).unwrap(),
-        vec![(SessionId(ID.into()), SocketClass::Session)]
+        vec![(
+            SessionId::parse(ID).expect("valid session ID"),
+            SocketClass::Session
+        )]
     );
     peer.subscribed(&deadline);
     peer.ended(&deadline);

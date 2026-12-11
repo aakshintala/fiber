@@ -2,10 +2,11 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
- Sandbox writable paths  /settings                                   Esc returns
-› /missing
-  /also-missing
-  + Add
+ Sandbox writable paths  /settings
+
+  › /missing
+    /also-missing
+    + Add
 
 
 
@@ -23,6 +24,5 @@ expression: screen(&settings)
 
 
 
-
-No home folder to pick folders from.
-Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+  No home folder to pick folders from.
+↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back

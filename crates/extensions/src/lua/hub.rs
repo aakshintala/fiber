@@ -115,6 +115,7 @@ impl Hub {
             #[cfg(test)]
             window: Mutex::new(None),
         });
+        lock(&hub.shared).owner = Arc::downgrade(&hub);
         let cloned = Arc::clone(&hub);
         let wake: Arc<dyn Wake> = cloned;
         clock.subscribe(Arc::downgrade(&wake));
@@ -541,6 +542,9 @@ impl Hub {
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(super) state: Arc<crate::host::state::ExtensionState>,
+    /// The hub that owns this state, so a watch armed while holding the
+    /// shared lock can wait independently on the hub's clock.
+    owner: Weak<Hub>,
     pub(super) phase: Phase,
     pub(super) loads: HashMap<String, ProviderLoad>,
     pub(super) pending_loads: VecDeque<String>,
@@ -578,6 +582,9 @@ pub(crate) struct Shared {
     /// The inner-call runner of each admitted command or running tool call, by call id, so a
     /// `host.tool` yield admits only while its outer call runs.
     pub(super) runners: HashMap<u64, Arc<dyn InnerCalls>>,
+    /// The callback that caused the VM thread to collect, and when the
+    /// collection began. Set and cleared under the hub lock around `collect`.
+    pub(super) collecting: Option<(Instant, String)>,
     /// Raised into running Lua by the deadline hook while a cancelled call
     /// runs; set and cleared only under this lock.
     pub(super) interrupt: Arc<std::sync::atomic::AtomicBool>,
@@ -767,6 +774,7 @@ impl Shared {
             Some(ProviderLoad::Queued { asked }) => asked.checked_add(LOAD_TIMEOUT),
             Some(ProviderLoad::Running { abandon_at }) => {
                 if expired(*abandon_at, now) {
+                    self.emit_abandoned_notice(name, &callback);
                     let reason = StopReason::Abandoned {
                         extension: name.to_owned(),
                         callback,
@@ -782,6 +790,9 @@ impl Shared {
         if expired(until, now) {
             self.pending_loads.retain(|queued| queued != provider);
             self.loads.remove(provider);
+            if let Some((error, unsent)) = self.abandon_stuck_collect(name, now) {
+                return (Next::Return(Err(error)), unsent);
+            }
             return (
                 Next::Return(Err(Error::Timeout {
                     extension: name.to_owned(),
@@ -881,10 +892,12 @@ impl Shared {
             // process exits, and a credential lock its VM holds with it; Rust
             // cannot stop a thread. Cap abandoned VMs per session if leaked
             // threads or locks show (docs/performance.md).
+            let callback = ENTRY.to_owned();
+            self.emit_abandoned_notice(name, &callback);
             unsent = self
                 .stop(StopReason::Abandoned {
                     extension: name.to_owned(),
-                    callback: ENTRY.to_owned(),
+                    callback,
                 })
                 .into();
         }
@@ -935,9 +948,11 @@ impl Shared {
             .as_ref()
             .is_some_and(|watch| expired(watch.deadline.and_then(|at| at.checked_add(GRACE)), now));
         if watch_due && let Some(watch) = self.abandon.take() {
+            let callback = watch.target.to_string();
+            self.emit_abandoned_notice(name, &callback);
             let reason = StopReason::Abandoned {
                 extension: name.to_owned(),
-                callback: watch.target.to_string(),
+                callback,
             };
             let error = reason.error(name);
             let unsent = self.abandon(reason);
@@ -981,9 +996,11 @@ impl Shared {
                 // as for any running call past its grace below; later
                 // calls get the stored error from the stopped phase above.
                 self.forget(id);
+                let callback = target.to_string();
+                self.emit_abandoned_notice(name, &callback);
                 let reason = StopReason::Abandoned {
                     extension: name.to_owned(),
-                    callback: target.to_string(),
+                    callback,
                 };
                 let error = reason.error(name);
                 let unsent = self.abandon(reason);
@@ -999,6 +1016,7 @@ impl Shared {
                 target: target.clone(),
                 deadline: *deadline,
             });
+            drop(self.schedule_abandon_watch(name, id, target, *deadline));
             self.forget(id);
             return (
                 Next::Return(Err(timed_out(name, target, timeout, false))),
@@ -1030,13 +1048,19 @@ impl Shared {
         }
         self.forget(id);
         if !running {
-            // Queued or parked, not on the thread: failing it leaves the VM up.
+            // Queued or parked, not on the thread: failing it leaves the VM up
+            // unless the thread has remained stuck in collection through grace.
+            if let Some((error, unsent)) = self.abandon_stuck_collect(name, now) {
+                return (Next::Return(Err(error)), unsent);
+            }
             return (
                 Next::Return(Err(timed_out(name, target, timeout, login))),
                 unsent,
             );
         }
-        // debt: as in `gate`, the abandoned thread leaks until the process exits.
+        // debt: cap abandoned VMs per session if leaked threads or locks show
+        // (`docs/performance.md`, "Budgets").
+        self.emit_abandoned_notice(name, &target.to_string());
         unsent = self.abandon(StopReason::Stopped);
         (
             Next::Return(Err(Error::Abandoned {
@@ -1045,6 +1069,48 @@ impl Shared {
             })),
             unsent,
         )
+    }
+
+    /// Waits independently for a running call's abandon grace. The one-shot
+    /// worker uses the hub's injected clock, and gives up if the callback
+    /// finishes, parks, or the hub stops before the deadline.
+    pub(super) fn schedule_abandon_watch(
+        &self,
+        name: &str,
+        id: u64,
+        target: &Target,
+        deadline: Option<Instant>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let abandon_at = deadline.and_then(|at| at.checked_add(GRACE))?;
+        let hub = self.owner.upgrade()?;
+        let name = name.to_owned();
+        let callback = target.to_string();
+        Some(std::thread::spawn(move || {
+            let mut shared = hub.lock();
+            loop {
+                let same_watch = shared.abandon.as_ref().is_some_and(|watch| {
+                    watch.id == id
+                        && watch.deadline == deadline
+                        && watch.target.to_string() == callback
+                });
+                if !same_watch || matches!(shared.phase, Phase::Stopped(_)) {
+                    return;
+                }
+                if expired(Some(abandon_at), hub.clock().now()) {
+                    let reason = StopReason::Abandoned {
+                        extension: name.clone(),
+                        callback: callback.clone(),
+                    };
+                    shared.emit_abandoned_notice(&name, &callback);
+                    let unsent = shared.abandon(reason);
+                    drop(shared);
+                    drop(unsent);
+                    hub.notify();
+                    return;
+                }
+                shared = hub.wait(shared, Some(abandon_at));
+            }
+        }))
     }
 
     /// Records `result` for the call `id`, if its caller still waits. A
@@ -1058,6 +1124,38 @@ impl Shared {
                 Progress::Done(result)
             };
         }
+    }
+
+    /// Abandons a VM whose collection has held up a queued caller through
+    /// grace. Emits the notice before stopping the VM.
+    fn abandon_stuck_collect(&mut self, name: &str, now: Instant) -> Option<(Error, Unsent)> {
+        let callback = self.collecting.as_ref().and_then(|(since, target)| {
+            expired((*since).checked_add(GRACE), now).then(|| format!("`__gc` after `{target}`"))
+        })?;
+        let reason = StopReason::Abandoned {
+            extension: name.to_owned(),
+            callback: callback.clone(),
+        };
+        let error = reason.error(name);
+        self.emit_abandoned_notice(name, &callback);
+        let unsent = self.abandon(reason);
+        Some((error, unsent))
+    }
+
+    /// Emits the one notice for an abandon before the phase changes. The
+    /// emitter is the log, which takes only its own lock and never calls back
+    /// into the hub, so hub-then-log cannot reverse lock order.
+    fn emit_abandoned_notice(&mut self, name: &str, callback: &str) {
+        if matches!(self.phase, Phase::Stopped(_)) {
+            return;
+        }
+        self.router.emit_event(Event::Notice(Notice {
+            code: ErrorCode::ExtensionAbandoned,
+            message: format!(
+                "Extension `{name}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+            ),
+            extension: Some(name.to_owned()),
+        }));
     }
 
     /// Stops the extension with `reason`. The replies no thread will take are

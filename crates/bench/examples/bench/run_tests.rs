@@ -198,37 +198,18 @@ fn wait_for_both_lines(ready: &std::sync::Mutex<Option<Ready>>) {
         assert!(deadline.recv(&rx).is_ok(), "the child's two ready lines");
     }
 }
-
 /// A clock whose first sleep, the poll for the deadline, waits for the
 /// child's two ready lines: the deadline cannot fire before the child has
 /// set up.
-struct AfterReady {
-    ready: std::sync::Mutex<Option<Ready>>,
-    inner: std::sync::Arc<fakes::clock::FakeClock>,
-}
-
-impl Clock for AfterReady {
-    fn now(&self) -> std::time::Instant {
-        self.inner.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-    #[track_caller]
-    fn sleep(&self, d: Duration) {
-        wait_for_both_lines(&self.ready);
-        self.inner.sleep(d);
-    }
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-    }
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn after_ready_clock(ready: Ready) -> fakes::Overridden {
+    let inner = fakes::clock::FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    let ready = std::sync::Mutex::new(Some(ready));
+    *support::lock(&clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        wait_for_both_lines(&ready);
+        sleep(duration);
+    }));
+    clock
 }
 
 #[test]
@@ -238,10 +219,7 @@ fn a_deadline_error_wins_over_a_group_cleanup_error() {
     // The leader outlives the deadline; its child ignores SIGTERM, so the
     // group needs SIGKILL and the stop reports a cleanup error too.
     let script = leaves_descendants(ready.path());
-    let clock = AfterReady {
-        ready: std::sync::Mutex::new(Some(ready)),
-        inner: fakes::clock::FakeClock::new(),
-    };
+    let clock = after_ready_clock(ready);
     let err = fakes::within(
         "a deadline with a stubborn child",
         Deadline::after(WALL),
@@ -301,45 +279,22 @@ fn output_held_open_by_a_process_outside_the_group_errs_instead_of_hanging() {
 /// A clock whose second `now` read, the deadline read in `eof_once`, waits
 /// for the child's two ready lines: the deadline cannot fire before the
 /// holder has left the group.
-struct AfterEscape {
-    ready: std::sync::Mutex<Option<Ready>>,
-    reads: std::sync::atomic::AtomicUsize,
-    inner: std::sync::Arc<fakes::clock::FakeClock>,
-}
-
-impl AfterEscape {
-    fn passed(&self) -> bool {
-        self.ready
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_none()
-    }
-}
-
-impl Clock for AfterEscape {
-    #[track_caller]
-    fn now(&self) -> std::time::Instant {
-        if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
-            wait_for_both_lines(&self.ready);
+fn after_escape_clock(
+    ready: Ready,
+    passed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> fakes::Overridden {
+    let ready = std::sync::Mutex::new(Some(ready));
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let inner = fakes::clock::FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    *support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            wait_for_both_lines(&ready);
+            passed.store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        self.inner.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-    }
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
+        now()
+    }));
+    clock
 }
 
 #[test]
@@ -354,11 +309,8 @@ fn timed_output_held_open_by_a_process_outside_the_group_errs_instead_of_hanging
     // the test naming "timed output held open" if the call joins a reader
     // blocked on the open pipe instead of returning at its deadline.
     let script = fakes::children::escapes_group(ready.path());
-    let clock = std::sync::Arc::new(AfterEscape {
-        ready: std::sync::Mutex::new(Some(ready)),
-        reads: std::sync::atomic::AtomicUsize::new(0),
-        inner: fakes::clock::FakeClock::new(),
-    });
+    let passed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let clock = std::sync::Arc::new(after_escape_clock(ready, std::sync::Arc::clone(&passed)));
     let ran = std::sync::Arc::clone(&clock);
     let err = fakes::within("timed output held open", Deadline::after(WALL), move || {
         let mut command = Command::new("/bin/sh");
@@ -379,7 +331,7 @@ fn timed_output_held_open_by_a_process_outside_the_group_errs_instead_of_hanging
     ));
     watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
     assert!(
-        clock.passed(),
+        passed.load(std::sync::atomic::Ordering::SeqCst),
         "the deadline was read before the holder left the group"
     );
 }
@@ -417,42 +369,21 @@ fn a_stop_that_needs_a_second_sigkill_errs_after_the_group_empties() {
 /// line, then advances: the exit poll only runs after the test's child
 /// closed its stdout, so the run's timing ends before the clock first
 /// moves, and the wait that follows is a signal, never a sleep.
-struct AfterEof {
-    marker: std::sync::Mutex<Option<std::path::PathBuf>>,
-    ready: std::sync::Mutex<Ready>,
-    inner: std::sync::Arc<fakes::clock::FakeClock>,
-}
-
-impl Clock for AfterEof {
-    fn now(&self) -> std::time::Instant {
-        self.inner.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-    #[track_caller]
-    fn sleep(&self, d: Duration) {
-        if let Some(marker) = self.marker.lock().unwrap().take() {
-            std::fs::remove_file(&marker).unwrap();
+fn after_eof_clock(marker: std::path::PathBuf, ready: Ready) -> fakes::Overridden {
+    let marker = std::sync::Mutex::new(Some(marker));
+    let ready = std::sync::Mutex::new(ready);
+    let inner = fakes::clock::FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    *support::lock(&clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        if let Some(marker) = support::lock(&marker).take() {
+            std::fs::remove_file(marker).unwrap();
             // The child writes its exit line once its loop ends; the poll
             // that follows reaps it from there.
-            self.ready
-                .lock()
-                .unwrap()
-                .wait(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+            support::lock(&ready).wait(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
         }
-        self.inner.sleep(d);
-    }
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-    }
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
+        sleep(duration);
+    }));
+    clock
 }
 
 /// The child closes its stdout at once, spins until `marker` is gone, then
@@ -480,11 +411,7 @@ fn a_timed_run_ends_when_stdout_closes_not_when_the_process_exits() {
     std::fs::write(&marker, "").unwrap();
     let ready = Ready::new(&one);
     let ready_path = ready.path().to_path_buf();
-    let clock = std::sync::Arc::new(AfterEof {
-        marker: std::sync::Mutex::new(Some(marker.clone())),
-        ready: std::sync::Mutex::new(ready),
-        inner: fakes::clock::FakeClock::new(),
-    });
+    let clock = std::sync::Arc::new(after_eof_clock(marker.clone(), ready));
     let start = clock.now();
     let ran = std::sync::Arc::clone(&clock);
     let (finished, took) = fakes::within("a timed run", Deadline::after(WALL), move || {
@@ -507,11 +434,7 @@ fn a_timed_run_ends_when_stdout_closes_not_when_the_process_exits() {
     std::fs::write(&marker, "").unwrap();
     let ready = Ready::new(&two);
     let ready_path = ready.path().to_path_buf();
-    let clock = AfterEof {
-        marker: std::sync::Mutex::new(Some(marker.clone())),
-        ready: std::sync::Mutex::new(ready),
-        inner: fakes::clock::FakeClock::new(),
-    };
+    let clock = after_eof_clock(marker.clone(), ready);
     let finished = fakes::within(
         "the same child under run_to_end",
         Deadline::after(WALL),
@@ -562,46 +485,10 @@ fn a_timed_run_past_its_deadline_errs_and_leaves_nothing_behind() {
 /// A fake clock that removes `hold` on the sleep after the old exit bound
 /// of fake time has passed: the child is released only once a wait on the
 /// fake clock would have given up.
-struct ReleaseAfterBound {
-    hold: std::path::PathBuf,
-    sleeps: std::sync::atomic::AtomicU64,
-    inner: std::sync::Arc<fakes::clock::FakeClock>,
-}
-
-impl Clock for ReleaseAfterBound {
-    fn now(&self) -> std::time::Instant {
-        self.inner.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-    #[track_caller]
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-        let slept = self
-            .sleeps
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1;
-        let bound = WALL.as_millis() / super::PROBE.as_millis();
-        if u128::from(slept) == bound + 1 {
-            std::fs::remove_file(&self.hold).unwrap();
-        }
-    }
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-    }
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
-}
-
+///
 /// A clock for a child that writes its ready file, then holds until the
 /// clock's sleeps have passed [`WALL`] of fake time.
-fn held_child(dir: &Path) -> (Command, ReleaseAfterBound, Ready) {
+fn held_child(dir: &Path) -> (Command, fakes::Overridden, Ready) {
     let hold = dir.join("hold");
     std::fs::write(&hold, "").unwrap();
     let ready = Ready::new(dir);
@@ -614,11 +501,17 @@ fn held_child(dir: &Path) -> (Command, ReleaseAfterBound, Ready) {
             hold.display()
         ),
     ]);
-    let clock = ReleaseAfterBound {
-        hold,
-        sleeps: std::sync::atomic::AtomicU64::new(0),
-        inner: fakes::clock::FakeClock::new(),
-    };
+    let inner = fakes::clock::FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    let sleeps = std::sync::atomic::AtomicU64::new(0);
+    *support::lock(&clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        sleep(duration);
+        let slept = sleeps.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let bound = WALL.as_millis() / super::PROBE.as_millis();
+        if u128::from(slept) == bound + 1 {
+            std::fs::remove_file(&hold).unwrap();
+        }
+    }));
     (command, clock, ready)
 }
 

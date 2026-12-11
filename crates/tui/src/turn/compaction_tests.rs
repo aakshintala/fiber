@@ -23,15 +23,16 @@ fn app() -> App {
 }
 
 fn feed_ts(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }));
 }
 

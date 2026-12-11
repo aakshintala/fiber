@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
+
 use super::*;
-use crate::select::tests::{members, members_with_tools, package_members, strings};
+use crate::select::tests::{members, package_members, strings};
 use crate::select::{Selection, classify_with};
 
 fn contract_src(source: &str) -> RustFile {
@@ -20,33 +22,6 @@ fn loop_src(source: &str) -> RustFile {
     }
 }
 
-fn tools_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "tools".to_owned(),
-        path: "crates/tools/src/guidelines.rs".to_owned(),
-        rel: "src/guidelines.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn tui_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "tui".to_owned(),
-        path: "crates/tui/src/theme_tests.rs".to_owned(),
-        rel: "src/theme_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn xtask_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "xtask".to_owned(),
-        path: "xtask/src/ci_needs_tests.rs".to_owned(),
-        rel: "src/ci_needs_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
 fn main_src(source: &str) -> RustFile {
     RustFile {
         krate: "main".to_owned(),
@@ -56,272 +31,223 @@ fn main_src(source: &str) -> RustFile {
     }
 }
 
-fn config_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "config".to_owned(),
-        path: "crates/config/tests/providers_data.rs".to_owned(),
-        rel: "tests/providers_data.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn provider_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "provider".to_owned(),
-        path: "crates/provider/src/error_tests.rs".to_owned(),
-        rel: "src/error_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn picture_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "picture".to_owned(),
-        path: "crates/picture/src/pdf_tests.rs".to_owned(),
-        rel: "src/pdf_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn hub_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "hub".to_owned(),
-        path: "crates/hub/src/relay_tests.rs".to_owned(),
-        rel: "src/relay_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-fn extensions_src(source: &str) -> RustFile {
-    RustFile {
-        krate: "extensions".to_owned(),
-        path: "crates/extensions/src/hooks/keys_tests.rs".to_owned(),
-        rel: "src/hooks/keys_tests.rs".to_owned(),
-        source: source.to_owned(),
-    }
-}
-
-/// The listed includes of `krate`, each resolvable from its fixture source.
-fn listed_includes(krate: &str) -> String {
-    COMPILED_IN
-        .iter()
-        .filter(|(_, listed)| *listed == krate)
-        .map(|(path, _)| format!("include_str!(\"../../../{path}\");\n"))
-        .collect()
-}
-
-/// The listed includes of the extensions crate, whose fixture source sits
-/// one directory deeper than the others, so each path climbs one more
-/// level to the repository root.
-fn listed_extensions_includes() -> String {
-    COMPILED_IN
-        .iter()
-        .filter(|(_, listed)| *listed == "extensions")
-        .map(|(path, _)| format!("include_str!(\"../../../../{path}\");\n"))
-        .collect()
-}
-
-/// Every listed include, each in a source of the crate the list names.
-fn listed_files() -> Vec<RustFile> {
+/// Sources compiling in a small surface: contract's docs and in-crate
+/// prompt, loop's prompt and shared skill, and main's cross-crate review
+/// support and shared skill.
+fn surface_files() -> Vec<RustFile> {
     vec![
-        contract_src(&listed_includes("contract")),
-        config_src(&listed_includes("config")),
-        extensions_src(&listed_extensions_includes()),
-        loop_src(&listed_includes("loop")),
-        tools_src(&listed_includes("tools")),
-        tui_src(&listed_includes("tui")),
-        xtask_src(&listed_includes("xtask")),
-        main_src(&listed_includes("main")),
-        provider_src(&listed_includes("provider")),
-        picture_src(&listed_includes("picture")),
-        hub_src(&listed_includes("hub")),
+        contract_src(
+            "include_str!(\"../../../docs/events.md\");\ninclude_str!(\"../../../docs/errors.md\");\ninclude_str!(\"../prompt/system.md\");\ninclude_str!(\"owned.bin\");\n",
+        ),
+        loop_src(
+            "include_str!(\"../prompt/system.md\");\ninclude_str!(\"../../../docs/skills/using-fiber/SKILL.md\");\n",
+        ),
+        main_src(
+            "#[path = \"../../loop/tests/support/review.rs\"]\nmod review;\ninclude_str!(\"../../../docs/skills/using-fiber/SKILL.md\");\n",
+        ),
     ]
 }
 
-/// `listed_files()` with the `contract` source replaced by `source`.
-fn listed_files_with_contract(source: &str) -> Vec<RustFile> {
-    let mut files = listed_files();
-    for file in &mut files {
-        if file.krate == "contract" {
-            *file = contract_src(source);
-        }
-    }
-    files
-}
-
-/// `listed_files()` with the `main` source replaced by `source`.
-fn listed_files_with_main(source: &str) -> Vec<RustFile> {
-    let mut files = listed_files();
-    for file in &mut files {
-        if file.krate == "main" {
-            *file = main_src(source);
-        }
-    }
-    files
+fn rows(pairs: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+    pairs
+        .iter()
+        .map(|(path, krate)| ((*path).to_owned(), (*krate).to_owned()))
+        .collect()
 }
 
 #[test]
-fn a_listed_include_passes() {
-    let files = listed_files();
+fn derivation_collects_every_compiled_in_row() {
     assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
+        compiled_in_rows(&surface_files(), &members()).unwrap(),
+        rows(&[
+            ("crates/contract/prompt/system.md", "contract"),
+            ("docs/errors.md", "contract"),
+            ("docs/events.md", "contract"),
+            ("crates/loop/prompt/system.md", "loop"),
+            ("docs/skills/using-fiber/SKILL.md", "loop"),
+            ("crates/loop/tests/support/review.rs", "main"),
+            ("docs/skills/using-fiber/SKILL.md", "main"),
+        ])
     );
 }
 
 #[test]
-fn an_unlisted_outside_include_fails() {
-    let source = format!(
-        "{}include_str!(\"../../../README.md\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
+fn a_non_docs_include_inside_the_crate_dir_derives_no_row() {
     assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        ["README.md: contract compiles it in, but the compiled-in list does not list it"]
-    );
-}
-
-#[test]
-fn an_unlisted_non_docs_outside_include_fails() {
-    let source = format!(
-        "{}include_str!(\"../../../LICENSE\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        ["LICENSE: contract compiles it in, but the compiled-in list does not list it"]
-    );
-}
-
-#[test]
-fn an_unlisted_markdown_inside_the_crate_dir_fails() {
-    let source = format!(
-        "{}include_str!(\"../prompt/system.md\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        [
-            "crates/contract/prompt/system.md: contract compiles it in, but the compiled-in list does not list it"
-        ]
-    );
-}
-
-#[test]
-fn a_listed_markdown_inside_the_crate_dir_runs_that_crate_alone() {
-    let mut listed = COMPILED_IN.to_vec();
-    listed.push(("crates/contract/prompt/system.md", "contract"));
-    let selection = classify_with(
-        &strings(&["crates/contract/prompt/system.md"]),
-        &members(),
-        &listed,
-        &[],
-    );
-    assert_eq!(selection, Selection::Crates(strings(&["contract"])));
-    assert_eq!(selection.mode(), "crates");
-}
-
-#[test]
-fn a_non_docs_include_inside_the_crate_dir_is_unlisted() {
-    let source = format!(
-        "{}include_str!(\"owned.bin\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
+        compiled_in_rows(
+            &[contract_src("include_str!(\"owned.bin\");\n")],
+            &members()
+        )
+        .unwrap(),
+        rows(&[])
     );
 }
 
 #[test]
 fn a_raw_string_include_is_resolved() {
     for extra in [
-        r#"include_str!(r"../../../README.md");"#,
-        r##"include_str!(r#"../../../README.md"#);"##,
+        r#"include_str!(r"../../../docs/events.md");"#,
+        r##"include_str!(r#"../../../docs/events.md"#);"##,
     ] {
-        let source = format!("{}{extra}", listed_includes("contract"));
-        let files = listed_files_with_contract(&source);
         assert_eq!(
-            compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-            ["README.md: contract compiles it in, but the compiled-in list does not list it"],
+            compiled_in_rows(&[contract_src(extra)], &members()).unwrap(),
+            rows(&[("docs/events.md", "contract")]),
             "{extra}"
         );
     }
 }
 
 #[test]
-fn an_unresolvable_include_argument_fails() {
-    let source = format!(
-        "{}include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../README.md\"));",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
+fn include_bytes_derives_its_target() {
     assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        [
-            "crates/contract/src/lib.rs: include_str! argument is not a string literal; the compiled-in check cannot resolve it"
-        ]
-    );
-}
-
-#[test]
-fn another_macro_with_a_string_argument_yields_no_target() {
-    let source = format!("{}my_macro!(\"../x.md\");", listed_includes("contract"));
-    let files = listed_files_with_contract(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn include_bytes_yields_its_target() {
-    let source = format!(
-        "{}include_bytes!(\"../x.md\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        [
-            "crates/contract/x.md: contract compiles it in, but the compiled-in list does not list it"
-        ]
+        compiled_in_rows(
+            &[contract_src(
+                "include_bytes!(\"../../../docs/events.md\");\n"
+            )],
+            &members()
+        )
+        .unwrap(),
+        rows(&[("docs/events.md", "contract")])
     );
 }
 
 #[test]
 fn a_trailing_comma_on_an_include_is_accepted() {
     for extra in [
-        r#"include_str!("../../../README.md",);"#,
-        r#"include_bytes!("../../../README.md",);"#,
+        r#"include_str!("../../../docs/events.md",);"#,
+        r#"include_bytes!("../../../docs/events.md",);"#,
     ] {
-        let source = format!("{}{extra}", listed_includes("contract"));
-        let files = listed_files_with_contract(&source);
         assert_eq!(
-            compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-            ["README.md: contract compiles it in, but the compiled-in list does not list it"],
+            compiled_in_rows(&[contract_src(extra)], &members()).unwrap(),
+            rows(&[("docs/events.md", "contract")]),
             "{extra}"
         );
     }
 }
 
 #[test]
-fn an_include_with_tokens_after_the_literal_fails() {
-    let source = format!(
-        r#"{}include_str!("a.md", "b");"#,
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
+fn another_macro_with_a_string_argument_derives_no_row() {
     assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
+        compiled_in_rows(
+            &[contract_src("my_macro!(\"../prompt/system.md\");\n")],
+            &members()
+        )
+        .unwrap(),
+        rows(&[])
+    );
+}
+
+#[test]
+fn an_unresolvable_include_argument_fails() {
+    let files = [contract_src(
+        "include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../docs/events.md\"));\n",
+    )];
+    assert_eq!(
+        compiled_in_rows(&files, &members()).unwrap_err(),
         [
             "crates/contract/src/lib.rs: include_str! argument is not a string literal; the compiled-in check cannot resolve it"
         ]
     );
+}
+
+#[test]
+fn an_include_with_tokens_after_the_literal_fails() {
+    let files = [contract_src("include_str!(\"a.md\", \"b\");\n")];
+    assert_eq!(
+        compiled_in_rows(&files, &members()).unwrap_err(),
+        [
+            "crates/contract/src/lib.rs: include_str! argument is not a string literal; the compiled-in check cannot resolve it"
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_does_not_tokenise_fails() {
+    let files = [contract_src("fn broken( {\n")];
+    let failures = compiled_in_rows(&files, &members()).unwrap_err();
+    assert_eq!(failures.len(), 1);
+    assert!(
+        failures[0].starts_with("crates/contract/src/lib.rs: does not tokenise as Rust: "),
+        "{}",
+        failures[0]
+    );
+}
+
+#[test]
+fn a_cross_crate_path_module_derives_a_row() {
+    // `crates/main/tests/ask.rs` reads the loop review support file
+    // through `#[path]`, so derivation carries it for `main`.
+    assert_eq!(
+        compiled_in_rows(
+            &[main_src(
+                "#[path = \"../../loop/tests/support/review.rs\"]\nmod review;\n"
+            )],
+            &members()
+        )
+        .unwrap(),
+        rows(&[("crates/loop/tests/support/review.rs", "main")])
+    );
+    // An in-crate `#[path]` target derives no row, like an in-crate include.
+    assert_eq!(
+        compiled_in_rows(
+            &[contract_src("#[path = \"owned.rs\"]\nmod owned;\n")],
+            &members()
+        )
+        .unwrap(),
+        rows(&[])
+    );
+}
+
+/// The rows the fold tests compile in: the loop review support they read
+/// through `#[path]`, plus one row per fixture session those tests
+/// compile in. Each stays derived while the tests include it, so a row
+/// deleted without its include must fail the gate.
+fn pinned_rows() -> [(&'static str, &'static str); 4] {
+    [
+        ("crates/loop/tests/support/review.rs", "main"),
+        (
+            "crates/loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl",
+            "main",
+        ),
+        (
+            "crates/loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl",
+            "main",
+        ),
+        (
+            "crates/loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl",
+            "main",
+        ),
+    ]
+}
+
+#[test]
+fn the_pinned_rows_derive_from_their_includes() {
+    let source = "#[path = \"../../loop/tests/support/review.rs\"]\nmod review;\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl\");\n";
+    let derived = compiled_in_rows(
+        &[RustFile {
+            krate: "main".to_owned(),
+            path: "crates/main/tests/fold.rs".to_owned(),
+            rel: "tests/fold.rs".to_owned(),
+            source: source.to_owned(),
+        }],
+        &members(),
+    )
+    .unwrap();
+    for p in pinned_rows() {
+        assert!(derived.contains(&(p.0.to_owned(), p.1.to_owned())), "{p:?}");
+    }
+}
+
+#[test]
+fn a_derived_markdown_inside_the_crate_dir_runs_that_crate_alone() {
+    let selection = classify_with(
+        &strings(&["crates/contract/prompt/system.md"]),
+        &members(),
+        &[("crates/contract/prompt/system.md", "contract")],
+        &[],
+    );
+    assert_eq!(selection, Selection::Crates(strings(&["contract"])));
+    assert_eq!(selection.mode(), "crates");
 }
 
 fn package_src(krate: &str, path: &str, source: &str) -> RustFile {
@@ -381,43 +307,6 @@ fn package_ok_files() -> Vec<RustFile> {
         main_reads_a_package(),
         xtask_reads_a_package(),
     ]
-}
-
-#[test]
-fn a_cross_crate_path_reader_must_be_listed() {
-    // `crates/main/tests/ask.rs` reads the provider test support file
-    // through `#[path]`, so the compiled-in list carries it for `main`.
-    let source = format!(
-        "{}#[path = \"../../provider/tests/support/probes.rs\"]\nmod probes;\n",
-        listed_includes("main")
-    );
-    let files = listed_files_with_main(&source);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
-    );
-    // An in-crate `#[path]` target stays unlisted, like an in-crate include.
-    let in_crate = format!(
-        "{}#[path = \"owned.rs\"]\nmod owned;\n",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&in_crate);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
-    );
-    // A cross-crate `#[path]` target the list does not name fails the gate.
-    let unlisted = format!(
-        "{}#[path = \"../../provider/tests/support/unlisted.rs\"]\nmod unlisted;\n",
-        listed_includes("main")
-    );
-    let files = listed_files_with_main(&unlisted);
-    assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        [
-            "crates/provider/tests/support/unlisted.rs: main compiles it in, but the compiled-in list does not list it"
-        ]
-    );
 }
 
 #[test]
@@ -574,42 +463,14 @@ fn a_file_that_does_not_tokenise_fails_the_package_check() {
 
 #[test]
 fn an_include_str_in_a_comment_is_ignored() {
-    let source = format!(
-        "{}// include_str!(\"../../../README.md\");",
-        listed_includes("contract")
-    );
-    let files = listed_files_with_contract(&source);
     assert_eq!(
-        compiled_in_mismatches(&files, &members_with_tools()).unwrap(),
-        Vec::<String>::new()
+        compiled_in_rows(
+            &[contract_src(
+                "// include_str!(\"../../../docs/events.md\");\n"
+            )],
+            &members()
+        )
+        .unwrap(),
+        rows(&[])
     );
-}
-
-/// The rows the fold tests compile in: the loop review support they read
-/// through `#[path]`, plus one row per fixture session those tests
-/// compile in. Each stays listed while the tests include it, so a row
-/// deleted without its include must fail the gate.
-fn pinned_rows() -> [(&'static str, &'static str); 4] {
-    [
-        ("crates/loop/tests/support/review.rs", "main"),
-        (
-            "crates/loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl",
-            "main",
-        ),
-        (
-            "crates/loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl",
-            "main",
-        ),
-        (
-            "crates/loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl",
-            "main",
-        ),
-    ]
-}
-
-#[test]
-fn the_pinned_rows_survive_unlisted_or_removed() {
-    for p in pinned_rows() {
-        assert!(COMPILED_IN.contains(&p));
-    }
 }

@@ -4,7 +4,7 @@
 //! unset variable means stable. `upgrade` runs the same command.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ErrorCode;
@@ -12,6 +12,18 @@ use contract::clock::Clock;
 
 use crate::error::CliError;
 use crate::extension::Io;
+
+fn rename_staged_binary(
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    staged: PathBuf,
+    binary: &Path,
+) -> Result<(), CliError> {
+    rename(&staged, binary).map_err(|source| CliError::UpdateBinaryRename {
+        staged,
+        binary: binary.to_path_buf(),
+        source,
+    })
+}
 
 /// The release channel `fiber update` installs from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +116,8 @@ pub fn update(
         io,
         &binary,
         origin,
-        &crate::hub_service::hub_restart,
+        &|from, to| fs::rename(from, to),
+        &|home| crate::hub_service::hub_restart(home, clock),
     ))
 }
 
@@ -143,10 +156,11 @@ fn check_writable(directory: &Path) -> Result<(), CliError> {
 
 /// The run `update` calls: resolves the channel's tag, stages that
 /// release (or the running one when already newest), asks once over the
-/// combined member summaries, commits extensions then the staged docs,
-/// renames the staged binary last unless already newest, and restarts
-/// the hub with the sessions kept. Already newest updates only the
-/// extensions, staging the docs only when `docs/` is missing.
+/// combined member summaries, commits extensions and docs, renames the
+/// staged keeper before `fiber`, and restarts the hub with sessions kept.
+/// An already-newest run still updates extensions and installs or replaces
+/// `fiber-keeper` whenever the release archive carries it; it stages docs only
+/// when `docs/` is missing.
 #[allow(
     clippy::too_many_arguments,
     reason = "the run takes what main parsed plus the seams tests replace"
@@ -161,6 +175,7 @@ fn run(
     io: Io<'_>,
     binary: &Path,
     origin: &extensions::Origin,
+    rename_binary: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
     restart: &dyn Fn(&Path) -> Result<bool, CliError>,
 ) -> Result<i32, CliError> {
     // The platform check runs before any download, even the channel tag
@@ -179,7 +194,12 @@ fn run(
     };
     let tag = match channel {
         Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, &observe)?,
-        Channel::Nightly => extensions::fetch_nightly_tag_observed(&bases.api, &observe)?,
+        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(
+            &bases.api, &observe,
+        )?),
+    };
+    let Some(tag) = tag else {
+        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
     };
     let (target, bare) = target_key(&tag)?;
     let running = extensions::version_key(fiber_version)?;
@@ -195,6 +215,7 @@ fn run(
     // The docs stage with the rest and swap after checks and approval,
     // so a failure up to that point changes nothing.
     let stage_docs = !already || fs::symlink_metadata(config::docs_dir(home)).is_err();
+    let keeper = binary.with_file_name("fiber-keeper");
     let staged = extensions::stage_update_observed(
         home,
         &extensions::Target {
@@ -205,7 +226,10 @@ fn run(
         origin,
         clock,
         stage_docs,
-        (!already).then_some(binary),
+        extensions::BinaryDestinations {
+            fiber: (!already).then_some(binary),
+            keeper: Some(&keeper),
+        },
         &observe,
     )?;
     // The plan's damaged directories are named before approval, so a
@@ -227,19 +251,18 @@ fn run(
         let directory = binary.parent().unwrap_or(Path::new("/"));
         check_writable(directory)?;
     }
-    let staged_binary = staged.commit()?;
+    let (staged_binary, staged_keeper) = staged.commit()?;
     for name in &names {
         writeln!(io.err, "fiber: updated {name}").unwrap_or(());
     }
     if stage_docs {
         writeln!(io.err, "fiber: updated docs").unwrap_or(());
     }
-    if !already {
-        fs::rename(&staged_binary, binary).map_err(|source| CliError::UpdateBinaryRename {
-            staged: staged_binary.clone(),
-            binary: binary.to_path_buf(),
-            source,
-        })?;
+    if let Some(staged_keeper) = staged_keeper {
+        rename_staged_binary(rename_binary, staged_keeper, &keeper)?;
+    }
+    if let Some(staged_binary) = staged_binary.filter(|_| !already) {
+        rename_staged_binary(rename_binary, staged_binary, binary)?;
     }
     match restart(home) {
         Ok(true) => {}

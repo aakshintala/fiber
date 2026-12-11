@@ -30,14 +30,21 @@ impl App {
 /// `start` instead of opening the model picker.
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }
@@ -63,34 +70,10 @@ fn send(app: &mut App, text: &str, now: std::time::Instant) -> Effect {
 
 /// The single line an effect sends.
 fn one_line(effect: Effect) -> String {
-    match effect {
-        Effect::Send(lines) => {
-            assert_eq!(lines.len(), 1);
-            lines.into_iter().next().unwrap_or_default()
-        }
-        Effect::SendTracked(sents) => {
-            assert_eq!(sents.len(), 1);
-            sents
-                .into_iter()
-                .next()
-                .map(|sent| sent.line)
-                .unwrap_or_default()
-        }
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => {
-            panic!("expected one line")
-        }
-    }
+    let mut lines =
+        crate::app::testkit::sent_lines(effect).unwrap_or_else(|_| panic!("expected one line"));
+    assert_eq!(lines.len(), 1);
+    lines.pop().map(|(_, line)| line).unwrap_or_default()
 }
 
 /// Parses one command line.
@@ -1960,7 +1943,7 @@ fn shell_row_running_chrome_settles_into_the_noted_row() {
     let (edge, draft) = shell_box_rows(&shell_screen(&app));
     assert!(edge.ends_with("shell"), "running label, got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt while running, got {draft:?}"
     );
     // The answer settles the run before its event draws the row.
@@ -2072,6 +2055,26 @@ fn shell_output_marks_new_lines_while_scrolled_up() {
 }
 
 #[test]
+fn a_started_shell_row_marks_new_lines_while_scrolled_up() {
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    app.set_size(60, 12);
+    attach(&mut app, now, "s_aaaaaaaaaaaaaaaa");
+    for n in 0..30 {
+        app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &format!("hi {n}")));
+        app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
+    }
+    app.on_key(Key::PageUp, now);
+    assert!(app.top().is_some());
+    assert!(!app.has_new());
+
+    // The start line is already folded; only its fresh live row marks the scroll.
+    app.on_line(shell_started("c_fresh", "srv"));
+
+    assert!(app.has_new());
+}
+
+#[test]
 fn an_answered_shell_command_marks_new_lines_while_scrolled_up() {
     // `command_accepted` changes no card either: the answered shell item
     // alone marks the scroll.
@@ -2138,6 +2141,32 @@ fn a_settled_live_row_marks_new_lines_while_scrolled_up() {
         serde_json::json!({"version": "0.0.1", "resumed": true}),
         None,
     ));
+    assert!(app.has_new());
+}
+
+#[test]
+fn a_resumed_open_turn_marks_new_lines_while_scrolled_up_without_a_running_shell() {
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    app.set_size(60, 12);
+    attach(&mut app, now, "s_aaaaaaaaaaaaaaaa");
+    for n in 0..30 {
+        app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &format!("hi {n}")));
+        app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
+    }
+    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "still running"));
+    app.on_key(Key::PageUp, now);
+    assert!(app.top().is_some());
+    assert!(!app.has_new());
+
+    // The open turn changes in the fold; with no shell row, settlement is false.
+    app.on_line(session_line(
+        "s_aaaaaaaaaaaaaaaa",
+        "fiber_started",
+        serde_json::json!({"version": "0.0.1", "resumed": true}),
+        None,
+    ));
+
     assert!(app.has_new());
 }
 
@@ -2792,6 +2821,7 @@ fn first_run_import_offer_waits_until_login_and_model_picker_close() {
     // `docs/tui.md`, "First run": the import offer shows on home once, and
     // only after the login overlay and the model picker have closed.
     let mut app = home_app();
+    app.set_configure(Arc::new(Fake::new(Vec::new())));
     app.set_import_offer(true);
     app.open_first_run_login();
     assert!(shell_screen(&app).contains("Log in"));

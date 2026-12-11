@@ -8,6 +8,87 @@ use crate::{CommandId, ErrorCode, SessionId, TurnId};
 const DOC: &str = include_str!("../../../docs/events.md");
 
 #[test]
+fn person_git_snapshots_round_trip_on_messages_steers_and_interaction_answers() {
+    for (kind, payload) in [
+        (
+            "turn_started",
+            json!({"input":[{"type":"message","source":"driver","content":[],"git":{"branch":"topic","upstream":"origin","default":["main"]}}]}),
+        ),
+        (
+            "steering_applied",
+            json!({"content":[],"source":"driver","git":{"branch":"topic","upstream":"origin","default":["main"]}}),
+        ),
+        (
+            "interaction_resolved",
+            json!({"request_id":"r_1","by":"person","text":"yes","git":{"branch":"topic","upstream":"origin","default":["main"]}}),
+        ),
+    ] {
+        let event = Event::from_envelope(&line(kind, payload.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(event.payload().unwrap()).unwrap(),
+            payload,
+            "{kind} preserves the message-time Git snapshot"
+        );
+    }
+
+    for (kind, payload) in [
+        (
+            "turn_started",
+            json!({"input":[{"type":"message","source":"driver","content":[]}]}),
+        ),
+        ("steering_applied", json!({"content":[],"source":"driver"})),
+        (
+            "interaction_resolved",
+            json!({"request_id":"r_1","by":"person","text":"yes"}),
+        ),
+    ] {
+        let event = Event::from_envelope(&line(kind, payload.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(event.payload().unwrap()).unwrap(),
+            payload,
+            "older {kind} events omit the optional snapshot"
+        );
+    }
+}
+
+#[test]
+fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() {
+    let quota: QuotaInfo = serde_json::from_value(json!({
+        "provider": "codex",
+        "credential": "work",
+        "windows": [
+            {"name": "weekly", "percent_used": 35.0, "window_ms": 604800000},
+            {"name": "daily", "reset": true}
+        ],
+        "unreachable": true,
+        "reason": "HTTP 401 from /api/v1/key"
+    }))
+    .unwrap();
+    let encoded = serde_json::to_value(&quota).unwrap();
+    assert_eq!(encoded["windows"][0]["window_ms"], 604800000);
+    assert_eq!(encoded["windows"][1].get("window_ms"), None);
+    assert_eq!(encoded["reason"], "HTTP 401 from /api/v1/key");
+    assert_eq!(
+        serde_json::from_value::<QuotaInfo>(encoded.clone()).unwrap(),
+        quota
+    );
+
+    let absent: QuotaInfo = serde_json::from_value(json!({
+        "provider": "codex",
+        "credential": "work"
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(absent).unwrap(),
+        json!({"provider": "codex", "credential": "work"})
+    );
+}
+
+#[test]
 fn a_tool_call_completed_and_a_permission_resolved_omit_their_new_keys_when_empty() {
     for (kind, payload, key) in [
         (
@@ -111,11 +192,12 @@ fn an_extensions_loaded_entry_omits_replaces_when_empty() {
 
 /// Each kind under `docs/events.md`, "Kinds", with the class its text gives
 /// and the keys its payload table lists.
-fn doc_kinds() -> BTreeMap<&'static str, (Class, BTreeSet<&'static str>)> {
+fn doc_kinds() -> BTreeMap<&'static str, (&'static str, Class, BTreeSet<&'static str>)> {
     let kinds = DOC.split("\n## Kinds\n").nth(1).unwrap();
     let kinds = kinds.split("\n## ").next().unwrap();
     let mut found = BTreeMap::new();
     for section in kinds.split("\n### ").skip(1) {
+        let heading = section.lines().next().unwrap();
         let mut blocks = section.split("\n#### ");
         let intro = blocks.next().unwrap();
         for block in blocks {
@@ -137,7 +219,11 @@ fn doc_kinds() -> BTreeMap<&'static str, (Class, BTreeSet<&'static str>)> {
                         .then_some(Class::Ephemeral)
                 })
                 .unwrap_or_else(|| panic!("{name} has no class"));
-            found.insert(name, (class, table_keys(block)));
+            assert!(
+                found
+                    .insert(name, (heading, class, table_keys(block)))
+                    .is_none()
+            );
         }
     }
     found
@@ -235,16 +321,86 @@ fn the_same_folder_rejection_reads_as_invalid_arguments() {
 
 #[test]
 fn every_kind_in_the_doc_is_known_with_its_class() {
-    let doc: BTreeMap<_, _> = doc_kinds().into_iter().collect();
-    let code: BTreeMap<_, _> = KINDS.iter().copied().collect();
+    let doc = doc_kinds();
+    let code: BTreeMap<_, _> = KINDS
+        .iter()
+        .copied()
+        .map(|(name, class, section)| (name, (class, section)))
+        .collect();
     assert_eq!(code.len(), KINDS.len(), "a kind is declared twice");
-    let doc_classes: BTreeMap<_, _> = doc.iter().map(|(k, (c, _))| (*k, *c)).collect();
-    assert_eq!(code, doc_classes);
+    // `docs/events.md`, “Kinds”, defines the documented set of event kinds.
+    assert_eq!(
+        code.len(),
+        doc.len(),
+        "the documented and declared kind sets differ"
+    );
+
+    let mut headings = BTreeSet::new();
+    let mut represented_headings = BTreeSet::new();
+    let mut mapped = BTreeSet::new();
+    for (name, (heading, class, _)) in &doc {
+        headings.insert(*heading);
+        let (declared_class, declared_section) = code
+            .get(name)
+            .unwrap_or_else(|| panic!("documented kind {name} is missing from KINDS"));
+        assert_eq!(declared_class, class, "{name} class");
+        let kind = EventKind::from_name(name);
+        let actual_section = kind.section();
+        assert_eq!(actual_section, *declared_section, "{name} section mapping");
+        assert!(
+            format!("{actual_section:?}").ends_with(&format!("({kind:?})")),
+            "{name} local variant mapping"
+        );
+        assert_eq!(section_heading(actual_section), *heading, "{name} heading");
+        represented_headings.insert(section_heading(actual_section));
+        assert!(
+            mapped.insert((*heading, *name)),
+            "duplicate documented mapping for {name}"
+        );
+    }
+    assert_eq!(
+        mapped.len(),
+        KINDS.len(),
+        "section mapping is not bijective"
+    );
+    let local_variants: BTreeSet<_> = KINDS
+        .iter()
+        .map(|(_, _, section)| format!("{section:?}"))
+        .collect();
+    assert_eq!(
+        local_variants.len(),
+        KINDS.len(),
+        "a section-local variant is mapped more than once"
+    );
+    assert_eq!(
+        represented_headings, headings,
+        "document headings and represented sections differ"
+    );
+}
+
+fn section_heading(section: Section) -> &'static str {
+    match section {
+        Section::ProcessBoundary(_) => "Process boundary",
+        Section::SessionAndTurn(_) => "Session and turn",
+        Section::Actions(_) => "Actions",
+        Section::Approval(_) => "Approval",
+        Section::Interactions(_) => "Interactions",
+        Section::RepositoryCode(_) => "Repository code",
+        Section::UsageAndNotices(_) => "Usage and notices",
+        Section::Preamble(_) => "Preamble",
+        Section::OpeningMessage(_) => "Opening message",
+        Section::Compaction(_) => "Compaction",
+        Section::McpServers(_) => "MCP servers",
+        Section::Extensions(_) => "Extensions",
+        Section::Jobs(_) => "Jobs",
+        Section::CommandAcknowledgements(_) => "Command acknowledgements",
+        Section::Unknown => panic!("unknown kinds have no documented section"),
+    }
 }
 
 #[test]
 fn every_declared_name_maps_to_a_known_event_kind() {
-    for (name, _) in KINDS.iter().copied() {
+    for (name, _, _) in KINDS.iter().copied() {
         let kind = EventKind::from_name(name);
         assert_eq!(kind.name(), name, "{name}");
         assert!(
@@ -259,6 +415,7 @@ fn an_unknown_event_kind_keeps_its_exact_name() {
     let name = "future_kind_é";
     let kind = EventKind::from_name(name);
     assert_eq!(kind, EventKind::Unknown(name.to_owned()));
+    assert_eq!(kind.section(), Section::Unknown);
     assert_eq!(kind.name(), name);
 }
 
@@ -498,12 +655,20 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "session_started",
             json!({"workspace": "/w",
+            "env": ["CLIENT_VALUE=from-client"],
             "variables": {"path": "/usr/bin:/bin", "names": ["HOME"], "source": "login_shell"},
             "parent": {"session_id": "s", "delegate_id": "j"},
             "forked_from": {"session_id": "s", "seq": 3},
             "rewind": {"summary": "s", "note": "n"},
             "worktree": {"path": "/w", "branch": "fiber/s", "repository": "/r/.git"},
             "supervised": true}),
+        ),
+        (
+            "workspace_identified",
+            json!({"root_commits": [
+                "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070",
+                "f7e6d5c4b3a29180706050403020100ffeeddccb",
+            ]}),
         ),
         (
             "rewound",
@@ -543,6 +708,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             "steering_applied",
             json!({"content": content, "source": "session",
             "from_session_id": "s0", "command_id": "c"}),
+        ),
+        (
+            "steering_applied",
+            json!({"content": content, "source": "driver", "command_id": "c",
+            "git": {"branch": "main", "upstream": "origin", "default": ["main"]}}),
         ),
         (
             "steering_queue",
@@ -873,6 +1043,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             "answers": [{"skipped": true}, {"labels": ["a"], "text": "t"}, {"labels": []}]}),
         ),
         (
+            "interaction_resolved",
+            json!({"request_id": "r", "by": "person", "text": "t",
+            "git": {"branch": "main", "upstream": "origin", "default": ["main"]}}),
+        ),
+        (
             "repository_code_offered",
             json!({"request_id": "r", "items": [
                 {"kind": "extension", "name": "n", "hash": "h", "required": true,
@@ -966,6 +1141,12 @@ fn samples() -> Vec<(&'static str, Value)> {
             "compaction_completed",
             json!({"outcome": "completed", "note": ["a"], "tokens_before": 9,
             "instructions": "i"}),
+        ),
+        (
+            "compaction_completed",
+            json!({"outcome": "completed", "note": ["a"],
+            "tail": {"covered_through": 8, "starts_at": 4, "carried_inputs": []},
+            "tokens_before": 9}),
         ),
         (
             "compaction_completed",
@@ -1412,7 +1593,7 @@ fn the_samples_cover_every_key_each_kind_lists() {
         let keys = covered.entry(kind).or_default();
         keys.extend(payload.as_object().unwrap().keys().cloned());
     }
-    for (kind, (_, keys)) in doc_kinds() {
+    for (kind, (_, _, keys)) in doc_kinds() {
         let listed: BTreeSet<String> = keys.iter().map(|k| (*k).to_owned()).collect();
         assert_eq!(covered.get(kind), Some(&listed), "{kind}");
     }
@@ -1487,6 +1668,24 @@ fn a_compaction_note_is_the_actions_or_a_hook_text_never_both() {
     let extension_without_hook = json!({"outcome": "completed", "extension": "e",
         "tokens_before": 9});
     assert!(read("compaction_completed", extension_without_hook).is_err());
+}
+
+#[test]
+fn a_pre_background_compaction_line_still_reads() {
+    let legacy = json!({
+        "outcome": "completed",
+        "note": ["a"],
+        "tokens_before": 9,
+    });
+    let Some(Event::CompactionCompleted(compaction)) =
+        read("compaction_completed", legacy.clone()).expect("the old line parses")
+    else {
+        panic!("the event is known");
+    };
+    assert_eq!(
+        Value::Object(Event::CompactionCompleted(compaction).payload().unwrap()),
+        legacy
+    );
 }
 
 #[test]
@@ -2060,6 +2259,8 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
         {"name": "up", "layer": "global", "state": "ready",
          "reason": "", "tools": 1, "approved": true},
         {"name": "new", "layer": "project", "state": "not-started",
+         "reason": "", "approved": true},
+        {"name": "connecting", "layer": "project", "state": "starting",
          "reason": "", "approved": true}]} }));
     let CommandResult::McpServers { servers } = &result else {
         panic!("not mcp_servers: {result:?}");
@@ -2094,6 +2295,15 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
             approved: true,
             auth_url: None,
         },
+        McpServerRow {
+            name: "connecting".into(),
+            layer: McpServerLayer::Project,
+            state: McpServerState::Starting,
+            reason: String::new(),
+            tools: None,
+            approved: true,
+            auth_url: None,
+        },
     ];
     expected.sort_by(|left, right| left.name.cmp(&right.name));
     assert_eq!(servers, expected);
@@ -2105,7 +2315,9 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
          "tools": 3, "approved": false,
          "auth_url": "http://127.0.0.1:9/cb?code=a"},
         {"name": "up", "layer": "global", "state": "ready",
-         "reason": "", "tools": 1, "approved": true}]}}));
+         "reason": "", "tools": 1, "approved": true},
+        {"name": "connecting", "layer": "project", "state": "starting",
+         "reason": "", "approved": true}]}}));
     let CommandResult::McpServers { servers } = &shuffled else {
         panic!("not mcp_servers: {shuffled:?}");
     };
@@ -2121,6 +2333,8 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
     assert!(by_name["up"].get("auth_url").is_none(), "{written}");
     assert!(by_name["new"].get("tools").is_none(), "{written}");
     assert!(by_name["new"].get("auth_url").is_none(), "{written}");
+    assert_eq!(by_name["connecting"]["state"], "starting", "{written}");
+    assert!(by_name["connecting"].get("tools").is_none(), "{written}");
     assert_eq!(
         result_of(json!({"command_id": "c_1", "result": {"servers": []}})),
         CommandResult::McpServers { servers: vec![] }
@@ -2762,7 +2976,7 @@ fn an_old_rewound_line_with_jobs_still_reads() {
 
 #[test]
 fn a_session_started_omits_supervised_when_false_and_round_trips_when_true() {
-    let base = json!({"workspace": "/w",
+    let base = json!({"workspace": "/w", "env": [],
         "variables": {"path": "/usr/bin:/bin", "names": ["HOME"], "source": "login_shell"}});
     let Some(Event::SessionStarted(absent)) = read("session_started", base.clone()).unwrap() else {
         panic!("not a session_started");
@@ -2793,6 +3007,27 @@ fn a_session_started_omits_supervised_when_false_and_round_trips_when_true() {
     };
     assert!(present.supervised);
     assert_eq!(serde_json::to_value(&present).unwrap(), shown);
+}
+
+#[test]
+fn a_workspace_identified_round_trips_its_sorted_root_list() {
+    let payload = json!({"root_commits": [
+        "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070",
+        "f7e6d5c4b3a29180706050403020100ffeeddccb",
+    ]});
+    let Some(Event::WorkspaceIdentified(identified)) =
+        read("workspace_identified", payload.clone()).unwrap()
+    else {
+        panic!("not a workspace_identified");
+    };
+    assert_eq!(
+        identified.root_commits,
+        vec![
+            "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070".to_owned(),
+            "f7e6d5c4b3a29180706050403020100ffeeddccb".to_owned(),
+        ]
+    );
+    assert_eq!(serde_json::to_value(&identified).unwrap(), payload);
 }
 
 #[test]

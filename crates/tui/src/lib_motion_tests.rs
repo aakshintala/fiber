@@ -30,15 +30,16 @@ fn session_line_for(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -291,13 +292,20 @@ fn under_reduced_motion_a_working_line_arms_its_next_second() {
     let (mut lp, clock) = running();
     let origin = clock.origin();
     // Home, a working feed row and a busy turn: the line draws.
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     lp.app.on_line(hello());
     lp.app
@@ -319,13 +327,20 @@ fn a_waiting_card_arms_for_ten_seconds_then_stops() {
     let origin = clock.origin();
     // Home and two live sessions, one waiting since the wall time: the
     // rail draws at 200 columns.
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     lp.app.attach(contract::SessionId(SESSION.to_owned()));
     lp.app.set_size(200, 40);

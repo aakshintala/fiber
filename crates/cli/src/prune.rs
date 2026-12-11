@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use contract::ErrorCode;
 use contract::SessionId;
@@ -18,10 +18,16 @@ use contract::shapes::Failure;
 use log::diag::{OldFile, old_diagnostics};
 use serde::Deserialize;
 
+mod hub;
 mod ignored;
 mod pinned;
 mod sessions;
 mod worktrees;
+
+pub use hub::{
+    HubDelete, HubPruneRemoved, HubPruneSelection, HubPruneSession, HubPruneWant, remove_for_hub,
+    select_for_hub,
+};
 
 use crate::approve::{confirmed, say};
 use crate::sessions::{Ask, request_value};
@@ -42,71 +48,6 @@ pub(crate) enum Scope<'a> {
     Project(&'a Path),
     /// Every project under `home`.
     HubWide,
-}
-
-/// The session-delete callback the hub path invokes once per selected
-/// session, and the local path once per delete with no `expect`. The
-/// lifetime is the callback's borrows, which end when the seam call
-/// returns; a bare alias would demand `'static` and refuse either caller.
-pub type HubDelete<'a> =
-    dyn FnMut(&SessionId, bool, Option<&BTreeSet<SessionId>>) -> Result<(), Failure> + Send + 'a;
-
-/// What a hub-wide selection answers: the printable lines, the per-session
-/// sets, the file keys and the bytes the preview would free. File keys are
-/// the dry-run line strings: worktree directory paths, pinned hashes and
-/// diagnostic paths.
-pub struct HubPruneSelection {
-    /// The preview lines, in print order.
-    pub lines: Vec<String>,
-    /// The sessions to delete, in send order.
-    pub sessions: Vec<HubPruneSession>,
-    /// The worktree directory paths to remove.
-    pub worktrees: Vec<String>,
-    /// The pinned-copy hashes to remove.
-    pub pinned: Vec<String>,
-    /// The diagnostic paths to remove.
-    pub diagnostics: Vec<String>,
-    /// The bytes the preview would free.
-    pub would_free: u64,
-}
-
-/// One session a hub-wide selection deletes.
-pub struct HubPruneSession {
-    /// The session to delete.
-    pub id: SessionId,
-    /// Whether the preview deletes with `cascade`.
-    pub cascade: bool,
-    /// The listed bytes the delete would free.
-    pub bytes: u64,
-    /// The confirmed set the delete removes; empty is an unconstrained
-    /// preview, deleted without `expect`.
-    pub expect: BTreeSet<SessionId>,
-}
-
-/// The previewed items a confirmed hub prune removes: each named as the
-/// dry run names it.
-pub struct HubPruneWant {
-    /// The sessions to delete, each with its previewed cascade set; an
-    /// empty set is an unconstrained preview.
-    pub sessions: BTreeMap<SessionId, BTreeSet<SessionId>>,
-    /// The worktree directory paths to remove.
-    pub worktrees: BTreeSet<String>,
-    /// The pinned-copy hashes to remove.
-    pub pinned: BTreeSet<String>,
-    /// The diagnostic paths to remove.
-    pub diagnostics: BTreeSet<String>,
-}
-
-/// What a confirmed hub prune removed: the space freed, each item that
-/// failed or was skipped, and how many items it tried to remove.
-#[derive(Debug)]
-pub struct HubPruneRemoved {
-    /// The bytes removed.
-    pub freed: u64,
-    /// Each item that failed or was skipped: what stayed, its code and why.
-    pub failures: Vec<(String, ErrorCode, String)>,
-    /// How many items the confirm tried to remove.
-    pub total: usize,
 }
 
 /// `fiber sessions prune`'s arguments.
@@ -549,307 +490,6 @@ fn delete_sessions(
         .collect()
 }
 
-// debt: this file is past the 800-line smell, a `prune::hub` submodule for the hub-wide selection and removal once the PR2 client `--hub` flow lands and the facade surface is stable.
-//
-// The hub-wide orchestration stays here for this round: no new production
-// submodule without a fence grant, and the local path shares this file's
-// private drivers and formatters, so a split now would move code without a
-// stable boundary.
-/// Selects hub-wide prune work across every project under `home`: the
-/// printable lines, the per-session sets, the file keys and the bytes the
-/// preview would free. Without `older_than` no session is selected.
-pub fn select_for_hub(
-    home: &Path,
-    older_than: Option<Duration>,
-    cascade: bool,
-    force: bool,
-    now: SystemTime,
-    clock: &dyn Clock,
-) -> HubPruneSelection {
-    let started = log::started_sessions(home);
-    let selected =
-        sessions::select_scoped(home, &started, Scope::HubWide, older_than, cascade, now);
-    // The scan holds no locks: the dry run drops each taken lock at once.
-    let planned = worktrees::select_scoped(home, &started, Scope::HubWide, force, true, now);
-    let pinned_plan = pinned::select_scoped(home, &started, Scope::HubWide, clock);
-    let logs = old_diagnostics(&config::logs_dir(home), now);
-    let crashes = old_diagnostics(&config::crashes_dir(home), now);
-    let lines = listing_lines(
-        &selected.rows,
-        &planned.rows,
-        &pinned_plan.rows,
-        &logs,
-        &crashes,
-        now,
-    );
-    let sets = expect_sets(&selected);
-    let sessions = selected
-        .deletes
-        .iter()
-        .enumerate()
-        .map(|(index, delete)| {
-            let mut bytes = 0_u64;
-            for row in &selected.rows {
-                let (row_bytes, at) = match row {
-                    sessions::SessionRow::Deletable {
-                        bytes, delete: at, ..
-                    }
-                    | sessions::SessionRow::Continues {
-                        bytes, delete: at, ..
-                    } => (bytes, at),
-                    sessions::SessionRow::Blocked { .. }
-                    | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
-                };
-                if *at == index {
-                    bytes += *row_bytes;
-                }
-            }
-            HubPruneSession {
-                id: delete.id.clone(),
-                cascade: delete.cascade,
-                bytes,
-                expect: sets.get(&delete.id).cloned().unwrap_or_default(),
-            }
-        })
-        .collect();
-    let would_free = session_listed_bytes(&selected.rows)
-        + worktrees::listed_bytes(&planned)
-        + pinned::listed_bytes(&pinned_plan)
-        + diag_bytes(&logs)
-        + diag_bytes(&crashes);
-    HubPruneSelection {
-        lines,
-        sessions,
-        worktrees: planned
-            .removals
-            .iter()
-            .map(|removal| removal.dir.display().to_string())
-            .collect(),
-        pinned: pinned_plan
-            .removals
-            .iter()
-            .map(|removal| removal.hash.clone())
-            .collect(),
-        diagnostics: logs
-            .iter()
-            .chain(crashes.iter())
-            .map(|file| file.path.display().to_string())
-            .collect(),
-        would_free,
-    }
-}
-
-/// The confirmed set each selected delete removes: the delete's root
-/// plus every row the selection assigned to it. A plain delete carries
-/// no set: unconstrained, as the local path sends it.
-fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<SessionId>> {
-    selected
-        .deletes
-        .iter()
-        .enumerate()
-        .map(|(index, delete)| {
-            let mut set = BTreeSet::from([delete.id.clone()]);
-            for row in &selected.rows {
-                let (id, at) = match row {
-                    sessions::SessionRow::Deletable { id, delete: at, .. } => (id, at),
-                    sessions::SessionRow::Continues { id, delete: at, .. } => (id, at),
-                    sessions::SessionRow::Blocked { .. }
-                    | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
-                };
-                if *at == index {
-                    set.insert(SessionId(id.clone()));
-                }
-            }
-            if !delete.cascade {
-                set.clear();
-            }
-            (delete.id.clone(), set)
-        })
-        .collect()
-}
-
-/// The whole-request rejection when a `Some` confirm's preview no longer
-/// matches the reselected sets: nothing was removed.
-fn stale_selection() -> Failure {
-    Failure {
-        code: ErrorCode::StaleRequest,
-        message: "the prune selection changed since the preview; nothing was removed".to_owned(),
-        provider: None,
-        retry_after_ms: None,
-    }
-}
-
-/// Removes `want` across every project under `home`: diagnostics, then
-/// worktrees, then pinned copies, then sessions through `delete`. Every
-/// side reselects before the first removal. With `Some`, the confirm
-/// preflights the exact previewed item sets and every session cascade
-/// set against the reselection: a newly selectable item, a previewed
-/// item that no longer qualifies, or a changed cascade set rejects the
-/// whole request as `stale_request` before anything is removed.
-/// With `None` (`--yes`, no preview and no `expect`, as locally) the
-/// confirm removes the current selection: everything each side's
-/// reselection still lists.
-/// Sessions delete with their cascade set as `expect`; an empty set
-/// deletes unconstrained.
-pub fn remove_for_hub(
-    home: &Path,
-    want: Option<&HubPruneWant>,
-    older_than: Option<Duration>,
-    cascade: bool,
-    force: bool,
-    clock: &dyn Clock,
-    delete: &mut HubDelete<'_>,
-) -> Result<HubPruneRemoved, Failure> {
-    let now = clock.wall();
-    let started_sessions = log::started_sessions(home);
-    let mut freed = 0_u64;
-    let mut failures = Vec::new();
-    // Reselect every side before the first removal, so a `Some`
-    // preflight compares the whole selection before anything changes.
-    // Diagnostics first, as the local path removes them first.
-    let (logs, crashes) = (
-        old_diagnostics(&config::logs_dir(home), now),
-        old_diagnostics(&config::crashes_dir(home), now),
-    );
-    let present: BTreeSet<String> = logs
-        .iter()
-        .chain(crashes.iter())
-        .map(|file| file.path.display().to_string())
-        .collect();
-    // Worktrees reselect with their locks held, as the local confirm does.
-    let mut planned =
-        worktrees::select_scoped(home, &started_sessions, Scope::HubWide, force, false, now);
-    let selected_worktrees: BTreeSet<String> = planned
-        .removals
-        .iter()
-        .map(|removal| removal.dir.display().to_string())
-        .collect();
-    // Pinned copies reselect the same way.
-    let mut pinned_plan = pinned::select_scoped(home, &started_sessions, Scope::HubWide, clock);
-    let selected_pinned: BTreeSet<String> = pinned_plan
-        .removals
-        .iter()
-        .map(|removal| removal.hash.clone())
-        .collect();
-    // Sessions reselect against `older_than` first, as the worktrees do
-    // against their locks.
-    let reselected = sessions::select_scoped(
-        home,
-        &started_sessions,
-        Scope::HubWide,
-        older_than,
-        cascade,
-        now,
-    );
-    let current_sessions = expect_sets(&reselected);
-    // Without `expect` the confirm removes the current selection:
-    // everything each side's reselection still lists. With `Some`,
-    // the confirm preflights the exact previewed item sets and every
-    // session cascade set: any mismatch rejects the whole request
-    // before anything is removed.
-    let wanted_diagnostics: BTreeSet<String> = match want {
-        Some(want) => want.diagnostics.clone(),
-        None => present.clone(),
-    };
-    let wanted_worktrees: BTreeSet<String> = match want {
-        Some(want) => want.worktrees.clone(),
-        None => selected_worktrees.clone(),
-    };
-    let wanted_pinned: BTreeSet<String> = match want {
-        Some(want) => want.pinned.clone(),
-        None => selected_pinned.clone(),
-    };
-    let wanted_sessions: BTreeMap<SessionId, BTreeSet<SessionId>> = match want {
-        Some(want) => want.sessions.clone(),
-        None => current_sessions.clone(),
-    };
-    if let Some(want) = want
-        && (want.diagnostics != present
-            || want.worktrees != selected_worktrees
-            || want.pinned != selected_pinned
-            || want.sessions != current_sessions)
-    {
-        return Err(stale_selection());
-    }
-    let kept: Vec<OldFile> = logs
-        .into_iter()
-        .chain(crashes)
-        .filter(|file| wanted_diagnostics.contains(&file.path.display().to_string()))
-        .collect();
-    let removed = remove_diagnostics(&kept);
-    freed += removed.freed;
-    failures.extend(
-        removed
-            .failures
-            .into_iter()
-            .map(|(path, message)| (path, ErrorCode::IoFailed, message)),
-    );
-    planned
-        .removals
-        .retain(|removal| wanted_worktrees.contains(&removal.dir.display().to_string()));
-    let removed_worktrees = worktrees::remove_planned(home, &mut planned, force, &mut |_| {});
-    freed += removed_worktrees.freed;
-    failures.extend(removed_worktrees.failures);
-    pinned_plan
-        .removals
-        .retain(|removal| wanted_pinned.contains(&removal.hash));
-    let removed_pinned = pinned::remove_planned(home, &pinned_plan, clock, &mut |_| {});
-    freed += removed_pinned.freed;
-    failures.extend(removed_pinned.failures);
-    // The preflight above guarantees every wanted session is still
-    // selected, so every delete reaches the callback. Each delete
-    // carries its cascade set as `expect`, so a set that changed after
-    // preflight fails that one session without failing the prune; an
-    // empty set deletes unconstrained.
-    // Listed bytes are read before each delete, so a removed session
-    // counts exactly the bytes its set held.
-    let mut deletes: Vec<sessions::Delete> = Vec::with_capacity(wanted_sessions.len());
-    for (id, set) in &wanted_sessions {
-        deletes.push(sessions::Delete {
-            id: id.clone(),
-            cascade: !set.is_empty(),
-        });
-    }
-    let listed: BTreeMap<&SessionId, u64> = deletes
-        .iter()
-        .map(|one| {
-            // The set names its root too, so the root is counted once.
-            let mut members: BTreeSet<&SessionId> = BTreeSet::new();
-            if let Some(set) = wanted_sessions.get(&one.id) {
-                members.extend(set.iter());
-            }
-            members.insert(&one.id);
-            let bytes = members
-                .into_iter()
-                .filter_map(|member| log::find_logged_session(home, member))
-                .map(|(_, dir)| log::session_bytes(&dir))
-                .sum();
-            (&one.id, bytes)
-        })
-        .collect();
-    let results = delete_sessions(&deletes, &wanted_sessions, delete);
-    for (one, result) in deletes.iter().zip(results) {
-        match result {
-            Ok(()) => {
-                freed += listed.get(&one.id).copied().unwrap_or(0);
-            }
-            Err(failure) => {
-                failures.push((one.id.0.clone(), failure.code, failure.message));
-            }
-        }
-    }
-    Ok(HubPruneRemoved {
-        freed,
-        failures,
-        total: wanted_diagnostics.len()
-            + wanted_worktrees.len()
-            + wanted_pinned.len()
-            + wanted_sessions.len(),
-    })
-}
-
 /// One session row, fields separated by two spaces.
 fn session_line(row: &sessions::SessionRow) -> String {
     match row {
@@ -860,7 +500,8 @@ fn session_line(row: &sessions::SessionRow) -> String {
             ..
         } => {
             format!(
-                "session  {id}  {}  {}",
+                "session  {}  {}  {}",
+                id.as_str(),
                 format_age(*age_days),
                 format_size(*bytes)
             )
@@ -870,14 +511,15 @@ fn session_line(row: &sessions::SessionRow) -> String {
             age_days,
             blockers,
         } => {
-            let who = blockers.join(", ");
+            let who = join_session_ids(blockers);
             let verb = if blockers.len() == 1 {
                 "continues it"
             } else {
                 "continue it"
             };
             format!(
-                "session  {id}  {}  skipped: {who} {verb}",
+                "session  {}  {}  skipped: {who} {verb}",
+                id.as_str(),
                 format_age(*age_days)
             )
         }
@@ -886,22 +528,26 @@ fn session_line(row: &sessions::SessionRow) -> String {
             age_days,
             members,
         } => {
+            let who = join_session_ids(members);
             if members.len() == 1 {
                 format!(
-                    "session  {id}  {}  skipped: {} continues itself",
-                    format_age(*age_days),
-                    members.join(", ")
+                    "session  {}  {}  skipped: {who} continues itself",
+                    id.as_str(),
+                    format_age(*age_days)
                 )
             } else {
                 format!(
-                    "session  {id}  {}  skipped: {} continue each other",
-                    format_age(*age_days),
-                    members.join(", ")
+                    "session  {}  {}  skipped: {who} continue each other",
+                    id.as_str(),
+                    format_age(*age_days)
                 )
             }
         }
         sessions::SessionRow::Unreadable { id } => {
-            format!("session  {id}  skipped: its last line does not read")
+            format!(
+                "session  {}  skipped: its last line does not read",
+                id.as_str()
+            )
         }
         sessions::SessionRow::Continues {
             id,
@@ -915,11 +561,20 @@ fn session_line(row: &sessions::SessionRow) -> String {
                 None => "unknown".to_owned(),
             };
             format!(
-                "session  {id}  {age}  {}  continues {parent}",
-                format_size(*bytes)
+                "session  {}  {age}  {}  continues {}",
+                id.as_str(),
+                format_size(*bytes),
+                parent.as_str()
             )
         }
     }
+}
+
+fn join_session_ids(ids: &[SessionId]) -> String {
+    ids.iter()
+        .map(SessionId::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// One diagnostics row: its kind, file name, age and size.
@@ -1073,7 +728,7 @@ fn reconcile(
                 freed += bytes.saturating_sub(left);
                 if !accepted && let Some(failure) = hub_failure {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         failure.code.clone(),
                         failure.message.clone(),
                     ));
@@ -1082,15 +737,15 @@ fn reconcile(
             Err(_) => {
                 if let Some(failure) = hub_failure {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         failure.code.clone(),
                         failure.message.clone(),
                     ));
                 } else {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         ErrorCode::IoFailed,
-                        format!("{id} could not be read after pruning"),
+                        format!("{} could not be read after pruning", id.as_str()),
                     ));
                 }
             }

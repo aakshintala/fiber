@@ -1,0 +1,79 @@
+{
+  "call": {
+    "provider": "databricks",
+    "function": "models",
+    "arg": {
+      "key": "dapi-test",
+      "placeholders": {
+        "workspace": "workspace.example.invalid"
+      }
+    }
+  },
+  "host": {
+    "http": [
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/2.1/unity-catalog/model-services?parent=schemas%2Fsystem.ai&page_size=100",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.claude-fable-5\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"anthropic/v1/messages\"]},{\"name\":\"model-services/system.ai.claude-opus-4-1\",\"supported_api_types\":[\"mlflow/v1/chat/completions\"]}]}"
+        }
+      },
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/ai-gateway/v2/external-provider-models?page_size=1000",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"models\":[{\"model_name\":\"claude-fable-5\",\"mode\":\"chat\",\"provider_type\":\"ANTHROPIC\",\"context_window\":{\"max_input\":200000,\"max_output\":64000}},{\"model_name\":\"claude-opus-4-1\",\"mode\":\"chat\",\"provider_type\":\"ANTHROPIC\",\"context_window\":{\"max_input\":200000,\"max_output\":32000}}]}"
+        }
+      },
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/2.0/serving-endpoints",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"endpoints\":[]}"
+        }
+      }
+    ]
+  },
+  "returns": [
+    {
+      "id": "databricks-claude-fable-5",
+      "wire_model": "system.ai.claude-fable-5",
+      "protocol": "anthropic-messages",
+      "base_url": "https://{workspace}/ai-gateway/anthropic/v1",
+      "compat": {"bearer": true},
+      "deferred_tools": true,
+      "thinking_levels": ["low", "medium", "high", "xhigh", "max"]
+    },
+    {
+      "id": "databricks-claude-opus-4-1",
+      "wire_model": "system.ai.claude-opus-4-1",
+      "protocol": "openai-completions",
+      "base_url": "https://{workspace}/ai-gateway/mlflow/v1",
+      "compat": {"bearer": null, "no_strict": null, "thinking_budget": true},
+      "deferred_tools": null,
+      "thinking_levels": null,
+      "thinking_default": null
+    }
+  ]
+}

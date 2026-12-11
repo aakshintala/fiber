@@ -18,10 +18,12 @@ use serde_json::json;
 use super::{App, Effect};
 use crate::configure::ConfigureError;
 use crate::configure_fake::Fake;
-use crate::home::Launch;
+use crate::home::{Launch, LaunchLocation};
 use crate::link::Line;
 use crate::remote::{Remote, Router};
 use fakes::Deadline;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 
 /// The session every app test attaches to.
 pub(crate) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
@@ -39,6 +41,158 @@ pub(crate) fn hello() -> Line {
 /// The injected clock's now.
 pub(crate) fn now() -> Instant {
     fakes::clock::FakeClock::new().now()
+}
+
+pub(crate) fn row_text(buf: &Buffer, y: u16) -> String {
+    (buf.area.left()..buf.area.right())
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect()
+}
+
+pub(crate) fn rows(buf: &Buffer) -> Vec<String> {
+    (buf.area.top()..buf.area.bottom())
+        .map(|y| row_text(buf, y))
+        .collect()
+}
+
+pub(crate) fn home_rows(app: &App) -> Vec<String> {
+    app.home_screen()
+        .map(|screen| {
+            crate::home::home_test_rows(&screen)
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn session_rows(app: &App) -> Vec<String> {
+    app.session_view_screen(80)
+        .expect("the view is open")
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
+        .collect()
+}
+
+pub(crate) fn rendered_rows(app: &App) -> Vec<String> {
+    let mut buf = Buffer::empty(Rect::new(0, 0, app.screen.width(), app.screen.height()));
+    crate::view::render(app, buf.area, &mut buf, None);
+    rows(&buf)
+}
+
+/// A canonical local launch at `/w` for tests.
+pub(crate) fn launch() -> Launch {
+    Launch {
+        location: LaunchLocation::Local {
+            workspace: PathBuf::from("/w"),
+            project: "-w".to_owned(),
+            git: false,
+        },
+        hover: true,
+        version: "0.0.1".to_owned(),
+        model: Some("test/model".to_owned()),
+        thinking: None,
+        logo_glyph: "⌇".to_owned(),
+        keys: crate::KeysSetup::default(),
+        rail_share: 15.0,
+        panel_share: 21.0,
+        panel_cards: Vec::new(),
+        ..Default::default()
+    }
+}
+
+/// The canonical launch at a listed remote hub.
+pub(crate) fn launch_remote(hub: &str) -> Launch {
+    let mut launch = launch();
+    launch.location = LaunchLocation::Remote {
+        hub: hub.to_owned(),
+    };
+    launch
+}
+
+/// Extracts raw command lines from send effects without choosing how callers
+/// handle non-send effects or parse failures.
+pub(crate) fn sent_lines(effect: Effect) -> Result<Vec<(Option<String>, String)>, Effect> {
+    match effect {
+        Effect::Send(lines) => Ok(lines.into_iter().map(|line| (None, line)).collect()),
+        Effect::SendTracked(sents) => Ok(sents
+            .into_iter()
+            .map(|sent| (Some(sent.id.0), sent.line))
+            .collect()),
+        effect @ Effect::None
+        | effect @ Effect::Quit
+        | effect @ Effect::ExitTracked(_)
+        | effect @ Effect::ListFiles
+        | effect @ Effect::Search { .. }
+        | effect @ Effect::Editor { .. }
+        | effect @ Effect::Copy(_)
+        | effect @ Effect::FindPause { .. }
+        | effect @ Effect::OpenLink(_)
+        | effect @ Effect::ReadImage(_)
+        | effect @ Effect::Feedback { .. }
+        | effect @ Effect::OpenFile(_) => Err(effect),
+    }
+}
+
+/// A session envelope with the common test metadata.
+pub(crate) fn envelope(
+    session: &str,
+    kind: &str,
+    payload: serde_json::Value,
+) -> contract::Envelope {
+    envelope_with_metadata(
+        EventKind::from_name(kind),
+        contract::SessionId(session.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
+}
+
+/// A session envelope with the supplied event metadata and payload.
+pub(crate) fn envelope_with_metadata(
+    kind: EventKind,
+    session_id: contract::SessionId,
+    ts: u64,
+    turn_id: Option<contract::TurnId>,
+    action_id: Option<contract::ActionId>,
+    seq: Option<contract::Seq>,
+    payload: serde_json::Map<String, serde_json::Value>,
+) -> contract::Envelope {
+    contract::Envelope {
+        kind,
+        session_id,
+        ts,
+        schema_version: contract::SCHEMA_VERSION,
+        turn_id,
+        action_id,
+        seq,
+        payload,
+    }
+}
+
+/// An idle `session_status` for `session`.
+pub(crate) fn status(session: &str) -> Line {
+    Line::Session(status_with_state(session, "idle"))
+}
+
+/// A `session_status` envelope for `session` in `state`.
+pub(crate) fn status_with_state(session: &str, state: &str) -> contract::Envelope {
+    envelope(
+        session,
+        "session_status",
+        json!({
+            "name": "fix the parser", "workspace": "/w", "project": "-w",
+            "state": state, "started": 0, "calls": 0, "since": 0,
+            "spend": {"tokens": {"input": 1, "cache_read": 0,
+                "cache_write": {}, "output": 2},
+                "cost": 0.0, "subscription_cost": 0.0},
+            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+        }),
+    )
 }
 
 /// An app on home at `w` by `h`, launched with `launch`: home first, then
@@ -203,7 +357,7 @@ impl Drop for FailingHub {
 }
 
 /// One session envelope, in `turn` when one is given.
-fn envelope(
+fn session_envelope(
     session: &str,
     kind: &str,
     turn: Option<&str>,
@@ -229,7 +383,7 @@ pub(crate) fn session_line(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    envelope(session, kind, None, payload, action)
+    session_envelope(session, kind, None, payload, action)
 }
 
 /// One session envelope in `turn`, such as a usage or turn-started line.
@@ -240,7 +394,7 @@ pub(crate) fn session_line_in_turn(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    envelope(session, kind, Some(turn), payload, action)
+    session_envelope(session, kind, Some(turn), payload, action)
 }
 
 /// Seeds the attached screen's pages with `seed` after the launch

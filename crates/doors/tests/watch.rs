@@ -10,8 +10,8 @@
 
 mod support;
 
+use contract::events::{Clients, Empty, Event};
 use fakes::MUST_SUCCEED_WITHIN;
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, mpsc};
@@ -20,43 +20,13 @@ use support::*;
 
 use contract::emit::Emit;
 use contract::events::EventKind;
-use contract::events::{Clients, Empty, Event, FiberExited};
-use contract::shapes::{Tokens, Usage};
+
+use ::support::mint;
 use contract::{Envelope, SCHEMA_VERSION, SessionId};
-use doors::{Watched, mint};
+use doors::Watched;
+
 use fakes::Deadline;
-use log::Log;
 use serde_json::Value;
-
-/// Appends one durable step to the session's log.
-fn step(log: &Log) {
-    log.append(&Event::StepStarted(Empty {}), None, None)
-        .unwrap();
-}
-
-fn usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
-}
-
-fn exited() -> FiberExited {
-    FiberExited {
-        exit_code: 0,
-        usage: usage(),
-        final_message: None,
-        error: None,
-        suspended_on: None,
-        questions: None,
-    }
-}
 
 /// The durable `seq`s of `lines`, in order.
 fn envelope_seqs(lines: &[Envelope]) -> Vec<u64> {
@@ -167,22 +137,18 @@ fn a_closed_connection_returns_the_last_seq() {
         .expect("a close is not an error");
         let _sent = res_tx.send((watched, seqs));
     });
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |_inbox| {
-            // Fold or live, the line reaches the watch either way.
-            step(&opened.log);
-            Deadline::after(DEADLINE)
-                .recv(&saw_rx)
-                .expect("the watch read the line");
-            // An ephemeral line after the last `seq`: the close still
-            // reports that seq, not the absence of one.
-            opened.log.emit(&Event::Clients(Clients { count: 1 }));
-            Ok(())
-        })
-        .unwrap();
+    opened.run(|opened, _inbox| {
+        // Fold or live, the line reaches the watch either way.
+        step(&opened.log);
+        Deadline::after(DEADLINE)
+            .recv(&saw_rx)
+            .expect("the watch read the line");
+        // An ephemeral line after the last `seq`: the close still
+        // reports that seq, not the absence of one.
+        opened.log.emit(&Event::Clients(Clients { count: 1 }));
+        Ok(())
+    });
     // The run returned; closing ends the watch's connection.
-    opened.close();
     let (watched, seqs) = Deadline::after(DEADLINE)
         .recv(&res_rx)
         .expect("the watch ended at the close");
@@ -194,7 +160,7 @@ fn a_closed_connection_returns_the_last_seq() {
 fn a_refused_connection_is_an_error() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let watched = doors::watch(&home, &id, &mut |_| {
         panic!("no line arrives on a refused connection");
     });
@@ -233,20 +199,17 @@ fn watch_after_skips_every_line_at_or_before_its_boundary() {
     let id = opened.id.clone();
     let boundary = two_runs(&opened);
     let mut seen = Vec::new();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |_inbox| {
-            // The earlier `fiber_exited` is at the boundary: neither
-            // delivered nor ending the watch. Only lines past it arrive,
-            // and the later `fiber_exited` ends it.
-            let watched = doors::watch_after(&home, &id, Some(boundary), &mut |line: &Envelope| {
-                seen.push(line.clone());
-            })
-            .expect("the watch held to the later fiber_exited");
-            assert_eq!(watched, Watched::Exited);
-            Ok(())
+    opened.run(|_opened, _inbox| {
+        // The earlier `fiber_exited` is at the boundary: neither
+        // delivered nor ending the watch. Only lines past it arrive,
+        // and the later `fiber_exited` ends it.
+        let watched = doors::watch_after(&home, &id, Some(boundary), &mut |line: &Envelope| {
+            seen.push(line.clone());
         })
-        .unwrap();
+        .expect("the watch held to the later fiber_exited");
+        assert_eq!(watched, Watched::Exited);
+        Ok(())
+    });
     let durable: Vec<u64> = seen
         .iter()
         .filter_map(|line| line.seq.map(|seq| seq.0))
@@ -261,7 +224,6 @@ fn watch_after_skips_every_line_at_or_before_its_boundary() {
         Some((EventKind::FiberExited, Some(*durable.last().unwrap()))),
         "the later fiber_exited ends the watch"
     );
-    opened.close();
 }
 
 #[test]
@@ -271,20 +233,16 @@ fn watch_after_one_before_the_boundary_returns_at_the_old_fiber_exited() {
     let id = opened.id.clone();
     let boundary = two_runs(&opened);
     let mut seen = Vec::new();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |_inbox| {
-            // One before the boundary, the old `fiber_exited` still ends
-            // the watch: the `<=` is exact.
-            let watched =
-                doors::watch_after(&home, &id, Some(boundary - 1), &mut |line: &Envelope| {
-                    seen.push(line.clone());
-                })
-                .expect("the watch held to fiber_exited");
-            assert_eq!(watched, Watched::Exited);
-            Ok(())
+    opened.run(|_opened, _inbox| {
+        // One before the boundary, the old `fiber_exited` still ends
+        // the watch: the `<=` is exact.
+        let watched = doors::watch_after(&home, &id, Some(boundary - 1), &mut |line: &Envelope| {
+            seen.push(line.clone());
         })
-        .unwrap();
+        .expect("the watch held to fiber_exited");
+        assert_eq!(watched, Watched::Exited);
+        Ok(())
+    });
     let at: Vec<u64> = seen
         .iter()
         .filter_map(|line| line.seq.map(|seq| seq.0))
@@ -295,14 +253,13 @@ fn watch_after_one_before_the_boundary_returns_at_the_old_fiber_exited() {
         Some((EventKind::FiberExited, Some(boundary))),
         "the old fiber_exited ends the watch: {at:?}"
     );
-    opened.close();
 }
 
 /// A full envelope line of `kind` with `payload`, as a session writes it.
-fn enveloped(kind: &str, payload: Value) -> String {
+fn enveloped(session_id: &str, kind: &str, payload: Value) -> String {
     serde_json::to_string(&serde_json::json!({
         "kind": kind,
-        "session_id": "s_stand",
+        "session_id": session_id,
         "ts": 0,
         "schema_version": SCHEMA_VERSION,
         "payload": payload,
@@ -322,8 +279,9 @@ fn a_kind_from_a_newer_build_neither_ends_the_watch_nor_loses_its_name() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
+    let server_session_id = id.as_str().to_owned();
     // Its own listener, not a session: the subscribe is answered, then a
     // line whose kind no released build knows arrives ahead of the real
     // `fiber_exited`. Unknown is never the exit, so the watch holds past
@@ -344,7 +302,7 @@ fn a_kind_from_a_newer_build_neither_ends_the_watch_nor_loses_its_name() {
             &mut writer,
             &serde_json::to_string(&serde_json::json!({
                 "kind": "command_accepted",
-                "session_id": "s_stand",
+                "session_id": server_session_id,
                 "ts": 0,
                 "schema_version": SCHEMA_VERSION,
                 "payload": {"command_id": sub["id"]},
@@ -353,11 +311,15 @@ fn a_kind_from_a_newer_build_neither_ends_the_watch_nor_loses_its_name() {
         );
         write_line(
             &mut writer,
-            &enveloped("kind_from_a_newer_build", serde_json::json!({})),
+            &enveloped(
+                &server_session_id,
+                "kind_from_a_newer_build",
+                serde_json::json!({}),
+            ),
         );
         write_line(
             &mut writer,
-            &enveloped("fiber_exited", serde_json::json!({})),
+            &enveloped(&server_session_id, "fiber_exited", serde_json::json!({})),
         );
     });
 

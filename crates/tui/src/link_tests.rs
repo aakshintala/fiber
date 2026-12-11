@@ -246,18 +246,19 @@ fn an_unknown_kind_is_not_a_command_answer() {
 
 #[test]
 fn answers_matches_only_its_command() {
-    let line = |kind: &str, id: &str| contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let line = |kind: &str, id: &str| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId("s_x".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"command_id": id})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
     assert!(answers(&line("command_accepted", "c_1"), "c_1"));
     assert!(answers(&line("command_rejected", "c_1"), "c_1"));
@@ -268,15 +269,16 @@ fn answers_matches_only_its_command() {
 #[test]
 fn history_answer_reads_lines_and_rejections() {
     use super::history_answer;
-    let line = |kind: &str, payload: serde_json::Value| contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = |kind: &str, payload: serde_json::Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId("s_x".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     };
     // Accepted with lines reads them.
     let lines = vec![
@@ -593,15 +595,16 @@ fn takes_past_the_cap_wait_for_a_receive() {
 
 /// One parsed hub line: released when received.
 fn hub_line(seq: u64) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::Unknown(format!("line-{seq}")),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::Map::new(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::Unknown(format!("line-{seq}")),
+            contract::SessionId("s_x".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::Map::new(),
+        )
     }))
 }
 

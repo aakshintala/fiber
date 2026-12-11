@@ -97,10 +97,39 @@ fn failure_of(state: &Arc<(Mutex<State>, Condvar)>) -> Option<Failure> {
     support::lock(&state.0).failure.clone()
 }
 
+/// Starts a test drain with the same reading acknowledgement as `spawn`.
+fn drained_started(id: &SessionId, child: Child) -> Spawned {
+    let process_group = child.id();
+    let reading = support::lock(&DRAIN_READING)
+        .take_if(|(wanted, _)| *wanted == *id)
+        .map(|(_, sender)| sender);
+    let state = Arc::new((
+        Mutex::new(State {
+            process_group: Some(process_group),
+            reading,
+            ..State::default()
+        }),
+        Condvar::new(),
+    ));
+    let child = Arc::new(Mutex::new(child));
+    let drain_child = Arc::clone(&child);
+    let drain_state = Arc::clone(&state);
+    thread::Builder::new()
+        .name("hub-test-drain".to_owned())
+        .spawn(move || drain(&drain_child, &drain_state))
+        .unwrap();
+    Spawned {
+        id: id.clone(),
+        child,
+        state,
+    }
+}
+
 #[test]
 fn exited_is_none_while_the_session_runs() {
     let spawned = Spawned {
-        id: SessionId("s_0123456789abcdef".to_owned()),
+        id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         child: Arc::new(Mutex::new(printing(&[]))),
         state: Arc::new((Mutex::new(State::default()), Condvar::new())),
     };
@@ -144,7 +173,8 @@ fn pre_session_callback_runs_once_when_registered_before_reap() {
     let child = Arc::new(Mutex::new(printing(std::slice::from_ref(&line))));
     let state = Arc::new((Mutex::new(State::default()), Condvar::new()));
     let spawned = Spawned {
-        id: SessionId("s_0123456789abcdef".to_owned()),
+        id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         child: Arc::clone(&child),
         state: Arc::clone(&state),
     };
@@ -166,7 +196,8 @@ fn pre_session_callback_runs_once_when_registered_after_reap() {
     let line = pre_session_exit_line();
     let (child, state) = drained(printing(std::slice::from_ref(&line)));
     let spawned = Spawned {
-        id: SessionId("s_0123456789abcdef".to_owned()),
+        id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         child,
         state,
     };
@@ -195,7 +226,8 @@ fn exited_reports_the_drained_failure() {
     let (child, state) = drained(child);
     assert!(support::lock(&state.0).exited);
     let spawned = Spawned {
-        id: SessionId("s_0123456789abcdef".to_owned()),
+        id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         child,
         state,
     };
@@ -209,7 +241,8 @@ fn exited_without_a_verdict_is_io_failed() {
     let child = printing(&["not a verdict".to_owned()]);
     let (child, state) = drained(child);
     let spawned = Spawned {
-        id: SessionId("s_0123456789abcdef".to_owned()),
+        id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         child,
         state,
     };
@@ -325,7 +358,8 @@ fn args_of(command: &Command) -> Vec<String> {
 
 #[test]
 fn the_session_command_starts_with_a_model_and_never_a_prompt() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let command = session_command(
         Path::new("/bin/fiber"),
         &id,
@@ -351,7 +385,8 @@ fn the_session_command_starts_with_a_model_and_never_a_prompt() {
 
 #[test]
 fn the_session_command_passes_worktree_only_when_set() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let with = session_command(
         Path::new("/bin/fiber"),
         &id,
@@ -380,7 +415,8 @@ fn the_session_command_passes_worktree_only_when_set() {
 
 #[test]
 fn the_session_command_resumes_with_the_recorded_workspace_and_no_model() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let command = session_command(
         Path::new("/bin/fiber"),
         &id,
@@ -447,7 +483,7 @@ fn wait_exited_blocks_until_the_child_exits() {
         })
         .unwrap();
     let spawned = Spawned {
-        id: SessionId("s_wait".to_owned()),
+        id: SessionId::parse("s_431ca28e1fed1ac6").expect("canonical session ID"),
         child: Arc::clone(&child),
         state,
     };
@@ -484,7 +520,8 @@ fn wait_exited_blocks_until_the_child_exits() {
 fn kill_returns_while_the_drain_still_holds_the_pipe_open() {
     // `cat` holds stdout open until killed or stdin closes: stdin stays
     // open here, so even a panic leaves no sleeper behind.
-    let id = SessionId("s_aaaabbbbccccdddd".to_owned());
+    let id =
+        SessionId::parse(("s_aaaabbbbccccdddd".to_owned()).as_str()).expect("canonical session ID");
     let (reading_tx, reading_rx) = mpsc::channel();
     *DRAIN_READING.lock().unwrap() = Some((id.clone(), reading_tx));
     let mut command = Command::new("cat");
@@ -522,6 +559,114 @@ fn kill_returns_while_the_drain_still_holds_the_pipe_open() {
     });
 }
 
+/// Killing a drained session stops the stdout wait even when an escaped
+/// descendant keeps the pipe open after the leader exits.
+#[test]
+fn wait_exited_after_kill_returns_error_within_bound() {
+    let root = fakes::TempDir::new("hub-drain-foreign-stdout");
+    let id =
+        SessionId::parse(("s_0123456789abcd01".to_owned()).as_str()).expect("canonical session ID");
+    let escaped = root.path().join("escaped");
+    let marker = "hub-drain-foreign-stdout-holder";
+    let foreign = fakes::Watchdog::matching(marker);
+    let (reading_tx, reading_rx) = mpsc::channel();
+    *DRAIN_READING.lock().unwrap() = Some((id.clone(), reading_tx));
+    let script = format!(
+        "sleep 600 &\n\
+         perl -MPOSIX -e 'POSIX::setsid() or die $!; open(my $F, \">\", $ARGV[0]) or die $!; print $F \"ready\\n\"; close $F; sleep 600; # {marker}' '{}' &\n\
+         while [ ! -e '{}' ]; do :; done\n\
+         exit 0\n",
+        escaped.display(),
+        escaped.display()
+    );
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let spawned = drained_started(&id, command.spawn().unwrap());
+    let pid = support::lock(&spawned.child).id();
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(WAIT).recv_or_fail(&reading_rx, "the drain to begin reading stdout");
+    let leader = Arc::clone(&spawned.child);
+    await_true("the session leader to exit", move || {
+        support::lock(&leader)
+            .try_wait()
+            .is_ok_and(|status| status.is_some())
+    });
+    spawned.kill();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("hub-test-exit".to_owned())
+        .spawn(move || {
+            done_tx.send(spawned.wait_exited()).unwrap_or(());
+        })
+        .unwrap();
+    let failure = Deadline::after(WAIT)
+        .recv_or_fail(&done_rx, "the killed drain to finish")
+        .expect("the stopped drain has an error verdict");
+    assert_eq!(failure.code, ErrorCode::IoFailed);
+    group.stand_down(fakes::Deadline::after(WAIT));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, fakes::Deadline::after(WAIT)),
+        "the foreign stdout holder is gone"
+    );
+}
+
+#[test]
+fn kill_signals_the_spawned_process_group_and_waits_for_exit() {
+    let root = fakes::TempDir::new("hub-spawn-kill-group");
+    let id =
+        SessionId::parse(("s_0123456789abcd02".to_owned()).as_str()).expect("canonical session ID");
+    let ready = fakes::children::Ready::new(root.path());
+    let marker = "hub-spawn-kill-group-holder";
+    let foreign = fakes::Watchdog::matching(marker);
+    let (reading_tx, reading_rx) = mpsc::channel();
+    *DRAIN_READING.lock().unwrap() = Some((id.clone(), reading_tx));
+    let script = format!(
+        "echo $$ > '{}'; exec sleep 600 # {marker}",
+        ready.path().display()
+    );
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let spawned = spawn(&id, command).expect("the session command starts");
+    let pid = ready.wait(Deadline::after(WAIT))[0];
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(WAIT).recv_or_fail(&reading_rx, "the drain to begin reading stdout");
+
+    spawned.kill();
+    assert!(
+        fakes::group_empties(pid, fakes::Deadline::after(WAIT)),
+        "the killed session process group is empty"
+    );
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("hub-test-exit".to_owned())
+        .spawn(move || {
+            done_tx.send(spawned.wait_exited()).unwrap_or(());
+        })
+        .unwrap();
+    let failure = Deadline::after(WAIT)
+        .recv_or_fail(&done_rx, "the killed session to finish draining")
+        .expect("the killed session has an error verdict");
+    assert_eq!(failure.code, ErrorCode::IoFailed);
+
+    group.stand_down(fakes::Deadline::after(WAIT));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, fakes::Deadline::after(WAIT)),
+        "the session command is gone"
+    );
+}
+
 #[test]
 fn start_runs_the_recorded_path() {
     let root = fakes::TempDir::new("hstart");
@@ -529,27 +674,30 @@ fn start_runs_the_recorded_path() {
     let starter = starter_with(stub_fixture(), VariablesSource::Inherited, &root);
     let started = Starter::start(
         &starter,
-        &SessionId("recorded start".to_owned()),
+        &SessionId::parse("s_4feb542c35f23647").expect("canonical session ID"),
         &workspace,
         None,
+        &[],
         &[],
         false,
         None,
         false,
     )
     .unwrap();
-    assert_eq!(exit_of(started).message, "recorded start");
+    assert_eq!(exit_of(started).message, "s_4feb542c35f23647");
 }
 
 #[test]
 fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let command = start_command(
         Path::new("/bin/fiber"),
         &id,
         Path::new("/w"),
         Some("fake/m"),
         &["retry.attempts=2", "model=fake/m2"],
+        &[],
         false,
         None,
         false,
@@ -575,6 +723,7 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -587,18 +736,47 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
 }
 
 #[test]
+fn start_command_passes_each_client_environment_pair_in_order() {
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let command = start_command(
+        Path::new("/bin/fiber"),
+        &id,
+        Path::new("/w"),
+        None,
+        &[],
+        &["FIRST=one=tail", "SECOND="],
+        false,
+        None,
+        false,
+        false,
+    );
+
+    assert_eq!(
+        args_of(&command),
+        [
+            "session",
+            "--id=s_0123456789abcdef",
+            "--workspace=/w",
+            "--env=FIRST=one=tail",
+            "--env=SECOND=",
+        ]
+    );
+}
+
+#[test]
 fn resume_runs_the_recorded_path() {
     let root = fakes::TempDir::new("hresume");
     let workspace = workspace(&root);
     let starter = starter_with(stub_fixture(), VariablesSource::Inherited, &root);
     let started = Starter::resume(
         &starter,
-        &SessionId("recorded resume".to_owned()),
+        &SessionId::parse("s_2b041e472044509b").expect("canonical session ID"),
         &workspace,
         None,
     )
     .unwrap();
-    assert_eq!(exit_of(started).message, "recorded resume");
+    assert_eq!(exit_of(started).message, "s_2b041e472044509b");
 }
 
 /// The checked-in stand-in for the session binary: it reports the
@@ -649,7 +827,8 @@ fn starter_with(exe: PathBuf, source: VariablesSource, root: &fakes::TempDir) ->
 /// instead of querying the hub again.
 #[test]
 fn apply_marks_the_session_for_the_startup_snapshot() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let mut command = Command::new("fiber");
     apply(
         &mut command,
@@ -671,7 +850,7 @@ fn apply_marks_the_session_for_the_startup_snapshot() {
         .collect();
     assert!(env.contains(&(
         OsString::from("FIBER_SESSION_ID"),
-        Some(OsString::from(id.0))
+        Some(OsString::from(id.as_str()))
     )));
     assert!(!env.contains(&(
         OsString::from("FIBER_SESSION_ID"),
@@ -701,9 +880,10 @@ fn start_runs_with_the_published_environment_and_the_flag() {
     let starter = starter_with(recorder_fixture(), VariablesSource::LoginShell, &root);
     let started = Starter::start(
         &starter,
-        &SessionId("s1".to_owned()),
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
         None,
+        &[],
         &[],
         false,
         None,
@@ -718,7 +898,7 @@ fn start_runs_with_the_published_environment_and_the_flag() {
         std::fs::read_to_string(root.path().join("session-id"))
             .unwrap()
             .trim(),
-        "s1"
+        "s_e8bc163c82eee187"
     );
 }
 
@@ -727,7 +907,13 @@ fn resume_runs_with_the_published_environment_and_the_flag() {
     let root = fakes::TempDir::new("hresumeenv");
     let workspace = workspace(&root);
     let starter = starter_with(recorder_fixture(), VariablesSource::LoginShell, &root);
-    let started = Starter::resume(&starter, &SessionId("s1".to_owned()), &workspace, None).unwrap();
+    let started = Starter::resume(
+        &starter,
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
+        &workspace,
+        None,
+    )
+    .unwrap();
     assert_eq!(exit_of(started).message, "recorded");
     let (args, env) = reported(&root);
     assert_eq!(args.last().map(String::as_str), Some("--login-shell"));
@@ -741,7 +927,7 @@ fn resume_runs_with_the_published_environment_and_the_flag() {
         std::fs::read_to_string(root.path().join("session-id"))
             .unwrap()
             .trim(),
-        "s1"
+        "s_e8bc163c82eee187"
     );
 }
 
@@ -752,7 +938,7 @@ fn resume_with_a_label_passes_it_as_one_credential_argument() {
     let starter = starter_with(recorder_fixture(), VariablesSource::Inherited, &root);
     let started = Starter::resume(
         &starter,
-        &SessionId("s1".to_owned()),
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
         Some("work"),
     )
@@ -775,7 +961,7 @@ fn resume_with_a_flag_looking_label_passes_it_as_one_value() {
     let starter = starter_with(recorder_fixture(), VariablesSource::Inherited, &root);
     let started = Starter::resume(
         &starter,
-        &SessionId("s1".to_owned()),
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
         Some("--resume"),
     )
@@ -797,22 +983,54 @@ fn rewind_runs_with_the_published_environment_and_the_flag() {
     let starter = starter_with(recorder_fixture(), VariablesSource::LoginShell, &root);
     let started = Starter::rewind(
         &starter,
-        &SessionId("s1".to_owned()),
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
-        &SessionId("s0".to_owned()),
+        &SessionId::parse("s_ec18eac8d758b1eb").expect("canonical session ID"),
     )
     .unwrap();
     assert_eq!(exit_of(started).message, "recorded");
     let (args, env) = reported(&root);
     assert_eq!(args.last().map(String::as_str), Some("--login-shell"));
-    assert!(args.contains(&"--rewound-from=s0".to_owned()));
+    assert!(args.contains(&"--rewound-from=s_ec18eac8d758b1eb".to_owned()));
     assert_eq!(env, "start /h unset");
     assert_eq!(
         std::fs::read_to_string(root.path().join("session-id"))
             .unwrap()
             .trim(),
-        "s1"
+        "s_e8bc163c82eee187"
     );
+}
+
+#[test]
+fn fork_runs_with_the_published_environment_and_the_point_flags() {
+    let root = fakes::TempDir::new("hforkenv");
+    let workspace = workspace(&root);
+    let starter = starter_with(recorder_fixture(), VariablesSource::LoginShell, &root);
+    let started = Starter::fork(
+        &starter,
+        &SessionId("s1".to_owned()),
+        &workspace,
+        &SessionId("s0".to_owned()),
+        41,
+    )
+    .unwrap();
+    assert_eq!(exit_of(started).message, "recorded");
+    let (args, env) = reported(&root);
+    assert!(args.contains(&"--id=s1".to_owned()), "{args:?}");
+    assert!(args.contains(&"--login-shell".to_owned()), "{args:?}");
+    assert!(args.contains(&"--forked-from=s0".to_owned()), "{args:?}");
+    assert!(args.contains(&"--forked-seq=41".to_owned()), "{args:?}");
+    for forbidden in ["--parent", "--delegate-id", "--prompt", "--model"] {
+        assert!(
+            !args.iter().any(|arg| arg.starts_with(forbidden)),
+            "{args:?}"
+        );
+    }
+    assert_eq!(
+        args.iter().find_map(|arg| arg.strip_prefix("--workspace=")),
+        Some(workspace.to_str().unwrap())
+    );
+    assert_eq!(env, "start /h unset");
 }
 
 #[test]
@@ -822,9 +1040,10 @@ fn an_inherited_environment_runs_without_the_flag() {
     let starter = starter_with(recorder_fixture(), VariablesSource::Inherited, &root);
     let started = Starter::start(
         &starter,
-        &SessionId("s1".to_owned()),
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
         None,
+        &[],
         &[],
         false,
         None,
@@ -839,8 +1058,10 @@ fn an_inherited_environment_runs_without_the_flag() {
 
 #[test]
 fn the_session_command_rewinds_with_the_old_session_and_no_model() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
-    let from = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let from =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
     let command = session_command(
         Path::new("/bin/fiber"),
         &id,
@@ -870,7 +1091,12 @@ fn resume_of_a_missing_target_fails_naming_the_path_before_binding() {
     // the recorder fixture never runs and writes nothing.
     let target = root.path().join("gone");
     let starter = starter_with(recorder_fixture(), VariablesSource::Inherited, &root);
-    let error = match Starter::resume(&starter, &SessionId("s1".to_owned()), &target, None) {
+    let error = match Starter::resume(
+        &starter,
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
+        &target,
+        None,
+    ) {
         Ok(_) => panic!("a missing launch target fails before binding"),
         Err(error) => error,
     };
@@ -890,7 +1116,13 @@ fn resume_spawns_with_the_given_workspace() {
     let root = fakes::TempDir::new("hresumews");
     let workspace = workspace(&root);
     let starter = starter_with(recorder_fixture(), VariablesSource::Inherited, &root);
-    let started = Starter::resume(&starter, &SessionId("s1".to_owned()), &workspace, None).unwrap();
+    let started = Starter::resume(
+        &starter,
+        &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
+        &workspace,
+        None,
+    )
+    .unwrap();
     assert_eq!(exit_of(started).message, "recorded");
     let (args, _) = reported(&root);
     assert!(
@@ -901,13 +1133,16 @@ fn resume_spawns_with_the_given_workspace() {
 
 #[test]
 fn start_command_passes_continues_only_when_set() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
     let with = start_command(
         Path::new("/bin/fiber"),
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         Some(&old),
@@ -929,6 +1164,7 @@ fn start_command_passes_continues_only_when_set() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -943,12 +1179,14 @@ fn start_command_passes_continues_only_when_set() {
 
 #[test]
 fn start_command_passes_worktree_only_when_set() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let with = start_command(
         Path::new("/bin/fiber"),
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         true,
         None,
@@ -962,6 +1200,7 @@ fn start_command_passes_worktree_only_when_set() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -972,8 +1211,10 @@ fn start_command_passes_worktree_only_when_set() {
 
 #[test]
 fn session_command_passes_continues_only_when_set() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
-    let old = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let old =
+        SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str()).expect("canonical session ID");
     let with = session_command(
         Path::new("/bin/fiber"),
         &id,
@@ -1014,12 +1255,14 @@ fn session_command_passes_continues_only_when_set() {
 
 #[test]
 fn start_command_passes_supervised_only_when_set() {
-    let id = SessionId("s_0123456789abcdef".to_owned());
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
     let with = start_command(
         Path::new("/bin/fiber"),
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,
@@ -1032,6 +1275,7 @@ fn start_command_passes_supervised_only_when_set() {
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,

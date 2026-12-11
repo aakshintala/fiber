@@ -264,7 +264,7 @@ fn record_approval(
         .map_err(|source| CliError::ApprovalNotStored {
             name: name.to_owned(),
             file: repo_file.clone(),
-            source,
+            source: Box::new(source),
         })
 }
 

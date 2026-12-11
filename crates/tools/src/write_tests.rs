@@ -31,12 +31,6 @@ fn resolved(dir: &Path, name: &str) -> std::path::PathBuf {
     canonical(dir).join(name)
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 #[test]
 fn creating_a_file_reports_its_size_and_adds_every_line() {
     let dir = TempDir::new("fiber-write-create");
@@ -542,11 +536,11 @@ fn an_unsearchable_path_is_not_a_reversible_create() {
     let dir = TempDir::new("fiber-write-unsearch");
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     let child = locked.join("a.txt");
     assert!(!reversible(&child));
     let err = existing(&child).unwrap_err();
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert!(matches!(err, crate::error::FileError::CouldNotWrite { .. }));
     assert_eq!(err.code(), ErrorCode::ToolError);
     assert!(err.to_string().contains("a.txt"), "{err}");
@@ -564,14 +558,14 @@ fn an_unreadable_file_is_not_replaced() {
     let dir = TempDir::new("fiber-write-unreadable");
     let path = dir.path().join("a.txt");
     fs::write(&path, "old\n").unwrap();
-    set_mode(&path, 0o000);
+    fakes::set_mode(&path, 0o000);
     let files = Files::new(dir.path().to_path_buf());
     let output = files.write().run(
         &fakes::tool_args(json!({"path": "a.txt", "content": "new\n"})),
         &CancelToken::new(),
         &Recorder::default(),
     );
-    set_mode(&path, 0o644);
+    fakes::set_mode(&path, 0o644);
     assert_eq!(code(&output), Some(ErrorCode::ToolError));
     assert_eq!(fs::read(&path).unwrap(), b"old\n");
 }
@@ -611,9 +605,23 @@ fn a_write_inside_a_protected_path_advances_the_baseline() {
     std::fs::create_dir_all(&fiber).unwrap();
     std::fs::write(fiber.join("keep.txt"), b"original\n").unwrap();
     let home = dir.path().join("fiber-home");
-    let (handle, _) = ProtectedPaths::open(&home, dir.path()).expect("protection opens");
+    let (handle, _) = ProtectedPaths::open(
+        &home,
+        dir.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
     // The baseline is taken before the approved write lands.
-    let begin = handle.begin(dir.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            dir.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let files =
         Files::new(dir.path().to_path_buf()).with_protection(std::sync::Arc::clone(&handle));
     files.read().run(

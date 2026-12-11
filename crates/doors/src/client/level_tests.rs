@@ -40,7 +40,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn open_log() -> (fakes::TempDir, Arc<Log>, SessionId, Arc<FakeClock>) {
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = SessionId(crate::mint("s_"));
+    let id = SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -842,7 +842,7 @@ fn ordinary_envelope(session: &SessionId, kind: &str, token: u64) -> contract::E
 fn control_boundary_lines_carry_literal_names_and_tokens() {
     use super::super::writer::ControlKind;
 
-    let session = SessionId("s_control".into());
+    let session = SessionId::parse("s_0000000000000001").expect("valid session ID");
     // Token 0 is the edge the producers use; 1 sits just above it, and 7 is
     // a nonzero token that must survive unchanged.
     let cases = [

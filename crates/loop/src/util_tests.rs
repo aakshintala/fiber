@@ -20,13 +20,12 @@ use contract::inbox::{Ack, Delivery, Message};
 use contract::provider::{Delta, Provider, ReplyAction, ToolDefinition};
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Origin, Sender};
 use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, CommandId, ErrorCode, SessionId, TurnId};
-use fakes::{Deadline, NoRules};
-use log::Log;
+use contract::{ActionId, CommandId, ErrorCode, TurnId};
+use fakes::Deadline;
 use serde_json::{Map, Value, json};
 
 use super::{set_variables_source, variables, variables_source};
-use crate::{BlockLimits, Loop, Model, Reviewer, TurnCancel};
+use crate::{BlockLimits, Model, Reviewer, TurnCancel};
 
 #[test]
 fn unset_source_is_inherited() {
@@ -56,9 +55,8 @@ fn variables_do_not_duplicate_inherited_session_id_name() {
     assert_eq!(variables.names, ["FIBER_SESSION_ID".to_owned()]);
 }
 
-/// How long a driven turn may take before the test fails naming the
-/// missing turn end, instead of hanging.
-const TURN_DEADLINE: Duration = Duration::from_secs(10);
+/// How long a test waits for a driven turn to end.
+const DEADLINE: Duration = Duration::from_secs(10);
 
 /// A tool whose calls only read, and return one line.
 struct ProbeTool;
@@ -106,155 +104,131 @@ impl Tool for ProbeTool {
     }
 }
 
-/// A reviewer-less loop on a scripted provider, with its inbox, log and
-/// session directory held.
-struct Driven {
-    looped: Option<Loop>,
-    inbox: mpsc::Sender<Delivery>,
-    dir: std::path::PathBuf,
-    _home: fakes::TempDir,
+fn harness(script: Vec<fakes::Scripted>) -> crate::test_world::Started {
+    crate::test_world::Builder::new(script)
+        .tools(vec![Arc::new(ProbeTool) as Arc<dyn Tool>])
+        .answerable(false)
+        .wire(|looped| looped.cancelled_by(Arc::new(TurnCancel::default())))
+        .build()
 }
 
-fn harness(script: Vec<fakes::Scripted>) -> Driven {
-    let home = fakes::TempDir::new("fiber-compaction-cut");
-    let workspace = home.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
-    let provider = Arc::new(fakes::ScriptedProvider::new(script));
-    let (inbox, rx) = mpsc::channel();
-    let session_log = home
-        .path()
-        .join("s_test/events.jsonl")
-        .display()
-        .to_string();
-    let looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider: Arc::clone(&provider) as Arc<dyn Provider>,
-            model: Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                session_log,
-                Arc::clone(&clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: rx,
-            tools: vec![("probe".to_owned(), Arc::new(ProbeTool) as Arc<dyn Tool>)],
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(NoRules),
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .answerable(false)
-    .cancelled_by(Arc::new(TurnCancel::default()));
-    Driven {
-        looped: Some(looped),
-        inbox,
-        dir: home.path().join("s_test"),
-        _home: home,
-    }
+/// Holds the started world while its loop runs on the bounded turn thread.
+struct TurnWorld {
+    started: Option<crate::test_world::Started>,
 }
 
-impl Driven {
-    /// Gives the loop a reviewer answering `script`, returning its
-    /// provider so the test reads what each reviewer request carried.
-    fn reviewer(&mut self, script: Vec<fakes::Scripted>) -> Arc<fakes::ScriptedProvider> {
-        let provider = Arc::new(fakes::ScriptedProvider::new(script));
-        let looped = self.looped.take().unwrap().reviewer(
-            Ok(Reviewer {
-                provider: Arc::clone(&provider) as Arc<dyn Provider>,
-                model: Model {
-                    reference: "fake/reviewer".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                thinking_levels: Vec::new(),
-                cache_lifetime: CacheLifetime::OneHour,
-                context_window: 1_000_000,
-            }),
-            BlockLimits::default(),
-        );
-        self.looped = Some(looped);
-        provider
+impl TurnWorld {
+    fn new(started: crate::test_world::Started) -> Self {
+        Self {
+            started: Some(started),
+        }
     }
 
-    /// Sends the person's `text` as the next turn's prompt.
-    fn prompt(&self, text: &str) {
-        self.inbox
-            .send(Delivery::Prompt(
-                Message {
-                    content: vec![ContentPart::Text { text: text.into() }],
-                    sender: Sender {
-                        origin: Origin::Driver,
-                        command_id: Some(CommandId("c_go".into())),
-                    },
-                },
-                Ack(Box::new(|_| {})),
-            ))
-            .unwrap();
-    }
-
-    /// Sends the person's `compact` command.
-    fn compaction(&self) {
-        self.inbox
-            .send(Delivery::Compaction(
-                CommandId("c_h".into()),
-                Compact { instructions: None },
-                Ack(Box::new(|_| {})),
-            ))
-            .unwrap();
-    }
-
-    /// Runs one turn on its own thread, failing at [`TURN_DEADLINE`]
+    /// Runs one turn on its own thread, failing at [`DEADLINE`]
     /// naming the missing turn end.
     #[track_caller]
     fn turn(&mut self) -> Option<TurnOutcome> {
-        let mut looped = self.looped.take().unwrap();
+        let mut started = self.started.take().expect("turn world is available");
         let (done, finished) = mpsc::channel();
         thread::spawn(move || {
-            let outcome = looped.turn().unwrap();
-            done.send((looped, outcome)).unwrap();
+            let outcome = started.looped.turn().unwrap();
+            done.send((started, outcome)).unwrap();
         });
-        let (looped, outcome) = Deadline::after(TURN_DEADLINE)
+        let (started, outcome) = Deadline::after(DEADLINE)
             .recv(&finished)
             .expect("the turn ended in time");
-        self.looped = Some(looped);
+        self.started = Some(started);
         outcome
     }
+}
 
-    /// The `seq` of the `turn_started` line holding the person's `text`.
-    #[track_caller]
-    fn turn_started_seq(&self, text: &str) -> u64 {
-        log::read(&self.dir)
-            .unwrap()
-            .iter()
-            .find(|line| {
-                line.kind() == EventKind::TurnStarted
-                    && line.payload["input"].as_array().is_some_and(|input| {
-                        input.iter().any(|item| {
-                            item["content"].as_array().is_some_and(|content| {
-                                content.iter().any(|part| part["text"] == text)
-                            })
-                        })
-                    })
-            })
-            .unwrap_or_else(|| panic!("no turn_started holds {text:?}"))
-            .seq
-            .unwrap()
-            .0
+impl std::ops::Deref for TurnWorld {
+    type Target = crate::test_world::Started;
+
+    fn deref(&self) -> &Self::Target {
+        self.started.as_ref().expect("turn world is available")
     }
+}
+
+impl std::ops::DerefMut for TurnWorld {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.started.as_mut().expect("turn world is available")
+    }
+}
+
+/// Gives the loop a reviewer answering `script`, returning its provider so
+/// the test reads what each reviewer request carried.
+fn attach_reviewer(
+    mut world: crate::test_world::Started,
+    script: Vec<fakes::Scripted>,
+) -> (crate::test_world::Started, Arc<fakes::ScriptedProvider>) {
+    let provider = Arc::new(fakes::ScriptedProvider::new(script));
+    world.looped = world.looped.reviewer(
+        Ok(Reviewer {
+            provider: Arc::clone(&provider) as Arc<dyn Provider>,
+            model: Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: 1_000_000,
+        }),
+        BlockLimits::default(),
+    );
+    (world, provider)
+}
+
+/// Sends the person's `text` as the next turn's prompt.
+fn prompt(world: &crate::test_world::Started, text: &str) {
+    world
+        .inbox
+        .send(Delivery::Prompt(
+            Message {
+                content: vec![ContentPart::Text { text: text.into() }],
+                sender: Sender {
+                    origin: Origin::Driver,
+                    command_id: Some(CommandId("c_go".into())),
+                },
+            },
+            Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+}
+
+/// Sends the person's `compact` command.
+fn compaction(world: &crate::test_world::Started) {
+    world
+        .inbox
+        .send(Delivery::Compaction(
+            CommandId("c_h".into()),
+            Compact { instructions: None },
+            Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+}
+
+/// The `seq` of the `turn_started` line holding the person's `text`.
+#[track_caller]
+fn turn_started_seq(world: &crate::test_world::Started, text: &str) -> u64 {
+    log::read(&world.dir)
+        .unwrap()
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::TurnStarted
+                && line.payload["input"].as_array().is_some_and(|input| {
+                    input.iter().any(|item| {
+                        item["content"]
+                            .as_array()
+                            .is_some_and(|content| content.iter().any(|part| part["text"] == text))
+                    })
+                })
+        })
+        .unwrap_or_else(|| panic!("no turn_started holds {text:?}"))
+        .seq
+        .unwrap()
+        .0
 }
 
 /// A model reply requesting one `probe` call.
@@ -293,6 +267,7 @@ fn person_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -363,7 +338,7 @@ fn user_text(input: &contract::provider::Input) -> &str {
 #[test]
 fn a_completed_compaction_write_resets_the_reviewer_cursor_and_drops_calls() {
     let mut driven = harness(Vec::new());
-    let mut looped = driven.looped.take().unwrap();
+    let looped = &mut driven.looped;
     let turn = TurnId("t_1".into());
     let action = ActionId("a_1".into());
     looped
@@ -389,7 +364,7 @@ fn a_completed_compaction_write_resets_the_reviewer_cursor_and_drops_calls() {
 fn a_failed_or_cancelled_compaction_write_changes_neither_cursor_nor_input() {
     for event in [compaction_failed(), compaction_cancelled()] {
         let mut driven = harness(Vec::new());
-        let mut looped = driven.looped.take().unwrap();
+        let looped = &mut driven.looped;
         let turn = TurnId("t_1".into());
         let action = ActionId("a_1".into());
         looped
@@ -410,7 +385,7 @@ fn a_failed_or_cancelled_compaction_write_changes_neither_cursor_nor_input() {
 #[test]
 fn an_ordinary_write_keeps_the_reviewer_cursor() {
     let mut driven = harness(Vec::new());
-    let mut looped = driven.looped.take().unwrap();
+    let looped = &mut driven.looped;
     let turn = TurnId("t_1".into());
     looped.reviewer_sent = Some(1);
     looped
@@ -423,15 +398,18 @@ fn an_ordinary_write_keeps_the_reviewer_cursor() {
 #[test]
 fn a_durable_write_carries_the_log_seq_into_the_reviewed_identity() {
     let mut driven = harness(Vec::new());
-    let mut looped = driven.looped.take().unwrap();
-    let turn = TurnId("t_1".into());
-    looped
-        .write(&person_turn("never push to main"), Some(&turn), None)
-        .unwrap();
+    {
+        let looped = &mut driven.looped;
+        let turn = TurnId("t_1".into());
+        looped
+            .write(&person_turn("never push to main"), Some(&turn), None)
+            .unwrap();
+    }
     // The identity is the durable line's own `seq`: the fold renders
     // nothing for a person message with none, so a later `reviewer_kept`
     // always names a line the log holds.
-    let seq = driven.turn_started_seq("never push to main");
+    let seq = turn_started_seq(&driven, "never push to main");
+    let looped = &driven.looped;
     assert_eq!(
         format!("{:?}", looped.reviewed[0].shown),
         format!("Person(KeptMessage {{ seq: Seq({seq}), item: 0 }})")
@@ -465,20 +443,20 @@ fn a_poisoned_log_error_converts_to_the_exact_loop_error() {
 
 #[test]
 fn a_reviewerless_compaction_cut_drops_pre_compaction_calls_from_reviewed() {
-    let mut driven = harness(vec![
+    let mut driven = TurnWorld::new(harness(vec![
         call_reply(),
         fakes::Scripted::text("Done."),
         fakes::Scripted::text("The note."),
         call_reply(),
         fakes::Scripted::text("Done."),
-    ]);
-    driven.prompt("never push to main");
+    ]));
+    prompt(&driven, "never push to main");
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
-    driven.compaction();
+    compaction(&driven);
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
-    driven.prompt("now run it");
+    prompt(&driven, "now run it");
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
-    let looped = driven.looped.as_ref().unwrap();
+    let looped = &driven.looped;
     // Both person messages survive word for word; only the post-cut call
     // stays, exactly once. The last reply stays held at the tail: no
     // person message answers it yet.
@@ -498,8 +476,8 @@ fn a_reviewerless_compaction_cut_drops_pre_compaction_calls_from_reviewed() {
         "{texts:?}"
     );
     assert_eq!(looped.reviewer_sent, None);
-    let first = driven.turn_started_seq("never push to main");
-    let second = driven.turn_started_seq("now run it");
+    let first = turn_started_seq(&driven, "never push to main");
+    let second = turn_started_seq(&driven, "now run it");
     assert_eq!(
         format!("{:?}", looped.reviewed[0].shown),
         format!("Person(KeptMessage {{ seq: Seq({first}), item: 0 }})")
@@ -512,24 +490,29 @@ fn a_reviewerless_compaction_cut_drops_pre_compaction_calls_from_reviewed() {
 
 #[test]
 fn the_selection_request_after_the_cut_sends_no_previous_end() {
-    let mut driven = harness(vec![
+    let mut driven = TurnWorld::new(harness(vec![
         call_reply(),
         fakes::Scripted::text("Done."),
         fakes::Scripted::text("The note."),
         call_reply(),
         fakes::Scripted::text("Done."),
-    ]);
-    let reviewer = driven.reviewer(vec![
-        fakes::Scripted::text("allow"),
-        fakes::Scripted::text("1"),
-        fakes::Scripted::text("check"),
-        fakes::Scripted::text("allow"),
-    ]);
-    driven.prompt("never push to main");
+    ]));
+    let started = driven.started.take().unwrap();
+    let (started, reviewer) = attach_reviewer(
+        started,
+        vec![
+            fakes::Scripted::text("allow"),
+            fakes::Scripted::text("1"),
+            fakes::Scripted::text("check"),
+            fakes::Scripted::text("allow"),
+        ],
+    );
+    driven.started = Some(started);
+    prompt(&driven, "never push to main");
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
-    driven.compaction();
+    compaction(&driven);
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
-    driven.prompt("now run it");
+    prompt(&driven, "now run it");
     assert_eq!(driven.turn(), Some(TurnOutcome::Completed));
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 4);

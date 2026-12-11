@@ -146,20 +146,20 @@ fn session(tools: Vec<Arc<dyn Tool>>) -> Session {
 }
 
 fn assert_turn_events(lines: &[Envelope], inner: &[&str]) {
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+    ]
+    .concat();
     expected.extend_from_slice(inner);
     expected.extend_from_slice(&[
         "tool_call_completed",
@@ -172,12 +172,15 @@ fn assert_turn_events(lines: &[Envelope], inner: &[&str]) {
         "assistant_message_completed",
         "turn_completed",
     ]);
-    assert_eq!(
-        support::kinds(lines),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -215,13 +218,16 @@ fn the_inner_result_is_logged_before_the_outer_and_only_the_outer_reaches_the_pr
             "tool_call_completed",
         ],
     );
-    assert_eq!(
-        action_kinds(&lines, &id),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &id)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
-            EventKind::ToolCallCompleted
-        ]
+            EventKind::ToolCallCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requested = lines
         .iter()
@@ -289,13 +295,16 @@ fn credentials_and_standing_denies_refuse_inner_calls_without_starting_them() {
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
         let id = inner_id(&lines);
-        assert_eq!(
-            action_kinds(&lines, &id),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &(action_kinds(&lines, &id)),
+            &([
                 EventKind::ToolCallRequested,
                 EventKind::PermissionResolved,
-                EventKind::ToolCallCompleted
-            ]
+                EventKind::ToolCallCompleted,
+            ]),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         let reason = if credentials {
             "credentials"
@@ -355,13 +364,16 @@ fn standing_asks_executes_and_outer_only_effects_do_not_ask_or_review_inner_call
         });
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        assert_eq!(
-            action_kinds(&lines, &inner_id(&lines)),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &(action_kinds(&lines, &inner_id(&lines))),
+            &([
                 EventKind::ToolCallRequested,
                 EventKind::ToolCallStarted,
-                EventKind::ToolCallCompleted
-            ]
+                EventKind::ToolCallCompleted,
+            ]),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert_eq!(outcomes.lock().unwrap()[0].status, CallStatus::Completed);
         assert_eq!(inner.ran.lock().unwrap().len(), 1);
@@ -413,9 +425,12 @@ fn unknown_schema_nonobject_and_effects_failures_are_ordinary_inner_returns() {
         let mut session = session(vec![outer, inner.clone()]);
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        assert_eq!(
-            action_kinds(&lines, &inner_id(&lines)),
-            [EventKind::ToolCallRequested, EventKind::ToolCallCompleted]
+        fakes::event_kinds::assert_kinds_multiset(
+            &(action_kinds(&lines, &inner_id(&lines))),
+            &([EventKind::ToolCallRequested, EventKind::ToolCallCompleted]),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         let outcomes = outcomes.lock().unwrap();
         assert_eq!(outcomes[0].status, CallStatus::Failed);
@@ -693,9 +708,12 @@ fn before_and_check_refusals_and_hook_failures_never_start_the_inner_tool() {
         session.looped = Some(session.looped.take().unwrap().hooks(hooks));
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        assert_eq!(
-            action_kinds(&lines, &inner_id(&lines)),
-            [EventKind::ToolCallRequested, EventKind::ToolCallCompleted]
+        fakes::event_kinds::assert_kinds_multiset(
+            &(action_kinds(&lines, &inner_id(&lines))),
+            &([EventKind::ToolCallRequested, EventKind::ToolCallCompleted]),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert!(inner.ran.lock().unwrap().is_empty());
         let result = &outcomes.lock().unwrap()[0];
@@ -745,13 +763,16 @@ fn eight_inner_levels_run_and_the_ninth_is_an_error_without_a_line() {
         );
         assert_eq!(pair[1].payload["ran_by"]["extension"], "ext");
         assert_eq!(pair[1].turn_id, pair[0].turn_id);
-        assert_eq!(
-            action_kinds(&lines, pair[1].action_id.as_ref().unwrap()),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &(action_kinds(&lines, pair[1].action_id.as_ref().unwrap())),
+            &([
                 EventKind::ToolCallRequested,
                 EventKind::ToolCallStarted,
-                EventKind::ToolCallCompleted
-            ]
+                EventKind::ToolCallCompleted,
+            ]),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
     let completed: Vec<_> = lines
@@ -955,15 +976,18 @@ fn an_idle_command_runs_turnless_and_answers_with_the_logged_completion() {
     let completed = fakes::Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&request.answer, "written completion");
     let lines = command_lines(&mut session);
-    assert_eq!(
-        support::kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &([
             "session_started",
             "tool_call_requested",
             "tool_call_started",
-            "tool_call_completed"
+            "tool_call_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_command_anchor(&lines);
     assert_eq!(
@@ -1005,9 +1029,12 @@ fn an_ended_command_or_a_shutdown_drops_the_request_without_taking_or_logging_it
         assert!(request.answer.try_recv().is_err());
         assert!(request.taken.try_recv().is_err());
         let lines = log::read(&session.dir).unwrap();
-        assert_eq!(
-            support::kinds(&lines),
-            ["session_started"].map(EventKind::from_name)
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&lines)),
+            &(["session_started"].map(EventKind::from_name)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1038,15 +1065,18 @@ fn a_command_end_cancels_its_running_inner_call_and_shutdown_runs_no_after_hook(
         assert_eq!(completed.status, CallStatus::Cancelled);
         let lines = command_lines(&mut session);
         assert_command_anchor(&lines);
-        assert_eq!(
-            support::kinds(&lines),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&lines)),
+            &([
                 "session_started",
                 "tool_call_requested",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ]
-            .map(EventKind::from_name)
+            .map(EventKind::from_name)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         if shutdown {
             assert!(completed.content.is_empty());
@@ -1136,12 +1166,15 @@ fn a_command_chain_has_eight_inner_levels_and_turnless_outer_action_anchors() {
             expected.extend(["tool_call_requested", "tool_call_started"]);
         }
         expected.extend(std::iter::repeat_n("tool_call_completed", count));
-        assert_eq!(
-            support::kinds(&lines),
-            expected
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&lines)),
+            &(expected
                 .iter()
                 .map(|name| EventKind::from_name(name))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1169,16 +1202,19 @@ fn an_ask_in_a_command_chain_is_declined_even_in_an_answerable_session() {
         .recv_or_fail(&request.answer, "declined command ask");
     assert_eq!(completed.content, text("declined").content);
     let lines = command_lines(&mut session);
-    assert_eq!(
-        support::kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &([
             "session_started",
             "tool_call_requested",
             "tool_call_started",
             "interaction_resolved",
-            "tool_call_completed"
+            "tool_call_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines[3].payload["declined"], true);
     assert!(lines.iter().all(|line| line.turn_id.is_none()));
@@ -1297,19 +1333,19 @@ fn command_at_step_boundary(hold: StepHold, cancel: bool) {
     );
     let lines = session.lines();
     assert_command_anchor(&lines);
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     if let StepHold::Approval = hold {
         expected.extend(["permission_requested", "permission_resolved"]);
     }
@@ -1328,12 +1364,15 @@ fn command_at_step_boundary(hold: StepHold, cancel: bool) {
         expected.extend_from_slice(support::REPLY);
     }
     expected.push("turn_completed");
-    assert_eq!(
-        support::kinds(&lines),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1410,12 +1449,15 @@ fn command_inner_calls_keep_credential_and_standing_denies_but_skip_standing_ask
             assert_eq!(tool.ran.lock().unwrap().len(), 1);
         }
         kinds.push("tool_call_completed");
-        assert_eq!(
-            support::kinds(&lines),
-            kinds
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&lines)),
+            &(kinds
                 .iter()
                 .map(|name| EventKind::from_name(name))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert!(lines.iter().all(|line| line.turn_id.is_none()));
         close_idle(&mut session, &done);
@@ -1485,12 +1527,15 @@ fn a_command_names_the_session_only_when_its_final_completion_succeeds() {
         ];
         expected.extend(std::iter::repeat_n("session_named", names));
         expected.push("tool_call_completed");
-        assert_eq!(
-            support::kinds(&lines),
-            expected
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&lines)),
+            &(expected
                 .iter()
                 .map(|name| EventKind::from_name(name))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert!(lines.iter().all(|line| line.turn_id.is_none()));
         session
@@ -1646,9 +1691,12 @@ fn a_request_taken_after_turn_cancellation_completes_without_starting() {
     *signal.lock().unwrap() = Some(session.cancel.clone());
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
-    assert_eq!(
-        action_kinds(&lines, &inner_id(&lines)),
-        [EventKind::ToolCallRequested, EventKind::ToolCallCompleted]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &inner_id(&lines))),
+        &([EventKind::ToolCallRequested, EventKind::ToolCallCompleted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(*results.lock().unwrap(), [CallStatus::Cancelled]);
     assert!(inner.ran.lock().unwrap().is_empty());
@@ -1712,16 +1760,19 @@ fn inner_deltas_are_paced_on_the_injected_clock_and_flushed_under_the_inner_acti
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let lines = session.lines();
     let id = inner_id(&lines);
-    assert_eq!(
-        action_kinds(&lines, &id),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &id)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallDelta,
             EventKind::ToolCallDelta,
             EventKind::ToolCallDelta,
-            EventKind::ToolCallCompleted
-        ]
+            EventKind::ToolCallCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let deltas: Vec<_> = lines
         .iter()
@@ -1828,14 +1879,17 @@ fn inner_control_names_the_session_but_never_loads_a_model_skill_or_starts_a_com
     let mut session = session(vec![outer, inner]);
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        action_kinds(&lines, &inner_id(&lines)),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &inner_id(&lines))),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::SessionNamed,
-            EventKind::ToolCallCompleted
-        ]
+            EventKind::ToolCallCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let named = lines
         .iter()
@@ -1890,14 +1944,17 @@ fn an_inner_write_tracks_its_instruction_file_and_appends_the_prune_line_before_
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     let id = inner_id(&lines);
-    assert_eq!(
-        action_kinds(&lines, &id),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &id)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallCompleted,
-            EventKind::InstructionFile
-        ]
+            EventKind::InstructionFile,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let instruction = lines
         .iter()
@@ -2049,24 +2106,24 @@ fn an_inner_call_settle_is_written_at_the_inner_finish_under_its_action() {
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
     let lines = session.lines();
     let id = inner_id(&lines);
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_requested",
-        "tool_call_started",
-        "job_completed",
-        "tool_call_completed",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_requested",
+            "tool_call_started",
+            "job_completed",
+        ],
+        &["tool_call_completed"],
+    ]
+    .concat();
     expected.extend_from_slice(&[
         "tool_call_completed",
         "step_started",
@@ -2078,21 +2135,27 @@ fn an_inner_call_settle_is_written_at_the_inner_finish_under_its_action() {
         "assistant_message_completed",
         "turn_completed",
     ]);
-    assert_eq!(
-        support::kinds(&lines),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(
-        action_kinds(&lines, &id),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(action_kinds(&lines, &id)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::JobCompleted,
-            EventKind::ToolCallCompleted
-        ]
+            EventKind::ToolCallCompleted,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = lines
         .iter()

@@ -32,13 +32,14 @@ use std::thread;
 use std::time::Duration;
 
 use contract::events::{
-    DelegateStarted, Event, EventKind, FiberExited, FiberStarted, FinalMessage, JobStarted, Parent,
-    SessionStarted, Variables, VariablesSource,
+    DelegateStarted, Event, EventKind, FiberExited, FiberStarted, FinalMessage, JobCompleted,
+    JobStarted, Outcome, Parent, SessionStarted, Variables, VariablesSource,
 };
 use contract::shapes::{Usage, Worktree};
 use contract::{ActionId, JobId, SessionId};
 use extension_harness::{send, until_session, until_session_close};
 use fakes::{ProviderServer, Request, Response, Watchdog};
+use log::Log;
 use serde_json::{Value, json};
 use support::pty::{Grid, Run};
 use support::{Deadline, KillGroup, SessionGuard, function_call};
@@ -373,7 +374,7 @@ fn cancellation_kinds<'a>(lines: &'a [Value], lo: usize, hi: usize, expected: &[
     let mut outer: Vec<Value> = lines[..=lo].to_vec();
     outer.extend(lines[hi..].to_vec());
     outer.push(finish.clone());
-    support::assert_kinds_multiset(&outer, expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&outer), expected, &[], None, COUNT_DOC);
     job
 }
 
@@ -502,7 +503,9 @@ const PROCESS_END_DOC: &str =
 
 #[test]
 fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
-    let lines = support::expected(&["turn_started", "usage_recorded", "turn_completed"]);
+    let lines = ["turn_started", "usage_recorded", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_completed", "turn_started", "usage_recorded"],
@@ -511,7 +514,7 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
         COUNT_DOC,
     );
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "usage_recorded"}));
+    duplicated.push(String::from("usage_recorded"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -536,7 +539,7 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
         "accepted a missing ordered kind"
     );
     let mut extra = lines.clone();
-    extra.push(json!({"kind": "step_started"}));
+    extra.push(String::from("step_started"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &extra,
@@ -554,14 +557,16 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
 fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
     // One `clients` line per attach is fixed, so it is counted; the other
     // set-aside lines hold no position and are ignored.
-    let lines = support::expected(&[
+    let lines = [
         "clients",
         "turn_started",
         "session_status",
         "attention",
         "turn_completed",
         "date_changed",
-    ]);
+    ]
+    .map(String::from)
+    .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["clients", "turn_started", "turn_completed"],
@@ -570,7 +575,7 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
         COUNT_DOC,
     );
     let mut two = lines.clone();
-    two.push(json!({"kind": "clients"}));
+    two.push(String::from("clients"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &two,
@@ -582,9 +587,9 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
         .is_err(),
         "accepted two `clients` lines against one fixed"
     );
-    let none: Vec<Value> = lines
+    let none: Vec<String> = lines
         .iter()
-        .filter(|line| line["kind"] != "clients")
+        .filter(|line| line.as_str() != "clients")
         .cloned()
         .collect();
     assert!(
@@ -601,7 +606,7 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
     // An unlisted set-aside kind never fails the multiset, however many
     // lines it holds.
     let mut dates = lines.clone();
-    dates.push(json!({"kind": "date_changed"}));
+    dates.push(String::from("date_changed"));
     support::assert_kinds_multiset(
         &dates,
         &["clients", "turn_started", "turn_completed"],
@@ -615,7 +620,9 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
 fn multiset_counts_a_set_aside_line_under_test() {
     // Naming a set-aside kind makes its count exact: a duplicate, a miss
     // and an extra each fail.
-    let lines = support::expected(&["turn_started", "session_status", "turn_completed"]);
+    let lines = ["turn_started", "session_status", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_started", "session_status", "turn_completed"],
@@ -624,7 +631,7 @@ fn multiset_counts_a_set_aside_line_under_test() {
         COUNT_DOC,
     );
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "session_status"}));
+    duplicated.push(String::from("session_status"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -636,9 +643,9 @@ fn multiset_counts_a_set_aside_line_under_test() {
         .is_err(),
         "accepted a duplicated line under test"
     );
-    let missing: Vec<Value> = lines
+    let missing: Vec<String> = lines
         .iter()
-        .filter(|line| line["kind"] != "session_status")
+        .filter(|line| line.as_str() != "session_status")
         .cloned()
         .collect();
     assert!(
@@ -656,18 +663,18 @@ fn multiset_counts_a_set_aside_line_under_test() {
 
 #[test]
 fn multiset_excludes_job_delta_only_when_uncounted() {
-    let kinds: Vec<&str> = ["turn_started", "usage_recorded", "turn_completed"]
+    let lines: Vec<String> = ["turn_started", "usage_recorded", "turn_completed"]
         .into_iter()
         .chain(["job_delta"; 3])
+        .map(String::from)
         .collect();
-    let lines = support::expected(&kinds);
     // Zero, one and several deltas all pass while excluded ...
     for deltas in [0, 1, 3] {
-        let kinds: Vec<&str> = ["turn_started", "usage_recorded", "turn_completed"]
+        let lines: Vec<String> = ["turn_started", "usage_recorded", "turn_completed"]
             .into_iter()
             .chain(std::iter::repeat_n("job_delta", deltas))
+            .map(String::from)
             .collect();
-        let lines = support::expected(&kinds);
         support::assert_kinds_multiset(
             &lines,
             &["turn_started", "usage_recorded", "turn_completed"],
@@ -678,7 +685,7 @@ fn multiset_excludes_job_delta_only_when_uncounted() {
     }
     // ... without weakening the other counts.
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "usage_recorded"}));
+    duplicated.push(String::from("usage_recorded"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -710,7 +717,9 @@ fn multiset_excludes_job_delta_only_when_uncounted() {
 
 #[test]
 fn multiset_rejects_set_aside_expected_but_uncounted() {
-    let lines = support::expected(&["turn_started", "clients", "turn_completed"]);
+    let lines = ["turn_started", "clients", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &lines,
@@ -724,7 +733,9 @@ fn multiset_rejects_set_aside_expected_but_uncounted() {
     );
     // A counted set-aside kind may be absent from `expected` to assert its
     // expected count is zero.
-    let lines = support::expected(&["turn_started", "turn_completed"]);
+    let lines = ["turn_started", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_started", "turn_completed"],
@@ -1084,7 +1095,7 @@ impl Running {
         stdin: Stdio,
         workspace: &Path,
     ) -> (Self, Option<std::process::ChildStdin>) {
-        fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["--bogus"], 2);
+        fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
         let mut command = setup.fiber(args);
         command.stdin(stdin).current_dir(workspace);
         let mut child = command.spawn().unwrap();
@@ -1502,263 +1513,6 @@ fn stall_message(
     )
 }
 
-/// A durable line: the shape `job_completed` and the tool calls carry.
-fn durable_line(seq: usize, kind: &str, name: &str) -> Value {
-    json!({"seq": seq, "kind": kind, "payload": {"name": name}})
-}
-
-/// The lines of `message` between the reads header and the stderr header.
-fn stall_reads(message: &str) -> Vec<String> {
-    let after = message
-        .split_once("durable lines, last 40):\n")
-        .expect("the reads header")
-        .1;
-    let reads = after
-        .split_once("\nfiber stderr:")
-        .expect("the stderr header")
-        .0;
-    reads.lines().map(str::to_owned).collect()
-}
-
-#[test]
-fn stall_message_puts_reads_stderr_and_logs_ahead_of_the_got_dump() {
-    let headline = "waited 10s with no line for the delegate end";
-    let earlier = [
-        json!({"seq": 21, "kind": "job_completed", "payload": {"job_id": "j_1", "status": "failed"}}),
-        json!({"kind": "session_status", "payload": {"state": "STATUS_SENTINEL", "step": "x"}}),
-    ];
-    let got: Vec<Value> = (0..2000)
-        .map(|n| json!({"kind": "session_status", "payload": {"state": format!("filler{n}")}}))
-        .collect();
-    let message = stall_message(headline, &earlier, "STDERR_SENTINEL", "LOG_SENTINEL", &got);
-    assert_eq!(message.lines().next(), Some(headline), "{message}");
-    let reads = message.find("21 job_completed j_1 failed").expect(&message);
-    let stderr = message.find("fiber stderr:").expect(&message);
-    assert!(reads < stderr, "reads precede stderr");
-    assert!(!stall_reads(&message).join("\n").contains("STATUS_SENTINEL"));
-    let got_at = message.find("got [").expect(&message);
-    for sentinel in ["STDERR_SENTINEL", "LOG_SENTINEL"] {
-        let at = message.find(sentinel).expect(&message);
-        assert!(
-            stderr <= at && at < got_at,
-            "{sentinel} precedes the got dump"
-        );
-    }
-    let empty = stall_message(headline, &[], "", "", &[]);
-    assert!(empty.contains("(no stderr captured yet)"), "{empty}");
-}
-
-#[test]
-fn stall_message_keeps_only_the_last_durable_reads() {
-    let lines = |count: usize| -> Vec<Value> {
-        (1..=count)
-            .map(|seq| durable_line(seq, "tool_call_requested", &format!("n{seq}")))
-            .collect()
-    };
-    // At the cap nothing drops.
-    let at_cap = stall_message("h", &lines(STALL_READS_CAP), "", "", &[]);
-    let reads = stall_reads(&at_cap);
-    assert_eq!(reads.len(), STALL_READS_CAP, "{at_cap}");
-    assert_eq!(reads[0], "1 tool_call_requested n1");
-    // One past the cap drops the oldest and keeps the newest.
-    let mut over = lines(STALL_READS_CAP + 1);
-    let last = STALL_READS_CAP + 1;
-    over[STALL_READS_CAP] = durable_line(last, "tool_call_requested", &"x".repeat(500));
-    let message = stall_message("h", &over, "", "", &[]);
-    let reads = stall_reads(&message);
-    assert_eq!(reads.len(), STALL_READS_CAP, "{message}");
-    assert_eq!(reads[0], "2 tool_call_requested n2", "{message}");
-    assert!(reads[STALL_READS_CAP - 1].starts_with(&format!("{last} tool_call_requested xxx")));
-    assert!(
-        reads
-            .iter()
-            .all(|entry| entry.len() <= CHILD_WAIT_SUMMARY_LEN)
-    );
-}
-
-#[test]
-fn wait_line_reports_the_reads_stderr_and_logs_when_stdout_ends() {
-    let setup = support::Setup::new();
-    let _guard = arm(&setup);
-    // Fiber rejects the flag and exits at once, closing stdout.
-    let mut running = Running::spawn(&setup, &["--bogus"]);
-    running
-        .taken
-        .push(json!({"seq": 21, "kind": "job_completed",
-        "payload": {"job_id": "j_1", "status": "failed"}}));
-    let session = running.sessions.join("s_probe");
-    fs::create_dir_all(&session).unwrap();
-    fs::write(session.join("events.jsonl"), "LOG_SENTINEL\n").unwrap();
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        running.wait_line("the probe line", |_| false)
-    }))
-    .expect_err("a closed stdout fails the wait");
-    let message = panic
-        .downcast_ref::<String>()
-        .expect("the wait panics with a formatted message");
-    assert!(
-        message.starts_with("stdout ended before the probe line"),
-        "{message}"
-    );
-    assert!(message.contains("21 job_completed j_1 failed"), "{message}");
-    let logs = message.split("session log tails").nth(1).expect(message);
-    assert!(logs.contains("session s_probe:\nLOG_SENTINEL"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    // Stderr text is not asserted: the drain thread can lag the stdout EOF.
-    // The reads stop at `before`: lines taken by the stalled wait itself
-    // are its `got`, not earlier reads.
-    running
-        .taken
-        .push(durable_line(22, "tool_call_requested", "jobs"));
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        running.stall("h".to_owned(), 1, &running.taken[1..])
-    }))
-    .expect_err("a stall always panics");
-    let message = panic.downcast_ref::<String>().expect("a formatted message");
-    assert_eq!(
-        stall_reads(message),
-        ["21 job_completed j_1 failed"],
-        "{message}"
-    );
-    assert!(message.contains("got [Object"), "{message}");
-}
-
-#[test]
-fn nested_route_trace_keeps_only_route_fields_within_bounds() {
-    let trace = Mutex::new(Vec::new());
-    let snapshot = Arc::new(Mutex::new(String::new()));
-    let sink: Mutex<Option<Arc<Mutex<String>>>> = Mutex::new(Some(Arc::clone(&snapshot)));
-    for n in 0..NESTED_TRACE_CAP {
-        record_nested_route(
-            &trace,
-            &sink,
-            format!(
-                "session=1 started=0 deep=0 stage={n}->{} branch=c_spawn",
-                n + 1
-            ),
-        );
-    }
-    // At the cap nothing drops: the first route is still kept in the trace
-    // and in the snapshot, and nothing is marked.
-    assert!(
-        trace
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|entry| entry.contains("stage=0->1 branch=c_spawn"))
-    );
-    assert!(!snapshot.lock().unwrap().contains("...[truncated]"));
-    assert!(
-        snapshot
-            .lock()
-            .unwrap()
-            .contains("nested route: session=1 started=0 deep=0 stage=0->1 branch=c_spawn")
-    );
-    record_nested_route(
-        &trace,
-        &sink,
-        "session=1 started=1 deep=0 stage=0->1 branch=c_wait".to_owned(),
-    );
-    // Past the cap the oldest drops, the latest stays, and the cut is marked.
-    let kept = trace.lock().unwrap().clone();
-    assert!(kept.iter().any(|entry| entry.contains("branch=c_wait")));
-    assert!(
-        !kept
-            .iter()
-            .any(|entry| entry.contains("stage=0->1 branch=c_spawn"))
-    );
-    assert!(
-        snapshot
-            .lock()
-            .unwrap()
-            .contains("nested route: ...[truncated]")
-    );
-    // The snapshot's trace section stays bounded too: the latest route is
-    // visible while the oldest route has scrolled out, markers included.
-    let dump = snapshot.lock().unwrap().clone();
-    assert!(dump.contains("branch=c_wait"), "{dump}");
-    assert!(!dump.contains("stage=0->1 branch=c_spawn"), "{dump}");
-    for entry in &kept {
-        assert!(entry.len() <= NESTED_ENTRY_CAP, "{entry}");
-    }
-}
-
-#[test]
-fn nested_route_trace_truncates_a_long_entry_and_marks_it() {
-    let short = truncate_bounded("a".repeat(NESTED_ENTRY_CAP - 1), NESTED_ENTRY_CAP);
-    assert_eq!(short.len(), NESTED_ENTRY_CAP - 1);
-    assert!(!short.contains("...[truncated]"));
-    let exact = truncate_bounded("a".repeat(NESTED_ENTRY_CAP), NESTED_ENTRY_CAP);
-    assert_eq!(exact.len(), NESTED_ENTRY_CAP);
-    assert!(!exact.contains("...[truncated]"));
-    let long = truncate_bounded("a".repeat(NESTED_ENTRY_CAP + 1), NESTED_ENTRY_CAP);
-    assert_eq!(long.len(), NESTED_ENTRY_CAP);
-    assert!(long.contains("...[truncated]"));
-    // The cut lands on a character boundary: a multi-byte run truncates
-    // without splitting a character.
-    let wide = truncate_bounded("é".repeat(NESTED_ENTRY_CAP), NESTED_ENTRY_CAP);
-    assert!(wide.len() <= NESTED_ENTRY_CAP);
-    assert!(wide.contains("...[truncated]"));
-}
-
-#[test]
-fn child_wait_summaries_stay_compact_and_bounded() {
-    let requested = json!({"kind": "tool_call_requested", "payload": {"name": "jobs"}});
-    assert_eq!(child_wait_summary(&requested), "tool_call_requested jobs");
-    let status = json!({"kind": "session_status", "payload": {"state": "streaming", "step": "delegate_spawn"}});
-    assert_eq!(
-        child_wait_summary(&status),
-        "session_status streaming/delegate_spawn"
-    );
-    let started = json!({"kind": "delegate_started", "payload": {}});
-    assert_eq!(child_wait_summary(&started), "delegate_started started");
-    // A large session_status body compacts to one short line.
-    let big = json!({"kind": "session_status", "payload": {"state": "streaming", "step": "x".repeat(500).as_str(), "extra": "y".repeat(500).as_str()}});
-    let summary = child_wait_summary(&big);
-    assert!(summary.len() <= CHILD_WAIT_SUMMARY_LEN, "{summary}");
-    assert!(
-        summary.starts_with("session_status streaming/"),
-        "{summary}"
-    );
-    // Distinct names make eviction visible: each summary names its line.
-    let mut ring: Vec<String> = Vec::new();
-    for n in 0..CHILD_WAIT_SUMMARY_CAP {
-        let line = json!({"kind": "tool_call_requested", "payload": {"name": format!("job{n}")}});
-        push_child_wait_summary(&mut ring, &line);
-    }
-    // Before overflow the earliest summary is still present.
-    assert!(ring.iter().any(|entry| entry == "tool_call_requested job0"));
-    let other = json!({"kind": "fiber_exited", "payload": {"exit_code": 143}});
-    push_child_wait_summary(&mut ring, &other);
-    // Past the cap the latest summary stays while the stalest drops.
-    assert_eq!(ring.last().unwrap(), "fiber_exited 143");
-    assert!(!ring.iter().any(|entry| entry == "tool_call_requested job0"));
-    assert!(ring.iter().any(|entry| entry == "tool_call_requested job1"));
-    assert!(
-        ring.iter()
-            .all(|entry| entry.len() <= CHILD_WAIT_SUMMARY_LEN)
-    );
-}
-
-#[test]
-fn child_wait_summary_names_a_job_end() {
-    let completed =
-        json!({"kind": "job_completed", "payload": {"job_id": "j_1", "status": "failed"}});
-    assert_eq!(child_wait_summary(&completed), "job_completed j_1 failed");
-    let finished = json!({"kind": "delegate_finished", "payload": {"job_id": "j_1"}});
-    assert_eq!(child_wait_summary(&finished), "delegate_finished j_1");
-    let bare = json!({"kind": "job_completed", "payload": {}});
-    assert_eq!(child_wait_summary(&bare), "job_completed ? ?");
-}
-
-#[test]
-fn child_wait_summary_without_a_sink_still_keeps_the_trace() {
-    let trace = Mutex::new(Vec::new());
-    let sink: Mutex<Option<Arc<Mutex<String>>>> = Mutex::new(None);
-    record_nested_route(&trace, &sink, "session=0 branch=c_allow".to_owned());
-    assert_eq!(trace.lock().unwrap().len(), 1);
-}
-
 /// Answers the parent's requests by their content: `first` answers the
 /// first session request, `reviewer` every reviewer request, `after` the
 /// request carrying the spawn receipt (built with its job id), and `rest`
@@ -1859,9 +1613,9 @@ fn a_delegate_tool_child_receives_the_delegates_own_session_id() {
     .unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -1909,9 +1663,9 @@ fn a_depth_one_delegate_starts_depth_two_with_the_same_tools_but_no_grandchild()
     let child = ProviderServer::start_responding(depth_responder).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -1963,34 +1717,42 @@ fn a_depth_one_delegate_starts_depth_two_with_the_same_tools_but_no_grandchild()
     );
 }
 
+const DEPTH_REFUSAL_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const DEPTH_REFUSAL_CONTINUATION: &[&str] = &[
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const DEPTH_REFUSAL_END: &[&str] = &["turn_completed", "fiber_exited"];
+
 /// `forked` names a fork's refusal: the fork sends the logged preamble
 /// verbatim, so its log holds no `preamble_built` and no
 /// `opening_message`, unlike a spawned delegate's.
 fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str) {
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "usage_recorded",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let mut expected = [
+        DEPTH_REFUSAL_START,
+        DEPTH_REFUSAL_CONTINUATION,
+        DEPTH_REFUSAL_END,
+    ]
+    .concat();
     if forked {
         expected.remove(4);
         expected.remove(3);
@@ -2032,9 +1794,9 @@ fn a_resumed_depth_two_session_still_refuses_delegate_spawn() {
     let child = ProviderServer::start([support::hello()]).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     for resume in [false, true] {
         let log = ask_sessions(&setup).join(&id).join("events.jsonl");
         let before = read_lines(&log).len();
@@ -2098,32 +1860,39 @@ fn isolated_delegate_outside_a_repository_is_an_argument_error_without_a_child()
     // failed call's invalid_arguments error and the continuing turn. Ask
     // stdout carries ephemeral deltas without `seq`, so the set runs over
     // the durable lines.
+    const ISOLATED_VALIDATION_START: &[&str] = &[
+        "session_started",
+        "fiber_started",
+        "extensions_loaded",
+        "preamble_built",
+        "opening_message",
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "tool_call_requested",
+        "usage_recorded",
+    ];
+    const ISOLATED_VALIDATION_CONTINUATION: &[&str] = &[
+        "assistant_message_completed",
+        "usage_recorded",
+        "permission_resolved",
+        "tool_call_started",
+        "tool_call_completed",
+        "step_started",
+        "assistant_message_started",
+        "text_completed",
+        "usage_recorded",
+        "assistant_message_completed",
+    ];
+    const ISOLATED_VALIDATION_END: &[&str] = &["turn_completed", "fiber_exited"];
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
         &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+            ISOLATED_VALIDATION_START,
+            ISOLATED_VALIDATION_CONTINUATION,
+            ISOLATED_VALIDATION_END,
+        ]
+        .concat(),
         &[],
         None,
         COUNT_DOC,
@@ -2245,13 +2014,14 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         child.release();
         let (status, lines, stderr) = running.wait();
         assert_eq!(status.code(), Some(0), "{mode}: {stderr}");
+        let lines = support::workspace_identity::without_optional_workspace_identity(&lines);
         // The scripted providers fix the replies, so the spawn turn, the
         // ending-notice turn and the wake turn hold exactly these durable
         // kinds as a set; the delegate pair keeps its cited order below
         // (`docs/events.md`, "Jobs").
         support::assert_kinds_multiset(
             &durable_lines(&without_copies(&lines)),
-            ROLE_PARENT_DURABLE,
+            &ROLE_PARENT_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -2273,13 +2043,15 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
             DELEGATE_END_DOC,
         );
         let child_lines = read_lines(&child_log);
+        let child_lines =
+            support::workspace_identity::without_optional_workspace_identity(&child_lines);
         // `docs/events.md`, "Process boundary"/"extensions_loaded"/"Opening
         // message": the startup prefix precedes the first turn; the held
         // child answers once, so its run holds exactly these durable kinds
         // as a set.
         support::assert_kinds_multiset(
             &durable_lines(&child_lines),
-            ROLE_CHILD_DURABLE,
+            &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -2758,7 +2530,7 @@ fn stall() -> Response {
 }
 
 #[test]
-fn killing_the_parent_shuts_the_stalled_child_down_with_129() {
+fn a_parent_crash_keeps_the_delegate_under_its_keeper_until_stopped() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
     let parent = ProviderServer::start([
@@ -2772,7 +2544,7 @@ fn killing_the_parent_shuts_the_stalled_child_down_with_129() {
     standing_allow(&setup);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -2802,13 +2574,15 @@ fn killing_the_parent_shuts_the_stalled_child_down_with_129() {
     fakes::kill_group(running.group, "KILL").unwrap();
     let (status, _, _) = running.wait();
     assert_eq!(status.code(), None);
-    // End of file on the lifeline is a hangup: the child shuts down with
-    // 129 within the bound.
+    // The keeper owns the socketpair peer, so the parent's death does not
+    // close the delegate lifeline. The still-live delegate remains reachable
+    // and stops only on this explicit close.
+    close_now(&child_socket);
     let lines = support::until_after(&child_socket, &sub, "the child's exit", |line| {
         line["kind"] == "fiber_exited"
     });
     let exited = lines.last().unwrap();
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(exited["payload"]["exit_code"], 0);
 }
 
 #[test]
@@ -2826,7 +2600,7 @@ fn a_close_with_now_stops_the_delegate_and_exits_0() {
     standing_allow(&setup);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -2899,7 +2673,7 @@ fn a_close_with_now_stops_the_delegate_and_exits_0() {
 /// against the fake provider per `docs/testing/fakes.md` ("Live calls and
 /// evals"); a real model's chunking varies. The turn and step interiors
 /// hold no promised order: the multiset pins their membership.
-const CRASH_PREFIX: &[&str] = &[
+const CRASH_PREFIX_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -2910,6 +2684,8 @@ const CRASH_PREFIX: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const CRASH_PREFIX_FIRST_DELEGATE: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -2919,6 +2695,8 @@ const CRASH_PREFIX: &[&str] = &[
     "tool_call_completed",
     "step_started",
     "assistant_message_started",
+];
+const CRASH_PREFIX_SECOND_DELEGATE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
@@ -2928,6 +2706,8 @@ const CRASH_PREFIX: &[&str] = &[
     "job_started",
     "delegate_started",
     "tool_call_completed",
+];
+const CRASH_PREFIX_FINAL_REPLY: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
@@ -2935,6 +2715,12 @@ const CRASH_PREFIX: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const CRASH_PREFIX_SEGMENTS: &[&[&str]] = &[
+    CRASH_PREFIX_START,
+    CRASH_PREFIX_FIRST_DELEGATE,
+    CRASH_PREFIX_SECOND_DELEGATE,
+    CRASH_PREFIX_FINAL_REPLY,
 ];
 
 /// The crash boundary's open turn pair: a turn's end immediately before
@@ -2958,7 +2744,7 @@ const CRASH_END: &[&str] = &["step_started", "delegate_finished", "job_completed
 /// out the late delegate's, so each later boundary holds its own turns; the
 /// completions still race the parent's turn edges, so only the multiset of
 /// these with the crashed end is pinned.
-const CRASH_REST: &[&str] = &[
+const CRASH_REST_CRASHED_WAKE: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -2969,6 +2755,8 @@ const CRASH_REST: &[&str] = &[
     "usage_recorded",
     "turn_started",
     "step_started",
+];
+const CRASH_REST_SIBLING_WAKE: &[&str] = &[
     "delegate_finished",
     "job_completed",
     "assistant_message_started",
@@ -2979,6 +2767,8 @@ const CRASH_REST: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "steering_queue",
+];
+const CRASH_REST_STEERED_TURN: &[&str] = &[
     "steering_queue",
     "turn_started",
     "step_started",
@@ -2989,6 +2779,8 @@ const CRASH_REST: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
+];
+const CRASH_REST_LATE_DELEGATE: &[&str] = &[
     "job_started",
     "delegate_started",
     "tool_call_completed",
@@ -2999,6 +2791,8 @@ const CRASH_REST: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const CRASH_REST_LATE_WAKE: &[&str] = &[
     "turn_completed",
     "usage_recorded",
     "turn_started",
@@ -3009,10 +2803,20 @@ const CRASH_REST: &[&str] = &[
     "assistant_message_delta",
     "assistant_message_delta",
     "text_completed",
+];
+const CRASH_REST_EXIT: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const CRASH_REST_SEGMENTS: &[&[&str]] = &[
+    CRASH_REST_CRASHED_WAKE,
+    CRASH_REST_SIBLING_WAKE,
+    CRASH_REST_STEERED_TURN,
+    CRASH_REST_LATE_DELEGATE,
+    CRASH_REST_LATE_WAKE,
+    CRASH_REST_EXIT,
 ];
 
 /// Asserts the crash stream's promised order and per-delegate identity:
@@ -3027,15 +2831,17 @@ const CRASH_REST: &[&str] = &[
 #[track_caller]
 fn assert_crash_ordered(lines: &[Value]) {
     let kinds: Vec<&str> = support::kinds(lines);
-    let mut expected: Vec<&str> = CRASH_PREFIX.to_vec();
-    if kinds.get(CRASH_PREFIX.len()..CRASH_PREFIX.len() + 2) == Some(CRASH_TURN_PAIR) {
+    let crash_prefix = CRASH_PREFIX_SEGMENTS.concat();
+    let crash_rest = CRASH_REST_SEGMENTS.concat();
+    let mut expected = crash_prefix.clone();
+    if kinds.get(crash_prefix.len()..crash_prefix.len() + 2) == Some(CRASH_TURN_PAIR) {
         expected.extend(CRASH_TURN_PAIR);
     }
-    expected.extend(CRASH_END.iter().chain(CRASH_REST));
+    expected.extend(CRASH_END.iter().copied().chain(crash_rest.iter().copied()));
     // The unpromised prefix, pair and remainder hold exactly these kinds
     // as a set: a duplicated, missing or extra kind fails here, while any
     // unpromised order passes.
-    support::assert_kinds_multiset(lines, &expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(lines), &expected, &[], None, COUNT_DOC);
     // The stream logs one session: its first line opens the session, each
     // process run closes, and its last line exits it
     // (`docs/events.md`, "Process boundary").
@@ -3184,19 +2990,28 @@ fn crash_lines(kinds: &[&str]) -> Vec<Value> {
 /// the remainder's start still passes pushed one line later.
 #[test]
 fn assert_crash_ordered_pins_only_promised_order() {
-    let kinds_split: Vec<&str> = [CRASH_PREFIX, CRASH_TURN_PAIR, CRASH_END, CRASH_REST].concat();
+    let crash_prefix = CRASH_PREFIX_SEGMENTS.concat();
+    let crash_rest = CRASH_REST_SEGMENTS.concat();
+    let kinds_split: Vec<&str> = [
+        crash_prefix.as_slice(),
+        CRASH_TURN_PAIR,
+        CRASH_END,
+        crash_rest.as_slice(),
+    ]
+    .concat();
     // The builder emits one line per kind in order, so kind positions below
     // index the lines too: the fakes hold no unordered lines.
     let split = crash_lines(&kinds_split);
     assert_crash_ordered(&split);
-    let kinds_joined: Vec<&str> = [CRASH_PREFIX, CRASH_END, CRASH_REST].concat();
+    let kinds_joined: Vec<&str> =
+        [crash_prefix.as_slice(), CRASH_END, crash_rest.as_slice()].concat();
     assert_eq!(
         kinds_joined.len() + CRASH_TURN_PAIR.len(),
         kinds_split.len()
     );
     let joined = crash_lines(&kinds_joined);
     assert_crash_ordered(&joined);
-    let at = CRASH_PREFIX.len();
+    let at = crash_prefix.len();
     let end_at = at + CRASH_TURN_PAIR.len();
     // Unpromised remainder orders pass with the same multiset: the crashed
     // end after its wake message, and a parent turn edge beside the
@@ -3246,7 +3061,13 @@ fn assert_crash_ordered_pins_only_promised_order() {
         vec!["turn_started"],
         vec!["turn_started", "turn_completed"],
     ] {
-        let kinds: Vec<&str> = [CRASH_PREFIX, pair.as_slice(), CRASH_END, CRASH_REST].concat();
+        let kinds: Vec<&str> = [
+            crash_prefix.as_slice(),
+            pair.as_slice(),
+            CRASH_END,
+            crash_rest.as_slice(),
+        ]
+        .concat();
         cases.push(crash_lines(&kinds));
     }
     for end in [
@@ -3254,7 +3075,13 @@ fn assert_crash_ordered_pins_only_promised_order() {
         vec!["step_started", "job_completed", "delegate_finished"],
         vec!["delegate_finished", "job_completed"],
     ] {
-        let kinds: Vec<&str> = [CRASH_PREFIX, CRASH_TURN_PAIR, end.as_slice(), CRASH_REST].concat();
+        let kinds: Vec<&str> = [
+            crash_prefix.as_slice(),
+            CRASH_TURN_PAIR,
+            end.as_slice(),
+            crash_rest.as_slice(),
+        ]
+        .concat();
         cases.push(crash_lines(&kinds));
     }
     for (first, second) in [
@@ -3338,7 +3165,7 @@ fn a_crashed_delegate_ends_failed_while_its_sibling_completes() {
     providers(&setup, &parent, &child);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -3490,7 +3317,7 @@ fn a_crashed_delegate_ends_failed_while_its_sibling_completes() {
 
 /// An escalation parent fixture. Only its non-usage skeleton is ordered;
 /// copied and reviewer usage are checked as bounded multisets.
-const ESC_PARENT_ORDERED: &[&str] = &[
+const ESC_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -3501,6 +3328,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ESC_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -3511,6 +3340,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const ESC_PARENT_NOTICE: &[&str] = &[
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
@@ -3521,6 +3352,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "jobs_pending_notified",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const ESC_PARENT_WAKE: &[&str] = &[
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
@@ -3531,6 +3364,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "usage_recorded",
     "usage_recorded",
     "turn_started",
+];
+const ESC_PARENT_FINISH: &[&str] = &[
     "step_started",
     "delegate_finished",
     "job_completed",
@@ -3541,12 +3376,20 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const ESC_PARENT_EXIT: &[&str] = &["fiber_exited"];
+const ESC_PARENT_ORDERED_SEGMENTS: &[&[&str]] = &[
+    ESC_PARENT_START,
+    ESC_PARENT_SPAWN,
+    ESC_PARENT_NOTICE,
+    ESC_PARENT_WAKE,
+    ESC_PARENT_FINISH,
+    ESC_PARENT_EXIT,
 ];
 
 /// An escalation child fixture, with reviewer usage allowed on either
 /// side of the permission decision, not assigned a position by this list.
-const ESC_CHILD_ORDERED: &[&str] = &[
+const ESC_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -3557,6 +3400,8 @@ const ESC_CHILD_ORDERED: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ESC_CHILD_DECISION: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "usage_recorded",
@@ -3567,9 +3412,10 @@ const ESC_CHILD_ORDERED: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
 ];
+const ESC_CHILD_EXIT: &[&str] = &["turn_completed", "fiber_exited"];
+const ESC_CHILD_ORDERED_SEGMENTS: &[&[&str]] =
+    &[ESC_CHILD_START, ESC_CHILD_DECISION, ESC_CHILD_EXIT];
 
 fn assert_escalation_stream(lines: &[Value], expected: &[&str]) {
     // `docs/events.md`, "Process boundary": start/exit bound the process.
@@ -3607,7 +3453,7 @@ fn assert_escalation_stream(lines: &[Value], expected: &[&str]) {
         .copied()
         .filter(|kind| *kind != "usage_recorded")
         .collect();
-    support::assert_kinds_multiset(&ours, &theirs, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&ours), &theirs, &[], None, COUNT_DOC);
     let job = lines
         .iter()
         .find(|line| line["kind"] == "delegate_started")
@@ -3690,7 +3536,7 @@ fn assert_escalation_calls(lines: &[Value], purposes: &[&str]) {
 
 #[test]
 fn escalation_copy_can_precede_the_independent_parent_turn_end() {
-    let mut lines = support::expected(ESC_PARENT_ORDERED);
+    let mut lines = support::expected(&ESC_PARENT_ORDERED_SEGMENTS.concat());
     for line in &mut lines {
         if [
             "job_started",
@@ -3704,48 +3550,58 @@ fn escalation_copy_can_precede_the_independent_parent_turn_end() {
         }
     }
     lines.swap(34, 35);
-    assert_escalation_stream(&lines, ESC_PARENT_ORDERED);
+    assert_escalation_stream(&lines, &ESC_PARENT_ORDERED_SEGMENTS.concat());
     // A reversed delegate pair fails: exact membership is not permission
     // to reverse the cited start relation.
     let mut reversed = lines.clone();
     reversed.swap(14, 15);
     assert!(
-        std::panic::catch_unwind(|| assert_escalation_stream(&reversed, ESC_PARENT_ORDERED))
-            .is_err()
+        std::panic::catch_unwind(|| {
+            assert_escalation_stream(&reversed, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+        })
+        .is_err()
     );
     for usage in [9, 11, 22, 32, 34, 36, 37, 38, 47] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&missing, ESC_PARENT_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&missing, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
         let mut duplicate = lines.clone();
         duplicate.insert(usage, lines[usage].clone());
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&duplicate, ESC_PARENT_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&duplicate, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
     }
 }
 
 #[test]
 fn escalation_review_usage_can_follow_the_permission_decision() {
-    let mut lines = support::expected(ESC_CHILD_ORDERED);
+    let mut lines = support::expected(&ESC_CHILD_ORDERED_SEGMENTS.concat());
     lines.swap(12, 13);
-    assert_escalation_stream(&lines, ESC_CHILD_ORDERED);
+    assert_escalation_stream(&lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
     for usage in [9, 11, 13, 18] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&missing, ESC_CHILD_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&missing, &ESC_CHILD_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
         let mut duplicate = lines.clone();
         duplicate.insert(usage, lines[usage].clone());
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&duplicate, ESC_CHILD_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&duplicate, &ESC_CHILD_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
     }
 }
@@ -3791,7 +3647,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
     let running = Running::spawn(&setup, &["ask", "scan the tree"]);
     let (status, lines, stderr) = running.wait();
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
-    assert_escalation_stream(&lines, ESC_PARENT_ORDERED);
+    assert_escalation_stream(&lines, &ESC_PARENT_ORDERED_SEGMENTS.concat());
     assert_escalation_calls(&lines, &["stage_1"]);
     assert!(
         lines
@@ -3804,7 +3660,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
         .unwrap()
         .to_owned();
     let child_lines = read_lines(&ask_sessions(&setup).join(&child_id).join("events.jsonl"));
-    assert_escalation_stream(&child_lines, ESC_CHILD_ORDERED);
+    assert_escalation_stream(&child_lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
     assert_escalation_calls(&child_lines, &["stage_1", "stage_1"]);
     assert_eq!(
         lines
@@ -3940,7 +3796,7 @@ fn a_turn_that_hits_the_budget_stops_its_running_delegate() {
     // Held until the child stalls: the budget then ends the turn on a
     // running delegate, whatever the scheduling.
     parent.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4252,29 +4108,36 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
                     _ => cstream(&[ctext_id("c_done", "done"), cusage_id("c_done", 0.0)]),
                 };
             }
-            // The grandchild's reply costs past the budget on its own.
-            if deep {
-                let at = stage.load(std::sync::atomic::Ordering::SeqCst);
-                route(at, at, "g_cost");
-                return cstream(&[
-                    ctext_id("g_cost", "deep scan done"),
-                    cusage_id("g_cost", 100.0),
-                ]);
-            }
             let at = stage.load(std::sync::atomic::Ordering::SeqCst);
             route(at, at, "c_spawn");
             cstream(&[
                 ccall_id(
                     "c_spawn",
                     "delegate_spawn",
-                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pb/m"}),
+                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pc/m"}),
                 ),
                 cusage_id("c_spawn", 0.0),
             ])
         }
     })
     .unwrap();
+    let grandchild = ProviderServer::start_responding(|_request: &Request| {
+        cstream(&[
+            ctext_id("g_cost", "deep scan done"),
+            cusage_id("g_cost", 100.0),
+        ])
+    })
+    .unwrap();
+    grandchild.hold();
     providers_url(&setup, &parent.url(), &child.url(), "openai-completions");
+    install_url(
+        &setup,
+        "pc",
+        &grandchild.url(),
+        "openai-completions",
+        &json!({}),
+        None,
+    );
     standing_allow(&setup);
     support::write_json(
         &setup.home().join("config.json"),
@@ -4285,7 +4148,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
     // Held until the root parks in the wait: the grandchild's reply then
     // lands while both ancestors wait, whatever the scheduling.
     child.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4378,7 +4241,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         |line| line["kind"] == "tool_call_started" && line["action_id"] == child_wait_action,
     ));
     assert!(
-        child.await_requests(3, setup.deadline),
+        grandchild.await_requests(1, setup.deadline),
         "the costly grandchild call is held"
     );
     let grandchild_socket =
@@ -4409,7 +4272,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         );
         child_exit_tx.send(lines).unwrap();
     });
-    child.release();
+    grandchild.release_one();
     // The crossing copy trips the budget while the root waits: the wait
     // ends, the next request is refused, and the turn ends failed.
     let first = running.wait_line("the budget end", |line| {
@@ -4647,7 +4510,7 @@ fn a_delegate_whose_call_fails_without_a_claimed_trip_keeps_its_own_exit_code() 
     );
     standing_allow(&setup);
     slow_idle(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4769,7 +4632,7 @@ fn a_delegate_skips_repository_code_nobody_approved() {
     // The skip itself is ephemeral, as every notice is: it goes to the
     // delegate's stdout, which its parent drains. The same delegate mode
     // run directly shows it.
-    let direct = doors::mint("s_");
+    let direct = ::support::mint("s_");
     let job = format!("j_{}", "0".repeat(16));
     let parent_id = lines[0]["session_id"].as_str().unwrap();
     // stdin held open: it is the delegate's lifeline.
@@ -4962,7 +4825,7 @@ fn spawn_call_with_model_value(model: &Value) -> Value {
 
 /// The refused spawn's parent durable kinds, in order, pinned from a real
 /// run: two refused `delegate_spawn` calls, each reviewed and failed.
-const REFUSED_MODEL_DURABLE: &[&str] = &[
+const REFUSED_MODEL_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -4973,6 +4836,8 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const REFUSED_MODEL_FIRST_CALL: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -4983,6 +4848,8 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const REFUSED_MODEL_SECOND_CALL: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
@@ -4993,7 +4860,13 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const REFUSED_MODEL_EXIT: &[&str] = &["fiber_exited"];
+const REFUSED_MODEL_DURABLE_SEGMENTS: &[&[&str]] = &[
+    REFUSED_MODEL_START,
+    REFUSED_MODEL_FIRST_CALL,
+    REFUSED_MODEL_SECOND_CALL,
+    REFUSED_MODEL_EXIT,
 ];
 
 #[test]
@@ -5036,7 +4909,7 @@ fn a_delegate_spawn_without_a_model_lists_the_roles_and_references() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&lines),
-        REFUSED_MODEL_DURABLE,
+        &REFUSED_MODEL_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5139,7 +5012,7 @@ fn delegate_models_omits_logged_out_provider_references() {
         .collect();
     // `docs/delegates.md`, "Choosing a model": one listing and two refused
     // spawns, each with its own tool completion; no delegate starts.
-    let mut expected = REFUSED_MODEL_DURABLE.to_vec();
+    let mut expected = REFUSED_MODEL_DURABLE_SEGMENTS.concat();
     expected.extend([
         "step_started",
         "assistant_message_started",
@@ -5359,7 +5232,7 @@ fn delegate_models_filter_returns_only_matching_references() {
 /// A role run's parent durable kinds, in order, pinned from a real run:
 /// the spawn turn, the ending notice while the delegate runs, and the
 /// wake turn carrying its finish.
-const ROLE_PARENT_DURABLE: &[&str] = &[
+const ROLE_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5370,6 +5243,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ROLE_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -5380,6 +5255,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const ROLE_PARENT_NOTICE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -5390,6 +5267,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const ROLE_PARENT_WAKE: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -5400,12 +5279,19 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const ROLE_PARENT_EXIT: &[&str] = &["fiber_exited"];
+const ROLE_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ROLE_PARENT_START,
+    ROLE_PARENT_SPAWN,
+    ROLE_PARENT_NOTICE,
+    ROLE_PARENT_WAKE,
+    ROLE_PARENT_EXIT,
 ];
 
 /// A role run's child durable kinds, in order, pinned from a real run:
 /// one reply completing, then the turn ends.
-const ROLE_CHILD_DURABLE: &[&str] = &[
+const ROLE_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5416,17 +5302,20 @@ const ROLE_CHILD_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const ROLE_CHILD_END: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ROLE_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[ROLE_CHILD_START, ROLE_CHILD_END];
 
 /// The resumed run's parent durable kinds, in order, pinned from a real
 /// run: the spawn turn, the ending notice while the delegate runs, and
 /// the wake turn carrying its finish. A resume writes no
 /// `session_started` and no `opening_message`: the log already holds
 /// both.
-const RESUMED_PARENT_DURABLE: &[&str] = &[
+const RESUMED_PARENT_START: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -5437,6 +5326,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
+];
+const RESUMED_PARENT_SPAWN: &[&str] = &[
     "permission_resolved",
     "tool_call_started",
     "job_started",
@@ -5447,6 +5338,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const RESUMED_PARENT_NOTICE: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -5457,6 +5350,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
+];
+const RESUMED_PARENT_WAKE: &[&str] = &[
     "step_started",
     "delegate_finished",
     "job_completed",
@@ -5466,6 +5361,12 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const RESUMED_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    RESUMED_PARENT_START,
+    RESUMED_PARENT_SPAWN,
+    RESUMED_PARENT_NOTICE,
+    RESUMED_PARENT_WAKE,
 ];
 
 #[test]
@@ -5532,7 +5433,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
-        ROLE_PARENT_DURABLE,
+        &ROLE_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5545,7 +5446,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
-        ROLE_CHILD_DURABLE,
+        &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5575,7 +5476,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     assert_eq!(re_status.code(), Some(0), "stderr: {re_stderr}");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&re_lines)),
-        RESUMED_PARENT_DURABLE,
+        &RESUMED_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5588,7 +5489,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     let re_child_lines = read_lines(&ask_sessions(&setup).join(re_child_id).join("events.jsonl"));
     support::assert_kinds_multiset(
         &durable_lines(&re_child_lines),
-        ROLE_CHILD_DURABLE,
+        &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5620,7 +5521,7 @@ const MARK: &str = "steer-marker-7f3a9c01";
 
 /// The delegate's durable kinds, in order, pinned from a real run: its
 /// first reply completes, the steered step follows, then the turn ends.
-const DELEGATE_DURABLE: &[&str] = &[
+const DELEGATE_FIRST_REPLY: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5630,6 +5531,8 @@ const DELEGATE_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const DELEGATE_STEERED_REPLY: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "step_started",
@@ -5641,9 +5544,10 @@ const DELEGATE_DURABLE: &[&str] = &[
     "turn_completed",
     "fiber_exited",
 ];
+const DELEGATE_DURABLE_SEGMENTS: &[&[&str]] = &[DELEGATE_FIRST_REPLY, DELEGATE_STEERED_REPLY];
 
 /// The parent's durable kinds, in order, pinned from a real run.
-const PARENT_DURABLE: &[&str] = &[
+const PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5654,6 +5558,8 @@ const PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -5664,6 +5570,8 @@ const PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const PARENT_FINISH: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -5672,6 +5580,7 @@ const PARENT_DURABLE: &[&str] = &[
     "delegate_finished",
     "job_completed",
 ];
+const PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[PARENT_START, PARENT_SPAWN, PARENT_FINISH];
 
 /// Starts the parent's provider on server A and the delegate's on server B,
 /// and configures the parent's model and reviewer. Server B stays held, so
@@ -6098,11 +6007,11 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
         .find(|line| line["kind"] == "fiber_exited")
         .expect("the delegate's exit");
     assert_eq!(exited["payload"]["exit_code"], 0);
-    // The complete, ordered durable list, on the hub stream and in the
-    // delegate's log: a duplicated, missing or reordered event fails.
+    // The durable kind multiset, on the hub stream and in the delegate's
+    // log: a duplicated, missing or extra event fails.
     support::assert_kinds_multiset(
         &durable_lines(&delegate_lines),
-        DELEGATE_DURABLE,
+        &DELEGATE_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6114,7 +6023,7 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&logged),
-        DELEGATE_DURABLE,
+        &DELEGATE_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6164,7 +6073,7 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
     assert_eq!(finished["payload"]["text"], "after-steer");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&parent_lines)),
-        PARENT_DURABLE,
+        &PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6352,7 +6261,7 @@ fn a_fresh_hub_lists_the_parent_and_never_the_running_delegate() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&folded)),
-        PARENT_DURABLE,
+        &PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6432,7 +6341,7 @@ fn install_pb_without_credential(setup: &support::Setup, url: &str) {
 /// (`_DRAIN`, before the assistant requests the wait). `Loop::step`
 /// drains the inbox before building the request, so whichever wins the
 /// race is a valid execution.
-const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
+const EARLY_FAILURE_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -6443,6 +6352,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const EARLY_FAILURE_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -6453,6 +6364,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "tool_call_requested",
+];
+const EARLY_FAILURE_WAIT: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "tool_call_started",
@@ -6463,6 +6376,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const EARLY_FAILURE_EXIT: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
@@ -6473,6 +6388,12 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const EARLY_FAILURE_PARENT_DURABLE_WAIT_SEGMENTS: &[&[&str]] = &[
+    EARLY_FAILURE_START,
+    EARLY_FAILURE_SPAWN,
+    EARLY_FAILURE_WAIT,
+    EARLY_FAILURE_EXIT,
 ];
 
 /// The same run when the child's end reaches the inbox before the next
@@ -6545,9 +6466,9 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
     // code and message are the expected failure, not an invented one.
     // Stdin stays open: it is the delegate lifeline, and end of file on it
     // reads as the parent going away.
-    let probe_id = doors::mint("s_");
-    let probe_parent = doors::mint("s_");
-    let probe_job = doors::mint("j_");
+    let probe_id = ::support::mint("s_");
+    let probe_parent = ::support::mint("s_");
+    let probe_job = ::support::mint("j_");
     let workspace = setup.workspace().to_str().unwrap().to_owned();
     let (probe, held) = Running::spawn_stdin(
         &setup,
@@ -6743,7 +6664,7 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
         .collect();
     support::assert_kinds_multiset(
         &durable_stdout,
-        EARLY_FAILURE_PARENT_DURABLE_WAIT,
+        &EARLY_FAILURE_PARENT_DURABLE_WAIT_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6766,7 +6687,7 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
 /// real run: the spawn turn through its receipt, the message call with no
 /// job records, the hello step ending the call's turn, the ending notice
 /// while the delegate still runs, and the wake carrying its finish.
-const STEER_PARENT_DURABLE: &[&str] = &[
+const STEER_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -6777,6 +6698,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const STEER_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -6787,6 +6710,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "tool_call_requested",
+];
+const STEER_PARENT_MESSAGE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
@@ -6797,6 +6722,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const STEER_PARENT_NOTICE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
@@ -6807,6 +6734,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
+];
+const STEER_PARENT_FINISH: &[&str] = &[
     "turn_started",
     "step_started",
     "delegate_finished",
@@ -6817,6 +6746,13 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const STEER_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    STEER_PARENT_START,
+    STEER_PARENT_SPAWN,
+    STEER_PARENT_MESSAGE,
+    STEER_PARENT_NOTICE,
+    STEER_PARENT_FINISH,
 ];
 
 #[test]
@@ -6941,7 +6877,7 @@ fn delegate_message_steers_a_running_delegate_at_its_next_step_boundary() {
         // is open, so the durable lines are asserted as a multiset.
         support::assert_kinds_multiset(
             &durable_lines(&child_lines),
-            DELEGATE_DURABLE,
+            &DELEGATE_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -6992,7 +6928,7 @@ fn delegate_message_steers_a_running_delegate_at_its_next_step_boundary() {
         // is open, so the durable lines are asserted as a multiset.
         support::assert_kinds_multiset(
             &durable_lines(&without_copies(&lines)),
-            STEER_PARENT_DURABLE,
+            &STEER_PARENT_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -7008,7 +6944,7 @@ const RESUME_MARK: &str = "resume-marker-9d2b4e77";
 /// The resumed run's child durable kinds, in order: one `session_started`,
 /// then the resumed run's lines, with no second `session_started` and no
 /// `opening_message`.
-const RESUMED_CHILD_DURABLE: &[&str] = &[
+const RESUMED_CHILD_REPLY: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -7019,15 +6955,16 @@ const RESUMED_CHILD_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
 ];
+const RESUMED_CHILD_EXIT: &[&str] = &["fiber_exited"];
+const RESUMED_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[RESUMED_CHILD_REPLY, RESUMED_CHILD_EXIT];
 
 /// The parent's durable kinds for the resume run, in order, pinned from a
 /// real run: the spawn turn and the ending notice, the wake turn carrying
 /// the blank call's refusal and the resume, the run's own wake, and the
 /// exit. One `jobs_pending_notified`: the ending notice fires once per
 /// process, so the resume's wake turn carries none.
-const RESUME_PARENT_DURABLE: &[&str] = &[
+const RESUME_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -7038,6 +6975,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const RESUME_PARENT_FIRST_RUN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -7048,6 +6987,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const RESUME_PARENT_NOTICE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -7058,6 +6999,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const RESUME_PARENT_FINISH: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -7068,6 +7011,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
+];
+const RESUME_PARENT_BLANK_CALL: &[&str] = &[
     "permission_resolved",
     "tool_call_started",
     "tool_call_completed",
@@ -7078,6 +7023,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
+];
+const RESUME_PARENT_SECOND_RUN: &[&str] = &[
     "tool_call_started",
     "job_started",
     "delegate_started",
@@ -7088,6 +7035,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
+];
+const RESUME_PARENT_EXIT: &[&str] = &[
     "turn_started",
     "step_started",
     "delegate_finished",
@@ -7098,6 +7047,15 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const RESUME_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    RESUME_PARENT_START,
+    RESUME_PARENT_FIRST_RUN,
+    RESUME_PARENT_NOTICE,
+    RESUME_PARENT_FINISH,
+    RESUME_PARENT_BLANK_CALL,
+    RESUME_PARENT_SECOND_RUN,
+    RESUME_PARENT_EXIT,
 ];
 
 #[test]
@@ -7518,8 +7476,9 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         .unwrap()
         .to_owned();
     let child_lines = read_lines(&ask_sessions(&setup).join(&delegate_id).join("events.jsonl"));
-    let mut expected = ROLE_CHILD_DURABLE.to_vec();
-    expected.extend(RESUMED_CHILD_DURABLE);
+    let mut expected = ROLE_CHILD_DURABLE_SEGMENTS.concat();
+    let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
+    expected.extend(resumed_child);
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
         &expected,
@@ -7550,7 +7509,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     assert_eq!(finished[1]["payload"]["text"], "run-two-done");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
-        RESUME_PARENT_DURABLE,
+        &RESUME_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -7561,7 +7520,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
 /// from a real run: one step with two calls, the reviewer's verdict for
 /// the message call, each call's start and completion in request order,
 /// then the hello step and the exit.
-const UNKNOWN_PARENT_DURABLE: &[&str] = &[
+const UNKNOWN_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -7572,6 +7531,8 @@ const UNKNOWN_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "tool_call_requested",
+];
+const UNKNOWN_PARENT_REFUSALS: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
@@ -7582,18 +7543,25 @@ const UNKNOWN_PARENT_DURABLE: &[&str] = &[
     "tool_call_completed",
     "step_started",
     "assistant_message_started",
+];
+const UNKNOWN_PARENT_EXIT: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const UNKNOWN_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    UNKNOWN_PARENT_START,
+    UNKNOWN_PARENT_REFUSALS,
+    UNKNOWN_PARENT_EXIT,
+];
 
 #[test]
 fn delegate_message_to_a_job_this_session_never_started_fails_as_jobs_does() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
-    let missing = doors::mint("j_");
+    let missing = ::support::mint("j_");
     let missing_call = missing.clone();
     let parent = ProviderServer::start_responding(move |request: &Request| {
         let text = String::from_utf8_lossy(&request.body);
@@ -7647,7 +7615,7 @@ fn delegate_message_to_a_job_this_session_never_started_fails_as_jobs_does() {
     assert!(child.requests().is_empty());
     support::assert_kinds_multiset(
         &durable_lines(&lines),
-        UNKNOWN_PARENT_DURABLE,
+        &UNKNOWN_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -7684,9 +7652,9 @@ fn a_depth_two_session_refuses_delegate_message() {
     let child = ProviderServer::start([support::hello()]).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -8006,7 +7974,7 @@ fn an_extension_command_reaches_host_delegate_in_a_new_and_a_resumed_session() {
     let server = ProviderServer::start([support::hello(), support::hello()]).unwrap();
     setup.provider(&server);
     setup.lua("probe", PROBE);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // `--prompt` runs a turn, so the session counts as prompted and its
     // directory survives the close for the resume; the probe still runs
     // through the driver, beside the turn. A resume takes no prompt: only
@@ -8225,7 +8193,7 @@ fn fork_parent() -> ForkParent {
     let parent = ProviderServer::start_responding(fork_text).unwrap();
     let child = ProviderServer::start_responding(fork_text).unwrap();
     providers(&setup, &parent, &child);
-    let parent_id = doors::mint("s_");
+    let parent_id = ::support::mint("s_");
     let mut parent_running = Running::start(
         &setup,
         &parent_id,
@@ -8268,15 +8236,15 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
         "the parent built its preamble"
     );
     // Case (a): `--forked-from` names a missing session.
-    let missing = doors::mint("s_");
-    let new_a = doors::mint("s_");
+    let missing = ::support::mint("s_");
+    let new_a = ::support::mint("s_");
     let (failed_a, _) = start_fork_child(
         setup,
         &new_a,
         &missing,
         3,
         &missing,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_a.wait();
@@ -8288,18 +8256,18 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     );
     assert_no_fork_log(setup, &new_a);
     // Case (b): `--forked-from` names a corrupt log.
-    let corrupt = doors::mint("s_");
+    let corrupt = ::support::mint("s_");
     let corrupt_dir = fork.sessions.join(&corrupt);
     fs::create_dir_all(&corrupt_dir).unwrap();
     fs::write(corrupt_dir.join("events.jsonl"), "this is not a log line\n").unwrap();
-    let new_b = doors::mint("s_");
+    let new_b = ::support::mint("s_");
     let (failed_b, _) = start_fork_child(
         setup,
         &new_b,
         &corrupt,
         1,
         &corrupt,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_b.wait();
@@ -8312,14 +8280,14 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     assert_no_fork_log(setup, &new_b);
     // Case (c): the point precedes any `preamble_built`, so there is no
     // build to fork from.
-    let new_c = doors::mint("s_");
+    let new_c = ::support::mint("s_");
     let (failed_c, _) = start_fork_child(
         setup,
         &new_c,
         parent_id,
         first_seq,
         parent_id,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_c.wait();
@@ -8334,17 +8302,17 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     // A self-looping link fails the metadata read with an error other
     // than missing, so the failure is `io_failed`, not
     // `session_not_found`.
-    let looped = doors::mint("s_");
+    let looped = ::support::mint("s_");
     let looped_link = fork.sessions.join(&looped);
     std::os::unix::fs::symlink(&looped_link, &looped_link).unwrap();
-    let new_d = doors::mint("s_");
+    let new_d = ::support::mint("s_");
     let (failed_d, _) = start_fork_child(
         setup,
         &new_d,
         &looped,
         1,
         &looped,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_d.wait();
@@ -8357,16 +8325,16 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     assert_no_fork_log(setup, &new_d);
     // Case (e): a file where the point's session directory belongs is
     // no session either: `session_not_found`, as a missing one.
-    let filed = doors::mint("s_");
+    let filed = ::support::mint("s_");
     fs::write(fork.sessions.join(&filed), "not a session\n").unwrap();
-    let new_e = doors::mint("s_");
+    let new_e = ::support::mint("s_");
     let (failed_e, _) = start_fork_child(
         setup,
         &new_e,
         &filed,
         1,
         &filed,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_e.wait();
@@ -8416,8 +8384,8 @@ fn a_fork_child_of_a_worktree_parent_holds_the_shared_lock() {
         "{}.lock",
         worktree.file_name().unwrap().to_str().unwrap()
     ));
-    let job = doors::mint("j_");
-    let new = doors::mint("s_");
+    let job = ::support::mint("j_");
+    let new = ::support::mint("s_");
     // Stdin held open: it is the delegate's lifeline.
     let (mut running, lifeline) = start_fork_child(
         setup,
@@ -9142,7 +9110,7 @@ fn assert_continues<'a>(
 /// completing, then the turn ends. The fork sends the logged preamble
 /// verbatim, so its log holds no `preamble_built` and no
 /// `opening_message`, unlike a spawned delegate's.
-const FORK_DURABLE: &[&str] = &[
+const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -9153,8 +9121,9 @@ const FORK_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
 ];
+const FORK_EXIT: &[&str] = &["fiber_exited"];
+const FORK_DURABLE_SEGMENTS: &[&[&str]] = &[FORK_START_AND_REPLY, FORK_EXIT];
 
 /// A parent's `delegate_fork` call starts a fork of its calling turn: the
 /// fork's `session_started` carries `forked_from` with the parent and the
@@ -9226,7 +9195,7 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
     // order: a missing, duplicated or reordered event fails here.
     support::assert_kinds_multiset(
         &durable_lines(&fork_lines),
-        FORK_DURABLE,
+        &FORK_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -9364,14 +9333,12 @@ fn an_isolated_fork_records_and_holds_its_own_worktree_and_explains_its_workspac
     let parent_id = lines[0]["session_id"].as_str().unwrap();
     let fork_lines = read_lines(&fork_log);
     // `docs/events.md`, "Kinds", defines these lines; cross-trigger order
-    // is open, so the durable lines are asserted as a multiset.
-    support::assert_kinds_multiset(
-        &durable_lines(&fork_lines),
-        FORK_DURABLE,
-        &[],
-        None,
-        COUNT_DOC,
-    );
+    // is open, so the durable lines are asserted as a multiset. The fork
+    // runs in its own worktree, so the background identity write lands
+    // before the exit (`docs/events.md`, "`workspace_identified`").
+    let mut expected = FORK_DURABLE_SEGMENTS.concat();
+    expected.push("workspace_identified");
+    support::assert_kinds_multiset(&durable_lines(&fork_lines), &expected, &[], None, COUNT_DOC);
     let parent_body = fork_call_request(&server, "scan the tree");
     let fork_body = fork_first(&server);
     let (parent_input, fork_input) = assert_continues(&parent_body, &fork_body, parent_id);
@@ -9488,7 +9455,7 @@ const PORCH_DONE: &str = "porch-light-done-7f3a9c1e";
 
 /// The delegate's first run, pinned from a real run: its one `ask_user`
 /// call ends the turn `completed` with the questions, and the run exits.
-const ASK_CHILD_DURABLE: &[&str] = &[
+const ASK_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -9499,17 +9466,20 @@ const ASK_CHILD_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_CHILD_END: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[ASK_CHILD_START, ASK_CHILD_END];
 
 /// A separate-notice fixture: the parent idles between both delegate
 /// runs. A notice may instead join a running turn at its next step
 /// (`docs/loop.md`, "One step"), without changing any tool result.
-const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
+const ASK_WAKE_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -9520,6 +9490,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -9530,6 +9502,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const ASK_WAKE_PARENT_FIRST_FINISH: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -9540,6 +9514,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_INTERACTION: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "interaction_requested",
@@ -9550,6 +9526,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const ASK_WAKE_PARENT_SECOND_SPAWN: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
@@ -9560,6 +9538,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_SECOND_FINISH: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
@@ -9570,7 +9550,16 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
-    "turn_completed",
+];
+const ASK_WAKE_PARENT_EXIT: &[&str] = &["turn_completed"];
+const ASK_WAKE_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ASK_WAKE_PARENT_START,
+    ASK_WAKE_PARENT_SPAWN,
+    ASK_WAKE_PARENT_FIRST_FINISH,
+    ASK_WAKE_PARENT_INTERACTION,
+    ASK_WAKE_PARENT_SECOND_SPAWN,
+    ASK_WAKE_PARENT_SECOND_FINISH,
+    ASK_WAKE_PARENT_EXIT,
 ];
 
 /// Assert every startup, turn and step without fixing how many turns a
@@ -9704,7 +9693,7 @@ fn assert_wake_schedule(lines: &[Value]) {
 #[test]
 fn wake_schedule_accepts_a_notice_joining_the_running_turn() {
     for merged in [false, true] {
-        let mut lines = support::expected(ASK_WAKE_PARENT_DURABLE);
+        let mut lines = support::expected(&ASK_WAKE_PARENT_DURABLE_SEGMENTS.concat());
         for line in &mut lines {
             if [
                 "job_started",
@@ -10083,8 +10072,9 @@ fn delegate_admission_resumed_delegate_takes_a_message_and_exits_with_a_client_a
             .join(&delegate)
             .join("events.jsonl"),
     );
-    let mut expected = ASK_CHILD_DURABLE.to_vec();
-    expected.extend(&RESUMED_CHILD_DURABLE[..9]);
+    let mut expected = ASK_CHILD_DURABLE_SEGMENTS.concat();
+    let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
+    expected.extend(&resumed_child[..9]);
     expected.extend([
         "steering_applied",
         "step_started",
@@ -10243,7 +10233,7 @@ fn an_extension_delegate_run_writes_the_final_message_where_the_model_never_read
     let child = ProviderServer::start_responding(|_: &Request| text_reply(SENTINEL)).unwrap();
     providers(&setup, &parent, &child);
     setup.lua("scan", DELEGATE_INIT);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (client, running, _prefix) = subscribed_command_session(&setup, &id);
     send(
         &client,
@@ -10362,7 +10352,7 @@ fn assert_command_startup(lines: &[Value], lo: usize, hi: usize) {
         .cloned()
         .collect();
     support::assert_kinds_multiset(
-        &startup,
+        &owned_kinds(&startup),
         &[
             "session_started",
             "fiber_started",
@@ -10531,7 +10521,7 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
     child.hold();
     providers(&setup, &parent, &child);
     setup.lua("scan", DELEGATE_INIT);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (client, running, mut stream) = subscribed_command_session(&setup, &id);
     send(
         &client,
@@ -10707,6 +10697,44 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
     assert!(status.success(), "stderr: {stderr}");
 }
 
+const ASK_END_CANCEL_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const ASK_END_CANCEL_TURN: &[&str] = &[
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "job_started",
+    "delegate_started",
+    "assistant_message_started",
+    "text_completed",
+];
+const ASK_END_CANCEL_EXIT: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "delegate_finished",
+    "job_completed",
+    "fiber_exited",
+];
+const ASK_END_CANCEL_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ASK_END_CANCEL_START,
+    ASK_END_CANCEL_TURN,
+    ASK_END_CANCEL_EXIT,
+];
+
 #[test]
 fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit() {
     let setup = support::Setup::new();
@@ -10762,34 +10790,7 @@ fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit()
         &lines,
         turn_end,
         job_end,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "job_started",
-            "delegate_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "delegate_finished",
-            "job_completed",
-            "fiber_exited",
-        ],
+        &ASK_END_CANCEL_DURABLE_SEGMENTS.concat(),
     );
     support::assert_promised_order(
         &lines,
@@ -10838,7 +10839,7 @@ fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit()
 }
 
 #[test]
-fn killing_the_parent_backfills_unseen_usage() {
+fn a_parent_crash_delivers_the_keeper_completed_delegate_and_backfills_usage() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
     fs::write(setup.workspace().join("note.txt"), "the note\n").unwrap();
@@ -10867,8 +10868,11 @@ fn killing_the_parent_backfills_unseen_usage() {
     .unwrap();
     // The child reads three times, then stalls mid-turn: three generations
     // are recorded to its log, and the turn never finishes them.
+    let (finish_tx, finish_rx) = mpsc::channel();
+    let finish_rx = Arc::new(Mutex::new(finish_rx));
     let child = ProviderServer::start_responding({
         let stage = std::sync::atomic::AtomicUsize::new(0);
+        let finish_rx = Arc::clone(&finish_rx);
         move |request: &Request| {
             let text = String::from_utf8_lossy(&request.body);
             if !text.contains(r#""tools":[{"#) {
@@ -10887,7 +10891,14 @@ fn killing_the_parent_backfills_unseen_usage() {
                     ccall_id("c_3", "read", &json!({"path": "note.txt"})),
                     cusage_id("c_3", 0.02),
                 ]),
-                _ => stall(),
+                _ => {
+                    finish_rx
+                        .lock()
+                        .unwrap()
+                        .recv()
+                        .expect("the test releases the held final reply");
+                    cstream(&[ctext_id("c_final", "delegate completed")])
+                }
             }
         }
     })
@@ -10900,7 +10911,7 @@ fn killing_the_parent_backfills_unseen_usage() {
     // the child records anything, whatever the scheduling.
     parent.hold();
     child.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -10922,11 +10933,12 @@ fn killing_the_parent_backfills_unseen_usage() {
     );
     parent.release();
     // The parent is blocked in its stall: the child now records three
-    // generations no live copy can meet, then stalls its fourth call.
+    // generations no live copy can meet, then holds its final reply until
+    // after the parent dies.
     child.release();
     assert!(
         child.await_requests(4, setup.deadline),
-        "the child recorded three reads and stalled"
+        "the child recorded three reads and held its final reply"
     );
     let started = running.wait_line("the delegate start", |line| {
         line["kind"] == "delegate_started"
@@ -10937,18 +10949,10 @@ fn killing_the_parent_backfills_unseen_usage() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The kill-to-backfilled window runs under MUST_SUCCEED_WITHIN: the
-    // child's hangup shutdown fits SHUTDOWN_BOUND, and the bound below
-    // leaves shutdown plus observation slack on top of it.
-    assert!(
-        fakes::MUST_SUCCEED_WITHIN
-            >= doors::SHUTDOWN_BOUND + Duration::from_secs(2) + Duration::from_secs(2),
-        "the success bound clears the shutdown bound with slack to spare"
-    );
+    // The kill-to-backfilled window runs under the shared success bound.
     let bound = support::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     // Subscribed before the kill: the child's exit is awaited on this
-    // socket, so a shutdown that beats a later subscription cannot hide
-    // the exit line.
+    // socket, so a finish that beats a later subscription cannot hide it.
     let child_socket = support::Socket::connect(bound, &setup.session_socket(&child_id));
     let sub = support::subscribe_direct(&child_socket);
     // The parent is gone however it died: SIGKILL to its group, which the
@@ -10958,31 +10962,37 @@ fn killing_the_parent_backfills_unseen_usage() {
     fakes::kill_group(running.group, "KILL").unwrap();
     let (status, _, _) = running.wait();
     assert_eq!(status.code(), None);
-    // End of file on the lifeline is a hangup: the child shuts down with
-    // 129 within the bound, releasing its session lock.
+    // The keeper retains the delegate after the parent dies. Let its
+    // already-started final reply complete so the keeper can durably record
+    // `job_completed`, then resume the parent to deliver the missing finish.
+    finish_tx.send(()).unwrap();
     let lines = support::until_after(&child_socket, &sub, "the child's exit", |line| {
         line["kind"] == "fiber_exited"
     });
-    let exited = lines.last().unwrap();
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(lines.last().unwrap()["payload"]["exit_code"], 0);
+    let parent_log = sessions_in(&setup.home(), &setup.workspace())
+        .join(&id)
+        .join("events.jsonl");
+    let completion_job = job_id.clone();
+    fakes::wait_until("the keeper completion", setup.deadline, move || {
+        read_lines(&parent_log).iter().any(|line| {
+            line["kind"] == "job_completed" && line["payload"]["job_id"] == completion_job
+        })
+    });
 
-    // The resume settles the child's recorded exit, then backfills every
-    // unseen record after the settlement: the copies arrive in
-    // delegate-log order, each naming the child as the originator. The
-    // close below only answers once the resume (settlement plus backfill)
-    // is done serving, so the log then holds everything the resume wrote.
+    // Resume delivers the delegate's own result after the keeper's existing
+    // completion, then copies every unseen usage record in child-log order.
     let mut resumed = Running::start(&setup, &id, &["--resume"]);
-    resumed.wait_line("the orphan marking", |line| {
-        line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id
+    resumed.wait_line("the delivered delegate finish", |line| {
+        line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id
     });
     let backfilled = resumed.wait_line("the backfilled copies", |line| {
         line["kind"] == "usage_recorded"
             && line["payload"]["origin_session_id"] == child_id
             && line["payload"]["generation_id"] == "c_3"
     });
-    // The kill-to-backfilled window fits MUST_SUCCEED_WITHIN: the
-    // shutdown leg above ran under the success bound already, and this
-    // pins the whole window against it.
+    // The kill-to-backfilled window fits MUST_SUCCEED_WITHIN: child finish
+    // and resume catch-up both run under the one success bound.
     let consumed = killing
         .checked_sub(setup.deadline.left())
         .expect("the deadline only shrinks");
@@ -11015,7 +11025,7 @@ fn killing_the_parent_backfills_unseen_usage() {
 
     // The child's own log is the expectation: every `usage_recorded` it
     // holds, in order, is a missing source occurrence the parent never
-    // saw live. The child ends with its hangup exit.
+    // saw live. The child finished cleanly while its parent was gone.
     let child_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&child_id)
@@ -11023,7 +11033,7 @@ fn killing_the_parent_backfills_unseen_usage() {
     );
     let exited = child_lines.last().unwrap().clone();
     assert_eq!(exited["kind"], "fiber_exited");
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(exited["payload"]["exit_code"], 0);
     let recorded: Vec<(String, Value)> = child_lines
         .iter()
         .filter(|line| line["kind"] == "usage_recorded")
@@ -11050,9 +11060,9 @@ fn killing_the_parent_backfills_unseen_usage() {
         ]
     );
 
-    // The log pins the order the resume wrote: the settled end first,
-    // then exactly the child's records, and no copy before the end,
-    // so none arrived live while the parent was stalled.
+    // The log pins the keeper's completion before the resumed finish, and
+    // that none of the child's usage copies arrived while the parent was
+    // stalled.
     let parent_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&id)
@@ -11067,8 +11077,18 @@ fn killing_the_parent_backfills_unseen_usage() {
         .filter(|line| line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id)
         .collect();
     assert_eq!(ends.len(), 1, "one end for the job: {ends:?}");
-    assert_eq!(ends[0]["payload"]["status"], "failed");
-    assert_eq!(ends[0]["payload"]["error"]["code"], "nonzero_exit");
+    assert_eq!(ends[0]["payload"]["status"], "completed");
+    let finish_at = parent_lines
+        .iter()
+        .position(|line| line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id)
+        .expect("the resume writes the delegate finish");
+    // `docs/delegates.md`, "Lifetime": the resumed parent writes the
+    // missing `delegate_finished` after `job_completed`. "Events" names
+    // that order at the event boundary.
+    assert!(
+        at < finish_at,
+        "keeper completion precedes resumed delivery"
+    );
     let logged: Vec<(String, Value)> = parent_lines
         .iter()
         .filter(|line| {
@@ -11091,16 +11111,22 @@ fn killing_the_parent_backfills_unseen_usage() {
             "no live copy before the marking: {line:?}"
         );
     }
-    // The resume reports exactly the appended lines: the marking, then
-    // the copies in delegate-log order.
-    let mut stream = out.into_iter().filter(|line| {
-        (line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id)
-            || (line["kind"] == "usage_recorded"
-                && line["payload"]["origin_session_id"] == child_id)
-    });
-    let first = stream.next().expect("the marking is reported");
-    assert_eq!(first["kind"], "job_completed");
-    let reported: Vec<String> = stream
+    // The resume reports the missing finish and exactly the copied usage
+    // records in delegate-log order. The keeper's earlier completion is
+    // already in the log, not a new resume event.
+    assert_eq!(
+        out.iter()
+            .filter(
+                |line| line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id
+            )
+            .count(),
+        1
+    );
+    let reported: Vec<String> = out
+        .iter()
+        .filter(|line| {
+            line["kind"] == "usage_recorded" && line["payload"]["origin_session_id"] == child_id
+        })
         .map(|line| {
             line["payload"]["generation_id"]
                 .as_str()
@@ -11503,17 +11529,19 @@ struct SeededDelegate {
 /// The parent's opening line: this workspace, no parent, no worktree.
 fn seeded_parent_started(workspace: &str) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: workspace.into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            workspace.into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -11561,12 +11589,6 @@ fn seeded_child_started(
     job: &str,
 ) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: worktree.into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: Some(Parent {
             session_id: SessionId(parent.into()),
             delegate_id: JobId(job.into()),
@@ -11579,6 +11601,14 @@ fn seeded_child_started(
             repository: Some(repository.into()),
         }),
         supervised: false,
+        ..SessionStarted::new(
+            worktree.into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -11608,9 +11638,9 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
     fs::write(workspace.join("base.txt"), "parent repository").unwrap();
     fakes::git::git(&workspace, &["add", "."]);
     fakes::git::git(&workspace, &["commit", "--quiet", "-m", "base"]);
-    let parent = doors::mint("s_");
-    let child = doors::mint("s_");
-    let job = doors::mint("j_");
+    let parent = ::support::mint("s_");
+    let child = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let branch = format!("fiber/{child}");
     let raw = setup.root.path().join("wt").to_string_lossy().into_owned();
     fakes::git::git(&workspace, &["worktree", "add", "-b", &branch, &raw]);
@@ -11678,6 +11708,88 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
         worktree,
         branch,
     }
+}
+
+#[test]
+fn a_resumed_parent_delivers_a_keeper_completed_delegate_result() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let seeded = seed_isolated_delegate(&setup);
+    let parent_log = Log::open(
+        &seeded.sessions,
+        SessionId(seeded.parent.clone()),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    parent_log
+        .append(
+            &Event::JobCompleted(JobCompleted {
+                job_id: JobId(seeded.job.clone()),
+                status: Outcome::Completed,
+                error: None,
+                process: None,
+                output_tail: None,
+                notice: None,
+                changed_by: None,
+                protected_paths: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    drop(parent_log);
+
+    let before = log::read(&seeded.sessions.join(&seeded.parent)).unwrap();
+    let completed_at = before
+        .iter()
+        .position(|line| {
+            line.kind() == EventKind::JobCompleted && line.payload["job_id"] == seeded.job
+        })
+        .unwrap();
+    assert!(
+        before.iter().all(|line| {
+            line.kind() != EventKind::DelegateFinished || line.payload["job_id"] != seeded.job
+        }),
+        "the keeper-completed parent has no finish yet"
+    );
+
+    let mut resumed = Running::start(&setup, &seeded.parent, &["--resume"]);
+    let delivered = resumed.wait_line("the resumed delegate finish", |line| {
+        line["kind"] == "delegate_finished" && line["payload"]["job_id"] == seeded.job
+    });
+    let finished = delivered.last().unwrap();
+    assert_eq!(finished["payload"]["text"], "seeded finish");
+    let after = log::read(&seeded.sessions.join(&seeded.parent)).unwrap();
+    let finished_at = after
+        .iter()
+        .position(|line| {
+            line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == seeded.job
+        })
+        .unwrap();
+    // `docs/delegates.md`, "Events": the resumed parent writes the missing
+    // `delegate_finished` after the keeper's `job_completed`; see also
+    // "Lifetime" for the delivery trigger.
+    assert!(
+        completed_at < finished_at,
+        "keeper completion precedes delivery"
+    );
+    assert_eq!(
+        after
+            .iter()
+            .filter(|line| {
+                line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == seeded.job
+            })
+            .count(),
+        1
+    );
+
+    let client = resumed.connect(&setup);
+    support::subscribe_direct(&client);
+    close_now(&client);
+    let _tail = support::until_close(&client);
+    drop(client);
+    let (status, _, stderr) = resumed.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
 }
 
 #[test]

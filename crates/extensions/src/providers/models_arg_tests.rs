@@ -3,8 +3,113 @@ use std::fs;
 use config::{CredentialSource, ProjectKey, ProviderData, Sources};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
+use serde_json::json;
 
 use super::*;
+
+#[test]
+fn add_lua_detailed_reuses_suppression_for_combined_and_detailed_notices() {
+    let root = fakes::TempDir::new("fiber-provider-suppression-once");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    let extension_dir = root.path().join("ext");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(&extension_dir).unwrap();
+    config::write_model_cache(
+        &home,
+        "p",
+        &json!([
+            {
+                "id": "bad",
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1",
+                "context_window": 0
+            },
+            {
+                "id": "omitted",
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1",
+                "context_window": 1000,
+                "omit_reason": "no serving endpoint"
+            }
+        ]),
+    )
+    .unwrap();
+    let extension = std::sync::Arc::new(crate::LuaExtension::new(
+        "ext",
+        extension_dir,
+        home.clone(),
+        FakeClock::new(),
+    ));
+    let provider = LuaProvider::new(extension, "p");
+    let config = Config::load(Sources {
+        home,
+        workspace,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    let mut detailed_providers = Providers::default();
+    detailed_providers.declared.insert(
+        "ext".to_owned(),
+        BTreeMap::from([("p".to_owned(), vec!["http://127.0.0.1:1/v1".to_owned()])]),
+    );
+
+    let first_detailed = detailed_providers.add_lua_detailed(
+        "ext",
+        &provider,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert_eq!(
+        first_detailed
+            .iter()
+            .map(|discovery| discovery.notice.code.clone())
+            .collect::<Vec<_>>(),
+        [ErrorCode::ModelOmitted, ErrorCode::ModelInvalid]
+    );
+    assert_eq!(first_detailed[1].rejected_model_id.as_deref(), Some("bad"));
+    let repeated_detailed = detailed_providers.add_lua_detailed(
+        "ext",
+        &provider,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    // `docs/model-routing.md`, "Model discovery": repeated admissions report only notices not already reported.
+    assert!(repeated_detailed.is_empty(), "{repeated_detailed:?}");
+
+    let mut combined_providers = Providers::default();
+    combined_providers.declared.insert(
+        "ext".to_owned(),
+        BTreeMap::from([("p".to_owned(), vec!["http://127.0.0.1:1/v1".to_owned()])]),
+    );
+    let first_combined = combined_providers.add_lua(
+        "ext",
+        &provider,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert_eq!(
+        first_combined
+            .iter()
+            .map(|notice| notice.code.clone())
+            .collect::<Vec<_>>(),
+        [ErrorCode::ModelOmitted, ErrorCode::ModelInvalid]
+    );
+    let repeated_combined = combined_providers.add_lua(
+        "ext",
+        &provider,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    // `docs/model-routing.md`, "Model discovery": repeated admissions report only notices not already reported.
+    assert!(repeated_combined.is_empty(), "{repeated_combined:?}");
+}
 
 /// A credential source that cannot be read is the error, never an
 /// absent key: `models_arg` returns `Error::Config`, so the caller

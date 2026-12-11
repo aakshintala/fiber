@@ -33,32 +33,33 @@ fn until_moved(setup: &support::Setup) -> (String, String) {
     let deadline = setup.deadline;
     loop {
         let mut found = None;
-        if let Ok(keys) = fs::read_dir(&projects) {
-            for key in keys.flatten() {
-                let sessions = key.path().join("sessions");
-                let Ok(ids) = fs::read_dir(&sessions) else {
+        let keys =
+            support::read_dir_entries(&projects, fs::read_dir(&projects), true).unwrap_or_default();
+        for key in keys {
+            let sessions = key.path().join("sessions");
+            let ids = support::read_dir_entries(&sessions, fs::read_dir(&sessions), true);
+            let Some(ids) = ids else {
+                continue;
+            };
+            for id in ids {
+                let log = id.path().join("events.jsonl");
+                let Ok(text) = fs::read_to_string(&log) else {
                     continue;
                 };
-                for id in ids.flatten() {
-                    let log = id.path().join("events.jsonl");
-                    let Ok(text) = fs::read_to_string(&log) else {
-                        continue;
-                    };
-                    let Some(last) = text.lines().last() else {
-                        continue;
-                    };
-                    let Ok(line): Result<Value, _> = serde_json::from_str(last) else {
-                        continue;
-                    };
-                    if line["kind"] == "moved" {
-                        found = Some((
-                            id.file_name().to_string_lossy().into_owned(),
-                            line["payload"]["new_session_id"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_owned(),
-                        ));
-                    }
+                let Some(last) = text.lines().last() else {
+                    continue;
+                };
+                let Ok(line): Result<Value, _> = serde_json::from_str(last) else {
+                    continue;
+                };
+                if line["kind"] == "moved" {
+                    found = Some((
+                        id.file_name().to_string_lossy().into_owned(),
+                        line["payload"]["new_session_id"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ));
                 }
             }
         }

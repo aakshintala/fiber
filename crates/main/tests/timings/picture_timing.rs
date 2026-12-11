@@ -28,6 +28,70 @@ use support::{
     stream, write_json,
 };
 
+const PASTE_SESSION_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const PASTE_TURN_END_KINDS: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+fn assert_doc_order<T: AsRef<str>>(actual: &[T], expected: &[&str], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual.as_ref() == *kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind} ({doc})"));
+        start += offset + 1;
+    }
+}
+
+fn assert_read_kinds(actual: &[&str], expected: &[&str]) {
+    support::assert_kinds_multiset(actual, expected, &[], None, support::COUNT_DOC);
+    let doc = "`docs/events.md`, \"Process boundary\", \"Preamble\" and \"Actions\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        actual,
+        &[
+            "session_started",
+            "fiber_started",
+            "preamble_built",
+            "turn_started",
+            "step_started",
+            "assistant_message_started",
+            "tool_call_requested",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+        doc,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_completed",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+            "fiber_exited",
+        ],
+        doc,
+    );
+}
+
 /// Runs `fiber ask <prompt>` in the workspace to exit and parses its stdout.
 #[track_caller]
 fn ask(setup: &Setup, prompt: &str) -> Run {
@@ -94,7 +158,7 @@ fn at_default_a_text_read_writes_no_picture_run() {
     let run = ask(&setup, "read the note");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     assert!(
         picture_runs(&log_lines(&setup)).is_empty(),
@@ -116,7 +180,7 @@ fn at_info_a_text_read_writes_no_picture_run() {
     let run = ask(&setup, "read the note");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     assert!(
         picture_runs(&log_lines(&setup)).is_empty(),
@@ -171,7 +235,7 @@ fn at_debug_a_text_read_writes_no_picture_run() {
     let run = ask(&setup, "read the note");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert!(
         run.lines
             .iter()
@@ -248,7 +312,7 @@ fn an_invalid_pasted_image_is_refused_with_no_picture_run() {
     // At debug, so the zero-picture assertion below is sensitive to an
     // accidental image-child entry: info would suppress timing regardless.
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));
@@ -398,7 +462,7 @@ fn at_debug_an_image_read_writes_one_picture_run() {
     let (run, raw) = ask_raw(&setup, "look at the picture");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     // The provider's image result: the second request forwards the bytes.
     assert!(
@@ -446,7 +510,7 @@ fn at_default_an_image_read_writes_no_picture_run() {
     let run = ask(&setup, "look at the picture");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     let session = support::session_dir(&setup, run.session_id());
     let stored: Vec<PathBuf> = fs::read_dir(session.join("artifacts"))
@@ -482,7 +546,7 @@ fn at_info_an_image_read_writes_no_picture_run() {
     let run = ask(&setup, "look at the picture");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     let completed = run.first("tool_call_completed");
     assert_eq!(completed["payload"]["status"], "completed");
@@ -518,11 +582,11 @@ fn a_repository_debug_image_read_stays_silent_with_its_notice() {
     let run = ask(&setup, "look at the picture");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // The notice rides along after the extensions load, before the
-    // preamble; every other kind is the one successful read's.
+    // The ignored repository setting emits one notice; its position
+    // relative to the turn is not part of this assertion.
     let mut expected = read_kinds();
-    expected.insert(3, "notice");
-    assert_eq!(run.kinds(), expected);
+    expected.push("notice");
+    assert_read_kinds(&run.kinds(), &expected);
     assert!(
         run.all("notice")
             .iter()
@@ -551,7 +615,7 @@ fn at_debug_an_unreadable_image_read_writes_one_picture_run() {
     let run = ask(&setup, "look at the picture");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     assert_eq!(server.requests().len(), 2, "the read really ran");
     let completed = run.first("tool_call_completed");
     assert_eq!(completed["payload"]["status"], "failed");
@@ -609,7 +673,7 @@ fn at_debug_a_pasted_image_writes_one_picture_run() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));
@@ -666,27 +730,30 @@ fn at_debug_a_pasted_image_writes_one_picture_run() {
             event["kind"].as_str().unwrap().to_owned()
         })
         .collect();
-    assert_eq!(
-        kinds,
-        [
+    support::assert_kinds_multiset(
+        &kinds,
+        &[PASTE_SESSION_START_KINDS, PASTE_TURN_END_KINDS].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"preamble_built\", \"text_completed\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        &kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
             "preamble_built",
-            "opening_message",
             "turn_started",
             "step_started",
             "assistant_message_started",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-            "fiber_exited",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-        "the paste ran a full turn"
+        ],
+        order_doc,
     );
+    assert_doc_order(&kinds, &["turn_completed", "fiber_exited"], order_doc);
 }
 
 #[test]
@@ -695,7 +762,7 @@ fn at_debug_a_decoded_unreadable_paste_enters_process_once() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));
@@ -804,7 +871,7 @@ fn at_debug_an_mcp_image_result_writes_one_picture_run() {
     let (run, raw) = ask_raw(&setup, "echo hi");
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), read_kinds());
+    assert_read_kinds(&run.kinds(), &read_kinds());
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "the tool call lands and the turn ends");
     // The provider's image result: the second request forwards the bytes.

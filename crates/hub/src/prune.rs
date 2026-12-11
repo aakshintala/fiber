@@ -30,7 +30,10 @@ pub(crate) fn prune(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Value
     let mut delete_session =
         |session: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
             let mut delete_args = Map::new();
-            delete_args.insert("session".to_owned(), Value::String(session.0.clone()));
+            delete_args.insert(
+                "session".to_owned(),
+                Value::String(session.as_str().to_owned()),
+            );
             if cascade {
                 delete_args.insert("cascade".to_owned(), Value::Bool(true));
             }
@@ -40,7 +43,7 @@ pub(crate) fn prune(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Value
                     Value::Array(
                         expect
                             .iter()
-                            .map(|id| Value::String(id.0.clone()))
+                            .map(|id| Value::String(id.as_str().to_owned()))
                             .collect(),
                     ),
                 );
@@ -188,10 +191,10 @@ fn session_of(item: &Value) -> Option<PruneSession> {
     };
     let mut cascade = Vec::with_capacity(members.len());
     for member in members {
-        cascade.push(SessionId(member.as_str()?.to_owned()));
+        cascade.push(SessionId::parse(member.as_str()?).ok()?);
     }
     Some(PruneSession {
-        id: SessionId(id.to_owned()),
+        id: SessionId::parse(id).ok()?,
         cascade,
     })
 }

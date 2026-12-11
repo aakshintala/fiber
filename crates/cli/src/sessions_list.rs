@@ -163,7 +163,11 @@ fn run(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
 ) -> Result<(), CliError> {
     let command = HubCommand::Sessions(SessionsArgs {
-        project: (!all && project.in_repository).then(|| log::project_key(&project.path)),
+        project: (!all && project.in_repository).then(|| {
+            config::ProjectKey::for_project(&project.path)
+                .as_str()
+                .to_owned()
+        }),
         active: None,
         archived: archived.then_some(true),
     });
@@ -230,7 +234,7 @@ pub fn resolve_listed(
     ids.sort();
     ids.dedup();
     if ids.iter().any(|id| id == selector) {
-        return Ok(SessionId(selector.to_owned()));
+        return SessionId::parse(selector).map_err(|_| not_found(selector, hub));
     }
     let mut matches: Vec<String> = ids
         .into_iter()
@@ -238,7 +242,10 @@ pub fn resolve_listed(
         .collect();
     matches.sort();
     match matches.len() {
-        1 => Ok(SessionId(matches.remove(0))),
+        1 => {
+            let id = matches.remove(0);
+            SessionId::parse(&id).map_err(|_| not_found(selector, hub))
+        }
         0 => Err(not_found(selector, hub)),
         _ => {
             let error = log::Error::Ambiguous {
@@ -269,7 +276,7 @@ pub fn latest_listed(
         }),
     )?;
     let answer: Answer = serde_json::from_value(result).map_err(CliError::SessionsAnswer)?;
-    Ok(answer
+    answer
         .live
         .into_iter()
         .map(|row| (row.session_id, row.active))
@@ -281,7 +288,14 @@ pub fn latest_listed(
         )
         .filter_map(|(id, active)| active.map(|active| (active, id)))
         .max()
-        .map(|(_, id)| SessionId(id)))
+        .map(|(_, id)| {
+            SessionId::parse(&id).map_err(|_| {
+                CliError::SessionsAnswer(<serde_json::Error as serde::de::Error>::custom(
+                    "the hub listed an invalid session id",
+                ))
+            })
+        })
+        .transpose()
 }
 
 /// No session on `hub` answers `selector`: the local sessions path does

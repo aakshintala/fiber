@@ -434,7 +434,7 @@ impl App {
                 Code::Up | Code::Down | Code::Enter | Code::Esc | Code::Tab
             ) {
                 if let Some(Event::Key(key)) = default_event(stroke) {
-                    return Some(self.on_key_inner(key, now));
+                    return Some(self.on_key_builtin_inner(key, now));
                 }
             } else if matches!(stroke.code, Code::Right) {
                 self.clear_rail_focus();
@@ -462,7 +462,7 @@ impl App {
             && stroke.code == Code::Tab
             && let Some(Event::Key(key)) = default_event(stroke)
         {
-            return Some(self.on_key_inner(key, now));
+            return Some(self.on_key_builtin_inner(key, now));
         }
         if self.keys().current("focus_rail").contains(stroke) {
             if !self.draft.is_empty() {
@@ -535,6 +535,9 @@ impl App {
                 return Some(Effect::None);
             };
             return Some(self.toggle_rail());
+        }
+        if self.unwritable().is_some() && *key == Key::AltDigit(0) {
+            return Some(self.on_action("go_home"));
         }
         if let Key::AltDigit(digit) = key {
             self.clear_rail_focus();

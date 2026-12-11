@@ -7,6 +7,7 @@
 
 use serde_json::{Value, json};
 
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use contract::events::EventKind;
@@ -230,13 +231,20 @@ fn wheel_scrolls_the_open_report_over_a_session() {
 /// An app on home at 80x24, with no sessions.
 fn home_app() -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -244,24 +252,25 @@ fn home_app() -> App {
 
 /// One live `session_status` line naming `name`.
 fn status_line(session: &str, name: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
-            "name": name, "workspace": "/w", "project": "p",
-            "state": "idle", "since": 0, "started": 0, "calls": 0,
-            "delegates": 0, "jobs": 0, "clients": 0,
-            "model": "test/model",
-            "spend": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({
+                        "name": name, "workspace": "/w", "project": "p",
+                        "state": "idle", "since": 0, "started": 0, "calls": 0,
+                        "delegates": 0, "jobs": 0, "clients": 0,
+                        "model": "test/model",
+                        "spend": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     })
 }
 
@@ -625,10 +634,11 @@ fn a_row_spanning_the_item_reason_boundary_counts_the_dropped_space_with_the_ite
 fn scrolling_by_rows_holds_at_both_edges() {
     let report = full();
     // Fourteen body rows in a two-row frame scroll twelve.
+    let area = Rect::new(0, 0, 80, 10);
     let max = report
         .rows(67)
         .len()
-        .saturating_sub(overlay::question_capacity(10));
+        .saturating_sub(super::body_capacity(area));
     assert_eq!(max, 12);
     let mut scrolled = report.clone();
     scrolled.scroll_by(true, 1, max);
@@ -651,10 +661,11 @@ fn scrolling_by_rows_holds_at_both_edges() {
 #[test]
 fn scrolling_clamps_a_stale_offset_before_it_moves() {
     let mut report = full();
+    let area = Rect::new(0, 0, 80, 10);
     let max = report
         .rows(67)
         .len()
-        .saturating_sub(overlay::question_capacity(10));
+        .saturating_sub(super::body_capacity(area));
     report.top = max.saturating_add(4);
     report.scroll_by(true, 1, max);
     assert_eq!(report.top(), max);
@@ -667,39 +678,101 @@ fn scrolling_clamps_a_stale_offset_before_it_moves() {
 fn paging_moves_a_page_and_holds_at_the_edges() {
     let report = full();
     // Fourteen body rows in a two-row frame: a page is two rows.
+    let area = Rect::new(0, 0, 80, 10);
     let max = report
         .rows(67)
         .len()
-        .saturating_sub(overlay::question_capacity(10));
-    let page = overlay::question_capacity(10);
+        .saturating_sub(super::body_capacity(area));
+    let page = super::body_capacity(area);
     assert_eq!((max, page), (12, 2));
     let mut scrolled = report.clone();
-    scrolled.scroll_page(true, 10, max);
+    scrolled.scroll_page(true, area, max);
     assert_eq!(scrolled.top(), page.min(max));
-    scrolled.scroll_page(true, 10, max);
-    scrolled.scroll_page(true, 10, max);
-    scrolled.scroll_page(true, 10, max);
-    scrolled.scroll_page(true, 10, max);
-    scrolled.scroll_page(true, 10, max);
+    scrolled.scroll_page(true, area, max);
+    scrolled.scroll_page(true, area, max);
+    scrolled.scroll_page(true, area, max);
+    scrolled.scroll_page(true, area, max);
+    scrolled.scroll_page(true, area, max);
     assert_eq!(scrolled.top(), max);
-    scrolled.scroll_page(true, 10, max);
+    scrolled.scroll_page(true, area, max);
     assert_eq!(scrolled.top(), max);
-    scrolled.scroll_page(false, 10, max);
+    scrolled.scroll_page(false, area, max);
     assert_eq!(scrolled.top(), max.saturating_sub(page));
     let mut top = report.clone();
-    top.scroll_page(false, 10, max);
+    top.scroll_page(false, area, max);
     assert_eq!(top.top(), 0);
+}
+
+#[test]
+fn a_wrapped_footer_does_not_strand_the_last_report_row() {
+    let mut app = home_app();
+    app.set_size(45, 14);
+    open_direct(&mut app, Some("codex"));
+    let footer = super::footer();
+    assert!(overlay::footer::height(&footer, 45) > 1);
+
+    for _ in 0..30 {
+        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    }
+    let shown = painted(&mut app, 45, 14).0;
+    assert!(
+        shown.contains("third.json: unknown"),
+        "the final report row stays reachable:\n{shown}"
+    );
+    assert!(shown.contains("Imported items apply"), "{shown}");
+    assert!(shown.contains("Esc closes"), "{shown}");
+}
+
+#[test]
+fn a_wrapped_footer_keeps_its_body_capacity_for_page_scroll() {
+    let mut app = home_app();
+    app.set_size(45, 14);
+    open_direct(&mut app, Some("codex"));
+    let area = Rect::new(0, 0, 45, 14);
+    let footer = super::footer();
+    assert!(overlay::footer::height(&footer, area.width) > 1);
+    let page = super::body_capacity(area);
+
+    let first = painted(&mut app, area.width, area.height).0;
+    assert!(
+        first.contains("Imported items apply on the next /reload"),
+        "the full reload reminder stays visible:\n{first}"
+    );
+    assert!(
+        first.contains("Esc closes"),
+        "the full legend stays visible:\n{first}"
+    );
+    assert!(
+        first.contains("server-03"),
+        "fittable rows stay visible:\n{first}"
+    );
+    assert!(
+        !first.contains("server-04"),
+        "the next row waits for paging:\n{first}"
+    );
+
+    assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    assert_eq!(top_of(&app), page);
+    let next = painted(&mut app, area.width, area.height).0;
+    assert!(
+        next.contains("server-04"),
+        "paging starts at the next row:\n{next}"
+    );
+    assert!(
+        !next.contains("server-01"),
+        "paging advances the body:\n{next}"
+    );
 }
 
 #[test]
 fn the_frame_windows_the_body_at_the_scrolled_offset() {
     let mut report = full();
     let inner = 67;
-    let height = 12;
-    let cap = overlay::question_capacity(height);
+    let area = Rect::new(0, 0, 71, 12);
+    let cap = super::body_capacity(area);
     let all = texts(&report, inner);
     assert!(all.len() > cap);
-    let framed = report.frame(inner, height);
+    let framed = report.frame(inner, area);
     assert_eq!(
         framed.title.as_ref().map(|title| title.0.clone()),
         Some("Imported from Codex".to_owned())
@@ -709,9 +782,9 @@ fn the_frame_windows_the_body_at_the_scrolled_offset() {
     let shown: Vec<String> = framed.body.iter().map(text_of).collect();
     assert_eq!(shown, all[..cap]);
     // Scrolled to the bottom the frame shows the last rows.
-    let max = report.max_top(inner, height);
+    let max = report.max_top(inner, area);
     report.top = max;
-    let scrolled = report.frame(inner, height);
+    let scrolled = report.frame(inner, area);
     let shown: Vec<String> = scrolled.body.iter().map(text_of).collect();
     assert_eq!(shown, all[max..]);
     assert!(shown.contains(&"other.json: unknown".to_owned()));

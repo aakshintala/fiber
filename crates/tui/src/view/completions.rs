@@ -55,26 +55,18 @@ fn range_text(start: usize, shown: usize, total: usize) -> Option<String> {
 /// the shown remainder and its first byte in `path`; the caller draws
 /// the ellipsis in front while the remainder is not the whole path.
 fn cut_left(path: &str, max: usize) -> (String, usize) {
-    if cells(path) <= max {
+    if crate::text::width(path) <= max {
         return (path.to_owned(), 0);
     }
-    if let Some((at, _)) = path
-        .match_indices('/')
-        .find(|(at, _)| cells(&path[*at..]) < max)
-    {
-        return (path[at..].to_owned(), at);
+    let shown = crate::text::cut_path(path, max);
+    if let Some(tail) = shown.strip_prefix("…/") {
+        let tail = format!("/{tail}");
+        return (tail.clone(), path.len().saturating_sub(tail.len()));
     }
-    let mut taken = String::new();
-    let mut bytes: usize = 0;
-    for ch in path.chars().rev() {
-        let mut buf = [0u8; 4];
-        if cells(&taken).saturating_add(cells(ch.encode_utf8(&mut buf))) > max.saturating_sub(1) {
-            break;
-        }
-        bytes = bytes.saturating_add(ch.len_utf8());
-        taken.insert(0, ch);
+    if path.ends_with(&shown) {
+        return (shown.clone(), path.len().saturating_sub(shown.len()));
     }
-    (taken, path.len().saturating_sub(bytes))
+    (shown, 0)
 }
 
 /// The match to bold in `path`: the occurrence in the file name when it
@@ -324,7 +316,10 @@ pub(super) fn draw(
     // once at what fits, and the frame shrinks to what they need. The
     // body holds what fits above the chrome: two edges and two pad
     // rows, with no title and no footer.
-    let room = usize::from(PREFER.saturating_sub(4)).min(usize::from(area.width.saturating_sub(4)));
+    let room = usize::from(PREFER.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)))
+        .min(usize::from(area.width.saturating_sub(crate::text::to_u16(
+            crate::swapped::FRAME_INSET,
+        ))));
     let fit = usize::from(area.height.saturating_sub(4));
     let framed = overlay::Overlay {
         title: None,
@@ -333,7 +328,7 @@ pub(super) fn draw(
         footer: None,
         prefer: PREFER,
     };
-    overlay::draw(buf, area, &framed, Place::Across { bottom }, targets)
+    overlay::draw_from(buf, area, &framed, Place::Across { bottom }, 0, targets)
 }
 
 #[cfg(test)]

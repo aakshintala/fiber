@@ -11,8 +11,8 @@ use fakes::clock::FakeClock;
 use serde_json::{Value, json};
 
 use crate::tui_vm::{
-    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, RenderOut,
-    SLOT_NAMES, SLOT_PREFIXES, Span, TuiCommand, TuiVm,
+    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, OnKeyInput,
+    RenderOut, SLOT_NAMES, SLOT_PREFIXES, Span, TuiCommand, TuiHandlerResult, TuiVm,
 };
 use crate::{Error, ErrorCode};
 
@@ -114,7 +114,7 @@ fn run_advancing(
                 .unwrap(),
         )
         .unwrap();
-    vm.run_key(raw, "s1")
+    vm.run_key(raw, "s1").map(handled)
 }
 
 fn text(lines: &[Vec<Span>]) -> String {
@@ -1047,9 +1047,18 @@ fn rejections(source: &str) -> (Vec<KeyBinding>, Vec<KeyRejection>) {
     (vm.key_bindings(), vm.key_rejections())
 }
 
+fn handled(result: TuiHandlerResult) -> bool {
+    match result {
+        TuiHandlerResult::Handled(handled) => handled,
+        other @ TuiHandlerResult::Open { .. } | other @ TuiHandlerResult::Close => {
+            panic!("expected a legacy handled result, got {other:?}")
+        }
+    }
+}
+
 /// Runs the `raw` binding for session `s1`.
 fn run(vm: &mut TuiVm, raw: &str) -> Result<bool, Error> {
-    vm.run_key(raw, "s1")
+    vm.run_key(raw, "s1").map(handled)
 }
 
 #[test]
@@ -1383,7 +1392,7 @@ fn clicking(body: &str) -> (Arc<FakeClock>, TuiVm) {
 
 /// Runs the `notice` click handler for session `s1`.
 fn click(vm: &mut TuiVm, id: &str) -> Result<bool, Error> {
-    vm.run_click("notice", id, Some("s1"))
+    vm.run_click("notice", id, Some("s1")).map(handled)
 }
 
 /// Runs the `notice` click handler, moving the clock by `by` from inside
@@ -1401,7 +1410,7 @@ fn click_advancing(vm: &mut TuiVm, clock: Arc<FakeClock>, by: Duration) -> Resul
                 .unwrap(),
         )
         .unwrap();
-    vm.run_click("notice", "badge", Some("s1"))
+    vm.run_click("notice", "badge", Some("s1")).map(handled)
 }
 
 #[test]
@@ -1413,7 +1422,10 @@ fn click_registration_matrix() {
             "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end, \
              on_click = {{ timeout = 50, run = function() return true end }} }})"
         ));
-        assert!(vm.run_click(slot, "badge", Some("s1")).unwrap(), "{slot}");
+        assert!(
+            handled(vm.run_click(slot, "badge", Some("s1")).unwrap()),
+            "{slot}"
+        );
     }
     // Every bad `on_click` shape refuses the load, naming the slot.
     for (on_click, field) in [
@@ -1436,6 +1448,28 @@ fn click_registration_matrix() {
             "{on_click}: {message}"
         );
     }
+}
+
+#[test]
+fn view_on_key_on_a_builtin_is_reported_once_and_keeps_click_registration() {
+    let (_, mut vm) = vm("fiber.slot('view:settings', { timeout = 100, \
+         render = function() return {} end, \
+         on_key = { timeout = 50, run = function() return true end }, \
+         on_click = { timeout = 50, run = function(input) return input.click == 'badge' end } })");
+
+    let rejected = vm.key_rejections();
+    assert_eq!(rejected.len(), 1, "{rejected:?}");
+    assert!(rejected[0].reason.contains("view:settings"), "{rejected:?}");
+    assert!(rejected[0].reason.contains("on_key"), "{rejected:?}");
+    assert!(vm.key_rejections().is_empty(), "the notice is taken once");
+    assert!(vm.slots().contains_key("view:settings"));
+    assert!(!handled(
+        vm.run_on_key("view:settings", OnKeyInput::Key("enter"), Some("s1"))
+            .unwrap()
+    ));
+    assert!(handled(
+        vm.run_click("view:settings", "badge", Some("s1")).unwrap()
+    ));
 }
 
 #[test]
@@ -1491,16 +1525,18 @@ fn click_unknown_slot() {
     let (_, mut vm) = clicking("return true");
     // An unknown slot, and a slot with no click handler, answer
     // not-handled with no notice and no switch-off.
-    assert!(!vm.run_click("home", "badge", Some("s1")).unwrap());
+    assert!(!handled(vm.run_click("home", "badge", Some("s1")).unwrap()));
     let (_, mut bare) = notice("return {}");
-    assert!(!bare.run_click("notice", "badge", Some("s1")).unwrap());
+    assert!(!handled(
+        bare.run_click("notice", "badge", Some("s1")).unwrap()
+    ));
     assert!(click(&mut vm, "badge").unwrap());
 }
 
 #[test]
 fn click_none_omits_field() {
     let (_, mut vm) = clicking("return input.session_id == nil and input.click == 'badge'");
-    assert!(vm.run_click("notice", "badge", None).unwrap());
+    assert!(handled(vm.run_click("notice", "badge", None).unwrap()));
 }
 
 #[test]
@@ -1516,7 +1552,156 @@ fn click_host_call_rejected() {
     };
     assert!(message.contains("host call"), "{message}");
     // A rejected host call is an error, not a switch-off: the VM stays on.
-    assert!(vm.run_click("home", "badge", Some("s1")).unwrap());
+    assert!(handled(vm.run_click("home", "badge", Some("s1")).unwrap()));
+}
+
+/// A VM with an input-box `on_key` callback whose body is `body`.
+fn handling_key(body: &str) -> (Arc<FakeClock>, TuiVm) {
+    vm(&format!(
+        "fiber.slot('input_box', {{ timeout = 100, render = function() return {{}} end, \
+         on_key = {{ timeout = 50, run = function(input) {body} end }} }})"
+    ))
+}
+
+/// Calls the input-box key callback for session `s1`.
+fn run_on_key(vm: &mut TuiVm, input: OnKeyInput<'_>) -> Result<bool, Error> {
+    vm.run_on_key("input_box", input, Some("s1")).map(handled)
+}
+
+/// Calls the input-box key callback, advancing the clock only after it starts.
+fn run_on_key_advancing(
+    vm: &mut TuiVm,
+    clock: Arc<FakeClock>,
+    input: OnKeyInput<'_>,
+    by: Duration,
+) -> Result<bool, Error> {
+    vm.lua()
+        .globals()
+        .set(
+            "ticked",
+            vm.lua()
+                .create_function(move |_, ()| {
+                    tick(&clock, by);
+                    Ok(())
+                })
+                .unwrap(),
+        )
+        .unwrap();
+    run_on_key(vm, input)
+}
+
+#[test]
+fn on_key_registration_is_optional_and_validates_its_callback() {
+    // `docs/extensions.md`, "Commands and screens": `on_key` is optional and has its own `{ timeout, run }` shape.
+    for (on_key, field) in [
+        ("'x'", "on_key"),
+        ("100", "on_key"),
+        ("{}", "timeout"),
+        ("{ run = function() end }", "timeout"),
+        ("{ timeout = 0, run = function() end }", "timeout"),
+        ("{ timeout = -1, run = function() end }", "timeout"),
+        ("{ timeout = 1.5, run = function() end }", "timeout"),
+        ("{ timeout = '50', run = function() end }", "timeout"),
+        ("{ timeout = 50 }", "run"),
+        ("{ timeout = 50, run = 'x' }", "run"),
+    ] {
+        let message = refused(&format!(
+            "fiber.slot('input_box', {{ timeout = 100, render = function() end, on_key = {on_key} }})"
+        ));
+        assert!(
+            message.contains("input_box") && message.contains(field),
+            "{on_key}: {message}"
+        );
+    }
+    let (_, mut bare) = notice("return {}");
+    assert!(!handled(
+        bare.run_on_key("notice", OnKeyInput::Key("ctrl+o"), Some("s1"))
+            .unwrap()
+    ));
+    assert!(!handled(
+        bare.run_on_key("missing", OnKeyInput::Text("a"), Some("s1"))
+            .unwrap()
+    ));
+}
+
+#[test]
+fn on_key_receives_one_input_variant_and_the_session_id() {
+    // `docs/extensions.md`, "Commands and screens": the callback receives `session_id` and exactly one key, text or paste field.
+    for (input, field, value) in [
+        (OnKeyInput::Key("ctrl+o"), "key", "ctrl+o"),
+        (OnKeyInput::Text("typed text"), "text", "typed text"),
+        (
+            OnKeyInput::Paste("first line\n  second line"),
+            "paste",
+            "first line\\n  second line",
+        ),
+    ] {
+        let body = format!(
+            "local count = 0; for name, _ in pairs(input) do \
+             count = count + 1; if name ~= 'session_id' and name ~= '{field}' then return false end end; \
+             return count == 2 and input.session_id == 's1' and input.{field} == '{value}'"
+        );
+        let (_, mut vm) = handling_key(&body);
+        assert!(run_on_key(&mut vm, input).unwrap(), "{field}");
+    }
+    let (_, mut home) = handling_key(
+        "return input.session_id == nil and input.key == 'esc' and input.text == nil and input.paste == nil",
+    );
+    assert!(handled(
+        home.run_on_key("input_box", OnKeyInput::Key("esc"), None)
+            .unwrap()
+    ));
+}
+
+#[test]
+fn on_key_returns_true_only_for_true_and_preserves_callback_errors() {
+    // `docs/tui.md`, "When an extension fails": false, nil, errors and wrong shapes do not handle the key.
+    for (body, handled) in [
+        ("return true", true),
+        ("return false", false),
+        ("return nil", false),
+        ("return", false),
+    ] {
+        let (_, mut vm) = handling_key(body);
+        assert_eq!(
+            run_on_key(&mut vm, OnKeyInput::Key("esc")).unwrap(),
+            handled,
+            "{body}"
+        );
+    }
+    for body in ["return 5", "return 'handled'", "return {}"] {
+        let (_, mut vm) = handling_key(body);
+        assert!(
+            matches!(
+                run_on_key(&mut vm, OnKeyInput::Key("esc")),
+                Err(Error::TuiShape(_))
+            ),
+            "{body}"
+        );
+    }
+    let (_, mut vm) = handling_key("error('boom')");
+    let Err(Error::TuiLua(message)) = run_on_key(&mut vm, OnKeyInput::Key("esc")) else {
+        panic!("expected a Lua error");
+    };
+    assert!(message.contains("boom"), "{message}");
+}
+
+#[test]
+fn on_key_host_calls_are_rejected_and_its_timeout_switches_the_vm_off() {
+    // `docs/extensions.md`, "Commands and screens": `on_key` makes no host call and its declared timeout bounds the answer.
+    let (_, mut yielded) = handling_key("coroutine.yield()");
+    let Err(Error::TuiLua(message)) = run_on_key(&mut yielded, OnKeyInput::Key("esc")) else {
+        panic!("expected a Lua error");
+    };
+    assert!(message.contains("host call"), "{message}");
+
+    let (clock, mut timed) = handling_key("ticked() return true");
+    let result = run_on_key_advancing(&mut timed, clock, OnKeyInput::Paste("whole paste"), 50 * MS);
+    assert!(matches!(result, Err(Error::TuiTimeout)), "{result:?}");
+    assert!(matches!(
+        run_on_key(&mut timed, OnKeyInput::Text("later")),
+        Err(Error::TuiOff)
+    ));
 }
 
 /// A VM with the one command `ledger-diff`, timeout 100 ms, whose `run`
@@ -1535,7 +1720,7 @@ fn command_regs(source: &str) -> (Vec<TuiCommand>, Vec<CommandRejection>) {
 
 /// Runs the `ledger-diff` command for session `s1` with `args`.
 fn run_command(vm: &mut TuiVm, args: &str) -> Result<(), Error> {
-    vm.run_command("ledger-diff", Some("s1"), args)
+    vm.run_command("ledger-diff", Some("s1"), args).map(|_| ())
 }
 
 /// Runs the `ledger-diff` command for session `s1`, moving the clock by
@@ -1559,7 +1744,7 @@ fn run_command_advancing(
                 .unwrap(),
         )
         .unwrap();
-    vm.run_command("ledger-diff", Some("s1"), args)
+    vm.run_command("ledger-diff", Some("s1"), args).map(|_| ())
 }
 
 #[test]
@@ -2181,4 +2366,159 @@ fn focus_rejections_are_taken_once() {
     assert_eq!(vm.focus_rejections().len(), 1);
     // The loader reports each rejection once: a second take finds none.
     assert!(vm.focus_rejections().is_empty());
+}
+
+#[test]
+fn timeout_accessors_preserve_declared_bounds() {
+    let (_, vm) = vm(
+        "fiber.slot('notice', { timeout = 100, render = function() return {} end, \
+         on_click = { timeout = 37, run = function() return true end } })\n\
+         fiber.slot('home', { timeout = 100, render = function() return {} end })\n\
+         fiber.command('do-work', { timeout = 41, run = function() end })\n\
+         fiber.on_focus({ timeout = 43, run = function() end })",
+    );
+
+    assert_eq!(TuiVm::load_timeout(), crate::lua::LOAD_TIMEOUT);
+    assert_eq!(
+        vm.click_timeouts(),
+        std::collections::BTreeMap::from([("notice".to_owned(), Duration::from_millis(37))])
+    );
+    assert_eq!(
+        vm.command_timeouts(),
+        std::collections::BTreeMap::from([("do-work".to_owned(), Duration::from_millis(41))])
+    );
+    assert_eq!(vm.focus_timeout(), Some(Duration::from_millis(43)));
+}
+
+#[test]
+fn a_command_can_open_its_registered_view() {
+    let (_, mut vm) = vm(
+        "fiber.slot('view:inspector', { timeout = 100, render = function() return {} end })\n\
+         fiber.command('inspect', { timeout = 100, run = function() \
+         return { open = 'view:inspector', value = { title = 'Run' } } end })",
+    );
+
+    let result = vm.run_command("inspect", Some("s1"), "").unwrap();
+    assert_eq!(
+        result,
+        TuiHandlerResult::Open {
+            slot: "view:inspector".to_owned(),
+            value: json!({"title": "Run"}),
+        }
+    );
+}
+
+#[test]
+fn a_key_can_open_its_registered_overlay() {
+    let (_, mut vm) = vm(
+        "fiber.slot('overlay:prompt', { timeout = 100, render = function() return {} end })\n\
+         fiber.key('ctrl+o', { timeout = 100, run = function() return \
+         { open = 'overlay:prompt', value = { text = 'Confirm?', items = { 1, true } } } end })",
+    );
+
+    assert_eq!(
+        vm.run_key("ctrl+o", "s1").unwrap(),
+        TuiHandlerResult::Open {
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"text": "Confirm?", "items": [1, true]}),
+        }
+    );
+}
+
+#[test]
+fn an_on_key_handler_can_open_its_registered_view() {
+    let (_, mut vm) = vm(
+        "fiber.slot('view:inspector', { timeout = 100, render = function() return {} end, \
+         on_key = { timeout = 50, run = function() return \
+         { open = 'view:inspector', value = { title = 'Run', count = 3 } } end } })",
+    );
+
+    assert_eq!(
+        vm.run_on_key("view:inspector", OnKeyInput::Key("enter"), Some("s1"))
+            .unwrap(),
+        TuiHandlerResult::Open {
+            slot: "view:inspector".to_owned(),
+            value: json!({"title": "Run", "count": 3}),
+        }
+    );
+}
+
+#[test]
+fn a_click_handler_can_open_its_registered_overlay() {
+    let (_, mut vm) = vm(
+        "fiber.slot('view:inspector', { timeout = 100, render = function() return {} end })\n\
+         fiber.slot('overlay:prompt', { timeout = 100, render = function() return {} end, \
+         on_click = { timeout = 50, run = function() return \
+         { open = 'overlay:prompt', value = { confirmed = true, count = 2 } } end } })",
+    );
+
+    assert_eq!(
+        vm.run_click("overlay:prompt", "yes", Some("s1")).unwrap(),
+        TuiHandlerResult::Open {
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"confirmed": true, "count": 2}),
+        }
+    );
+}
+
+#[test]
+fn callback_open_tables_must_be_exact_and_name_a_registered_extension_view() {
+    for body in [
+        "return { open = 'view:missing', value = {} }",
+        "return { open = 'notice', value = {} }",
+        "return { open = 5, value = {} }",
+        "return { open = 'view:inspector' }",
+        "return { open = 'view:inspector', value = false }",
+        "return { open = 'view:inspector', value = {}, extra = true }",
+        "return { [1] = true, open = 'view:inspector', value = {} }",
+        "return { close = true }",
+    ] {
+        let source = format!(
+            "fiber.slot('view:inspector', {{ timeout = 100, render = function() return {{}} end }})\nfiber.slot('notice', {{ timeout = 100, render = function() return {{}} end }})\nfiber.command('inspect', {{ timeout = 100, run = function() {body} end }})"
+        );
+        let (_, mut vm) = vm(&source);
+        assert!(
+            matches!(
+                vm.run_command("inspect", Some("s1"), ""),
+                Err(Error::TuiShape(_))
+            ),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn close_tables_are_limited_to_their_registered_view_handlers() {
+    let (_, mut view_vm) = vm(
+        "fiber.slot('view:inspector', { timeout = 100, render = function() return {} end, on_key = { timeout = 50, run = function() return { close = true } end }, on_click = { timeout = 50, run = function() return { close = true } end } })",
+    );
+
+    assert_eq!(
+        view_vm
+            .run_on_key("view:inspector", OnKeyInput::Key("esc"), Some("s1"))
+            .unwrap(),
+        TuiHandlerResult::Close
+    );
+    assert_eq!(
+        view_vm
+            .run_click("view:inspector", "close", Some("s1"))
+            .unwrap(),
+        TuiHandlerResult::Close
+    );
+
+    let (_, mut builtin) = vm(
+        "fiber.slot('input_box', { timeout = 100, render = function() return {} end, on_key = { timeout = 50, run = function() return { close = true } end } })",
+    );
+    assert!(matches!(
+        builtin.run_on_key("input_box", OnKeyInput::Key("esc"), Some("s1")),
+        Err(Error::TuiShape(_))
+    ));
+
+    let (_, mut key) = vm(
+        "fiber.slot('view:inspector', { timeout = 100, render = function() return {} end })\nfiber.key('ctrl+x', { timeout = 50, run = function() return { close = true } end })",
+    );
+    assert!(matches!(
+        key.run_key("ctrl+x", "s1"),
+        Err(Error::TuiShape(_))
+    ));
 }

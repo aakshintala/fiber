@@ -211,7 +211,7 @@ impl Tools {
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
-            Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 if self.takes().contains(&at) {
                     let shown = self.shown(ctx);
@@ -365,8 +365,46 @@ impl Tools {
         self.list.rest_on(&self.takes(), self.rows.len(), shown);
     }
 
+    /// The source values read by the tools body, without its list cursor
+    /// or the terminal width used to fit rows.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let switches = self
+            .switches
+            .iter()
+            .map(|switches| {
+                let group = match &switches.group {
+                    ToolGroup::Extension(name) => serde_json::json!({"kind": "extension", "name": name}),
+                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
+                };
+                serde_json::json!({
+                    "group": group,
+                    "project": {"enabled": switches.project.enabled, "disabled": switches.project.disabled},
+                    "everywhere": {"enabled": switches.everywhere.enabled, "disabled": switches.everywhere.disabled},
+                })
+            })
+            .collect::<Vec<_>>();
+        let unlisted = self
+            .unlisted
+            .iter()
+            .map(|(group, name)| {
+                let group = match group {
+                    ToolGroup::Extension(name) => {
+                        serde_json::json!({"kind": "extension", "name": name})
+                    }
+                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
+                };
+                serde_json::json!({"group": group, "name": name})
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({
+            "tools": self.infos,
+            "switches": switches,
+            "unlisted": unlisted,
+        })
+    }
+
     /// The frame to draw at `width` columns. `cost` is what a reload's
-    /// cache rebuild costs, as the footer says it, when known.
+    /// cache rebuild costs, as the advice line says it, when known.
     pub(crate) fn frame(&self, width: usize, cost: Option<&str>) -> Frame {
         let rows = self
             .rows
@@ -378,25 +416,40 @@ impl Tools {
                 Entry::Tool(row) => self.tool_cells(index, row, width),
             })
             .collect();
-        let below = if self.awaiting.is_some() {
+        let mut below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the tools…".to_owned()];
             below.extend(self.said.clone());
             below
         } else {
             self.said.clone()
         };
-        let footer = match cost {
-            Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
-            None => "a change rebuilds the cache on reload".to_owned(),
-        };
-        // With no row that takes a switch there is nothing to focus.
-        let list = if self.takes().is_empty() {
-            self.list.blur()
+        let has_switch = !self.takes().is_empty();
+        let footer = if has_switch {
+            "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close".to_owned()
         } else {
+            "↑↓/PgUp/PgDn move · Esc close".to_owned()
+        };
+        let advice = if has_switch {
+            match cost {
+                Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
+                None => "a change rebuilds the cache on reload".to_owned(),
+            }
+        } else {
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+                .to_owned()
+        };
+        below.push(advice);
+        // With no row that takes a switch there is nothing to focus.
+        let list = if has_switch {
             self.list
+        } else {
+            self.list.blur()
         };
         Frame {
+            footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Tools".to_owned(),
             command: "/tools".to_owned(),
@@ -445,7 +498,7 @@ impl Tools {
             let (text, ink) = ScopeSwitches::mark(selected, self.focus.focused() == scope);
             let mark = (text, None, ink);
             let (word, ink) = if self.on_in_scope(group, &row.name, scope) {
-                ("[on]", Ink::Heading)
+                ("[on]", Ink::Strong)
             } else {
                 ("[off]", Ink::Muted)
             };

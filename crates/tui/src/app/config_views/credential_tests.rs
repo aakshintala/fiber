@@ -169,7 +169,9 @@ fn credentials_80x24() {
     let picker = ready(Some("home"));
     let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
-    crate::swapped::render(&picker.frame(), area, &mut buffer, &mut vec![]);
+    let frame = picker.frame();
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buffer, &mut targets);
     let lines: Vec<String> = (0..24)
         .map(|y| {
             (0..80)
@@ -179,14 +181,31 @@ fn credentials_80x24() {
                 .to_owned()
         })
         .collect();
-    assert_eq!(lines[1], "default");
-    assert_eq!(lines[2], "home  ● current");
-    assert_eq!(lines[3], "work");
-    assert_eq!(lines[22], "fake");
+    assert!(!lines[0].contains("Esc"), "the title row has no Esc action");
+    assert_eq!(lines[1], "");
+    assert_eq!(lines[2], "  default");
+    assert_eq!(lines[3], "  home  ● current");
+    assert_eq!(lines[4], "  work");
+    assert_eq!(lines[22], "  fake");
     assert_eq!(
         lines[23],
-        "↑↓ move · Enter choose · Ctrl+S this session · Esc close"
+        "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close"
     );
+    // The visible Esc label is clickable only where it is drawn (`docs/tui.md`, "Swapped views").
+    let suffix = "Esc close";
+    let footer_prefix = lines[23].strip_suffix(suffix).expect("footer Esc suffix");
+    let expected = Rect::new(
+        crate::text::to_u16(crate::format::width(footer_prefix)),
+        23,
+        crate::text::to_u16(crate::format::width(suffix)),
+        1,
+    );
+    let esc_targets = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Esc))
+        .collect::<Vec<_>>();
+    assert_eq!(esc_targets.len(), 1, "one target covers the Esc action");
+    assert_eq!(esc_targets[0].rect, expected);
     insta::assert_snapshot!(lines.join("\n"));
 }
 

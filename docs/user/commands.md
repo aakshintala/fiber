@@ -10,7 +10,7 @@ Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--model <model>] [-c <key>=<value>]...                                                                   Open the terminal
+  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
   ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project

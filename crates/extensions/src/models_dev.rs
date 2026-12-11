@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
-use config::ModelData;
+use config::{Config, ModelData};
 use contract::ErrorCode;
 use contract::events::Notice;
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -43,8 +43,6 @@ pub struct CatalogMeta {
     pub strip_prefix: Option<String>,
     /// Resolve vendor/model ids by their source and model segments.
     pub split_source: bool,
-    /// Ordered catalog sources for multi-vendor entries.
-    pub sources: Vec<String>,
     /// Per-served-id catalog source overrides.
     pub source_aliases: BTreeMap<String, String>,
 }
@@ -86,7 +84,31 @@ pub fn should_fetch(
     }
 }
 
-struct ProviderVisitor<'a>(&'a BTreeSet<String>);
+/// Reads one level of a models.dev source, as served at
+/// `https://models.dev/api.json`: `{"<source>": {"id": …, "models":
+/// {"<id>": row}}}`. At [`Level::Source`] it keeps only the `models`
+/// object, read at [`Level::Models`], which keeps the requested ids' rows;
+/// the result is the flat `{"<id>": row}` the lookups index. A repeated
+/// `models` key keeps the last, as a whole-document parse would.
+struct ProviderVisitor<'a>(&'a BTreeSet<String>, Level);
+
+/// Which object of a models.dev source [`ProviderVisitor`] is reading.
+#[derive(Clone, Copy)]
+enum Level {
+    /// The source object, whose model rows sit under `models`.
+    Source,
+    /// The source's `models` object, keyed by model id.
+    Models,
+}
+
+struct ModelsSeed<'a>(&'a BTreeSet<String>);
+
+impl<'de> DeserializeSeed<'de> for ModelsSeed<'_> {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        deserializer.deserialize_any(ProviderVisitor(self.0, Level::Models))
+    }
+}
 
 fn empty_object() -> Value {
     Value::Object(Default::default())
@@ -99,11 +121,23 @@ impl<'de> Visitor<'de> for ProviderVisitor<'_> {
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut rows = serde_json::Map::new();
-        while let Some(id) = map.next_key::<String>()? {
-            if self.0.contains(&id) {
-                rows.insert(id, map.next_value::<Value>()?);
-            } else {
-                map.next_value::<IgnoredAny>()?;
+        while let Some(key) = map.next_key::<String>()? {
+            match self.1 {
+                Level::Source if key == "models" => {
+                    // The models level always answers an object; a
+                    // repeated `models` key replaces the earlier rows.
+                    if let Value::Object(models) = map.next_value_seed(ModelsSeed(self.0))? {
+                        rows = models;
+                    } else {
+                        rows.clear();
+                    }
+                }
+                Level::Models if self.0.contains(&key) => {
+                    rows.insert(key, map.next_value::<Value>()?);
+                }
+                Level::Source | Level::Models => {
+                    map.next_value::<IgnoredAny>()?;
+                }
             }
         }
         Ok(Value::Object(rows))
@@ -139,32 +173,42 @@ fn retained_rows(
     models: &[ModelData],
     meta: &CatalogMeta,
 ) -> Result<Value, serde_json::Error> {
-    struct CatalogSeed<'a>(&'a CatalogMeta, &'a [ModelData]);
+    let requested = requested_rows(models, meta);
+    project_requested(reader, &requested)
+}
+
+fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, BTreeSet<String>> {
+    models.iter().fold(BTreeMap::new(), |mut requested, model| {
+        let (source, id) = resolve(&model.id, meta);
+        requested.entry(source).or_default().insert(id);
+        requested
+    })
+}
+
+fn project_requested(
+    reader: impl Read,
+    requested: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<Value, serde_json::Error> {
+    struct CatalogSeed<'a>(&'a BTreeMap<String, BTreeSet<String>>);
     impl<'de> DeserializeSeed<'de> for CatalogSeed<'_> {
         type Value = Value;
         fn deserialize<D: serde::Deserializer<'de>>(
             self,
             deserializer: D,
         ) -> Result<Value, D::Error> {
-            deserializer.deserialize_map(CatalogVisitor(self.0, self.1))
+            deserializer.deserialize_map(CatalogVisitor(self.0))
         }
     }
-    struct CatalogVisitor<'a>(&'a CatalogMeta, &'a [ModelData]);
+    struct CatalogVisitor<'a>(&'a BTreeMap<String, BTreeSet<String>>);
     impl<'de> Visitor<'de> for CatalogVisitor<'_> {
         type Value = Value;
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("a JSON object")
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-            let requested: BTreeMap<String, BTreeSet<String>> =
-                self.1.iter().fold(BTreeMap::new(), |mut requested, model| {
-                    let (source, id) = resolve(&model.id, self.0);
-                    requested.entry(source).or_default().insert(id);
-                    requested
-                });
             let mut rows = serde_json::Map::new();
             while let Some(source) = map.next_key::<String>()? {
-                if let Some(ids) = requested.get(&source) {
+                if let Some(ids) = self.0.get(&source) {
                     let value = map.next_value_seed(ProviderSeed(ids))?;
                     rows.insert(source, value);
                 } else {
@@ -181,13 +225,153 @@ fn retained_rows(
             self,
             deserializer: D,
         ) -> Result<Value, D::Error> {
-            deserializer.deserialize_any(ProviderVisitor(self.0))
+            deserializer.deserialize_any(ProviderVisitor(self.0, Level::Source))
         }
     }
     let mut deserializer = serde_json::Deserializer::from_reader(reader);
-    let catalog = CatalogSeed(meta, models).deserialize(&mut deserializer)?;
+    let catalog = CatalogSeed(requested).deserialize(&mut deserializer)?;
     deserializer.end()?;
     Ok(catalog)
+}
+
+/// A catalog projection request for one provider's model rows.
+#[derive(Debug, Clone)]
+pub(crate) struct ProjectionRequest {
+    pub(crate) models: Vec<ModelData>,
+    pub(crate) meta: CatalogMeta,
+}
+
+/// The streaming catalog rows for each request, read from one catalog pass.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedProjection {
+    rows: Vec<Value>,
+}
+
+impl PreparedProjection {
+    pub(crate) fn prepare(
+        reader: impl Read,
+        requests: &[ProjectionRequest],
+    ) -> Result<Self, serde_json::Error> {
+        let requested: Vec<_> = requests
+            .iter()
+            .map(|request| requested_rows(&request.models, &request.meta))
+            .collect();
+        let mut union = BTreeMap::<String, BTreeSet<String>>::new();
+        for keys in &requested {
+            for (source, ids) in keys {
+                union
+                    .entry(source.clone())
+                    .or_default()
+                    .extend(ids.iter().cloned());
+            }
+        }
+        let union = project_requested(reader, &union)?;
+        let rows = requested
+            .into_iter()
+            .map(|keys| {
+                let mut projected = serde_json::Map::new();
+                for (source, ids) in keys {
+                    let Some(entries) = union.get(&source).and_then(Value::as_object) else {
+                        continue;
+                    };
+                    let retained: serde_json::Map<String, Value> = ids
+                        .into_iter()
+                        .filter_map(|id| entries.get(&id).map(|value| (id, value.clone())))
+                        .collect();
+                    projected.insert(source, Value::Object(retained));
+                }
+                Value::Object(projected)
+            })
+            .collect();
+        Ok(Self { rows })
+    }
+
+    pub(crate) fn rows(&self, index: usize) -> Option<&Value> {
+        self.rows.get(index)
+    }
+}
+
+/// The parsed generated rows and models.dev mapping from a provider file.
+#[derive(Debug, Clone)]
+pub(crate) struct ProviderMetadata {
+    pub(crate) generated: Vec<ModelData>,
+    pub(crate) meta: Option<CatalogMeta>,
+}
+
+impl ProviderMetadata {
+    pub(crate) fn catalog_meta(&self) -> CatalogMeta {
+        self.meta.clone().unwrap_or_default()
+    }
+}
+
+/// One provider's prepared projection, retained for the later application pass.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedProvider {
+    pub(crate) metadata: ProviderMetadata,
+    pub(crate) rows: Value,
+}
+
+struct CatalogRequest {
+    name: String,
+    metadata: ProviderMetadata,
+    projection_index: usize,
+}
+
+/// Whether the loader found a usable catalog projection for the application pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CatalogVersion {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl CatalogVersion {
+    fn from_metadata(metadata: &std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+        }
+    }
+
+    fn current(home: &Path) -> Option<Self> {
+        let path = config::models_dev_cache_file(home).ok()?;
+        fs::metadata(path)
+            .ok()
+            .map(|metadata| Self::from_metadata(&metadata))
+    }
+}
+
+pub(crate) fn catalog_version(reader: &BufReader<File>) -> Option<CatalogVersion> {
+    reader
+        .get_ref()
+        .metadata()
+        .ok()
+        .map(|metadata| CatalogVersion::from_metadata(&metadata))
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum PreparedApply {
+    Unavailable,
+    Ready {
+        providers: BTreeMap<String, PreparedProvider>,
+        version: Option<CatalogVersion>,
+    },
+}
+
+impl PreparedApply {
+    pub(crate) fn invalidate(&mut self) {
+        *self = Self::Unavailable;
+    }
 }
 
 fn valid_catalog(reader: impl Read) -> bool {
@@ -283,7 +467,7 @@ fn refresh_to_cache(home: &Path, fetcher: &Fetch) {
         fetcher(URL, file).map_err(std::io::Error::other)?;
         file.flush()?;
         file.seek(SeekFrom::Start(0))?;
-        if valid_catalog(file) {
+        if valid_catalog(BufReader::new(&mut *file)) {
             Ok(())
         } else {
             Err(std::io::Error::new(
@@ -328,19 +512,58 @@ pub fn merge_admission(
     models: Vec<ModelData>,
     enabled: bool,
 ) -> Vec<ModelData> {
+    let Some(metadata) = provider_metadata(extension_dir, provider) else {
+        return cautious(models);
+    };
+    let meta = metadata.catalog_meta();
+    let catalog = load_catalog(home, enabled, &models, &meta);
+    merge_admission_prepared(models, Some(&metadata), Some(&catalog))
+}
+
+pub(crate) fn provider_metadata(extension_dir: &Path, provider: &str) -> Option<ProviderMetadata> {
     let path = extension_dir
         .join("providers")
         .join(format!("{provider}.json"));
-    let Ok(bytes) = fs::read(path) else {
+    let bytes = fs::read(path).ok()?;
+    let file = serde_json::from_slice::<Value>(&bytes).ok()?;
+    let parsed_meta = meta_of(&file);
+    Some(ProviderMetadata {
+        meta: parsed_meta,
+        generated: generated_models(&file),
+    })
+}
+
+pub(crate) fn provider_metadata_for_admission(
+    generated: Vec<ModelData>,
+    catalog_available: bool,
+    parse: impl FnOnce() -> Option<ProviderMetadata>,
+) -> Option<ProviderMetadata> {
+    if catalog_available {
+        parse()
+    } else {
+        Some(ProviderMetadata {
+            generated,
+            meta: None,
+        })
+    }
+}
+
+pub(crate) fn merge_admission_prepared(
+    models: Vec<ModelData>,
+    metadata: Option<&ProviderMetadata>,
+    catalog: Option<&Value>,
+) -> Vec<ModelData> {
+    let Some(metadata) = metadata else {
         return cautious(models);
     };
-    let Ok(file) = serde_json::from_slice::<Value>(&bytes) else {
-        return cautious(models);
-    };
-    let meta = meta_of(&file).unwrap_or_default();
-    let generated = generated_models(&file);
-    let catalog = load_catalog(home, enabled, &models, &meta);
-    retain_capable_models(enrich(models, &generated, &meta, &catalog), &meta, &catalog)
+    let meta = metadata.catalog_meta();
+    let empty = Value::Object(Default::default());
+    let catalog = catalog.unwrap_or(&empty);
+    retain_capable_models(
+        enrich(models, &metadata.generated, &meta, catalog),
+        &meta,
+        catalog,
+    )
 }
 
 fn retain_capable_models(
@@ -373,15 +596,33 @@ fn generated_models(file: &Value) -> Vec<ModelData> {
         .unwrap_or_default()
 }
 
+pub(crate) fn open_catalog(home: &Path) -> Option<BufReader<File>> {
+    #[cfg(test)]
+    // The open-count regression test observes the real catalog-open seam used by both loading and application.
+    CATALOG_OPENS.with(|opens| opens.set(opens.get() + 1));
+    config::open_models_dev(home).ok().flatten()
+}
+
+#[cfg(test)]
+thread_local! {
+    static CATALOG_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_catalog(home: &Path, enabled: bool, models: &[ModelData], meta: &CatalogMeta) -> Value {
     if !enabled {
         return Value::Object(Default::default());
     }
-    config::open_models_dev(home)
-        .ok()
-        .flatten()
-        .and_then(|file| retained_rows(file, models, meta).ok())
+    open_catalog(home)
+        .and_then(|file| load_catalog_reader(file, models, meta).ok())
         .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+fn load_catalog_reader(
+    reader: impl Read,
+    models: &[ModelData],
+    meta: &CatalogMeta,
+) -> Result<Value, serde_json::Error> {
+    retained_rows(BufReader::new(reader), models, meta)
 }
 
 fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {
@@ -394,8 +635,6 @@ fn cautious_model(mut model: ModelData) -> ModelData {
     model.context_window = Some(128_000);
     model.max_output_tokens = Some(8_192);
     model.cost = None;
-    model.thinking_levels.clear();
-    model.thinking_default = None;
     model
 }
 
@@ -469,6 +708,158 @@ impl Applied {
     }
 }
 
+/// How a provider composition reports placeholders that have no value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceholderFill {
+    /// One notice per unconfigured model.
+    Individual,
+    /// One grouped result per provider and setting.
+    Grouped,
+}
+
+/// Inputs every provider composition shares.
+pub struct ComposeInputs<'a> {
+    /// Fiber home used to read the models.dev cache and extension files.
+    pub home: &'a Path,
+    /// The configuration snapshot shared with provider discovery.
+    pub config: &'a Config,
+    /// The catalog age limit used when deciding deprecation notices.
+    pub max_age: Option<Duration>,
+    /// The caller's clock at the start of composition.
+    pub now: SystemTime,
+    /// Reads a placeholder value through the caller's environment snapshot.
+    pub lookup: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether missing placeholders are reported individually or grouped.
+    pub fill: PlaceholderFill,
+}
+
+/// A model list joined by a synchronous refresh, with the model list that
+/// was installed before the refresh began. The previous list supplies the
+/// manifest's URL templates when the provider returned their filled forms.
+pub struct RefreshedModels {
+    /// The provider whose list was refreshed.
+    pub provider: String,
+    /// The joined list returned by `models()`.
+    pub models: Vec<ModelData>,
+    /// That provider's model list before the refresh started.
+    pub previous: Vec<ModelData>,
+}
+
+/// The inventory and effects of one provider-composition pass.
+pub struct Composition {
+    /// The installed providers after refresh admission, catalog application,
+    /// consumer filtering and placeholder fill.
+    pub providers: Providers,
+    /// The catalog application, including deprecated references.
+    pub applied: Applied,
+    /// Notices from admitting successfully joined model-list refreshes.
+    pub refresh_notices: Vec<Notice>,
+    /// Notices from the caller's filter between catalog application and fill.
+    pub before_fill_notices: Vec<Notice>,
+    /// Placeholder notices, including unconfigured groups in grouped mode.
+    pub placeholder_notices: Vec<Notice>,
+    /// Models grouped by provider and missing setting in grouped mode.
+    pub unconfigured: Vec<crate::Unconfigured>,
+}
+
+/// Composes one installed provider inventory in a fixed order: admit every
+/// joined refresh, apply the models.dev catalog, run the caller's
+/// between-stage filter, then fill placeholders. `before_fill` keeps
+/// consumer-specific credential and deprecated-model filtering in the same
+/// position without duplicating the catalog/fill order.
+pub fn compose(
+    mut providers: Providers,
+    inputs: ComposeInputs<'_>,
+    refreshed: impl IntoIterator<Item = RefreshedModels>,
+    before_fill: impl FnOnce(&mut Providers, &Applied) -> Vec<Notice>,
+) -> Result<Composition, crate::Error> {
+    let mut refresh_notices = Vec::new();
+    for mut update in refreshed {
+        preserve_template_urls(
+            &providers,
+            &update.provider,
+            &update.previous,
+            &mut update.models,
+            inputs.config,
+            inputs.lookup,
+        )?;
+        refresh_notices.extend(providers.set_models_with_catalog(
+            inputs.home,
+            config::models_dev_enabled(inputs.config),
+            &update.provider,
+            update.models,
+        ));
+    }
+    let applied = apply(
+        inputs.home,
+        config::models_dev_enabled(inputs.config),
+        inputs.max_age,
+        inputs.now,
+        &mut providers,
+    );
+    let before_fill_notices = before_fill(&mut providers, &applied);
+    let (placeholder_notices, unconfigured) = match inputs.fill {
+        PlaceholderFill::Individual => (
+            providers.fill_placeholders(inputs.config, inputs.lookup)?,
+            Vec::new(),
+        ),
+        PlaceholderFill::Grouped => {
+            providers.fill_placeholders_grouped(inputs.config, inputs.lookup)?
+        }
+    };
+    Ok(Composition {
+        providers,
+        applied,
+        refresh_notices,
+        before_fill_notices,
+        placeholder_notices,
+        unconfigured,
+    })
+}
+
+/// Re-expresses a discovered URL as its declared template only when the
+/// old template fills to that exact URL. This keeps a provider's manifest
+/// as the admission boundary without rejecting a refreshed per-account URL.
+fn preserve_template_urls(
+    providers: &Providers,
+    name: &str,
+    previous: &[ModelData],
+    refreshed: &mut [ModelData],
+    config: &Config,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), crate::Error> {
+    if !previous.iter().any(|model| model.base_url.contains('{')) {
+        return Ok(());
+    }
+    let mut probe = providers.clone();
+    probe.set_models(name, previous.to_vec());
+    probe.fill_placeholders(config, lookup)?;
+    let Some(filled) = probe.get(name).map(|provider| &provider.models) else {
+        return Ok(());
+    };
+    let mappings = previous
+        .iter()
+        .filter(|model| model.base_url.contains('{'))
+        .filter_map(|template| {
+            let url = filled
+                .iter()
+                .find(|model| model.id == template.id)?
+                .base_url
+                .clone();
+            Some((template.id.as_str(), url, template.base_url.as_str()))
+        })
+        .collect::<Vec<_>>();
+    for model in refreshed {
+        if let Some((_, _, template)) = mappings
+            .iter()
+            .find(|(id, url, _)| *id == model.id && *url == model.base_url)
+        {
+            model.base_url = (*template).to_owned();
+        }
+    }
+    Ok(())
+}
+
 /// Tracks deprecated models already noticed in one session.
 pub struct ModelDeprecations {
     deprecated: BTreeSet<String>,
@@ -502,6 +893,144 @@ impl ModelDeprecations {
     }
 }
 
+fn catalog_requests(
+    home: &Path,
+    providers: &Providers,
+) -> (Vec<ProjectionRequest>, Vec<CatalogRequest>) {
+    let mut requests = Vec::new();
+    let mut pending = Vec::new();
+    for name in providers.names().map(str::to_owned) {
+        let base = providers
+            .provider_source_dir(&name)
+            .unwrap_or_else(|| home.join("providers").join(&name));
+        let Some(metadata) = provider_metadata(&base, &name) else {
+            continue;
+        };
+        let Some(meta) = metadata.meta.clone() else {
+            continue;
+        };
+        let index = requests.len();
+        requests.push(ProjectionRequest {
+            models: providers.data(&name).models,
+            meta,
+        });
+        pending.push(CatalogRequest {
+            name,
+            metadata,
+            projection_index: index,
+        });
+    }
+    (requests, pending)
+}
+
+fn prepare_current_projection(
+    home: &Path,
+    providers: &Providers,
+) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
+    let reader = open_catalog(home)?;
+    let version = catalog_version(&reader)?;
+    let (requests, pending) = catalog_requests(home, providers);
+    if requests.is_empty() {
+        return Some((BTreeMap::new(), version));
+    }
+    let projection = PreparedProjection::prepare(reader, &requests).ok()?;
+    let prepared = pending
+        .into_iter()
+        .map(|request| {
+            Some((
+                request.name,
+                PreparedProvider {
+                    metadata: request.metadata,
+                    rows: projection.rows(request.projection_index)?.clone(),
+                },
+            ))
+        })
+        .collect::<Option<BTreeMap<String, PreparedProvider>>>()?;
+    Some((prepared, version))
+}
+
+/// The number of a provider's models retained from its requested catalog source.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MatchCount {
+    /// The installed provider's name.
+    pub provider: String,
+    /// Requested models with a catalog row.
+    pub matched: usize,
+    /// Models the provider requested from the catalog.
+    pub total: usize,
+    /// Whether the catalog listed a requested source.
+    pub listed: bool,
+}
+
+impl MatchCount {
+    /// The doctor warning when a listed source matched none of its models.
+    pub fn warning_line(&self) -> Option<String> {
+        (self.listed && self.total > 0 && self.matched == 0).then(|| {
+            format!(
+                "models.dev: 0 of {} {} models matched",
+                self.total, self.provider
+            )
+        })
+    }
+}
+
+fn count_matches(
+    provider: &str,
+    models: &[ModelData],
+    meta: &CatalogMeta,
+    rows: &Value,
+) -> MatchCount {
+    let requested = requested_rows(models, meta);
+    let listed = requested.keys().any(|source| rows.get(source).is_some());
+    let matched = models
+        .iter()
+        .filter(|model| {
+            let (source, id) = resolve(&model.id, meta);
+            rows.get(&source)
+                .and_then(|source| source.get(&id))
+                .is_some()
+        })
+        .count();
+    MatchCount {
+        provider: provider.to_owned(),
+        matched,
+        total: models.len(),
+        listed,
+    }
+}
+
+fn current_projection(
+    home: &Path,
+    providers: &Providers,
+) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
+    match providers.models_dev.as_ref() {
+        Some(PreparedApply::Ready {
+            providers: prepared,
+            version: Some(version),
+        }) if CatalogVersion::current(home).as_ref() == Some(version) => {
+            Some((prepared.clone(), version.clone()))
+        }
+        Some(PreparedApply::Ready { .. }) | Some(PreparedApply::Unavailable) | None => {
+            prepare_current_projection(home, providers)
+        }
+    }
+}
+
+/// Read the current catalog match counts for providers with catalog metadata.
+pub fn match_counts(home: &Path, providers: &Providers) -> Vec<MatchCount> {
+    let Some((prepared, _)) = current_projection(home, providers) else {
+        return Vec::new();
+    };
+    prepared
+        .iter()
+        .filter_map(|(name, provider)| {
+            let meta = provider.metadata.meta.as_ref()?;
+            let models = providers.data(name).models;
+            Some(count_matches(name, &models, meta, &provider.rows))
+        })
+        .collect()
+}
+
 /// Merge cached catalog fields into installed provider rows without adding models.
 pub fn apply(
     home: &Path,
@@ -513,34 +1042,27 @@ pub fn apply(
     if !enabled {
         return Applied::default();
     }
+    let prepared = current_projection(home, providers);
+    let Some((prepared, version)) = prepared else {
+        return Applied::default();
+    };
     let fresh = matches!(config::models_dev_age(home, now), Ok(Some(age)) if max_age.is_none_or(|max| age <= max));
     let names: Vec<String> = providers.names().map(str::to_owned).collect();
     let mut applied = Applied::default();
+    let mut updates = Vec::new();
     for name in names {
-        let base = providers
-            .provider_source_dir(&name)
-            .unwrap_or_else(|| home.join("providers").join(&name));
-        let path = base.join("providers").join(format!("{name}.json"));
-        let Ok(bytes) = fs::read(path) else {
+        let Some(provider) = prepared.get(&name) else {
             continue;
         };
-        let Ok(file) = serde_json::from_slice::<Value>(&bytes) else {
-            continue;
-        };
-        let Some(meta) = meta_of(&file) else {
-            continue;
-        };
-        let generated = generated_models(&file);
+        let metadata = &provider.metadata;
+        let projected = &provider.rows;
         let mut data = providers.data(&name);
-        let Ok(Some(catalog_reader)) = config::open_models_dev(home) else {
-            continue;
-        };
-        let Ok(projected) = retained_rows(catalog_reader, &data.models, &meta) else {
+        let Some(meta) = metadata.meta.as_ref() else {
             continue;
         };
         if fresh {
             for model in &data.models {
-                let (source, id) = resolve(&model.id, &meta);
+                let (source, id) = resolve(&model.id, meta);
                 if projected
                     .get(&source)
                     .and_then(|provider| provider.get(&id))
@@ -552,11 +1074,16 @@ pub fn apply(
                 }
             }
         }
-        data.models = enrich(data.models, &generated, &meta, &projected);
-        applied
-            .notices
-            .extend(providers.set_models(&name, data.models));
+        data.models = enrich(data.models, &metadata.generated, meta, projected);
+        updates.push((name, data.models));
     }
+    for (name, models) in updates {
+        applied.notices.extend(providers.set_models(&name, models));
+    }
+    providers.models_dev = Some(PreparedApply::Ready {
+        providers: prepared,
+        version: Some(version),
+    });
     applied
 }
 
@@ -613,13 +1140,59 @@ pub fn merge(models: Vec<ModelData>, meta: &CatalogMeta, catalog: &Value) -> Vec
                 }
             }
             if !pinned(pins, "cost")
-                && let Some(cost) = fetched.get("cost")
+                && let Some(cost) = fetched.get("cost").and_then(converted_cost)
             {
-                model.cost = serde_json::from_value(cost.clone()).ok();
+                model.cost = Some(cost);
             }
             model
         })
         .collect()
+}
+
+/// A models.dev `cost` as Fiber's `Cost`, or None when it lists neither
+/// `input` nor `output`. A missing one of the two is 0, cache prices are kept
+/// only when listed, and only `context` tiers with a size are kept, each price
+/// falling back to the base one, then to 0 (`docs/model-routing.md`, "Cost").
+/// Twin of `xtask/src/models_dev.rs::derived_cost`.
+fn converted_cost(cost: &Value) -> Option<config::Cost> {
+    let input = cost.get("input");
+    let output = cost.get("output");
+    if input.is_none() && output.is_none() {
+        return None;
+    }
+    let zero = Value::from(0);
+    let mut base = serde_json::Map::new();
+    for key in ["cache_read", "cache_write"] {
+        if let Some(price) = cost.get(key) {
+            base.insert(key.to_owned(), price.clone());
+        }
+    }
+    base.insert("input".to_owned(), input.unwrap_or(&zero).clone());
+    base.insert("output".to_owned(), output.unwrap_or(&zero).clone());
+    let tiers: Vec<Value> = cost
+        .get("tiers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|tier| {
+            let context = tier.get("tier")?;
+            if context.get("type").and_then(Value::as_str) != Some("context") {
+                return None;
+            }
+            let mut written = serde_json::Map::new();
+            for key in ["cache_read", "cache_write", "input", "output"] {
+                let price = tier.get(key).or_else(|| base.get(key)).unwrap_or(&zero);
+                written.insert(key.to_owned(), price.clone());
+            }
+            written.insert(
+                "input_tokens_above".to_owned(),
+                context.get("size")?.clone(),
+            );
+            Some(Value::Object(written))
+        })
+        .collect();
+    base.insert("tiers".to_owned(), Value::Array(tiers));
+    serde_json::from_value(Value::Object(base)).ok()
 }
 
 fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
@@ -657,10 +1230,7 @@ fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
         .as_deref()
         .and_then(|prefix| id.strip_prefix(prefix))
         .unwrap_or(id);
-    (
-        meta.sources.first().cloned().unwrap_or_default(),
-        bare.to_owned(),
-    )
+    (String::new(), bare.to_owned())
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.
@@ -710,16 +1280,6 @@ pub fn meta_of(file: &Value) -> Option<CatalogMeta> {
             .get("split_source")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        sources: value
-            .get("sources")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
         source_aliases: strings("source_aliases"),
     })
 }

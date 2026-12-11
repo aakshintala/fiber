@@ -68,6 +68,10 @@ pub(super) struct TurnRow {
     pub start: u64,
     /// The row's prompt: the first driver message's text, flattened.
     pub prompt: String,
+    /// A truthful source label when the turn has no driver prompt.
+    pub source: String,
+    /// Its one-based occurrence when this prompt appears more than once.
+    pub occurrence: Option<usize>,
     /// Whether the turn is a rewind's summary turn.
     pub summary: bool,
     /// Every step boundary, oldest first.
@@ -90,6 +94,7 @@ struct Building {
     start: u64,
     after_input: u64,
     prompt: String,
+    source: String,
     summary: bool,
     steps: Vec<Step>,
     end: Option<u64>,
@@ -325,6 +330,7 @@ impl Fold {
                         start: seq.saturating_sub(1),
                         after_input: seq,
                         prompt: prompt_of(&input),
+                        source: source_of(&input),
                         summary: input
                             .iter()
                             .any(|item| matches!(item, InputItem::Rewind { .. })),
@@ -390,6 +396,7 @@ impl Fold {
                 EventKind::FiberStarted
                 | EventKind::FiberExited
                 | EventKind::SessionStarted
+                | EventKind::WorkspaceIdentified
                 | EventKind::Rewound
                 | EventKind::Moved
                 | EventKind::SteeringApplied
@@ -461,6 +468,36 @@ impl Fold {
         }
         if let Some(building) = current.take() {
             turns.push(finish(building, &started, &completed));
+        }
+        let mut occurrences: Vec<(String, usize)> = Vec::new();
+        for turn in &mut turns {
+            if turn.summary {
+                continue;
+            }
+            if turn.prompt.is_empty() {
+                continue;
+            }
+            let count = if let Some((_, count)) = occurrences
+                .iter_mut()
+                .find(|(prompt, _)| prompt == &turn.prompt)
+            {
+                *count += 1;
+                *count
+            } else {
+                occurrences.push((turn.prompt.clone(), 1));
+                1
+            };
+            turn.occurrence = Some(count);
+        }
+        for turn in &mut turns {
+            if !turn.summary
+                && let Some((_, count)) = occurrences
+                    .iter()
+                    .find(|(prompt, _)| prompt == &turn.prompt)
+                && *count == 1
+            {
+                turn.occurrence = None;
+            }
         }
         self.turns = turns;
         self.error = None;
@@ -573,6 +610,30 @@ fn read_turn(line: &Envelope) -> Vec<InputItem> {
         .unwrap_or_default()
 }
 
+/// The row's source when no driver prompt started the turn.
+fn source_of(input: &[InputItem]) -> String {
+    if input.iter().any(
+        |item| matches!(item, InputItem::Message { sender, .. } if sender.origin == Origin::Driver),
+    ) {
+        return "message".to_owned();
+    }
+    match input
+        .iter()
+        .find(|item| !matches!(item, InputItem::Message { .. }))
+    {
+        Some(InputItem::Jobs { job_ids }) => format!(
+            "{} job{} finished",
+            job_ids.len(),
+            if job_ids.len() == 1 { "" } else { "s" }
+        ),
+        Some(InputItem::ShellCommand { .. }) => "shell command".to_owned(),
+        Some(InputItem::Compaction { .. }) => "compaction".to_owned(),
+        Some(InputItem::Rewind { .. }) => "rewind".to_owned(),
+        Some(InputItem::Unknown) | None => "other input".to_owned(),
+        Some(InputItem::Message { .. }) => "message".to_owned(),
+    }
+}
+
 /// The row's prompt: the first driver message's text, flattened to one
 /// line; empty when no driver message started the turn.
 fn prompt_of(input: &[InputItem]) -> String {
@@ -677,6 +738,8 @@ fn finish(
         session: building.session,
         start: building.start,
         prompt: building.prompt,
+        source: building.source,
+        occurrence: None,
         summary: building.summary,
         bounds,
     }

@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
-use common::{Setup, install_lua};
-use config::{Config, ProjectKey, Sources};
+use common::{Setup, install_lua, load_session};
 use contract::clock::Clock as _;
 use contract::events::{CallStatus, Event, UsageRecorded};
 use contract::extension::ExtensionDoor;
@@ -20,7 +19,7 @@ use contract::shapes::{Failure, Tokens};
 use contract::{CommandId, ErrorCode, GenerationId};
 use extensions::SessionExtensions;
 use fakes::clock::FakeClock;
-use fakes::{CancelToken, Deadline, MUST_SUCCEED_WITHIN, NoLock};
+use fakes::{CancelToken, Deadline, MUST_SUCCEED_WITHIN};
 use serde_json::{Map, json};
 
 /// A recorded `host.model` call: who asked and what for.
@@ -171,24 +170,7 @@ fn line(model: &str, extension: Option<&str>) -> UsageRecorded {
 #[allow(clippy::unwrap_used, reason = "a test helper; a failure is the test's")]
 #[track_caller]
 fn load(setup: &Setup, clock: Arc<FakeClock>) -> Arc<SessionExtensions> {
-    let config = Config::load(Sources {
-        home: setup.home(),
-        workspace: setup.workspace(),
-        project: ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    })
-    .expect("the test home loads");
-    let home = setup.home();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        let _sent = tx.send(SessionExtensions::load(&home, &config, clock, locks, None));
-    });
-    Arc::new(
-        Deadline::after(MUST_SUCCEED_WITHIN)
-            .recv(&rx)
-            .expect("waited for the extensions to load"),
-    )
+    load_session(setup, clock)
 }
 
 /// Runs the extension command `name` through the session door: the waiter

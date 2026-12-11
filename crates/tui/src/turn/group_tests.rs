@@ -2222,19 +2222,17 @@ fn answered_ask_call(id: usize) -> Call {
         ),
     ] {
         assert!(
-            super::super::answers::fold(
-                &mut turns,
-                &contract::Envelope {
-                    kind: EventKind::from_name(kind),
-                    session_id: contract::SessionId("s".to_owned()),
-                    ts: 0,
-                    schema_version: contract::SCHEMA_VERSION,
-                    turn_id: None,
-                    action_id: None,
-                    seq: None,
-                    payload: payload.as_object().cloned().unwrap_or_default(),
-                },
-            ),
+            super::super::answers::fold(&mut turns, &{
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(kind),
+                    contract::SessionId("s".to_owned()),
+                    0,
+                    None,
+                    None,
+                    None,
+                    payload.as_object().cloned().unwrap_or_default(),
+                )
+            },),
             "the {kind} line folds"
         );
     }

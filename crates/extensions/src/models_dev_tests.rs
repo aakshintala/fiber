@@ -1,4 +1,702 @@
-use serde_json::json;
+use std::cell::Cell;
+
+use contract::clock::Clock;
+use serde_json::{Value, json};
+
+fn empty_lookup(_: &str) -> Option<String> {
+    None
+}
+
+fn templated_composition_fixture() -> (
+    fakes::TempDir,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    config::Config,
+    crate::Providers,
+) {
+    use std::fs;
+
+    let root = fakes::TempDir::new("fiber-model-composition");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    fs::create_dir_all(home.join("extensions/acme-ext/providers")).unwrap();
+    fs::create_dir_all(home.join("config")).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    let model = json!({
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    });
+    let extension = home.join("extensions/acme-ext");
+    fs::write(
+        extension.join("extension.json"),
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": crate::API,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::write_record(&extension);
+    fs::write(
+        extension.join("providers/acme.json"),
+        json!({
+            "name": "acme",
+            "credential": {"env": "FIBER_TEST_ACME_KEY"},
+            "placeholders": {"host": {}},
+            "models_dev": {"source": "acme", "pins": {}},
+            "models": [model]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(home.join("config/acme-ext.json"), r#"{"host":"api"}"#).unwrap();
+    fakes::write_models_dev(
+        &home,
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.clone(),
+        workspace: workspace.clone(),
+        project: config::ProjectKey::new("composition-test").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let (providers, notices) =
+        crate::Providers::load_repository(&home, &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    (root, home, workspace, config, providers)
+}
+
+fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, crate::Providers) {
+    use std::fs;
+
+    let home = fakes::TempDir::new("fiber-models-dev-match-count");
+    let extension = home.path().join("extensions/fake");
+    fs::create_dir_all(extension.join("providers")).unwrap();
+    fs::write(
+        extension.join("extension.json"),
+        json!({
+            "name": "fake",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": crate::API,
+            "providers": {"fake": ["https://example.test"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::write_record(&extension);
+    fs::write(
+        extension.join("providers/fake.json"),
+        json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+            "models_dev": {"source": "vendor"},
+            "models": models
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::write_models_dev(home.path(), catalog).unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("models-dev-match-count").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let (providers, notices) =
+        crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    (home, providers)
+}
+
+#[test]
+fn composition_applies_catalog_before_filling_a_templated_provider() {
+    let (_root, home, _workspace, config, providers) = templated_composition_fixture();
+    let lookup = empty_lookup;
+    let composed = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |_, _| Vec::new(),
+    )
+    .unwrap();
+    let data = composed.providers.get("acme").unwrap();
+    let [model] = data.models.as_slice() else {
+        panic!("the composed provider retains its model: {:?}", data.models);
+    };
+    assert_eq!(model.id, "m");
+    assert_eq!(model.base_url, "https://api.example/v1");
+    assert_eq!(model.name.as_deref(), Some("Catalog model"));
+    assert_eq!(model.context_window, Some(16000));
+    assert!(composed.unconfigured.is_empty());
+}
+
+#[test]
+fn composition_keeps_a_refreshed_host_url_admitted_by_its_template() {
+    let (_root, home, _workspace, config, providers) = templated_composition_fixture();
+    let previous = providers.get("acme").unwrap().models.clone();
+    let refreshed = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://api.example/v1",
+        "context_window": 1000
+    }]))
+    .unwrap();
+    let lookup = empty_lookup;
+    let composed = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        [super::RefreshedModels {
+            provider: "acme".to_owned(),
+            models: refreshed,
+            previous,
+        }],
+        |_, _| Vec::new(),
+    )
+    .unwrap();
+    let data = composed.providers.get("acme").unwrap();
+    let [model] = data.models.as_slice() else {
+        panic!(
+            "the refreshed model remains in the composed list: {:?}",
+            data.models
+        );
+    };
+    assert_eq!(model.id, "m");
+    assert_eq!(model.base_url, "https://api.example/v1");
+}
+
+#[test]
+fn composition_preserves_a_refreshed_url_only_when_its_id_and_url_match() {
+    let (_root, _home, _workspace, config, providers) = templated_composition_fixture();
+    let previous = providers.get("acme").unwrap().models.clone();
+    let mut refreshed: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "different",
+            "protocol": "openai-responses",
+            "base_url": "https://api.example/v1",
+            "context_window": 1000
+        },
+        {
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "https://other.example/v1",
+            "context_window": 1000
+        }
+    ]))
+    .unwrap();
+    let lookup = empty_lookup;
+
+    super::preserve_template_urls(
+        &providers,
+        "acme",
+        &previous,
+        &mut refreshed,
+        &config,
+        &lookup,
+    )
+    .unwrap();
+
+    let urls = refreshed
+        .iter()
+        .map(|model| model.base_url.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(urls, ["https://api.example/v1", "https://other.example/v1"]);
+}
+
+#[test]
+fn composition_reports_placeholder_settings_failure() {
+    use std::fs;
+
+    let (_root, home, workspace, _config, providers) = templated_composition_fixture();
+    fs::write(home.join("config/acme-ext.json"), "not JSON").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.clone(),
+        workspace,
+        project: config::ProjectKey::new("composition-test").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let lookup = empty_lookup;
+    let result = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |_, _| Vec::new(),
+    );
+    assert!(result.is_err(), "composition must fail closed");
+}
+
+#[test]
+fn zero_catalog_matches_report_the_provider_count_and_warning_line() {
+    let models = json!([
+        {"id":"one", "protocol":"openai-responses", "base_url":"https://example.test", "context_window":1000},
+        {"id":"two", "protocol":"openai-responses", "base_url":"https://example.test", "context_window":1000}
+    ]);
+    let (home, providers) = providers_with_catalog(
+        models,
+        br#"{"vendor":{"id":"vendor","models":{"other":{"name":"Other"}}}}"#,
+    );
+
+    let counts = super::match_counts(home.path(), &providers);
+    let [count] = counts.as_slice() else {
+        panic!("one provider match count is returned");
+    };
+    assert_eq!(count.provider, "fake");
+    assert_eq!(count.matched, 0);
+    assert_eq!(count.total, 2);
+    assert!(count.listed);
+    assert_eq!(
+        count.warning_line().as_deref(),
+        Some("models.dev: 0 of 2 fake models matched")
+    );
+}
+
+#[test]
+fn listed_zero_total_match_count_has_no_warning_line() {
+    let count = super::MatchCount {
+        provider: "fake".to_owned(),
+        matched: 0,
+        total: 0,
+        listed: true,
+    };
+
+    assert_eq!(count.warning_line(), None);
+}
+
+#[test]
+fn match_counts_are_empty_without_a_catalog() {
+    let home = fakes::TempDir::new("fiber-models-dev-no-match-count");
+    assert!(super::match_counts(home.path(), &crate::Providers::default()).is_empty());
+}
+
+#[test]
+fn match_warning_is_absent_for_matched_unlisted_and_empty_model_sets() {
+    let model = json!({
+        "id":"one", "protocol":"openai-responses",
+        "base_url":"https://example.test", "context_window":1000
+    });
+    for (models, catalog, matched, listed, total) in [
+        (
+            json!([model.clone()]),
+            br#"{"vendor":{"models":{"one":{"name":"One"}}}}"#.as_slice(),
+            1,
+            true,
+            1,
+        ),
+        (
+            json!([model]),
+            br#"{"other":{"models":{"one":{"name":"One"}}}}"#.as_slice(),
+            0,
+            false,
+            1,
+        ),
+        (
+            json!([]),
+            br#"{"vendor":{"models":{}}}"#.as_slice(),
+            0,
+            false,
+            0,
+        ),
+    ] {
+        let (home, providers) = providers_with_catalog(models, catalog);
+        let counts = super::match_counts(home.path(), &providers);
+        let [count] = counts.as_slice() else {
+            panic!("one catalog-backed provider count is returned: {counts:?}");
+        };
+        assert_eq!(
+            (count.matched, count.listed, count.total),
+            (matched, listed, total)
+        );
+        assert_eq!(count.warning_line(), None);
+    }
+}
+
+#[test]
+fn shared_projection_reads_catalog_once_for_multiple_requests() {
+    use std::io::{Cursor, Read};
+
+    struct Counted<'a> {
+        input: Cursor<&'static [u8]>,
+        reads: &'a Cell<usize>,
+    }
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.input.read(buffer)?;
+            self.reads.set(self.reads.get() + count);
+            Ok(count)
+        }
+    }
+
+    let models = |id: &str| -> Vec<config::ModelData> {
+        serde_json::from_value(json!([{
+            "id": id,
+            "protocol": "openai-responses",
+            "base_url": "https://example.test"
+        }]))
+        .unwrap()
+    };
+    let request = |id: &str| super::ProjectionRequest {
+        models: models(id),
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    };
+    let requests = [request("first"), request("second")];
+    let input =
+        br#"{"vendor":{"id":"vendor","models":{"first":{"name":"A"},"second":{"name":"B"}}},"ignored":{"models":{"first":{"bad":true}}}}"#;
+    let reads = Cell::new(0);
+    let prepared = super::PreparedProjection::prepare(
+        Counted {
+            input: Cursor::new(input),
+            reads: &reads,
+        },
+        &requests,
+    )
+    .unwrap();
+    // `docs/testing.md`, "Work counts"
+    assert_eq!(reads.get(), input.len());
+    assert_eq!(
+        prepared.rows(0),
+        Some(&json!({"vendor":{"first":{"name":"A"}}}))
+    );
+    assert_eq!(
+        prepared.rows(1),
+        Some(&json!({"vendor":{"second":{"name":"B"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_rows_match_admission_and_application() {
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test"
+    }]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096
+    }]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: generated.clone(),
+        meta: Some(CatalogMeta {
+            source: Some("vendor".to_owned()),
+            ..Default::default()
+        }),
+    };
+    let request = super::ProjectionRequest {
+        models: models.clone(),
+        meta: metadata.meta.clone().unwrap(),
+    };
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"vendor":{"models":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}}"#.as_slice(),
+        &[request],
+    )
+    .unwrap();
+    let rows = prepared.rows(0).unwrap();
+    let admitted = super::merge_admission_prepared(models, Some(&metadata), Some(rows));
+    let applied = super::enrich(
+        admitted.clone(),
+        &metadata.generated,
+        metadata.meta.as_ref().unwrap(),
+        rows,
+    );
+
+    assert_eq!(applied, admitted);
+    assert_eq!(admitted[0].name.as_deref(), Some("Catalog model"));
+    assert_eq!(admitted[0].context_window, Some(8192));
+    assert_eq!(admitted[0].max_output_tokens, Some(512));
+    assert_eq!(admitted[0].input, ["text", "image"]);
+    assert_eq!(admitted[0].cost.as_ref().unwrap().input, 0.1);
+}
+
+// models.dev serves each source's rows under `models`, beside the source's
+// own `id`, `name` and `env` (`docs/model-routing.md`, "Model discovery").
+// A discovered model with no generated row keeps the thinking levels its
+// provider gave it once the catalog knows it, and goes cautious otherwise.
+#[test]
+fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "known", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": ["low", "high"], "thinking_default": "high"},
+        {"id": "name", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": ["low", "high"], "thinking_default": "high",
+         "context_window": 32000, "max_output_tokens": 4000,
+         "input": ["text", "image"], "cost": {"input": 0.1, "output": 0.2}},
+        {"id": "absent", "protocol": "openai-responses", "base_url": "https://example.test"},
+        {"id": "empty", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": []}
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: Vec::new(),
+        meta: Some(CatalogMeta {
+            source: Some("vendor".to_owned()),
+            ..Default::default()
+        }),
+    };
+    let request = super::ProjectionRequest {
+        models: discovered.clone(),
+        meta: metadata.meta.clone().unwrap(),
+    };
+    // `name` is a key of the source object, not a model row, so those models
+    // are unknown to the catalog.
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"vendor":{"id":"vendor","name":"Vendor","env":["VENDOR_KEY"],"models":{"known":{"name":"Known model","limit":{"context":200000,"output":64000},"modalities":{"input":["text","image"],"output":["text"]},"tool_call":true}}}}"#.as_slice(),
+        &[request],
+    )
+    .unwrap();
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), prepared.rows(0));
+
+    let [known, unknown, absent, empty] = admitted.as_slice() else {
+        panic!("all models stay listed: {admitted:?}");
+    };
+    assert_eq!(known.id, "known");
+    assert!(!known.is_new);
+    assert_eq!(
+        known.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(known.thinking_default, Some(contract::ThinkingLevel::High));
+    assert_eq!(known.name.as_deref(), Some("Known model"));
+    assert_eq!(known.context_window, Some(200_000));
+    assert_eq!(known.input, ["text", "image"]);
+
+    assert_eq!(unknown.id, "name");
+    assert!(unknown.is_new);
+    assert_eq!(
+        unknown.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(
+        unknown.thinking_default,
+        Some(contract::ThinkingLevel::High)
+    );
+    assert_eq!(unknown.context_window, Some(128_000));
+    assert_eq!(unknown.max_output_tokens, Some(8_192));
+    assert_eq!(unknown.input, ["text"]);
+    assert!(unknown.cost.is_none());
+
+    assert_eq!(absent.id, "absent");
+    assert!(absent.is_new);
+    assert!(absent.thinking_levels.is_empty());
+    assert!(absent.thinking_default.is_none());
+    assert_eq!(absent.context_window, Some(128_000));
+    assert_eq!(absent.max_output_tokens, Some(8_192));
+    assert_eq!(absent.input, ["text"]);
+    assert!(absent.cost.is_none());
+
+    assert_eq!(empty.id, "empty");
+    assert!(empty.is_new);
+    assert!(empty.thinking_levels.is_empty());
+    assert!(empty.thinking_default.is_none());
+}
+
+#[test]
+fn shipped_databricks_metadata_finds_every_vendor_in_the_databricks_source() {
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/databricks/providers/databricks.json"
+    ))
+    .unwrap();
+    let meta = super::meta_of(&file).unwrap();
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "databricks-gpt-5", "protocol": "openai-responses",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]},
+        {"id": "databricks-gemini-3-flash", "protocol": "openai-completions",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]},
+        {"id": "databricks-claude-sonnet-5", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]}
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: Vec::new(),
+        meta: Some(meta.clone()),
+    };
+    let request = super::ProjectionRequest {
+        models: discovered.clone(),
+        meta,
+    };
+    // models.dev's own `databricks` source, keyed by the served ids; the
+    // `anthropic` source also lists the Claude model under its bare name.
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"anthropic":{"models":{"claude-sonnet-5":{"name":"Anthropic row"}}},
+             "databricks":{"id":"databricks","models":{
+               "databricks-gpt-5":{"name":"GPT-5 on Databricks"},
+               "databricks-gemini-3-flash":{"name":"Gemini 3 Flash on Databricks"},
+               "databricks-claude-sonnet-5":{"name":"Claude Sonnet 5 on Databricks"}}}}"#
+            .as_slice(),
+        &[request],
+    )
+    .unwrap();
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), prepared.rows(0));
+
+    let names: Vec<_> = admitted.iter().map(|model| model.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [
+            Some("GPT-5 on Databricks"),
+            Some("Gemini 3 Flash on Databricks"),
+            Some("Claude Sonnet 5 on Databricks"),
+        ]
+    );
+    for model in &admitted {
+        assert!(!model.is_new, "{} found no catalog row", model.id);
+        assert_eq!(
+            model.thinking_levels,
+            [contract::ThinkingLevel::Low, contract::ThinkingLevel::High],
+            "{} lost its levels",
+            model.id
+        );
+    }
+}
+
+#[test]
+fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "generated",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096,
+    }]))
+    .unwrap();
+    let parse_calls = Cell::new(0);
+    let metadata = super::provider_metadata_for_admission(generated.clone(), false, || {
+        parse_calls.set(parse_calls.get() + 1);
+        None
+    })
+    .unwrap();
+    // `docs/testing.md`, "Work counts"
+    assert_eq!(parse_calls.get(), 0);
+    assert!(metadata.meta.is_none());
+    assert_eq!(metadata.generated, generated);
+
+    let admitted = super::merge_admission_prepared(generated, Some(&metadata), None);
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].name.as_deref(), Some("Package model"));
+    assert_eq!(admitted[0].context_window, Some(4096));
+
+    let parsed_meta = CatalogMeta {
+        source: Some("vendor".to_owned()),
+        ..Default::default()
+    };
+    let parsed = super::provider_metadata_for_admission(metadata.generated.clone(), true, || {
+        parse_calls.set(parse_calls.get() + 1);
+        Some(super::ProviderMetadata {
+            generated: metadata.generated.clone(),
+            meta: Some(parsed_meta.clone()),
+        })
+    })
+    .unwrap();
+    // `docs/testing.md`, "Work counts"
+    assert_eq!(parse_calls.get(), 1);
+    assert_eq!(parsed.meta.unwrap().source.as_deref(), Some("vendor"));
+}
+
+#[test]
+fn shared_projection_preserves_duplicate_keys_and_ignores_bad_siblings() {
+    let model: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id":"x", "protocol":"openai-responses", "base_url":"https://example.test"}
+    ]))
+    .unwrap();
+    let requests = [super::ProjectionRequest {
+        models: model,
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    }];
+    let result = super::PreparedProjection::prepare(
+        br#"{"vendor":{"models":{"x":{"name":"old"}}},"vendor":{"models":{"x":{"name":"last"},"bad":false}},"ignored":["x"]}"#.as_slice(),
+        &requests,
+    ).unwrap();
+    assert_eq!(
+        result.rows(0),
+        Some(&json!({"vendor":{"x":{"name":"last"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_handles_empty_requests_and_invalid_catalog() {
+    let no_requests =
+        super::PreparedProjection::prepare(br#"{"vendor":{"x":1}}"#.as_slice(), &[]).unwrap();
+    assert_eq!(no_requests.rows(0), None);
+    assert!(super::PreparedProjection::prepare(b"[]".as_slice(), &[]).is_err());
+}
+
+#[test]
+fn provider_load_and_apply_open_the_catalog_once() {
+    let home = fakes::TempDir::new("fiber-models-dev-open-count");
+    fakes::write_models_dev(home.path(), b"{}").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("models-dev-open-count").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    super::CATALOG_OPENS.with(|opens| opens.set(0));
+
+    let (mut providers, notices) =
+        crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    // `docs/testing.md`, "Work counts"
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
+
+    let applied = super::apply(
+        home.path(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert!(super::match_counts(home.path(), &providers).is_empty());
+    // `docs/testing.md`, "Work counts"
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
+}
 
 use super::{
     CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,
@@ -41,10 +739,10 @@ fn streaming_projection_keeps_duplicate_keys_last_wins_and_mistyped_siblings() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
-    let input = br#"{"provider":{"x":{"status":"active"}},"provider":{"x":{"name":5,"status":"deprecated"}},"other":{"large":"ignored"}}"#;
+    let input = br#"{"provider":{"models":{"x":{"status":"active"}}},"provider":{"models":{"x":{"status":"stale"}},"models":{"x":{"name":5,"status":"deprecated"}}},"other":{"large":"ignored"}}"#;
     let result = retained_rows(&input[..], &models, &meta).unwrap();
     assert_eq!(
         result,
@@ -59,7 +757,7 @@ fn streaming_catalog_parsers_reject_trailing_bytes() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     assert!(retained_rows(&b"{} trailing"[..], &models, &meta).is_err());
@@ -75,7 +773,7 @@ fn streaming_visitors_report_expected_object_shapes_and_ignore_non_map_providers
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     for value in [
@@ -87,12 +785,16 @@ fn streaming_visitors_report_expected_object_shapes_and_ignore_non_map_providers
         "\"text\"",
         "null",
     ] {
-        let input = format!("{{\"provider\":{value}}}");
-        assert_eq!(
-            retained_rows(input.as_bytes(), &models, &meta).unwrap(),
-            json!({"provider":{}}),
-            "{value}"
-        );
+        for input in [
+            format!("{{\"provider\":{value}}}"),
+            format!("{{\"provider\":{{\"models\":{value}}}}}"),
+        ] {
+            assert_eq!(
+                retained_rows(input.as_bytes(), &models, &meta).unwrap(),
+                json!({"provider":{}}),
+                "{input}"
+            );
+        }
     }
 }
 
@@ -103,7 +805,7 @@ fn provider_visitor_retains_negative_integer_as_an_empty_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     let retained = retained_rows(br#"{"provider":-1}"#.as_slice(), &models, &meta).unwrap();
@@ -117,7 +819,7 @@ fn provider_visitor_retains_escaped_string_as_an_empty_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     // This escaped string still reaches visit_str through serde_json's from_reader deserializer.
@@ -133,7 +835,7 @@ fn catalog_visitor_error_names_expected_json_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     let error = retained_rows(&b"[]"[..], &models, &meta).unwrap_err();
@@ -145,7 +847,7 @@ fn provider_visitor_error_names_expected_provider_object() {
     let ids = std::collections::BTreeSet::new();
     let error = <serde_json::Error as serde::de::Error>::invalid_type(
         serde::de::Unexpected::Bool(true),
-        &ProviderVisitor(&ids),
+        &ProviderVisitor(&ids, super::Level::Source),
     );
     assert!(error.to_string().contains("a provider object"), "{error}");
 }
@@ -160,12 +862,20 @@ fn valid_catalog_error_names_expected_json_object() {
 fn retained_rows_keeps_only_resolved_catalog_entries() {
     let catalog = json!({
         "provider": {
-            "served": {"status": "active"},
-            "fallback": {"status": "deprecated"},
-            "irrelevant": {"status": "active"}
+            "id": "provider",
+            "name": "Provider",
+            "env": ["PROVIDER_API_KEY"],
+            "served": {"status": "source-level key, not a model"},
+            "models": {
+                "served": {"status": "active"},
+                "fallback": {"status": "deprecated"},
+                "irrelevant": {"status": "active"}
+            }
         },
         "other": {
-            "unserved": {"status": "active"}
+            "models": {
+                "unserved": {"status": "active"}
+            }
         }
     });
     let models: Vec<config::ModelData> = serde_json::from_value(json!([
@@ -174,11 +884,10 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        source: None,
+        source: Some("provider".into()),
         pins: Default::default(),
         strip_prefix: None,
         split_source: false,
-        sources: vec!["provider".into()],
         source_aliases: Default::default(),
     };
 
@@ -192,4 +901,194 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
             }
         })
     );
+}
+
+#[test]
+fn large_catalogue_read_count_is_buffered() {
+    use std::io::Read;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountReads<R> {
+        inner: R,
+        reads: Arc<AtomicUsize>,
+    }
+    impl<R: Read> Read for CountReads<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.inner.read(buffer)
+        }
+    }
+
+    let root = fakes::TempDir::new("fiber-models-dev-read-count");
+    let home = root.path().join("home");
+    let padding = "x".repeat(4 * 1024 * 1024);
+    let catalog = format!(
+        r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}}}}}}}},"other":{{"padding":"{padding}"}}}}"#
+    );
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    let path = config::models_dev_cache_file(&home).unwrap();
+    let file = std::fs::File::open(path).unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let reader = CountReads {
+        inner: file,
+        reads: Arc::clone(&reads),
+    };
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "m", "protocol": "openai-responses", "base_url": "https://example.test"}
+    ]))
+    .unwrap();
+    let meta = CatalogMeta {
+        source: Some("fake".into()),
+        ..Default::default()
+    };
+
+    let projected = super::load_catalog_reader(reader, &models, &meta).unwrap();
+    let count = reads.load(Ordering::Relaxed);
+    let bound = catalog.len() / 8_192 + 2;
+    assert_eq!(projected["fake"]["m"]["modalities"]["output"][0], "text");
+    assert!(count <= bound, "read calls {count} exceeded bound {bound}");
+}
+
+#[test]
+fn large_cached_catalogue_admission_finishes_before_start_deadline() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = fakes::TempDir::new("fiber-models-dev-large-admission");
+    let home = root.path().join("home");
+    let extension_dir = root.path().join("extension");
+    std::fs::create_dir_all(extension_dir.join("providers")).unwrap();
+    std::fs::write(
+        extension_dir.join("providers/fake.json"),
+        r#"{"models_dev":{"source":"fake"},"models":[]}"#,
+    )
+    .unwrap();
+
+    let padding = "x".repeat(4 * 1024 * 1024);
+    let catalog = format!(
+        r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}}}},"other":{{"padding":"{padding}"}}}}"#
+    );
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    let model = serde_json::from_value(json!({
+        "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
+    }))
+    .unwrap();
+
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let admitted = super::merge_admission(&home, &extension_dir, "fake", vec![model], true);
+        let _sent = done.send(admitted);
+    });
+    let admitted = fakes::Deadline::after(Duration::from_secs(30))
+        .recv(&result)
+        .expect("provider admission to finish within START_DEADLINE");
+    assert_eq!(
+        admitted.len(),
+        1,
+        "the cached catalogue model remains admitted"
+    );
+    assert_eq!(admitted[0].id, "m");
+}
+
+// models.dev spells a cost's tiers its own way; the run-time merge converts
+// them as `cargo xtask models-dev` does (`docs/model-routing.md`, "Cost").
+fn merged_cost(existing: Option<Value>, cost: Value) -> Option<config::Cost> {
+    let mut model = json!({
+        "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
+    });
+    if let Some(existing) = existing {
+        model["cost"] = existing;
+    }
+    let meta = CatalogMeta {
+        source: Some("vendor".to_owned()),
+        ..Default::default()
+    };
+    let catalog = json!({"vendor": {"m": {"cost": cost}}});
+    let merged = super::merge(
+        vec![serde_json::from_value(model).unwrap()],
+        &meta,
+        &catalog,
+    );
+    merged[0].cost.clone()
+}
+
+#[test]
+fn merge_converts_a_models_dev_context_tier() {
+    let cost = merged_cost(
+        None,
+        json!({"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125,
+            "tiers": [{"input": 0.5, "output": 2.5, "cache_read": 0.05, "cache_write": 0.625,
+                "tier": {"type": "context", "size": 100000}}]}),
+    )
+    .expect("a tiered models.dev cost is kept");
+
+    assert_eq!(cost.input, 0.1);
+    assert_eq!(cost.cache_write, Some(0.125));
+    assert_eq!(
+        cost.tiers,
+        [config::Tier {
+            input_tokens_above: 100_000,
+            input: 0.5,
+            output: 2.5,
+            cache_read: 0.05,
+            cache_write: 0.625,
+        }]
+    );
+}
+
+#[test]
+fn merge_fills_a_tier_price_from_the_base_then_zero() {
+    let with_base = merged_cost(
+        None,
+        json!({"input": 2, "output": 12, "cache_read": 0.2, "cache_write": 2.5, "input_audio": 2,
+            "tiers": [{"input": 4, "output": 18, "cache_read": 0.4,
+                "tier": {"type": "context", "size": 200000}}],
+            "context_over_200k": {"input": 4, "output": 18}}),
+    )
+    .expect("the base cache_write fills the tier");
+    assert_eq!(with_base.tiers[0].cache_write, 2.5);
+
+    let without = merged_cost(
+        None,
+        json!({"input": 2, "output": 12, "cache_read": 0.2, "input_audio": 2,
+            "tiers": [{"input": 4, "output": 18, "cache_read": 0.4,
+                "tier": {"type": "context", "size": 200000}}],
+            "context_over_200k": {"input": 4, "output": 18}}),
+    )
+    .expect("a tier with no cache_write anywhere is kept");
+    assert_eq!(without.cache_write, None);
+    assert_eq!(
+        without.tiers,
+        [config::Tier {
+            input_tokens_above: 200_000,
+            input: 4.0,
+            output: 18.0,
+            cache_read: 0.4,
+            cache_write: 0.0,
+        }]
+    );
+}
+
+#[test]
+fn merge_keeps_an_existing_cost_when_the_catalog_has_no_price() {
+    let cost = merged_cost(
+        Some(json!({"input": 3, "output": 15})),
+        json!({"cache_read": 0.3}),
+    )
+    .expect("the provider's price stays");
+
+    assert_eq!((cost.input, cost.output), (3.0, 15.0));
+}
+
+#[test]
+fn merge_takes_a_catalog_price_that_lists_only_input_or_only_output() {
+    for (fetched, expected) in [
+        (json!({"input": 2}), (2.0, 0.0)),
+        (json!({"output": 8}), (0.0, 8.0)),
+    ] {
+        let cost = merged_cost(Some(json!({"input": 3, "output": 15})), fetched)
+            .expect("a catalog price is kept");
+        assert_eq!((cost.input, cost.output), expected);
+    }
 }

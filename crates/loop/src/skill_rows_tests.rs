@@ -88,8 +88,8 @@ fn write(place: &Path, entry: &str, text: &str) -> PathBuf {
 #[test]
 fn a_shadowed_skill_follows_its_winner_and_each_names_the_other() {
     let tree = Tree::new();
-    let won = skill(&tree.top().join(".fiber/skills"), "a", "same", "first");
-    let lost = skill(&tree.home().join("skills"), "a", "same", "second");
+    let won = skill(&tree.top().join(".agents/skills"), "a", "same", "first");
+    let lost = skill(&tree.person().join(".agents/skills"), "a", "same", "second");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &[]);
     assert_eq!(got.len(), 2);
@@ -110,10 +110,10 @@ fn a_shadowed_skill_follows_its_winner_and_each_names_the_other() {
 #[test]
 fn two_winners_each_list_only_their_own_shadowed_skill() {
     let tree = Tree::new();
-    let won_a = skill(&tree.top().join(".fiber/skills"), "a", "a", "d");
-    let won_b = skill(&tree.top().join(".agents/skills"), "a", "b", "d");
-    let lost_a = skill(&tree.home().join("skills"), "a", "a", "d");
-    let lost_b = skill(&tree.person().join(".agents/skills"), "a", "b", "d");
+    let won_a = skill(&tree.top().join(".agents/skills"), "a", "a", "d");
+    let won_b = skill(&tree.top().join(".agents/skills"), "b", "b", "d");
+    let lost_a = skill(&tree.person().join(".agents/skills"), "a", "a", "d");
+    let lost_b = skill(&tree.person().join(".agents/skills"), "b", "b", "d");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &[]);
     assert_eq!(
@@ -129,10 +129,11 @@ fn two_winners_each_list_only_their_own_shadowed_skill() {
 #[test]
 fn a_three_way_clash_gives_one_winner_shadowing_two_in_discovery_order() {
     let tree = Tree::new();
-    let won = skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    let second = skill(&tree.home().join("skills"), "a", "same", "d");
-    let third = skill(&tree.person().join(".agents/skills"), "a", "same", "d");
-    let found = discover(&tree.inputs(), &tree.top());
+    let won = skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    let second = skill(&tree.person().join(".agents/skills"), "a", "same", "d");
+    let (inputs, extension) = tree.with_extension("acme");
+    let third = skill(&extension.join("skills"), "a", "same", "d");
+    let found = discover(&inputs, &tree.top());
     let got = rows(&found, &[]);
     assert_eq!(got.len(), 3);
     assert_eq!(
@@ -148,9 +149,9 @@ fn a_three_way_clash_gives_one_winner_shadowing_two_in_discovery_order() {
 #[test]
 fn a_switched_off_name_marks_the_winner_and_its_shadowed_skill() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "off", "d");
-    skill(&tree.home().join("skills"), "a", "off", "d");
-    skill(&tree.home().join("skills"), "b", "on", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "off", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "off", "d");
+    skill(&tree.person().join(".agents/skills"), "b", "on", "d");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &["off".to_owned()]);
     assert_eq!(got.len(), 3);
@@ -162,8 +163,8 @@ fn a_switched_off_name_marks_the_winner_and_its_shadowed_skill() {
 #[test]
 fn a_name_not_switched_off_is_not_marked() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "off", "d");
-    skill(&tree.home().join("skills"), "a", "on", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "off", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "on", "d");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &["off".to_owned()]);
     assert_eq!(got.len(), 2);
@@ -175,8 +176,8 @@ fn a_name_not_switched_off_is_not_marked() {
 #[test]
 fn switching_off_the_winner_never_promotes_the_shadowed_skill() {
     let tree = Tree::new();
-    let won = skill(&tree.top().join(".fiber/skills"), "a", "same", "first");
-    skill(&tree.home().join("skills"), "a", "same", "second");
+    let won = skill(&tree.top().join(".agents/skills"), "a", "same", "first");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "second");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &["same".to_owned()]);
     assert_eq!(got.len(), 2);
@@ -189,8 +190,8 @@ fn switching_off_the_winner_never_promotes_the_shadowed_skill() {
 #[test]
 fn an_extensions_skill_names_its_extension_and_no_other_source_does() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "repo", "d");
-    skill(&tree.home().join("skills"), "a", "home", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "repo", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "home", "d");
     skill(&tree.home().join("docs/skills"), "a", "built", "d");
     let (inputs, dir) = tree.with_extension("acme");
     skill(&dir.join("skills"), "a", "ext", "d");
@@ -211,9 +212,9 @@ fn an_extensions_skill_names_its_extension_and_no_other_source_does() {
 #[test]
 fn a_prompts_skill_and_a_disable_model_invocation_skill_are_not_model_invocable() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "plain", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "plain", "d");
     write(
-        &tree.home().join("skills"),
+        &tree.person().join(".agents/skills"),
         "b",
         "---\nname: hidden\ndescription: d\ndisable-model-invocation: true\n---\nBody.\n",
     );
@@ -231,8 +232,8 @@ fn a_prompts_skill_and_a_disable_model_invocation_skill_are_not_model_invocable(
 #[test]
 fn model_invocable_is_unchanged_by_disabled_or_shadowing() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    skill(&tree.home().join("skills"), "a", "same", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     let found = discover(&tree.inputs(), &tree.top());
     let got = rows(&found, &["same".to_owned()]);
     assert_eq!(got.len(), 2);
@@ -244,9 +245,9 @@ fn model_invocable_is_unchanged_by_disabled_or_shadowing() {
 fn an_invalid_skill_has_no_row_and_shadows_nothing() {
     // An invalid loser: the winner stands alone, with no shadowed row.
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "first");
+    skill(&tree.top().join(".agents/skills"), "a", "same", "first");
     write(
-        &tree.home().join("skills"),
+        &tree.person().join(".agents/skills"),
         "a",
         "---\nname: same\n---\nBody.\n",
     );
@@ -258,12 +259,12 @@ fn an_invalid_skill_has_no_row_and_shadows_nothing() {
     // An invalid would-be winner: the later skill wins it outright.
     let tree = Tree::new();
     let won = write(
-        &tree.home().join("skills"),
+        &tree.person().join(".agents/skills"),
         "a",
         "---\nname: same\ndescription: second\n---\nBody.\n",
     );
     write(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "a",
         "---\nname: same\n---\nBody.\n",
     );
@@ -322,9 +323,9 @@ fn the_session_skills_are_read_from_the_repository_top_level() {
 #[test]
 fn discovery_still_keeps_one_winner_per_name_and_the_same_notices() {
     let tree = Tree::new();
-    let won = skill(&tree.top().join(".fiber/skills"), "a", "same", "first");
-    let lost = skill(&tree.home().join("skills"), "a", "same", "second");
-    let other = skill(&tree.home().join("skills"), "b", "other", "d");
+    let won = skill(&tree.top().join(".agents/skills"), "a", "same", "first");
+    let lost = skill(&tree.person().join(".agents/skills"), "a", "same", "second");
+    let other = skill(&tree.person().join(".agents/skills"), "b", "other", "d");
     let found = discover(&tree.inputs(), &tree.top());
     assert_eq!(
         found

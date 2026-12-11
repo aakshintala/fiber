@@ -16,12 +16,10 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Weak;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use contract::clock::{Clock, Wake};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use serde_json::json;
@@ -39,37 +37,6 @@ enum Event<T> {
     Done(Result<T, String>),
 }
 
-/// A clock that reports each sleep on the worker's event stream before
-/// parking in it: the sleep follows the poll/settle expiry check, so the
-/// signal proves the worker reached the wait past its own check.
-struct SleepClock<T> {
-    inner: Arc<FakeClock>,
-    tx: mpsc::Sender<Event<T>>,
-}
-
-impl<T: Send> Clock for SleepClock<T> {
-    fn now(&self) -> Instant {
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.tx.send(Event::Slept).unwrap_or(());
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
-}
-
 /// A parking clock, its worker thread and the worker's events.
 struct Driven<T> {
     clock: Arc<FakeClock>,
@@ -81,14 +48,21 @@ impl<T: Send + 'static> Driven<T> {
     /// Runs `run` on a worker thread with a parking clock that reports each
     /// sleep on the event stream before parking in it.
     fn spawn(
-        run: impl FnOnce(mpsc::Sender<Event<T>>, SleepClock<T>) -> Result<T, String> + Send + 'static,
+        run: impl FnOnce(mpsc::Sender<Event<T>>, fakes::Overridden) -> Result<T, String>
+        + Send
+        + 'static,
     ) -> Self {
         let clock = FakeClock::with_sleep(Sleep::Waits);
         let (tx, events) = mpsc::channel();
-        let worker_clock = SleepClock {
-            inner: Arc::clone(&clock),
-            tx: tx.clone(),
-        };
+        // Reports each sleep before parking: the sleep follows the poll/settle
+        // expiry check, so the signal proves the worker reached the wait past
+        // its own check.
+        let worker_clock = fakes::Overridden::wrap(&clock);
+        let slept = tx.clone();
+        *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+            slept.send(Event::Slept).unwrap_or(());
+            sleep(duration);
+        }));
         let worker = thread::spawn(move || {
             let result = run(tx.clone(), worker_clock);
             tx.send(Event::Done(result)).unwrap_or(());
@@ -256,6 +230,10 @@ fn settled_threads_read_the_canned_peak() {
                 tx.send(Event::Read("status")).unwrap_or(());
                 Ok(STATUS.to_owned())
             },
+            || {
+                tx.send(Event::Read("private dirty")).unwrap_or(());
+                Ok(324)
+            },
         )
     });
     let origin = driven.clock.origin();
@@ -266,10 +244,56 @@ fn settled_threads_read_the_canned_peak() {
     let drain = Deadline::after(Duration::from_secs(30));
     driven.read(&drain, "threads");
     driven.read(&drain, "status");
+    driven.read(&drain, "private dirty");
     assert_eq!(
         driven.done(&drain).expect("settled threads read the peak"),
-        vec![("keeper_rss_kib", json!(10840))],
+        vec![
+            ("keeper_rss_kib", json!(10840)),
+            ("keeper_rss_anon_kib", json!(4100)),
+            ("keeper_rss_file_kib", json!(4800)),
+            ("keeper_private_dirty_kib", json!(324)),
+        ],
     );
+}
+
+#[test]
+fn a_missing_or_malformed_rss_split_keeps_the_peak() {
+    for status in [
+        "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t10840 kB\n",
+        "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t10840 kB\nRssAnon:\tbad kB\nRssFile:\t4800 kB\n",
+    ] {
+        let status = status.to_owned();
+        let driven = Driven::spawn(move |tx, clock| {
+            keeper_rss_kib(
+                &clock,
+                3 * PROBE,
+                || {
+                    tx.send(Event::Read("threads")).unwrap_or(());
+                    Ok(sleeping(1))
+                },
+                || {
+                    tx.send(Event::Read("status")).unwrap_or(());
+                    Ok(status)
+                },
+                || Ok(324),
+            )
+        });
+        let origin = driven.clock.origin();
+        let first = Deadline::after(Duration::from_secs(30));
+        driven.read(&first, "threads");
+        driven.slept(&first);
+        driven.step(origin + PROBE);
+        let drain = Deadline::after(Duration::from_secs(30));
+        driven.read(&drain, "threads");
+        driven.read(&drain, "status");
+        assert_eq!(
+            driven.done(&drain).expect("split is diagnostic"),
+            vec![
+                ("keeper_rss_kib", json!(10840)),
+                ("keeper_private_dirty_kib", json!(324)),
+            ],
+        );
+    }
 }
 
 #[test]
@@ -286,6 +310,7 @@ fn a_status_without_a_peak_errs() {
                 tx.send(Event::Read("status")).unwrap_or(());
                 Ok("Name:\tfiber\nState:\tS (sleeping)\n".to_owned())
             },
+            || Ok(324),
         )
     });
     let origin = driven.clock.origin();

@@ -43,6 +43,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
         },
     ];
     let frame = frame(&rows, List::default(), 40);
+    assert_eq!(frame.footer, "↑↓ move · PageUp/PageDown move · Esc close");
     assert_eq!(frame.rows.len(), 3);
     let lines: Vec<&str> = frame.rows.iter().map(|cells| cells[0].0.as_str()).collect();
     // Every row keeps its whole policy: truncating it would hide whether
@@ -66,8 +67,8 @@ fn the_policy_column_stays_whole_at_forty_columns() {
     assert_eq!(
         lines,
         [
-            "  a-very-lo… · before_to… · non-blocking",
-            "  ext · turn_complet… · watcher",
+            "  a-very-… · before_… · non-blocking",
+            "  ext · turn_compl… · watcher",
             "  audit · after_tool · blocking",
         ]
     );
@@ -78,24 +79,24 @@ fn the_policy_column_stays_whole_at_forty_columns() {
         inks,
         [Ink::Plain, Ink::Muted, Ink::Role(crate::theme::Role::Error),]
     );
-    // A short row at 40 columns keeps its source and point whole while
-    // the policy stays whole.
+    // A short row at 40 columns keeps its source whole and the policy
+    // whole. The four-column inset leaves a ten-column middle cell, so
+    // `before_tool` is cut to `before_to…`.
     let short = super::frame(
         &[hook("ext", "before_tool", "blocking")],
         List::default(),
         40,
     );
     let line = &short.rows[0][0].0;
-    assert!(line.ends_with("blocking"), "{line}");
-    assert!(line.contains("ext"), "{line}");
-    assert!(line.contains("before_tool"), "{line}");
+    assert_eq!(line, "  ext · before_to… · blocking");
 }
 
-/// With none registered, the view says exactly `No hooks` (`docs/tui.md`,
+/// With none registered, the view says exactly `No hooks.` (`docs/tui.md`,
 /// "Swapped views").
 #[test]
 fn an_empty_session_says_no_hooks() {
     let frame = frame(&[], List::default(), 40);
+    assert_eq!(frame.footer, "↑↓ move · PageUp/PageDown move · Esc close");
     assert_eq!(frame.rows.len(), 1);
-    assert_eq!(frame.rows[0][0].0, "No hooks");
+    assert_eq!(frame.rows[0][0].0, "No hooks.");
 }

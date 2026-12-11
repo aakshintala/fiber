@@ -2,12 +2,13 @@
 //! (`docs/tui.md`, "Swapped views"; `docs/configuration.md`, "Standing
 //! rules").
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::{Ctx, Rules, fields};
+use super::{Ctx, Rules, fields_with_names};
 use crate::configure::{Revoked, RuleRow, RulesScope, RulesSection};
 use crate::configure_fake::Fake;
 use crate::keys::{Edit, Key};
@@ -93,6 +94,7 @@ fn ctx(fake: &Fake) -> Ctx<'_> {
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height: 24,
         width: 80,
         usage: None,
@@ -112,10 +114,33 @@ fn at(fake: &Fake, at: usize) -> Rules {
 }
 
 /// `rules` drawn at `width` x `height`, one string per row.
+fn frame(rules: &Rules, width: usize) -> super::Frame {
+    rules.frame(width, None, &HashMap::new())
+}
+
+/// One row of `buf` as text, `width` columns wide.
+fn buf_row(buf: &Buffer, y: u16, width: u16) -> String {
+    (0..width)
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect::<String>()
+}
+
+/// The rendered title and footer for `/rules` at 80 by 24.
+fn rendered_title_and_footer(rules: &Rules) -> (String, String) {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&frame(rules, 80), area, &mut buf, &mut Vec::new());
+    (
+        buf_row(&buf, 0, 80).trim_end().to_owned(),
+        buf_row(&buf, 23, 80).trim_end().to_owned(),
+    )
+}
+
+/// `rules` drawn at `width` x `height`, one string per row.
 fn drawn(rules: &Rules, width: u16, height: u16) -> String {
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
-    let frame = rules.frame(usize::from(width), None);
+    let frame = frame(rules, usize::from(width));
     render(&frame, area, &mut buf, &mut Vec::new());
     (0..height)
         .map(|y| {
@@ -131,13 +156,15 @@ fn drawn(rules: &Rules, width: u16, height: u16) -> String {
 
 /// The row texts of the frame.
 fn lines(rules: &Rules) -> Vec<String> {
-    rules
-        .frame(80, None)
+    frame(rules, 80)
         .rows
         .iter()
         .map(|cells| cells.iter().map(|(text, _, _)| text.clone()).collect())
         .collect()
 }
+
+/// The empty rules section's note.
+const EMPTY_NOTE: &str = "No rules yet. Rules appear when you allow a call always.";
 
 /// The day, in milliseconds.
 const DAY: u64 = 86_400_000;
@@ -151,6 +178,33 @@ fn texts(rules: &Rules) -> Vec<String> {
         .into_iter()
         .filter(|line| !line.is_empty())
         .collect()
+}
+
+#[test]
+fn empty_rules_follow_the_documented_sentence() {
+    let fake = fake(Vec::new(), Ok(Vec::new()));
+    let rules = open(&fake);
+
+    assert_eq!(lines(&rules)[1], EMPTY_NOTE);
+}
+
+#[test]
+fn named_session_is_shown_in_rule_row() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let rules = open(&fake);
+
+    let names = HashMap::from([(
+        contract::SessionId("s_01".to_owned()),
+        "review #688".to_owned(),
+    )]);
+    let rendered = rules.frame(80, None, &names);
+    assert!(
+        rendered
+            .rows
+            .iter()
+            .flatten()
+            .any(|(cell, _, _)| { cell.contains("in review #688") })
+    );
 }
 
 #[test]
@@ -174,7 +228,7 @@ fn global_then_project_each_under_its_heading() {
 fn the_headings_are_bold_and_the_x_is_in_error() {
     let fake = fake(vec![full()], Ok(vec![full()]));
     let rules = open(&fake);
-    let frame = rules.frame(80, None);
+    let frame = frame(&rules, 80);
     // Each row is found by what it says, not by its place among the
     // rows.
     let heading = |text: &str| {
@@ -207,8 +261,49 @@ fn the_headings_are_bold_and_the_x_is_in_error() {
             Ink::Role(Role::Error)
         )
     );
-    assert_eq!(frame.footer, "Ctrl+G opens the rules file");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
     assert!(frame.list.is_gutter());
+}
+
+#[test]
+fn rows_name_esc_close_only_in_the_footer() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let rules = open(&fake);
+    let (title, footer) = rendered_title_and_footer(&rules);
+    assert_eq!(title, " Rules  /rules");
+    assert_eq!(
+        footer,
+        "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
+}
+
+#[test]
+fn the_footer_esc_target_is_for_app_dispatch() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let mut rules = open(&fake);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame(&rules, 80), area, &mut buf, &mut targets);
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the footer draws Esc close");
+    assert_eq!(esc.rect.y, 23);
+    assert_eq!(esc.rect.width, 9);
+    assert_eq!(
+        hit(&targets, esc.rect.x, esc.rect.y),
+        Some(TargetId::View(Spot::Esc))
+    );
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close))
+    );
+    assert!(matches!(rules.click(Spot::Esc, &ctx(&fake)), Act::Stay));
 }
 
 #[test]
@@ -240,7 +335,11 @@ fn a_rule_row_shows_decision_tool_prefix_age_and_session() {
             "allow shell:npm test · added 2026-10-07 00:00 UTC in s_01",
         ),
     ] {
-        assert_eq!(fields(&full(), wall), said, "{wall:?}");
+        assert_eq!(
+            fields_with_names(&full(), wall, &HashMap::new()),
+            said,
+            "{wall:?}"
+        );
     }
 }
 
@@ -255,11 +354,11 @@ fn an_absent_added_or_session_is_left_out() {
         None,
     );
     assert_eq!(
-        fields(&added_only, Some(ADDED + 2 * DAY)),
+        fields_with_names(&added_only, Some(ADDED + 2 * DAY), &HashMap::new()),
         "ask shell:x · added 2d ago"
     );
     assert_eq!(
-        fields(&added_only, None),
+        fields_with_names(&added_only, None, &HashMap::new()),
         "ask shell:x · added 2026-10-07 00:00 UTC"
     );
     let session_only = row(
@@ -271,7 +370,7 @@ fn an_absent_added_or_session_is_left_out() {
         Some("s_01"),
     );
     assert_eq!(
-        fields(&session_only, Some(1)),
+        fields_with_names(&session_only, Some(1), &HashMap::new()),
         "ask shell:x · added in s_01"
     );
     // Past the latest instant jiff holds, the time is left out; the
@@ -284,7 +383,10 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         Some("s_01"),
     );
-    assert_eq!(fields(&past, None), "ask shell:x · added in s_01");
+    assert_eq!(
+        fields_with_names(&past, None, &HashMap::new()),
+        "ask shell:x · added in s_01"
+    );
     let past_alone = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -293,9 +395,15 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         None,
     );
-    assert_eq!(fields(&past_alone, None), "ask shell:x");
+    assert_eq!(
+        fields_with_names(&past_alone, None, &HashMap::new()),
+        "ask shell:x"
+    );
     // With a wall time, any `added` has an age.
-    assert_eq!(fields(&past, Some(0)), "ask shell:x · added 0s ago in s_01");
+    assert_eq!(
+        fields_with_names(&past, Some(0), &HashMap::new()),
+        "ask shell:x · added 0s ago in s_01"
+    );
     let epoch = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -304,12 +412,18 @@ fn an_absent_added_or_session_is_left_out() {
         Some(0),
         None,
     );
-    assert_eq!(fields(&epoch, Some(DAY)), "ask shell:x · added 1d ago");
+    assert_eq!(
+        fields_with_names(&epoch, Some(DAY), &HashMap::new()),
+        "ask shell:x · added 1d ago"
+    );
 }
 
 #[test]
 fn an_empty_prefix_shows_any() {
-    assert_eq!(fields(&hand(), None), "deny shell:(any)");
+    assert_eq!(
+        fields_with_names(&hand(), None, &HashMap::new()),
+        "deny shell:(any)"
+    );
 }
 
 #[test]
@@ -318,7 +432,7 @@ fn a_missing_file_says_no_rules() {
     let rules = open(&fake);
     assert_eq!(
         texts(&rules),
-        ["Global", "No rules.", "This project", "No rules."]
+        ["Global", EMPTY_NOTE, "This project", EMPTY_NOTE]
     );
 }
 
@@ -330,7 +444,7 @@ fn a_bad_file_shows_its_error_and_the_other_files_rows() {
         texts(&rules),
         [
             "Global",
-            "No rules.",
+            EMPTY_NOTE,
             "This project",
             "/home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.",
         ]
@@ -348,7 +462,7 @@ fn a_failed_read_says_why_and_ctrl_g_opens_nothing() {
     }
     let mut rules = open(&fake);
     assert!(rules.items.is_empty());
-    assert_eq!(rules.frame(80, None).below, ["/home/rules: gone"]);
+    assert_eq!(frame(&rules, 80).below, ["/home/rules: gone"]);
     assert!(matches!(rules.key(&Key::CtrlG, &ctx(&fake)), Act::Stay));
 }
 
@@ -379,7 +493,7 @@ fn up_and_down_move_only_between_rules_and_notes() {
     let mut rules = open(&fake);
     let first = "allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕";
     let second = "deny shell:(any) · ✕";
-    let note = "No rules.";
+    let note = EMPTY_NOTE;
     assert_eq!(selected_text(&rules), first);
     for (key, to) in [
         (Key::Down, second),
@@ -404,7 +518,7 @@ fn a_click_on_a_heading_or_blank_row_selects_nothing() {
     let others: Vec<usize> = lines(&rules)
         .iter()
         .enumerate()
-        .filter(|(_, line)| !line.ends_with('✕') && line.as_str() != "No rules.")
+        .filter(|(_, line)| !line.ends_with('✕') && line.as_str() != EMPTY_NOTE)
         .map(|(at, _)| at)
         .collect();
     assert!(others.len() >= 2);
@@ -414,7 +528,7 @@ fn a_click_on_a_heading_or_blank_row_selects_nothing() {
     }
     let note = lines(&rules)
         .iter()
-        .position(|line| line == "No rules.")
+        .position(|line| line == EMPTY_NOTE)
         .expect("the project's note");
     rules.click(Spot::Row(note), &ctx(&fake));
     assert_eq!(rules.list.selected(), note);
@@ -430,9 +544,9 @@ fn with_the_rules_unread_no_row_is_marked() {
         });
     }
     let rules = open(&fake);
-    assert_ne!(rules.frame(80, None).list.selected(), 0);
+    assert_ne!(frame(&rules, 80).list.selected(), 0);
     let fake = self::fake(vec![full()], Ok(Vec::new()));
-    assert_eq!(open(&fake).frame(80, None).list.selected(), 1);
+    assert_eq!(frame(&open(&fake), 80).list.selected(), 1);
 }
 
 #[test]
@@ -543,12 +657,12 @@ fn a_revoke_rereads_and_says_it_applies_to_the_next_call() {
     }
     rules.key(&Key::Backspace, &ctx(&fake));
     assert_eq!(
-        rules.frame(80, None).below,
+        frame(&rules, 80).below,
         ["Revoked; applies to the next call judged."]
     );
     assert_eq!(
         texts(&rules),
-        ["Global", "No rules.", "This project", "No rules."]
+        ["Global", EMPTY_NOTE, "This project", EMPTY_NOTE]
     );
 }
 
@@ -561,7 +675,7 @@ fn stale_rereads_and_says_nothing_was_revoked() {
     let mut rules = at(&fake, 1);
     rules.key(&Key::Backspace, &ctx(&fake));
     assert_eq!(
-        rules.frame(80, None).below,
+        frame(&rules, 80).below,
         ["The rules file changed; nothing was revoked."]
     );
     assert_eq!(fake.reads().len(), 2);
@@ -580,7 +694,7 @@ fn a_revoke_error_is_shown_and_the_rows_stay() {
     let before = lines(&rules);
     let reads = fake.reads().len();
     rules.key(&Key::Backspace, &ctx(&fake));
-    assert_eq!(rules.frame(80, None).below, ["locked"]);
+    assert_eq!(frame(&rules, 80).below, ["locked"]);
     assert_eq!(lines(&rules), before);
     assert_eq!(fake.reads().len(), reads);
 }
@@ -604,7 +718,7 @@ fn revoking_the_last_row_selects_the_new_last() {
     }
     rules.key(&Key::Backspace, &ctx(&fake));
     assert_eq!(rules.list.selected(), 4);
-    assert_eq!(lines(&rules)[4], "No rules.");
+    assert_eq!(lines(&rules)[4], EMPTY_NOTE);
 }
 
 #[test]
@@ -649,7 +763,7 @@ fn x_column(rules: &Rules, width: u16) -> u16 {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(
-        &rules.frame(usize::from(width), None),
+        &frame(rules, usize::from(width)),
         area,
         &mut buf,
         &mut targets,
@@ -668,30 +782,30 @@ fn x_column(rules: &Rules, width: u16) -> u16 {
 
 #[test]
 fn the_x_stays_clickable_with_a_long_prefix() {
-    // At width 80 the text has 80 - 6 = 74 columns: `allow shell:`
-    // takes 12, so a prefix of 62 fills them.
-    for (len, x, cut) in [(61, 78, false), (62, 79, false), (63, 79, true)] {
+    // At width 80 the text has 80 - (4 inset + GUTTER + 4) = 70
+    // columns: `allow shell:` takes 12, so a prefix of 58 fills them.
+    for (len, x, cut) in [(57, 76, false), (58, 77, false), (59, 77, true)] {
         let rules = with_prefix(len);
         assert_eq!(x_column(&rules, 80), x, "{len}");
-        let text = &rules.frame(80, None).rows[1][0].0;
+        let text = &frame(&rules, 80).rows[1][0].0;
         assert_eq!(text.contains('…'), cut, "{len}");
     }
     // The cut ends in `…` and keeps the room.
-    let cells = &with_prefix(63).frame(80, None).rows[1];
-    assert_eq!(cells[0].0, format!("allow shell:{}… · ", "x".repeat(61)));
+    let cells = &frame(&with_prefix(59), 80).rows[1];
+    assert_eq!(cells[0].0, format!("allow shell:{}… · ", "x".repeat(57)));
 }
 
 #[test]
 fn the_x_is_in_reach_at_the_floor_and_clips_below_it() {
-    // At 22 columns the text keeps 16, the ` · ` and the ✕ follow.
+    // At 22 columns the text keeps 12, the ` · ` and the ✕ follow.
     let rules = with_prefix(40);
-    assert_eq!(x_column(&rules, 22), 21);
-    assert_eq!(x_column(&rules, 23), 22);
+    assert_eq!(x_column(&rules, 22), 19);
+    assert_eq!(x_column(&rules, 23), 20);
     // Narrower than the floor nothing panics; the row clips.
     for width in [0, 1, 6, 10, 21] {
         let area = Rect::new(0, 0, width, 4);
         render(
-            &rules.frame(usize::from(width), None),
+            &frame(&rules, usize::from(width)),
             area,
             &mut Buffer::empty(area),
             &mut Vec::new(),
@@ -715,15 +829,17 @@ fn a_wide_prefix_is_cut_by_columns() {
 }
 
 #[test]
-fn moving_down_past_the_first_row_keeps_three_rows_in_view() {
-    // Six rows in a three-row window: moving to the second rule keeps
-    // the window at the top.
+fn moving_down_past_the_first_row_keeps_the_visible_rows_in_view() {
+    // At height 5, the fixed title, blank row and footer leave a two-row
+    // body. Moving to the second rule scrolls past the heading to show
+    // both actionable rows.
     let fake = fake(vec![full(), hand()], Ok(vec![full()]));
     let ctx = Ctx {
         seam: &fake,
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height: 5,
         width: 80,
         usage: None,
@@ -731,14 +847,14 @@ fn moving_down_past_the_first_row_keeps_three_rows_in_view() {
     let mut rules = Rules::open(&ctx);
     rules.key(&Key::Down, &ctx);
     assert_eq!(rules.list.selected(), 2);
-    assert_eq!(rules.list.top(), 0);
+    assert_eq!(rules.list.top(), 1);
     let rows: Vec<String> = drawn(&rules, 80, 5).lines().map(str::to_owned).collect();
-    assert_eq!(rows[1], "  Global");
+    assert_eq!(rows[1], "");
     assert_eq!(
         rows[2],
-        "  allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · \u{2715}"
+        "    allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · \u{2715}"
     );
-    assert_eq!(rows[3], "› deny shell:(any) · \u{2715}");
+    assert_eq!(rows[3], "  › deny shell:(any) · \u{2715}");
 }
 
 #[test]

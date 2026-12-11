@@ -26,7 +26,7 @@ use contract::{Envelope, SessionId};
 use fakes::ProviderServer;
 use fakes::clock::FakeClock;
 use serde_json::{Value, json};
-use support::{QUERY, Setup, hello, kinds, run_to_exit, stream};
+use support::{QUERY, Setup, hello, run_to_exit, stream};
 
 /// An event from its kind and JSON payload.
 fn event(kind: &str, payload: Value) -> Event {
@@ -35,7 +35,7 @@ fn event(kind: &str, payload: Value) -> Event {
     };
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s".to_owned()),
+        session_id: SessionId("s_b24c0bc8b15f0bcb".to_owned()),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -77,9 +77,9 @@ fn session(sessions: &Path, id: &str, workspace: &Path, events: &[Event]) -> Pat
     sessions.join(id)
 }
 
-/// The fixture Fiber home: `s_past` in the workspace's project, `s_other`
+/// The fixture Fiber home: `s_74d563a6303f0827` in the workspace's project, `s_0000000000000002`
 /// under the same key from a colliding workspace that is another project,
-/// and `s_far` under another key.
+/// and `s_0000000000000001` under another key.
 struct Fixtures {
     /// The workspace's canonical path, its project identity outside a
     /// repository.
@@ -97,7 +97,7 @@ impl Fixtures {
         let sessions = log::sessions_dir(&setup.home(), &workspace);
         let past = session(
             &sessions,
-            "s_past",
+            "s_74d563a6303f0827",
             &workspace,
             &[
                 event(
@@ -134,7 +134,7 @@ impl Fixtures {
         assert_ne!(log::project_key(&colliding), log::project_key(&workspace));
         let other = session(
             &sessions,
-            "s_other",
+            "s_0000000000000002",
             &colliding,
             &[event(
                 "text_completed",
@@ -144,7 +144,7 @@ impl Fixtures {
         let far_workspace = Path::new("/elsewhere/far");
         let far = session(
             &log::sessions_dir(&setup.home(), far_workspace),
-            "s_far",
+            "s_0000000000000001",
             far_workspace,
             &[event("text_completed", json!({"text": "far retry budget"}))],
         );
@@ -221,33 +221,82 @@ fn ask_configured(setup: &Setup, prompt: &str) -> Vec<Value> {
 /// `session_search` and whose second is [`hello`]: no `permission_` line is
 /// written, as for a reads-only workspace call (`docs/permissions.md`,
 /// "Fast paths").
-fn search_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["assistant_message_delta"; 2]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    kinds
+const SEARCH_SESSION_AND_CALL: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const SEARCH_CALL_RESULT_AND_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const SEARCH_TURN_END: &[&str] = &["turn_completed", "fiber_exited"];
+const SEARCH_KINDS: &[&[&str]] = &[
+    SEARCH_SESSION_AND_CALL,
+    SEARCH_CALL_RESULT_AND_REPLY,
+    SEARCH_TURN_END,
+];
+
+/// The documented session/process order in a complete ask stream.
+#[track_caller]
+fn assert_session_order(lines: &[Value]) {
+    let ordered: Vec<&Value> = lines
+        .iter()
+        .filter(|line| {
+            !matches!(
+                line["kind"].as_str(),
+                Some("clients" | "session_status" | "attention" | "date_changed")
+            )
+        })
+        .collect();
+    let position = |kind: &str| ordered.iter().position(|line| line["kind"] == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, `session_started`)",
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            ordered.len() - 1,
+            "`fiber_exited` must be last (`docs/events.md`, `fiber_exited`)",
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
+fn assert_search_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(lines, &SEARCH_KINDS.concat(), &[], None, support::COUNT_DOC);
+    assert_session_order(lines);
 }
 
 /// The one line of `kind`.
@@ -266,19 +315,19 @@ fn result(lines: &[Value]) -> String {
         .to_owned()
 }
 
-/// The expected block of `s_past`'s three hits, numbered from `first`.
+/// The expected block of `s_74d563a6303f0827`'s three hits, numbered from `first`.
 fn past_hits(past: &Path, first: usize) -> String {
     let log = past.join("events.jsonl");
     let log = log.display();
     let artifact = past.join("artifacts").join("call_1.txt");
     format!(
-        "{a}. tool_input, session s_past \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
+        "{a}. tool_input, session s_74d563a6303f0827 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
          \x20  read {log} from offset 4\n\
          \x20  grep -n \"retry budget\"\n\
-         {b}. message, session s_past \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
+         {b}. message, session s_74d563a6303f0827 \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
          \x20  read {log} from offset 3\n\
          \x20  We keep the Retry Budget at 3\n\
-         {c}. tool_output, session s_past \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
+         {c}. tool_output, session s_74d563a6303f0827 \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
          \x20  read {log} from offset 5\n\
          \x20  artifact {artifact}\n\
          \x20  full output: RETRY BUDGET exhausted\n",
@@ -296,7 +345,7 @@ fn a_search_finds_this_projects_past_session_and_never_its_own_call() {
     let before = snapshot(&setup.home().join("projects"));
 
     let lines = ask_with(&setup, "find the retry budget", &json!({"text": QUERY}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     // The running session's prompt is a hit, the newest; its own call
     // holds the query too and gives none.
@@ -328,8 +377,8 @@ fn a_search_finds_this_projects_past_session_and_never_its_own_call() {
             offset = seq + 1,
         )
     );
-    assert!(!shown.contains("s_other"), "{shown}");
-    assert!(!shown.contains("s_far"), "{shown}");
+    assert!(!shown.contains("s_0000000000000002"), "{shown}");
+    assert!(!shown.contains("s_0000000000000001"), "{shown}");
     let declared = &line(&lines, "tool_call_started")["payload"];
     assert_eq!(declared["effects"], json!(["reads"]));
     assert_eq!(declared["paths"], json!([fixtures.own_scope()]));
@@ -352,7 +401,7 @@ fn every_project_is_searched_with_all_projects() {
     let fixtures = Fixtures::write(&setup);
 
     let lines = ask(&setup, &json!({"text": QUERY, "all_projects": true}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     let past = past_hits(&fixtures.past, 1);
@@ -364,10 +413,10 @@ fn every_project_is_searched_with_all_projects() {
         format!(
             "5 of 5 hits for \"retry budget\", best first.\n\
              {class_0}\
-             3. message, session s_far \"\", seq 1, 2023-11-14T22:13:21Z\n\
+             3. message, session s_0000000000000001 \"\", seq 1, 2023-11-14T22:13:21Z\n\
              \x20  read {far} from offset 2\n\
              \x20  far retry budget\n\
-             4. message, session s_other \"\", seq 1, 2023-11-14T22:13:21Z\n\
+             4. message, session s_0000000000000002 \"\", seq 1, 2023-11-14T22:13:21Z\n\
              \x20  read {other} from offset 2\n\
              \x20  other retry budget\n\
              {}",
@@ -393,7 +442,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // A project directory that links outside Fiber home.
     session(
         &outside.join("proj").join("sessions"),
-        "s_linked_project",
+        "s_77e4bb2eebdcf688",
         Path::new("/linked"),
         &[event("text_completed", json!({"text": "retry budget"}))],
     );
@@ -402,12 +451,12 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // A session whose log links to a matching log outside.
     let outside_log = session(
         &outside.join("logs"),
-        "s_outside",
+        "s_e7e9b04d8c7b2c37",
         Path::new("/elsewhere/far"),
         &[event("text_completed", json!({"text": "retry budget"}))],
     );
     let far_sessions = fixtures.far.parent().unwrap();
-    let linked_log = far_sessions.join("s_linked_log");
+    let linked_log = far_sessions.join("s_cc7b20904739bc37");
     fs::create_dir(&linked_log).unwrap();
     symlink(
         outside_log.join("events.jsonl"),
@@ -418,7 +467,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // file its log names.
     let linked_artifacts = session(
         far_sessions,
-        "s_linked_artifacts",
+        "s_d00edd46ddcf4d12",
         Path::new("/elsewhere/far"),
         &[event(
             "tool_call_completed",
@@ -431,7 +480,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     symlink(outside.join("art"), linked_artifacts.join("artifacts")).unwrap();
 
     let lines = ask(&setup, &json!({"text": QUERY, "all_projects": true}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     assert!(
@@ -439,10 +488,10 @@ fn a_link_below_projects_is_listed_and_never_followed() {
         "{shown}"
     );
     for id in [
-        "s_linked_project",
-        "s_outside",
-        "s_linked_log",
-        "s_linked_artifacts",
+        "s_77e4bb2eebdcf688",
+        "s_e7e9b04d8c7b2c37",
+        "s_cc7b20904739bc37",
+        "s_d00edd46ddcf4d12",
     ] {
         assert!(!shown.contains(&format!("session {id} ")), "{id}: {shown}");
     }
@@ -474,7 +523,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
     setup.provider(&server);
 
     let lines = ask_configured(&setup, "look");
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     let log = fixtures.past.join("events.jsonl");
@@ -482,7 +531,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
         shown,
         format!(
             "1 of 3 hits for \"retry budget\", best first.\n\
-             1. tool_input, session s_past \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
+             1. tool_input, session s_74d563a6303f0827 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
              \x20  read {} from offset 4\n\
              \x20  grep -n \"retry budget\"\n",
             log.display()
@@ -497,7 +546,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
     )
     .unwrap();
     let lines = ask_configured(&setup, "look");
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let completed = line(&lines, "tool_call_completed");
     let artifact = completed["payload"]["artifact"].as_str().unwrap();

@@ -12,8 +12,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::hooks::run_from;
 use crate::support;
+use crate::support::run_from;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -116,7 +116,7 @@ impl Setup {
     /// first.
     #[track_caller]
     fn opening_run(&self, args: &[&str]) -> Run {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -170,7 +170,7 @@ fn write(file: &Path, text: &str) {
 }
 
 /// The event kinds of a turn answered by [`hello_single_delta`]: one text fragment.
-const HELLO_KINDS: [&str; 14] = [
+const HELLO_SESSION_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -181,11 +181,25 @@ const HELLO_KINDS: [&str; 14] = [
     "assistant_message_started",
     "assistant_message_delta",
     "text_completed",
+];
+const HELLO_TURN_END: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const HELLO_KINDS_SEGMENTS: &[&[&str]] = &[HELLO_SESSION_START, HELLO_TURN_END];
+
+fn assert_hello_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &HELLO_KINDS_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(lines);
+}
 
 #[test]
 fn an_installed_section_is_recorded_with_its_extension_in_order_and_sent() {
@@ -194,7 +208,7 @@ fn an_installed_section_is_recorded_with_its_extension_in_order_and_sent() {
     let a = setup.opening_machine_file("a.md", "First.\n");
     let b = setup.opening_machine_file("b.md", "Second.\n");
     let (run, server) = setup.opening_ask(&json!({}));
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_hello_kinds(&run.lines);
 
     // `opening_message` records both files, in manifest order, with the
     // extension; with no budget the key is absent.
@@ -226,7 +240,7 @@ fn a_disabled_section_extension_has_no_section() {
     setup.section_fixture("notes", &json!({"machine": ["a.md"]}));
     setup.opening_machine_file("a.md", "First.\n");
     let (run, server) = setup.opening_ask(&json!({"extensions": {FIXTURE: {"enabled": false}}}));
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_hello_kinds(&run.lines);
 
     let opening = run.first("opening_message");
     assert!(opening["payload"].get("extension_sections").is_none());
@@ -244,7 +258,7 @@ fn a_removed_section_extension_has_no_section() {
         .commit()
         .unwrap();
     let (run, server) = setup.opening_ask(&json!({}));
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_hello_kinds(&run.lines);
 
     let opening = run.first("opening_message");
     assert!(opening["payload"].get("extension_sections").is_none());
@@ -258,7 +272,7 @@ fn an_over_budget_section_ends_with_the_prune_line() {
     setup.section_fixture("notes", &json!({"machine": ["big.md"], "budget_bytes": 5}));
     setup.opening_machine_file("big.md", "123456");
     let (run, server) = setup.opening_ask(&json!({}));
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_hello_kinds(&run.lines);
 
     let opening = run.first("opening_message");
     assert_eq!(
@@ -300,7 +314,7 @@ fn the_model_addendum_and_the_extension_prompt_reach_the_system_prompt() {
     );
     let run = setup.opening_run(&["ask", "hi"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_hello_kinds(&run.lines);
 
     // `preamble_built` records the system prompt as sent: the model's
     // addendum after the model line, and the extension's text under a

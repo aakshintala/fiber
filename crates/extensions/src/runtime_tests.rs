@@ -34,9 +34,8 @@ fn handler(value: Value) -> ProcessInvoke {
         move |_args: Value,
               _scope: Option<CredentialFor>,
               _cancel: &dyn Cancel,
-              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
-            Ok(Some(value.clone()))
-        },
+              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+              _state_call: Option<u64>| { Ok((Some(value.clone()), None)) },
     )
 }
 
@@ -46,7 +45,8 @@ fn failing(message: &str) -> ProcessInvoke {
         move |_args: Value,
               _scope: Option<CredentialFor>,
               _cancel: &dyn Cancel,
-              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+              _state_call: Option<u64>| {
             Err(Error::Lua {
                 extension: "fiber.test/proc".to_owned(),
                 message: message.clone(),
@@ -223,7 +223,8 @@ fn process_hook_dispatch_applies_decode() {
             |_args: Value,
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
-             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| Ok(None),
+             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+             _state_call: Option<u64>| Ok((None, None)),
         )),
     );
     assert!(
@@ -252,7 +253,8 @@ fn process_tool_run_returns_handler_value() {
             |_args: Value,
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
-             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| Ok(None),
+             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+             _state_call: Option<u64>| Ok((None, None)),
         )),
     );
     assert_eq!(
@@ -304,9 +306,9 @@ fn process_tool_runner_threading() {
     let seen: Arc<Mutex<Option<Arc<dyn contract::tool::InnerCalls>>>> = Arc::new(Mutex::new(None));
     let invoke: ProcessInvoke = {
         let seen = Arc::clone(&seen);
-        Arc::new(move |_args, _scope, _cancel, inner_calls| {
+        Arc::new(move |_args, _scope, _cancel, inner_calls, _state_call| {
             *seen.lock().unwrap() = inner_calls;
-            Ok(Some(json!({"ran": true})))
+            Ok((Some(json!({"ran": true})), None))
         })
     };
     let made = runtime.register_function(
@@ -328,9 +330,8 @@ fn process_tool_runner_threading() {
 }
 
 /// Computed callbacks resolve like `run`: an effects function and a search
-/// backend each answer through their own reference. Provider and harness
-/// functions stay on `LuaExtension` directly, so the runtime carries no
-/// dispatch for them.
+/// backend each answer through their own reference. Provider functions stay
+/// on `LuaExtension` directly, so the runtime carries no dispatch for them.
 #[test]
 fn process_computed_callbacks_resolve_by_key() {
     let runtime = runtime();
@@ -470,9 +471,10 @@ fn process_watcher_push_and_drain() {
             move |_args: Value,
                   _scope: Option<CredentialFor>,
                   _cancel: &dyn Cancel,
-                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                  _state_call: Option<u64>| {
                 ran.store(true, Ordering::SeqCst);
-                Ok(Some(json!({})))
+                Ok((Some(json!({})), None))
             },
         )
     };
@@ -550,7 +552,7 @@ fn process_command_runner_delivers_invocation_and_waits_in_flight() {
             "fiber.test/proc",
             command("registered"),
             "run",
-            Arc::new(move |_arg, _scope, _cancel, inner_calls| {
+            Arc::new(move |_arg, _scope, _cancel, inner_calls, _state_call| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 inner_calls
                     .unwrap()
@@ -559,7 +561,7 @@ fn process_command_runner_delivers_invocation_and_waits_in_flight() {
                         extension: "fiber.test/proc".to_owned(),
                         message,
                     })?;
-                Ok(Some(json!("callback-result")))
+                Ok((Some(json!("callback-result")), None))
             }),
         )
     };
@@ -629,7 +631,7 @@ fn process_command_runner_returns_cancelled_when_callback_ends() {
             "fiber.test/proc",
             command("registered"),
             "run",
-            Arc::new(move |_, _, _, inner_calls| {
+            Arc::new(move |_, _, _, inner_calls, _state_call| {
                 let inner_calls = inner_calls.unwrap();
                 let call_tx = call_tx.clone();
                 std::thread::spawn(move || {
@@ -640,7 +642,7 @@ fn process_command_runner_returns_cancelled_when_callback_ends() {
                 });
                 fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
                     .recv_or_fail(&continue_rx.lock().unwrap(), "command callback release");
-                Ok(Some(json!("callback-result")))
+                Ok((Some(json!("callback-result")), None))
             }),
         )
     };
@@ -692,7 +694,7 @@ fn process_command_runner_returns_cancelled_without_live_inbox() {
             "fiber.test/proc",
             command("registered"),
             "run",
-            Arc::new(|_, _, _, inner_calls| {
+            Arc::new(|_, _, _, inner_calls, _state_call| {
                 let result = inner_calls
                     .unwrap()
                     .run("fiber.test/proc", "read", json!({}))
@@ -701,7 +703,7 @@ fn process_command_runner_returns_cancelled_without_live_inbox() {
                         message,
                     })?;
                 assert_eq!(result.status, CallStatus::Cancelled);
-                Ok(Some(json!("returned")))
+                Ok((Some(json!("returned")), None))
             }),
         );
         let queued = Arc::new(
@@ -743,7 +745,8 @@ fn process_command_none_answer_completes() {
             |_args: Value,
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
-             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| Ok(None),
+             _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+             _state_call: Option<u64>| Ok((None, None)),
         ),
     );
     let queued = runtime.queue_command(&none, command("q"), "go").unwrap();
@@ -770,9 +773,10 @@ fn process_dispatch_carries_the_invocation_scope() {
                 move |_args: Value,
                       scope: Option<CredentialFor>,
                       _cancel: &dyn Cancel,
-                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                      _state_call: Option<u64>| {
                     seen.lock().unwrap().push(scope);
-                    Ok(Some(json!(true)))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )
@@ -809,14 +813,15 @@ fn concurrent_process_dispatches_keep_their_own_scope() {
                 move |_args: Value,
                       scope: Option<CredentialFor>,
                       _cancel: &dyn Cancel,
-                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                      _state_call: Option<u64>| {
                     let label = match &scope {
                         Some(CredentialFor::Stored(pair)) => pair.label.clone(),
                         Some(CredentialFor::Login(_)) => "login".to_owned(),
                         None => "none".to_owned(),
                     };
                     seen.lock().unwrap().push(label);
-                    Ok(Some(json!(true)))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )
@@ -865,9 +870,10 @@ fn process_queued_command_releases_unscoped() {
                 move |_args: Value,
                       scope: Option<CredentialFor>,
                       _cancel: &dyn Cancel,
-                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                      _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                      _state_call: Option<u64>| {
                     seen.lock().unwrap().push(scope.is_some());
-                    Ok(Some(json!(true)))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )
@@ -1008,7 +1014,7 @@ fn dispatch_on_a_dropped_vm_fails() {
     assert_eq!(runtime.runs_own_command(&made, "turn_end"), None);
 }
 
-/// Provider and harness functions stay on `LuaExtension` directly: the
+/// Provider functions stay on `LuaExtension` directly: the
 /// runtime carries no dispatch for them, so a provider reference is only a
 /// `FunctionRef` the generation gate guards. Resolving one from a past
 /// generation fails, and the current one resolves.

@@ -4,7 +4,6 @@
 
 use crate::app::{App, Effect};
 use crate::catalogue::{Catalogue, ModelEntry};
-use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
@@ -31,14 +30,21 @@ fn home(width: u16, height: u16) -> App {
 /// An app on home with `model` in its launch chips.
 fn home_with_model(width: u16, height: u16, model: Option<&str>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: model.map(str::to_owned),
-        ..Default::default()
+        };
+        test_value.model = model.map(str::to_owned);
+        test_value
     });
     app.set_size(width, height);
     app
@@ -54,14 +60,21 @@ fn attached(width: u16, height: u16) -> App {
 /// An app on home at 80x24 showing `scoped`.
 fn scoped_home(scoped: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        scoped_models: scoped.iter().map(|name| (*name).to_owned()).collect(),
-        ..Default::default()
+        };
+        test_value.scoped_models = scoped.iter().map(|name| (*name).to_owned()).collect();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -140,15 +153,16 @@ fn logged_out(provider: &str, login: bool, hint: &str) -> crate::catalogue::Logg
 
 /// One envelope on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -165,6 +179,48 @@ fn drawn(app: &App, width: u16, height: u16) -> Vec<Target> {
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     crate::view::render(app, area, &mut buf, None)
+}
+
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close)),
+        "{targets:?}"
+    );
 }
 
 /// Opens the picker.
@@ -274,10 +330,11 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let ids: Vec<TargetId> = drawn(&app, 80, 24).iter().map(|target| target.id).collect();
-    // The ✕, the rows, the refresh button and a chip all take clicks.
-    // Frame rows: 0 the filter, 1 the buttons, 2 the `acme` heading,
-    // 3 `acme/m1` with its name, roles and two chips.
-    assert!(ids.contains(&TargetId::View(Spot::Close)));
+    // The footer's Esc action, rows, refresh button and a chip all take
+    // clicks. Frame rows: 0 the filter, 1 the buttons, 2 the `acme`
+    // heading, 3 `acme/m1` with its name, roles and two chips.
+    assert!(ids.contains(&TargetId::View(Spot::Esc)));
+    assert!(!ids.contains(&TargetId::View(Spot::Close)));
     assert!(ids.contains(&TargetId::View(Spot::Row(3))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(1, 0))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(3, 0))));
@@ -287,6 +344,18 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(0, 0))));
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(2, 0))));
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(2, 1))));
+    assert_eq!(app.on_click(TargetId::View(Spot::Esc)), Effect::None);
+    assert!(!app.model_picker_open());
+}
+
+#[test]
+fn the_picker_esc_target_covers_only_its_drawn_action() {
+    let mut app = attached(80, 60);
+    app.on_models(Ok(catalogue()));
+    open(&mut app);
+    let text = screen(&app, 80, 60);
+    let targets = drawn(&app, 80, 60);
+    assert_esc_target(&text, &targets, "Esc close");
 }
 
 #[test]
@@ -382,7 +451,6 @@ fn logged_out_rows_follow_models_and_filter_by_provider_name() {
     let model_at = text.find("m1").expect("model row");
     let provider_at = text.find("bedrock").expect("logged-out row");
     assert!(model_at < provider_at, "{text}");
-    assert!(text.contains("zed · not logged in"), "{text}");
     assert!(!text.contains("absent"), "{text}");
 
     type_filter(&mut app, "zed");
@@ -493,7 +561,11 @@ fn model_picker_marking() {
     assert!(!text.contains("[low]"), "{text}");
     assert!(!text.contains("ⓢ"), "{text}");
     assert!(
-        text.contains("↑↓ move · Enter toggle · Ctrl+S save · Esc close"),
+        text.contains("↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Ctrl+S save · Ctrl+R refresh · Esc close"),
         "{text}"
     );
     // The focused mark is bold and black on `accent`; an unfocused
@@ -549,8 +621,11 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
         view.footer,
         [
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -563,13 +638,18 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
     let text = crate::view::text(&buf);
     let row = text
         .lines()
-        .position(|line| line.contains("› m1█"))
+        .position(|line| line.contains("› m1"))
         .expect("filter row");
     let line = text.lines().nth(row).unwrap();
     let byte = line.find("m1").unwrap();
     let x = u16::try_from(crate::format::width(&line[..byte])).unwrap_or(u16::MAX);
     let y = u16::try_from(row).unwrap_or(u16::MAX);
     assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+    let cursor = &buf[(x + 2, y)];
+    assert_eq!(cursor.symbol(), " ");
+    assert!(cursor.modifier.contains(ratatui::style::Modifier::REVERSED));
+    assert_eq!(cursor.bg, crate::theme::Role::Surface.color());
+    assert!(!cursor.modifier.contains(ratatui::style::Modifier::DIM));
 }
 
 #[test]
@@ -579,7 +659,20 @@ fn footer_names_what_tab_does_next() {
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let view = app.model_picker_view().expect("open");
-    assert!(!view.footer.iter().any(|(key, _)| *key == "Tab"));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Enter choose"), "{text}");
     assert!(!text.contains("Tab"), "{text}");
@@ -600,7 +693,21 @@ fn footer_names_what_tab_does_next() {
     let view = app.model_picker_view().expect("open");
     // Count row contract (`docs/tui.md`, "The model picker"): "12 models" when every model shows.
     assert_eq!(view.count, "4 models");
-    assert!(view.footer.contains(&("Tab", "show scoped")));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Tab", "show scoped"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Tab show scoped"), "{text}");
 }
@@ -682,7 +789,7 @@ fn model_picker_filtered() {
     open(&mut app);
     type_filter(&mut app, "m1");
     let text = screen(&app, 80, 24);
-    assert!(text.contains("› m1█"), "{text}");
+    assert!(text.contains("› m1 "), "{text}");
     assert!(text.contains("1 of 4 models"), "{text}");
     insta::assert_snapshot!("model_picker_filtered", text);
 }

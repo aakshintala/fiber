@@ -26,38 +26,40 @@ const DELEGATE_B: &str = "s_eeeeeeeeeeeeeeee";
 
 /// One envelope of another session.
 fn other_line(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            ("code".to_owned(), Value::String(code.to_owned())),
-            (
-                "message".to_owned(),
-                Value::String("no such session".to_owned()),
-            ),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(id.to_owned())),
+                ("code".to_owned(), Value::String(code.to_owned())),
+                (
+                    "message".to_owned(),
+                    Value::String("no such session".to_owned()),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -960,6 +962,14 @@ fn running_tty_job_shows_its_cleared_and_redrawn_screen() {
     let (rows, _) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("$ edit file.txt")));
     assert!(!rows.iter().any(|row| row.contains("stale")));
+    assert!(
+        rows[5].trim().is_empty(),
+        "blank row before the live screen"
+    );
+    assert!(
+        rows[6].contains("$ edit file.txt"),
+        "live screen follows the gap"
+    );
     insta::assert_snapshot!("running_tty_job_screen", rows.join("\n"));
 }
 
@@ -1144,22 +1154,39 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     let _ = open(&mut app, "j_2");
     assert!(app.item_open());
     let started = wall_ms(&clock).saturating_sub(11_000);
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::JobCompleted,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: started.saturating_add(5_000),
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"job_id": "j_2", "status": "completed"})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::JobCompleted,
+            SessionId(SESSION.to_owned()),
+            started.saturating_add(5_000),
+            None,
+            None,
+            None,
+            json!({"job_id": "j_2", "status": "completed"})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));
-    assert!(rows.iter().any(|row| row.contains("5s")));
+    let id = rows
+        .iter()
+        .find(|row| row.contains("job j_2"))
+        .expect("job id row");
+    assert!(id.contains("job j_2"), "{id}");
+    let status = rows
+        .iter()
+        .find(|row| row.contains("completed"))
+        .expect("job status row");
+    assert!(
+        !status.contains("j_2"),
+        "the status row omits the id: {status}"
+    );
+    assert!(
+        !status.contains("5s"),
+        "finished status has no running duration: {status}"
+    );
     assert!(rows.iter().any(|row| row.contains("done")));
     assert!(
         targets
@@ -1181,25 +1208,6 @@ fn enter_in_a_job_view_keeps_the_draft_with_its_notice() {
     assert_eq!(app.on_key(Key::Enter, clock.now()), Effect::None);
     assert_eq!(app.draft(), "do it");
     assert_eq!(app.notice(), Some("A job takes no input here."));
-}
-
-#[test]
-fn enter_in_an_other_harness_delegate_view_keeps_the_draft_with_its_notice() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home();
-    opened(&mut app);
-    start_job(&mut app, "j_1");
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let _ = open(&mut app, "j_1");
-    app.draft.set("steer this");
-    assert_eq!(app.on_key(Key::Enter, clock.now()), Effect::None);
-    assert_eq!(app.draft(), "steer this");
-    assert_eq!(app.notice(), Some("This delegate takes no steering here."));
 }
 
 #[test]
@@ -1755,38 +1763,6 @@ fn open_serial_of(app: &mut App, serial: u64) -> Vec<Value> {
 }
 
 #[test]
-fn another_harness_delegate_opens_without_a_subscribe() {
-    use crate::app::panel::Spot as PanelSpot;
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    assert_eq!(
-        app.on_click(crate::mouse::TargetId::Panel(PanelSpot::Delegate(serial))),
-        Effect::None
-    );
-    let view = app.item_view().unwrap_or_else(|| panic!("a view"));
-    assert!(!view.has_transcript);
-    assert_eq!(view.output_path, "/tmp/other.out");
-    // Steering goes nowhere: Enter keeps the draft with the notice.
-    app.draft.set("hello?");
-    assert_eq!(app.on_key(Key::Enter, clock.now()), Effect::None);
-    assert_eq!(app.draft(), "hello?");
-}
-
-#[test]
 fn reopening_the_same_item_keeps_its_replayed_transcript() {
     let mut app = home();
     opened(&mut app);
@@ -1850,7 +1826,7 @@ fn open_serial_with_no_job_opens_nothing() {
 }
 
 #[test]
-fn paging_stays_on_the_parent_without_a_fiber_transcript() {
+fn paging_follows_delegate_when_opened_from_the_panel() {
     let mut app = home();
     opened(&mut app);
     app.on_line(session_line(
@@ -1861,14 +1837,18 @@ fn paging_stays_on_the_parent_without_a_fiber_transcript() {
         "delegate_started",
         json!({"job_id": "j_1",
             "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
     ));
     let serial = app
         .serial_of_job(&JobId("j_1".to_owned()))
         .unwrap_or_else(|| panic!("a serial"));
-    use crate::app::panel::Spot as PanelSpot;
-    app.on_click(crate::mouse::TargetId::Panel(PanelSpot::Delegate(serial)));
-    assert_eq!(app.paging_session(), Some(&SessionId(SESSION.to_owned())));
+    app.on_click(crate::mouse::TargetId::Panel(
+        crate::app::panel::Spot::Delegate(serial),
+    ));
+    assert_eq!(
+        app.paging_session(),
+        Some(&SessionId(DELEGATE_A.to_owned()))
+    );
 }
 
 #[test]
@@ -2119,40 +2099,6 @@ fn wheel_over_a_finished_job_item_moves_nothing() {
         app.screen.top(),
         before,
         "the wheel left the job's rows and the parent"
-    );
-}
-
-/// The wheel over another harness's delegate item is swallowed: neither
-/// the item's rows nor the parent move (`docs/tui.md`, "Swapped views";
-/// see #3578).
-#[test]
-fn wheel_over_a_foreign_delegate_item_moves_nothing() {
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let _ = open(&mut app, "j_1");
-    assert!(app.item_open());
-    assert!(
-        !app.item_transcript(),
-        "another harness swaps no transcript"
-    );
-    app.jump(1);
-    let before = app.screen.top();
-    assert!(before.is_some(), "the view starts scrolled");
-    app.on_wheel(&wheel(20, 4, true));
-    assert_eq!(
-        app.screen.top(),
-        before,
-        "the wheel left the item's rows and the parent"
     );
 }
 

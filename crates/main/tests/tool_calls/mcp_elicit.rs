@@ -69,6 +69,260 @@ fn rejected(deadline: Deadline, client: &Client, id: &str) -> Value {
         .expect("the reply is rejected")
 }
 
+/// Keeps session and preamble positions promised by `docs/events.md`.
+fn assert_session_order(lines: &[Value]) {
+    let session_id = lines
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the session starts")["session_id"]
+        .as_str()
+        .unwrap();
+    support::assert_session_process_boundaries(
+        lines,
+        session_id,
+        "`docs/events.md`, `session_started`: the first line of every session's log",
+        "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+        "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+    );
+    let preamble = lines
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .expect("the session builds a preamble");
+    let session = lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .expect("the session starts");
+    let process = lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_started")
+        .expect("the process starts");
+    let opening = lines
+        .iter()
+        .position(|line| line["kind"] == "opening_message")
+        .expect("the session opens");
+    let turn = lines
+        .iter()
+        .position(|line| line["kind"] == "turn_started")
+        .expect("the turn starts");
+    let step = lines
+        .iter()
+        .position(|line| line["kind"] == "step_started")
+        .expect("the first step starts");
+    assert!(
+        session < preamble,
+        "`preamble_built` follows `session_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        process < preamble,
+        "`preamble_built` follows `fiber_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        opening < turn && turn < step,
+        "the opening precedes the turn and the first step (`docs/loop.md`, `Starting a turn` and `One step`)"
+    );
+}
+
+/// Each MCP field is asked and resolved within its call, in server order
+/// (`docs/mcp.md`, "Elicitation, sampling and roots").
+fn assert_interaction_order(lines: &[Value]) {
+    let requests: Vec<(usize, &Value)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "interaction_requested")
+        .collect();
+    let resolutions: Vec<(usize, &Value)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "interaction_resolved")
+        .collect();
+    for (request_index, (request_at, request)) in requests.iter().enumerate() {
+        let request_id = &request["payload"]["request_id"];
+        let (resolved_at, _) = resolutions
+            .iter()
+            .find(|(_, line)| line["payload"]["request_id"] == *request_id)
+            .expect("each field's answer resolves its request");
+        assert!(
+            *request_at < *resolved_at,
+            "a field is resolved after it is asked (`docs/mcp.md`, `Elicitation, sampling and roots`)"
+        );
+        let action_ids = request["payload"]["action_ids"]
+            .as_array()
+            .expect("the interaction names the calls that raised it");
+        assert!(!action_ids.is_empty());
+        for action_id in action_ids {
+            let call_started = lines
+                .iter()
+                .position(|line| {
+                    line["kind"] == "tool_call_started" && line["action_id"] == *action_id
+                })
+                .expect("the interaction's call starts");
+            let call_completed = lines
+                .iter()
+                .position(|line| {
+                    line["kind"] == "tool_call_completed" && line["action_id"] == *action_id
+                })
+                .expect("the interaction's call completes");
+            assert!(
+                call_started < *request_at && *resolved_at < call_completed,
+                "the interaction happens within each call (`docs/mcp.md`, `Elicitation, sampling and roots`; `docs/events.md`, `interaction_requested`)"
+            );
+        }
+        if let Some((_, previous)) = requests[..request_index]
+            .iter()
+            .rev()
+            .find(|(_, previous)| {
+                previous["payload"]["action_ids"]
+                    .as_array()
+                    .is_some_and(|previous_ids| {
+                        previous_ids.iter().any(|id| action_ids.contains(id))
+                    })
+            })
+        {
+            let previous_id = &previous["payload"]["request_id"];
+            let previous_resolution = resolutions
+                .iter()
+                .find(|(_, line)| line["payload"]["request_id"] == *previous_id)
+                .expect("the prior field's answer resolves its request");
+            assert!(
+                previous_resolution.0 < *request_at,
+                "the next field is asked after the prior answer (`docs/mcp.md`, `Elicitation, sampling and roots`)"
+            );
+        }
+    }
+}
+
+fn assert_elicitation_turn_order(lines: &[Value]) {
+    let position = |kind| {
+        lines
+            .iter()
+            .position(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("missing {kind}"))
+    };
+    let message_started = position("assistant_message_started");
+    let last_requested = lines
+        .iter()
+        .rposition(|line| line["kind"] == "tool_call_requested")
+        .expect("the reply requests its calls");
+    let message_completed = position("assistant_message_completed");
+    let call_started = position("tool_call_started");
+    assert!(
+        message_started < last_requested && last_requested < message_completed,
+        "the requested calls are items of the assistant reply (`docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        message_completed < call_started,
+        "all calls are decided before any runs (`docs/loop.md`, `One step`)"
+    );
+    let calls_completed = lines
+        .iter()
+        .rposition(|line| line["kind"] == "tool_call_completed")
+        .expect("the calls complete");
+    let next_step = lines
+        .iter()
+        .enumerate()
+        .find(|(index, line)| *index > calls_completed && line["kind"] == "step_started")
+        .map(|(index, _)| index)
+        .expect("the text reply starts a new step");
+    assert!(
+        calls_completed < next_step,
+        "call results precede the next step (`docs/loop.md`, `One step`)"
+    );
+    let reply_started = lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_started")
+        .expect("the text reply starts");
+    let text = lines
+        .iter()
+        .rposition(|line| line["kind"] == "text_completed")
+        .expect("the text reply has a part");
+    let reply_completed = lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_completed")
+        .expect("the text reply completes");
+    let turn_completed = position("turn_completed");
+    assert!(
+        next_step < reply_started && reply_started < text && text < reply_completed,
+        "reply items follow their message start and precede completion (`docs/events.md`, `text_completed`; `docs/loop.md`, `One step`)"
+    );
+    assert!(
+        reply_completed < turn_completed,
+        "the turn ends after the reply (`docs/loop.md`, `Ending a turn`)"
+    );
+}
+
+const ELICITATION_SESSION_START: [&str; 8] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const ELICITATION_SINGLE_CALL: [&str; 10] = [
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "interaction_requested",
+    "interaction_resolved",
+    "interaction_requested",
+    "interaction_resolved",
+    "interaction_requested",
+    "interaction_resolved",
+];
+const ELICITATION_SINGLE_END: [&str; 10] = [
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+const ELICITATION_TWO_CALL_START: [&str; 10] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "tool_call_requested",
+];
+const ELICITATION_TWO_CALL_FIELDS: [&str; 10] = [
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_started",
+    "interaction_requested",
+    "interaction_resolved",
+    "interaction_requested",
+    "interaction_resolved",
+    "interaction_requested",
+    "interaction_resolved",
+];
+const ELICITATION_TWO_CALL_END: [&str; 10] = [
+    "tool_call_completed",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const ELICITATION_TWO_CALL_EXIT: [&str; 1] = ["fiber_exited"];
+
 /// Writes the fixture server's directory: `tools.json` and one file per
 /// `(name, body)` pair. Returns the directory.
 fn fixture(setup: &Setup, tools: &Value, files: &[(&str, &str)]) -> PathBuf {
@@ -278,7 +532,7 @@ fn an_elicitation_raises_one_interaction_per_field_and_the_server_gets_the_answe
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -380,44 +634,22 @@ fn an_elicitation_raises_one_interaction_per_field_and_the_server_gets_the_answe
     // written when a connection attaches): exactly three
     // requested/resolved pairs, so the rejected replies wrote nothing
     // and the integer field stayed one request.
-    let kinds: Vec<&str> = out
-        .iter()
-        .filter(|line| line["kind"] != "session_status" && line["kind"] != "clients")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "interaction_requested",
-            "interaction_resolved",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+    let expected = [
+        &ELICITATION_SESSION_START[..],
+        &ELICITATION_SINGLE_CALL[..],
+        &ELICITATION_SINGLE_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(
+        &out,
+        &expected,
+        &["attention", "date_changed"],
+        None,
+        support::COUNT_DOC,
     );
+    assert_session_order(&out);
+    assert_interaction_order(&out);
+    assert_elicitation_turn_order(&out);
     // The integer reaches the wire as a JSON integer.
     let log = fs::read_to_string(dir.join("requests.log")).unwrap();
     let accept = log
@@ -465,7 +697,7 @@ fn an_elicitation_with_two_calls_in_flight_names_both() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -533,47 +765,23 @@ fn an_elicitation_with_two_calls_in_flight_names_both() {
     assert!(status.success(), "stderr: {stderr}");
     // Without the position-free lines: both calls requested and started
     // in one step, three pairs naming both, both completed.
-    let kinds: Vec<&str> = out
-        .iter()
-        .filter(|line| line["kind"] != "session_status" && line["kind"] != "clients")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "interaction_requested",
-            "interaction_resolved",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+    let expected = [
+        &ELICITATION_TWO_CALL_START[..],
+        &ELICITATION_TWO_CALL_FIELDS[..],
+        &ELICITATION_TWO_CALL_END[..],
+        &ELICITATION_TWO_CALL_EXIT[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(
+        &out,
+        &expected,
+        &["attention", "date_changed"],
+        None,
+        support::COUNT_DOC,
     );
+    assert_session_order(&out);
+    assert_interaction_order(&out);
+    assert_elicitation_turn_order(&out);
 }
 
 #[test]
@@ -608,7 +816,7 @@ fn a_hold_that_never_reaches_the_server_is_named() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");

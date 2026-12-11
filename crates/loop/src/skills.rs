@@ -44,8 +44,8 @@ pub(crate) struct Discovered {
     /// or expanded (`docs/invocation.md`, "What each command does",
     /// `skills`).
     pub(crate) shadowed: Vec<Shadowed>,
-    /// `io_failed`, `skill_invalid` and `skill_shadowed`, in discovery
-    /// order.
+    /// `io_failed`, `skill_invalid`, `skill_shadowed` and
+    /// `skill_dir_ignored`, in discovery order.
     pub(crate) notices: Vec<Notice>,
     /// Each place directory, skill entry or `SKILL.md` whose read failed
     /// with an error other than not-found, as discovery logs it: the
@@ -89,29 +89,13 @@ fn places(inputs: &PromptInputs, top: &Path) -> Vec<Place> {
             extension,
             prompts,
         };
-    let mut places = vec![
-        place(
-            top.join(".fiber/skills"),
-            SkillSource::Repository,
-            None,
-            None,
-            false,
-        ),
-        place(
-            top.join(".agents/skills"),
-            SkillSource::Repository,
-            None,
-            None,
-            false,
-        ),
-        place(
-            inputs.home.join("skills"),
-            SkillSource::Personal,
-            None,
-            None,
-            false,
-        ),
-    ];
+    let mut places = vec![place(
+        top.join(".agents/skills"),
+        SkillSource::Repository,
+        None,
+        None,
+        false,
+    )];
     if let Some(home) = &inputs.agents_home {
         places.push(place(
             home.join(".agents/skills"),
@@ -189,6 +173,7 @@ pub(crate) fn discover_cached(inputs: &PromptInputs, top: &Path, cache: &mut Cac
     let mut unread = Vec::new();
     let mut read: Vec<PathBuf> = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
+    let mut loaded_source_dirs: Vec<PathBuf> = Vec::new();
     for place in places(inputs, top) {
         let dir = canonical(&place.dir);
         if read.contains(&dir) {
@@ -198,7 +183,19 @@ pub(crate) fn discover_cached(inputs: &PromptInputs, top: &Path, cache: &mut Cac
             .label
             .clone()
             .unwrap_or_else(|| dir.display().to_string());
-        for skill in read_place(&dir, &mut notices, &mut unread, cache) {
+        let read_skills = read_place(&dir, &mut notices, &mut unread, cache);
+        if matches!(
+            place.source,
+            SkillSource::Repository | SkillSource::Personal
+        ) {
+            loaded_source_dirs.extend(
+                read_skills
+                    .iter()
+                    .filter_map(|skill| skill.path.parent())
+                    .map(canonical),
+            );
+        }
+        for skill in read_skills {
             seen.push(skill.path.clone());
             let header = match skill.header {
                 Ok(header) => header,
@@ -242,6 +239,7 @@ pub(crate) fn discover_cached(inputs: &PromptInputs, top: &Path, cache: &mut Cac
         }
         read.push(dir);
     }
+    notices.extend(ignored_skill_notices(inputs, top, &loaded_source_dirs));
     cache.entries.retain(|path, _| seen.contains(path));
     Discovered {
         skills,
@@ -341,6 +339,91 @@ fn read_place(
         }
     }
     found
+}
+
+/// Notices for skill directories under `.fiber/skills/` and Fiber home's
+/// `skills/`. An entry already loaded from a Repository or Personal place is
+/// not a move: its canonical directory is the same skill.
+fn ignored_skill_notices(inputs: &PromptInputs, top: &Path, loaded: &[PathBuf]) -> Vec<Notice> {
+    let personal_target = inputs
+        .agents_home
+        .as_ref()
+        .map(|home| home.join(".agents/skills"))
+        .unwrap_or_else(|| PathBuf::from("~/.agents/skills"));
+    let mut places = vec![(top.join(".fiber/skills"), top.join(".agents/skills"))];
+    if let Some(fiber_home_skills) = &inputs.fiber_home_skills {
+        places.push((fiber_home_skills.clone(), personal_target));
+    }
+    let mut noticed = Vec::new();
+    let mut canonical_dirs = Vec::new();
+    for (source, target) in places {
+        let entries = match std::fs::read_dir(&source) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                noticed.push(io_failed(&source, &error));
+                continue;
+            }
+        };
+        let mut names = ignored_entry_names(
+            entries.map(|entry| entry.map(|entry| entry.file_name())),
+            &source,
+            &mut noticed,
+        );
+        names.sort();
+        for name in names {
+            let entry = source.join(&name);
+            match std::fs::metadata(&entry) {
+                Ok(meta) if meta.is_dir() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    noticed.push(io_failed(&entry, &error));
+                    continue;
+                }
+            }
+            let skill_file = entry.join("SKILL.md");
+            match std::fs::metadata(&skill_file) {
+                Ok(meta) if meta.is_file() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    noticed.push(io_failed(&skill_file, &error));
+                    continue;
+                }
+            }
+            let resolved = canonical(&entry);
+            if loaded.contains(&resolved) || canonical_dirs.contains(&resolved) {
+                continue;
+            }
+            canonical_dirs.push(resolved);
+            noticed.push(Notice {
+                code: ErrorCode::SkillDirIgnored,
+                message: format!(
+                    "Skill directory {} is no longer read; move it to {}.",
+                    entry.display(),
+                    target.join(name).display()
+                ),
+                extension: None,
+            });
+        }
+    }
+    noticed
+}
+
+fn ignored_entry_names(
+    entries: impl Iterator<Item = std::io::Result<std::ffi::OsString>>,
+    source: &Path,
+    notices: &mut Vec<Notice>,
+) -> Vec<std::ffi::OsString> {
+    let mut names = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(name) => names.push(name),
+            Err(error) => notices.push(io_failed(source, &error)),
+        }
+    }
+    names
 }
 
 fn io_failed(path: &Path, error: &std::io::Error) -> Notice {
@@ -509,15 +592,14 @@ pub(crate) fn entry(skill: &SkillListed) -> String {
 }
 
 /// Which source skill directories discovery would already load from a
-/// personal source other than Fiber home (`docs/configuration.md`,
-/// "Importing"): for each checked directory whose `SKILL.md` parses to
-/// a header whose name a valid personal-place skill outside Fiber home
-/// shares, the checked directory maps to the `SKILL.md` path discovery
-/// logged. Everything else is absent. The check runs discovery's own
-/// code — the source list, `read_place` and `skill_header::parse` —
-/// unbounded, exactly as discovery reads: the import caps bound only
-/// what the import copies, and discovery already performs these reads
-/// at every session start.
+/// personal source (`docs/configuration.md`, "Importing"): for each checked
+/// directory whose `SKILL.md` parses to a header whose name a valid
+/// personal-place skill shares, the checked directory maps to the `SKILL.md`
+/// path discovery logged. Everything else is absent. The check runs
+/// discovery's own code — the source list, `read_place` and
+/// `skill_header::parse` — unbounded, exactly as discovery reads: the import
+/// caps bound only what the import copies, and discovery already performs
+/// these reads at every session start.
 pub fn personal_source_paths(
     fiber_home: &Path,
     agents_home: Option<&Path>,
@@ -537,9 +619,8 @@ pub fn personal_source_paths(
     if let Some(home) = agents_home {
         inputs.agents_home = Some(home.to_path_buf());
     }
-    let fiber_skills = canonical(&fiber_home.join("skills"));
-    // Each valid personal-place skill outside Fiber home by header name,
-    // first in read order wins, mirroring `discover_cached`.
+    // Each valid personal-place skill by header name, first in read order
+    // wins, mirroring `discover_cached`.
     let mut names: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut cache = Cache::default();
     let mut read: Vec<PathBuf> = Vec::new();
@@ -548,7 +629,7 @@ pub fn personal_source_paths(
             continue;
         }
         let dir = canonical(&place.dir);
-        if dir == fiber_skills || read.contains(&dir) {
+        if read.contains(&dir) {
             continue;
         }
         let mut notices = Vec::new();

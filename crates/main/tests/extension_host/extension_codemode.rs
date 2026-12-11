@@ -35,6 +35,8 @@ struct Run {
     code: Option<i32>,
     lines: Vec<Value>,
     stderr: String,
+    events: PathBuf,
+    hub_log: PathBuf,
 }
 
 impl Run {
@@ -47,6 +49,8 @@ impl Run {
                 .map(|line| serde_json::from_str(line).unwrap())
                 .collect(),
             stderr: String::from_utf8(output.stderr).unwrap(),
+            events: PathBuf::new(),
+            hub_log: PathBuf::new(),
         }
     }
 
@@ -125,7 +129,12 @@ fn configure(setup: &Setup) {
 fn ask(setup: &Setup, prompt: &str) -> Run {
     let mut command = setup.fiber(&["ask", "--model", "scripted/s.json", prompt]);
     command.current_dir(setup.workspace());
-    Run::from(run_to_exit(setup.deadline, "fiber ask", command))
+    let mut run = Run::from(run_to_exit(setup.deadline, "fiber ask", command));
+    if !run.lines.is_empty() {
+        run.events = run.session_dir(setup).join("events.jsonl");
+    }
+    run.hub_log = setup.home().join("logs").join("hub.log");
+    run
 }
 
 /// A setup whose scripted model and reviewer run `session` and `reviewer`.
@@ -173,7 +182,48 @@ fn completed_holding<'a>(run: &'a Run, needle: &str) -> &'a Value {
                     })
                 })
         })
-        .unwrap_or_else(|| panic!("no tool_call_completed holding {needle:?}"))
+        .unwrap_or_else(|| {
+            let completed = run
+                .of("tool_call_completed")
+                .into_iter()
+                .map(|line| {
+                    let call_id = line["action_id"].as_str().unwrap_or("<missing>");
+                    let name = run
+                        .lines
+                        .iter()
+                        .find(|candidate| {
+                            candidate["kind"] == "tool_call_started"
+                                && candidate["action_id"] == call_id
+                        })
+                        .and_then(|started| started["payload"]["name"].as_str())
+                        .unwrap_or("<missing>");
+                    let texts = line["payload"]["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|part| part["text"].as_str())
+                        .map(|text| text.chars().take(200).collect::<String>())
+                        .collect::<Vec<_>>();
+                    format!("call_id={call_id} tool={name} text={texts:?}")
+                })
+                .collect::<Vec<_>>();
+            panic!(
+                "no tool_call_completed holding {needle:?}; completions={completed:#?}; exit={:?}; stderr tail={}\nevents tail={}\nhub log tail={}",
+                run.code,
+                tail(&run.stderr, 40),
+                tail(&read_or_missing(&run.events), 40),
+                tail(&read_or_missing(&run.hub_log), 40),
+            )
+        })
+}
+
+fn read_or_missing(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|error| format!("{}: {error}", path.display()))
+}
+
+fn tail(text: &str, count: usize) -> String {
+    let lines = text.lines().collect::<Vec<_>>();
+    lines[lines.len().saturating_sub(count)..].join("\n")
 }
 
 /// The single text part of a `tool_call_completed`'s `content`.
@@ -756,7 +806,7 @@ struct Finished {
 /// reaps it, and the watchdog kills the group when the test dies first
 /// (`docs/testing.md`, "Running tests").
 fn run_ask(setup: &Setup, prompt: &str) -> Finished {
-    fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["--bogus"], 2);
+    fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
     let child = setup.fiber(&["ask", prompt]).spawn().unwrap();
     let group = child.id();
     let guard = KillGroup(group);

@@ -46,6 +46,8 @@ pub enum Quota {
 pub struct Window {
     /// The window's name, as the vendor reports it.
     pub name: String,
+    /// The window's length in milliseconds, where reported.
+    pub window_ms: Option<u64>,
     /// How used the window is. A stored value holds only `Percent`; `Reset`
     /// appears only in a read, once the reset time has passed.
     pub used: WindowUse,
@@ -80,6 +82,13 @@ pub enum QuotaEntry {
         /// The last value and its age on the monotonic clock, if any.
         last: Option<(Quota, Duration)>,
     },
+    /// A failed fetch, retaining its one-line reason and last value.
+    UnreachableWithReason {
+        /// The last value and its age on the monotonic clock, if any.
+        last: Option<(Quota, Duration)>,
+        /// Why the fetch failed, without credential values.
+        reason: String,
+    },
 }
 
 /// One label's cache: its last successful value with its fetch time, whether
@@ -91,6 +100,8 @@ struct Cache {
     fetched: Option<(Option<Quota>, Instant)>,
     /// The last fetch failed, and no fetch succeeded since.
     failed: bool,
+    /// The last fetch's safe, one-line failure reason.
+    failure_reason: Option<String>,
     /// The fetch in flight, if any: one flight per label at a time.
     flight: Option<Flight>,
     /// The next flight's id.
@@ -158,9 +169,9 @@ fn parse_quota(returned: &Value) -> Result<Option<Quota>, &'static str> {
 }
 
 /// Checks a `windows` list: each entry names a non-empty `name` and a finite
-/// `used_percent` at or above 0, with an optional `resets_at` in Unix
-/// seconds. A `resets_at` the epoch cannot hold is a bad return, not a
-/// panic.
+/// `used_percent` at or above 0, with optional `resets_at` in Unix seconds
+/// and `window_ms` as a non-negative integer. A `resets_at` the epoch cannot
+/// hold is a bad return, not a panic.
 fn parse_windows(value: &Value) -> Result<Vec<Window>, &'static str> {
     let Value::Array(list) = value else {
         return Err("`windows` that is not a list");
@@ -190,8 +201,17 @@ fn parse_windows(value: &Value) -> Result<Vec<Window>, &'static str> {
                         .ok_or("a window with a `resets_at` that is not Unix seconds")?,
                 ),
             };
+            let window_ms = match map.get("window_ms").filter(|value| !value.is_null()) {
+                None => None,
+                Some(value) => Some(
+                    value
+                        .as_u64()
+                        .ok_or("a window with a `window_ms` that is not a non-negative integer")?,
+                ),
+            };
             Ok(Window {
                 name: name.to_owned(),
+                window_ms,
                 used: WindowUse::Percent { used, resets_at },
             })
         })
@@ -221,6 +241,67 @@ fn parse_credit(value: &Value) -> Result<Quota, &'static str> {
     Ok(Quota::Credit { remaining, limit })
 }
 
+/// The `quota()` raise, or Fiber's fixed failure text, as one safe line.
+/// Secret scanning uses the whole source text before the first-line and
+/// length limits, so a secret on a later line cannot survive truncation.
+fn sanitize_quota_reason(text: &str, secrets: &[Secret]) -> String {
+    if secrets
+        .iter()
+        .map(Secret::expose)
+        .any(|secret| !secret.is_empty() && text.contains(secret))
+    {
+        return "quota fetch failed".into();
+    }
+
+    let first_line = text.lines().next().unwrap_or("");
+    let mut chars = first_line.chars();
+    let first_200: String = chars.by_ref().take(200).collect();
+    if chars.next().is_some() {
+        let mut truncated: String = first_200.chars().take(199).collect();
+        truncated.push('…');
+        truncated
+    } else {
+        first_200
+    }
+}
+
+/// Fiber's stable timeout reason, independent of callback or Rust error text.
+fn timeout_reason(timeout: Duration) -> String {
+    let millis = timeout.as_millis();
+    let seconds = millis / 1_000;
+    let fractional = millis % 1_000;
+    if fractional == 0 {
+        format!("timed out after {seconds}s")
+    } else {
+        let fractional = format!("{fractional:03}");
+        format!(
+            "timed out after {seconds}.{}s",
+            fractional.trim_end_matches('0')
+        )
+    }
+}
+
+/// A quota fetch's failure text, without Rust's `Debug` or `Display` wrapper.
+fn safe_quota_failure(error: &Error, secrets: &[Secret]) -> String {
+    let text = if let Error::Credential(_) = error {
+        "credential read failed".to_owned()
+    } else if let Error::Timeout { timeout_ms, .. } = error {
+        timeout_reason(Duration::from_millis(*timeout_ms))
+    } else if let Error::BadReturn { .. } = error {
+        "quota provider returned invalid data".to_owned()
+    } else if let Error::Lua { message, .. } = error {
+        message.clone()
+    } else {
+        "quota fetch failed".to_owned()
+    };
+    sanitize_quota_reason(&text, secrets)
+}
+
+/// A cache-level timeout is fixed text, so it needs no secret values to scan.
+fn quota_fetch_timeout_reason() -> String {
+    sanitize_quota_reason(&timeout_reason(FETCH_TIMEOUT), &[])
+}
+
 /// Marks an overdue flight failed, clears the in-flight slot and wakes the
 /// readers. A flight is overdue at exactly `FETCH_TIMEOUT`. True when it
 /// expired one.
@@ -232,6 +313,7 @@ fn expire_overdue(cache: &mut Cache, now: Instant, parker: &Parker) -> bool {
     if overdue {
         cache.flight = None;
         cache.failed = true;
+        cache.failure_reason = Some(quota_fetch_timeout_reason());
         parker.bump();
     }
     overdue
@@ -248,7 +330,13 @@ fn entry(cache: &Cache, now: Instant, wall: SystemTime) -> QuotaEntry {
                 .clone()
                 .map(|quota| (reset_view(&quota, wall), now.saturating_duration_since(*at)))
         });
-        return QuotaEntry::Unreachable { last };
+        return QuotaEntry::UnreachableWithReason {
+            last,
+            reason: cache
+                .failure_reason
+                .clone()
+                .unwrap_or_else(|| "quota fetch failed".into()),
+        };
     }
     match &cache.fetched {
         Some((Some(quota), _)) => QuotaEntry::Reported(reset_view(quota, wall)),
@@ -266,6 +354,7 @@ fn reset_view(quota: &Quota, wall: SystemTime) -> Quota {
                 .iter()
                 .map(|window| Window {
                     name: window.name.clone(),
+                    window_ms: window.window_ms,
                     used: match &window.used {
                         WindowUse::Percent {
                             resets_at: Some(at),
@@ -375,13 +464,20 @@ impl LuaProvider {
     fn start_flight(self: &Arc<Self>, pair: &CredentialPair, key: Option<Secret>, id: u64) {
         let this = Arc::clone(self);
         let pair = pair.clone();
-        thread::spawn(move || {
-            let fetched = this
-                .fetch_quota(&pair, key.as_ref())
-                .map(|(quota, _)| quota)
-                .map_err(|_| ());
-            this.finish_quota(&pair, id, fetched);
-        });
+        #[allow(
+            clippy::expect_used,
+            reason = "preserve thread::spawn's panic-on-failure behavior"
+        )]
+        let _worker = thread::Builder::new()
+            .name("quota-flight".to_owned())
+            .spawn(move || {
+                let fetched = this
+                    .fetch_quota_with_secrets(&pair, key.as_ref())
+                    .map(|(quota, _)| quota)
+                    .map_err(|(error, secrets)| safe_quota_failure(&error, &secrets));
+                this.finish_quota(&pair, id, fetched);
+            })
+            .expect("starting quota-flight worker");
     }
 
     /// Starts a fetch for `pair` when none is in flight, whatever the
@@ -499,7 +595,12 @@ impl LuaProvider {
     /// `unreachable`, never an error.
     pub fn quota(self: &Arc<Self>, pair: &CredentialPair, key: Option<&Secret>) -> QuotaEntry {
         match self.registers("quota") {
-            Err(_) => return QuotaEntry::Unreachable { last: None },
+            Err(_) => {
+                return QuotaEntry::UnreachableWithReason {
+                    last: None,
+                    reason: sanitize_quota_reason("provider quota could not start", &[]),
+                };
+            }
             Ok(false) => return QuotaEntry::NoQuota,
             Ok(true) => {}
         }
@@ -562,28 +663,45 @@ impl LuaProvider {
         pair: &CredentialPair,
         key: Option<&Secret>,
     ) -> Result<(Option<Quota>, Value), Error> {
-        let mut arg = Map::new();
-        arg.insert("label".into(), json!(pair.label));
-        arg.insert("credential".into(), json!(pair.credential));
-        if let Some(key) = key {
-            arg.insert("key".into(), json!(key.expose()));
-        }
-        if self.registers("credential")? {
-            // The token and headers `credential()` last returned, read as
-            // a request's are; built as `credential_value` builds them.
-            let current = self.current(pair)?;
-            arg.insert("token".into(), json!(current.secret.expose()));
-            let headers: Map<String, Value> = current
-                .headers
-                .iter()
-                .map(|(name, value)| (name.clone(), Value::String(value.expose().to_owned())))
-                .collect();
-            arg.insert("headers".into(), Value::Object(headers));
-        }
-        let returned = self.call("quota", Value::Object(arg), None)?;
-        let parsed =
-            parse_quota(&returned).map_err(|why| self.bad_return("quota", why.to_owned()))?;
-        Ok((parsed, returned))
+        self.fetch_quota_with_secrets(pair, key)
+            .map_err(|(error, _)| error)
+    }
+
+    /// As `fetch_quota`, retaining the exact credential values passed to Lua
+    /// so a raised error can be rejected if it contains any of them.
+    fn fetch_quota_with_secrets(
+        self: &Arc<Self>,
+        pair: &CredentialPair,
+        key: Option<&Secret>,
+    ) -> Result<(Option<Quota>, Value), (Error, Vec<Secret>)> {
+        let mut secrets = key.cloned().into_iter().collect::<Vec<_>>();
+        let fetched = (|| {
+            let mut arg = Map::new();
+            arg.insert("label".into(), json!(pair.label));
+            arg.insert("credential".into(), json!(pair.credential));
+            if let Some(key) = key {
+                arg.insert("key".into(), json!(key.expose()));
+            }
+            if self.registers("credential")? {
+                // The token and headers `credential()` last returned, read as
+                // a request's are; built as `credential_value` builds them.
+                let current = self.current(pair)?;
+                secrets.push(current.secret.clone());
+                secrets.extend(current.headers.iter().map(|(_, value)| value.clone()));
+                arg.insert("token".into(), json!(current.secret.expose()));
+                let headers: Map<String, Value> = current
+                    .headers
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Value::String(value.expose().to_owned())))
+                    .collect();
+                arg.insert("headers".into(), Value::Object(headers));
+            }
+            let returned = self.call("quota", Value::Object(arg), None)?;
+            let parsed =
+                parse_quota(&returned).map_err(|why| self.bad_return("quota", why.to_owned()))?;
+            Ok((parsed, returned))
+        })();
+        fetched.map_err(|error| (error, secrets))
     }
 
     /// Stores a fetch's result when its id still owns the in-flight slot and
@@ -594,7 +712,7 @@ impl LuaProvider {
     /// with no intervening reader or trigger needed. A success stores the
     /// value and clears the failure; a failure keeps the last value and its
     /// fetch time. Every flight end wakes the readers.
-    fn finish_quota(&self, pair: &CredentialPair, id: u64, fetched: Result<Option<Quota>, ()>) {
+    fn finish_quota(&self, pair: &CredentialPair, id: u64, fetched: Result<Option<Quota>, String>) {
         let now = self.extension.clock().now();
         {
             let mut states = lock(&self.quotas.state);
@@ -610,15 +728,18 @@ impl LuaProvider {
             if now.saturating_duration_since(flight.started) >= FETCH_TIMEOUT {
                 cache.flight = None;
                 cache.failed = true;
+                cache.failure_reason = Some(quota_fetch_timeout_reason());
             } else {
                 cache.flight = None;
                 match fetched {
                     Ok(value) => {
                         cache.fetched = Some((value, now));
                         cache.failed = false;
+                        cache.failure_reason = None;
                     }
-                    Err(()) => {
+                    Err(reason) => {
                         cache.failed = true;
+                        cache.failure_reason = Some(reason);
                     }
                 }
             }

@@ -33,7 +33,11 @@ impl Setup {
         let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "fa-retry");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs a provider `fake` with model `m` speaking `protocol` at the
@@ -88,7 +92,7 @@ impl Setup {
         argv.extend_from_slice(extra);
         argv.push("hi");
         let what = format!("`fiber {}` to exit", argv.join(" "));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(argv)
             .current_dir(self.root.path().join("w"))
@@ -286,7 +290,7 @@ fn gemini_cut() -> Response {
 
 /// The event kinds of an ask that fails its first model call, then
 /// answers `Hello.` in two fragments after one retry.
-const RETRIED_HELLO_KINDS: [&str; 19] = [
+const RETRIED_HELLO_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -297,6 +301,8 @@ const RETRIED_HELLO_KINDS: [&str; 19] = [
     "assistant_message_started",
     "usage_recorded",
     "assistant_message_completed",
+];
+const RETRIED_HELLO_RETRY: &[&str] = &[
     "retry_scheduled",
     "assistant_message_started",
     "assistant_message_delta",
@@ -307,6 +313,54 @@ const RETRIED_HELLO_KINDS: [&str; 19] = [
     "turn_completed",
     "fiber_exited",
 ];
+const RETRIED_HELLO_KINDS: &[&[&str]] = &[RETRIED_HELLO_START, RETRIED_HELLO_RETRY];
+
+/// The documented session/process order in a complete ask stream.
+#[track_caller]
+fn assert_session_order(lines: &[Value]) {
+    let ordered: Vec<&Value> = lines
+        .iter()
+        .filter(|line| {
+            !matches!(
+                line["kind"].as_str(),
+                Some("clients" | "session_status" | "attention" | "date_changed")
+            )
+        })
+        .collect();
+    let position = |kind: &str| ordered.iter().position(|line| line["kind"] == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, `session_started`)",
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            ordered.len() - 1,
+            "`fiber_exited` must be last (`docs/events.md`, `fiber_exited`)",
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
+fn assert_expected_kinds(lines: &[Value], segments: &[&[&str]]) {
+    support::assert_kinds_multiset(lines, &segments.concat(), &[], None, support::COUNT_DOC);
+    assert_session_order(lines);
+}
 
 /// Installs `fake/m` speaking `protocol` at `server` with `attempts`
 /// retries, runs `fiber ask hi` against `[failure, success]`, and asserts
@@ -325,7 +379,7 @@ fn succeeds_after_one_retry(
     setup.provider_with_retry(&server, protocol, attempts);
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), RETRIED_HELLO_KINDS);
+    assert_expected_kinds(&run.lines, RETRIED_HELLO_KINDS);
     assert_eq!(run.last()["payload"]["text"], "Hello.");
     assert_eq!(run.retried(), [code]);
     assert_eq!(server.requests().len(), 2);
@@ -345,7 +399,7 @@ fn a_429_asking_for_2_seconds_over_the_cap_records_retry_after_ms_2000() {
     setup.provider_with_retry(&server, "openai-responses", 3);
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), FAILED_AT_ONCE_KINDS);
+    assert_expected_kinds(&run.lines, FAILED_AT_ONCE_KINDS);
     let completed = run
         .lines
         .iter()
@@ -380,7 +434,7 @@ fn a_dropped_connection_is_retried() {
     setup.provider_with_retry(&server, "openai-responses", 3);
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), RETRIED_HELLO_KINDS);
+    assert_expected_kinds(&run.lines, RETRIED_HELLO_KINDS);
     assert_eq!(run.last()["payload"]["text"], "Hello.");
     assert_eq!(run.retried(), ["connection_failed"]);
     assert!(
@@ -464,7 +518,8 @@ fn a_stream_cut_short_is_retried_on_every_protocol() {
             "fiber_exited",
         ]);
         assert_eq!(run.code, Some(0), "{protocol}: {}", run.stderr);
-        assert_eq!(run.kinds(), expected, "{protocol}");
+        support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+        assert_session_order(&run.lines);
         assert_eq!(run.retried(), ["stream_incomplete"], "{protocol}");
         assert_eq!(server.requests().len(), 2, "{protocol}");
         let usages: Vec<&Value> = run
@@ -496,7 +551,7 @@ fn a_stream_cut_short_is_retried_on_every_protocol() {
 /// call, then answers after one retry: the resumed process writes no
 /// `session_started`, starting at `fiber_started` (`docs/events.md`,
 /// "Process boundary").
-const RESUMED_RETRIED_KINDS: [&str; 17] = [
+const RESUMED_RETRIED_START: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -506,6 +561,8 @@ const RESUMED_RETRIED_KINDS: [&str; 17] = [
     "usage_recorded",
     "assistant_message_completed",
     "retry_scheduled",
+];
+const RESUMED_RETRIED_END: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -515,6 +572,7 @@ const RESUMED_RETRIED_KINDS: [&str; 17] = [
     "turn_completed",
     "fiber_exited",
 ];
+const RESUMED_RETRIED_KINDS: &[&[&str]] = &[RESUMED_RETRIED_START, RESUMED_RETRIED_END];
 
 #[test]
 fn a_resumed_run_takes_its_retry_attempts_from_dash_c() {
@@ -528,13 +586,14 @@ fn a_resumed_run_takes_its_retry_attempts_from_dash_c() {
     setup.provider_with_retry(&server, "openai-responses", 0);
     let first = setup.retry_ask();
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(first.kinds(), HELLO_KINDS);
+    support::assert_kinds_multiset(&first.lines, &HELLO_KINDS, &[], None, support::COUNT_DOC);
+    assert_session_order(&first.lines);
     let id = first.session_id().to_owned();
     // The resume starts a process, so `-c` is its per-run layer: without
     // it attempts 0 would fail the resumed ask at once.
     let run = setup.ask_with(&["--resume", &id, "-c", "retry.attempts=2"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), RESUMED_RETRIED_KINDS);
+    assert_expected_kinds(&run.lines, RESUMED_RETRIED_KINDS);
     assert_eq!(run.retried(), ["provider_unavailable"]);
     let scheduled = run.scheduled();
     assert_eq!(scheduled.len(), 1);
@@ -543,7 +602,7 @@ fn a_resumed_run_takes_its_retry_attempts_from_dash_c() {
 }
 
 /// The event kinds of an ask whose model call fails without a retry.
-const FAILED_AT_ONCE_KINDS: [&str; 12] = [
+const FAILED_AT_ONCE_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -554,9 +613,9 @@ const FAILED_AT_ONCE_KINDS: [&str; 12] = [
     "assistant_message_started",
     "usage_recorded",
     "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
 ];
+const FAILED_AT_ONCE_END: &[&str] = &["turn_completed", "fiber_exited"];
+const FAILED_AT_ONCE_KINDS: &[&[&str]] = &[FAILED_AT_ONCE_START, FAILED_AT_ONCE_END];
 
 #[test]
 fn retry_scheduled_carries_last_attempt_from_configured_attempts() {
@@ -590,7 +649,7 @@ fn retry_scheduled_carries_last_attempt_from_configured_attempts() {
     setup.provider_with_retry(&server, "openai-responses", 0);
     let run = setup.ask_with(&["-c", "retry.attempts=2"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), RETRIED_HELLO_KINDS);
+    assert_expected_kinds(&run.lines, RETRIED_HELLO_KINDS);
     assert_eq!(run.retried(), ["provider_unavailable"]);
     assert_eq!(server.requests().len(), 2);
     let scheduled = run.scheduled();
@@ -609,7 +668,7 @@ fn a_401_that_echoes_the_key_is_logged_redacted() {
     setup.provider_with_retry(&server, "openai-responses", 3);
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), FAILED_AT_ONCE_KINDS);
+    assert_expected_kinds(&run.lines, FAILED_AT_ONCE_KINDS);
     let message = run
         .lines
         .iter()

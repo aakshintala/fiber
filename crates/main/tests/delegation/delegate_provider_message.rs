@@ -14,7 +14,6 @@
 
 use crate::support;
 
-use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 
@@ -124,7 +123,7 @@ struct Finished {
 /// reaps it, and the watchdog kills the group when the test dies first
 /// (`docs/testing.md`, "Running tests").
 fn run_ask(setup: &support::Setup, prompt: &str) -> Finished {
-    fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["--bogus"], 2);
+    fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
     let child = setup.fiber(&["ask", prompt]).spawn().unwrap();
     let group = child.id();
     let guard = KillGroup(group);

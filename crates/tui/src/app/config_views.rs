@@ -5,8 +5,8 @@
 //! it takes every key but Ctrl+C.
 
 mod credential;
+mod slots;
 
-use contract::events::EventKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,7 +20,6 @@ use serde_json::Value;
 use super::{App, Effect, doctor_view};
 use crate::ThemeSetting;
 use crate::configure::{Configure, ConfigureError, Layer, Saved};
-use crate::configure_fake::Fake;
 use crate::keys::{Edit, Key};
 use crate::login_view::Login;
 use crate::login_worker::{LoginJob, LoginStart, LoginStep, LoginTicket, LoginWorker};
@@ -80,7 +79,7 @@ enum Open {
     /// `/credential`.
     Credential(credential::Picker),
     /// `/doctor`: the scrolled list and the snapshot lines.
-    Doctor(doctor_view::Doctor),
+    Doctor(Box<doctor_view::Doctor>),
 }
 
 impl Open {
@@ -116,10 +115,11 @@ fn build_skills(id: String, ctx: &Ctx<'_>) -> Open {
 }
 
 /// The configuration views' state.
+#[derive(Default)]
 pub(in crate::app) struct ConfigViews {
-    /// The seam the views read and write through: `main` replaces this
-    /// default with the real one before the first frame.
-    seam: Arc<dyn Configure>,
+    /// The seam the views read and write through, if `main` installed one
+    /// before the first frame.
+    seam: Option<Arc<dyn Configure>>,
     /// Hub-only operations; the configuration seam also points here remotely.
     remote: Option<Arc<crate::remote::Remote>>,
     /// The model-list reader the loop thread and the start pick read
@@ -156,28 +156,6 @@ pub(in crate::app) struct ConfigViews {
     credential: credential::Waits,
 }
 
-impl Default for ConfigViews {
-    fn default() -> Self {
-        Self {
-            seam: Arc::new(Fake::new(Vec::new())),
-            remote: None,
-            models: None,
-            feedback: None,
-            doctor: None,
-            doctor_blocker: None,
-            automatic_login: false,
-            after_start_command: None,
-            copy: None,
-            open: None,
-            theme: None,
-            usage: None,
-            tickets: LoginTicket::default(),
-            pending_login: None,
-            credential: credential::Waits::default(),
-        }
-    }
-}
-
 impl App {
     /// Opens the login for first-run without changing the home draft.
     pub(crate) fn open_first_run_login(&mut self) -> Effect {
@@ -190,7 +168,7 @@ impl App {
 
     /// Sets the seam the views read and write through.
     pub(crate) fn set_configure(&mut self, seam: Arc<dyn Configure>) {
-        self.config_views.seam = seam;
+        self.config_views.seam = Some(seam);
     }
 
     /// Sets the model-list reader the start pick reads through.
@@ -228,7 +206,7 @@ impl App {
 
     /// Installs the hub seam and its remote editor and search operations.
     pub(crate) fn set_remote(&mut self, remote: Arc<crate::remote::Remote>) {
-        self.config_views.seam = Arc::clone(&remote) as Arc<dyn Configure>;
+        self.config_views.seam = Some(Arc::clone(&remote) as Arc<dyn Configure>);
         self.config_views.remote = Some(remote);
     }
 
@@ -238,13 +216,13 @@ impl App {
     }
 
     /// The seam the views and the model picker write through.
-    pub(crate) fn configure_seam(&self) -> Arc<dyn Configure> {
-        Arc::clone(&self.config_views.seam)
+    pub(crate) fn configure_seam(&self) -> Option<Arc<dyn Configure>> {
+        self.config_views.seam.clone()
     }
 
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
-        let seam = self.configure_seam();
+        let seam = self.configure_seam()?;
         let workspace = self.view_workspace()?;
         seam.settings(&workspace, &self.launch_overrides)
             .ok()?
@@ -262,7 +240,9 @@ impl App {
     /// so and nothing changes.
     pub(in crate::app) fn theme_command(&mut self, name: &str) -> Effect {
         self.draft.clear();
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         let Some(workspace) = self.view_workspace() else {
             // A failed remote read already pushed its notice; a local
             // terminal with no workspace says the view is unavailable.
@@ -355,7 +335,7 @@ impl App {
         key: &str,
         text: &str,
     ) -> Option<Result<Saved, ConfigureError>> {
-        let seam = self.configure_seam();
+        let seam = self.configure_seam()?;
         if self.installing() {
             return Some(Err(ConfigureError {
                 code: contract::ErrorCode::IoFailed,
@@ -391,7 +371,9 @@ impl App {
         self.model_picker.close();
         self.close_session_view();
         self.config_views.open = None;
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         let Some(workspace) = self.view_workspace() else {
             return Effect::None;
         };
@@ -418,7 +400,10 @@ impl App {
         self.model_picker.close();
         self.close_session_view();
         self.config_views.open = None;
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            self.push_notice(ErrorCode::IoFailed, UNAVAILABLE.to_owned());
+            return Effect::None;
+        };
         let open = match view {
             // `/doctor` reads a local snapshot through no seam reader:
             // with no reader a notice says the view is unavailable, and
@@ -429,7 +414,7 @@ impl App {
                     return Effect::None;
                 }
                 Some(reader) => match reader() {
-                    Ok(report) => Open::Doctor(doctor_view::Doctor::open(&report)),
+                    Ok(report) => Open::Doctor(Box::new(doctor_view::Doctor::open(report))),
                     Err(text) => {
                         self.push_notice(ErrorCode::IoFailed, text);
                         return Effect::None;
@@ -585,11 +570,21 @@ impl App {
             .as_ref()
             .and_then(|workspace| std::fs::canonicalize(workspace).ok());
         let home = workspace_here.and(self.home_path.clone());
+        // The attached session's widgets, in arrival order: the
+        // panel-cards checklist lists them. A remote terminal's panel
+        // already holds the widgets it was sent.
+        let widgets = self
+            .panel_state()
+            .widgets()
+            .iter()
+            .map(|widget| (widget.extension.clone(), widget.widget.clone()))
+            .collect();
         Ctx {
             seam,
             workspace,
             canonical_workspace,
             home,
+            widgets,
             height,
             width,
             usage,
@@ -603,6 +598,7 @@ impl App {
             return None;
         }
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.key(key, height);
             return Some(self.credential_pick(pick));
@@ -610,10 +606,12 @@ impl App {
         // `/doctor` shows a local snapshot through no seam: Esc and
         // scrolling never reach the configure seam or a workspace.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.key(key, height);
+            let act = doctor.key(key, width, height);
             return Some(self.config_act(act));
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -661,16 +659,19 @@ impl App {
     pub(in crate::app) fn config_view_wheel(&mut self, up: bool) -> Option<Effect> {
         self.config_views.open.as_ref()?;
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.wheel(up, height);
             return Some(self.credential_pick(pick));
         }
         // `/doctor` shows a local snapshot through no seam, as its keys do.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.wheel(up, height);
+            let act = doctor.wheel(up, width, height);
             return Some(self.config_act(act));
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -700,7 +701,9 @@ impl App {
         if matches!(self.config_views.open, Some(Open::Doctor(..))) {
             return Some(Effect::None);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -735,22 +738,19 @@ impl App {
     /// A click on the open view's `spot`.
     pub(in crate::app) fn config_view_click(&mut self, spot: Spot) -> Effect {
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.click(spot, height);
             return self.credential_pick(pick);
         }
-        // `/doctor` shows a local snapshot through no seam: a report
-        // row takes no action without reaching the configure seam or a
-        // workspace. The top-row close below stays shared.
-        if matches!(self.config_views.open, Some(Open::Doctor(..)))
-            && matches!(
-                spot,
-                Spot::Row(_) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_)
-            )
+        // `/doctor` routes only action rows through its local report view.
+        if let Some(Open::Doctor(doctor)) = &mut self.config_views.open
+            && matches!(spot, Spot::Row(_))
         {
-            return self.config_act(Act::Stay);
+            let act = doctor.click(spot, width, height);
+            return self.config_act(act);
         }
-        let seam = self.configure_seam();
+        // `/doctor` uses no configure seam; shared close targets remain below.
         let act = match spot {
             // The picker's `x` cancels like Esc: with the theme choices
             // open the capture is queued first, then the view closes.
@@ -766,6 +766,9 @@ impl App {
                 return Effect::None;
             }
             Spot::Row(_) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 let Some(workspace) = self.view_workspace() else {
                     return Effect::None;
                 };
@@ -787,7 +790,7 @@ impl App {
             }
             // Only the model picker draws cells with targets of their
             // own; here a cell is never pushed.
-            Spot::Cell(_, _) => Act::Stay,
+            Spot::Cell(_, _) | Spot::Esc => Act::Stay,
         };
         self.config_act_then_requests(act)
     }
@@ -900,7 +903,9 @@ impl App {
             );
             return Some(Effect::None);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -950,7 +955,11 @@ impl App {
             Act::OpenLocal(file) => {
                 let file = file
                     .or_else(|| self.remote().map(|remote| remote.local_global_file()))
-                    .unwrap_or_else(|| self.configure_seam().global_file());
+                    .or_else(|| self.configure_seam().map(|seam| seam.global_file()));
+                let Some(file) = file else {
+                    self.push_notice(ErrorCode::IoFailed, UNAVAILABLE.to_owned());
+                    return Effect::None;
+                };
                 Effect::OpenFile(crate::editor::OpenFile {
                     path: file,
                     line: None,
@@ -996,12 +1005,14 @@ impl App {
                 }
             }
             Act::Login(name) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 // Tickets stay distinct until the counter saturates at
                 // `u64::MAX`, which is then handed out again for every
                 // later start: below saturation every start advances.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
-                let seam = self.configure_seam();
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name,
@@ -1014,11 +1025,13 @@ impl App {
                 Effect::None
             }
             Act::Reviewer(name) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 // The key is stored; only the reviewer read runs, on a
                 // fresh ticket with the same saturation rule as a login.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
-                let seam = self.configure_seam();
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name: name.clone(),
@@ -1148,8 +1161,14 @@ impl App {
             }
             Open::Mcp(mcp) => mcp.frame(usage),
             Open::Credential(picker) => picker.frame(),
-            Open::Doctor(doctor) => doctor.frame(),
-            Open::Rules(rules) => rules.frame(self.config_view_width(), self.motion().wall_ms()),
+            Open::Doctor(doctor) => {
+                doctor.frame(self.config_view_width(), self.config_view_height())
+            }
+            Open::Rules(rules) => rules.frame(
+                self.config_view_width(),
+                self.motion().wall_ms(),
+                &self.session_names,
+            ),
             Open::Login(_) => return None,
             // `/logout` draws its own overlay, as `/login` does.
             Open::Logout(_) => return None,
@@ -1218,7 +1237,9 @@ impl App {
         if let Err(message) = result {
             self.notices.push(ErrorCode::IoFailed, message);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return;
+        };
         let Some(workspace) = self.view_workspace() else {
             return;
         };
@@ -1328,143 +1349,94 @@ impl App {
         ) {
             return credential_send;
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return credential_send;
+        };
         let Some(workspace) = self.view_workspace() else {
             return credential_send;
         };
         let ctx = self.config_ctx(seam.as_ref(), &workspace);
         let mut send = credential_send;
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                if let Some(accepted) = super::read!(envelope, CommandAccepted) {
-                    match &mut self.config_views.open {
-                        Some(Open::Tools(tools)) => {
-                            if let Some(CommandResult::Tools { tools: answered }) = accepted.result
-                            {
-                                tools.answered(&accepted.command_id.0, &answered, &ctx);
-                            }
-                        }
-                        Some(Open::Skills(skills)) => {
-                            if let Some(CommandResult::Skills { skills: answered }) =
-                                accepted.result
-                            {
-                                skills.answered(&accepted.command_id.0, &answered, &ctx);
-                            }
-                        }
-                        Some(Open::Mcp(mcp)) => match accepted.result {
-                            Some(CommandResult::McpServers { servers }) => {
-                                mcp.answered(&accepted.command_id.0, &servers, &ctx);
-                            }
-                            // A follow-up driver answer carries no
-                            // result: its id clears the wait, and the
-                            // rows query again.
-                            _ => {
-                                if mcp.followup(&accepted.command_id.0) {
-                                    send.extend(self.remcp_query());
-                                }
-                            }
-                        },
-                        // `/logout` and `/doctor` wait on no command: no
-                        // line folds into them.
-                        Some(Open::Logout(_) | Open::Doctor(..)) => {}
-                        Some(
-                            Open::Credential(_)
-                            | Open::Settings(_)
-                            | Open::Rules(_)
-                            | Open::Login(_),
-                        )
-                        | None => {}
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(kind) => match kind {
+                // A server's state changed, or its set did: the open view
+                // queries again, unless its last answer is still in flight.
+                contract::events::McpServerKind::McpServerFailed
+                | contract::events::McpServerKind::McpServerReady
+                | contract::events::McpServerKind::Reloaded => {
+                    let live =
+                        matches!(&self.config_views.open, Some(Open::Mcp(mcp)) if mcp.live());
+                    if live {
+                        send.extend(self.remcp_query());
                     }
                 }
-            }
-            EventKind::CommandRejected => {
-                if let Some(rejected) = super::read!(envelope, CommandRejected)
-                    && let Some(id) = rejected.command_id
-                    && let Some(open) = &mut self.config_views.open
-                {
-                    open.rejected(&id.0, &rejected.message);
+            },
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(_) => {}
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    if let Some(accepted) = super::read!(envelope, CommandAccepted) {
+                        match &mut self.config_views.open {
+                            Some(Open::Tools(tools)) => {
+                                if let Some(CommandResult::Tools { tools: answered }) =
+                                    accepted.result
+                                {
+                                    tools.answered(&accepted.command_id.0, &answered, &ctx);
+                                }
+                            }
+                            Some(Open::Skills(skills)) => {
+                                if let Some(CommandResult::Skills { skills: answered }) =
+                                    accepted.result
+                                {
+                                    skills.answered(&accepted.command_id.0, &answered, &ctx);
+                                }
+                            }
+                            Some(Open::Mcp(mcp)) => match accepted.result {
+                                Some(CommandResult::McpServers { servers }) => {
+                                    mcp.answered(&accepted.command_id.0, &servers, &ctx);
+                                }
+                                // A follow-up driver answer carries no
+                                // result: its id clears the wait, and the
+                                // rows query again.
+                                _ => {
+                                    if mcp.followup(&accepted.command_id.0) {
+                                        send.extend(self.remcp_query());
+                                    }
+                                }
+                            },
+                            // `/logout` and `/doctor` wait on no command: no
+                            // line folds into them.
+                            Some(Open::Logout(_) | Open::Doctor(..)) => {}
+                            Some(
+                                Open::Credential(_)
+                                | Open::Settings(_)
+                                | Open::Rules(_)
+                                | Open::Login(_),
+                            )
+                            | None => {}
+                        }
+                    }
                 }
-            }
-            // A server's state changed, or its set did: the open view
-            // queries again, unless its last answer is still in flight.
-            EventKind::McpServerFailed | EventKind::McpServerReady | EventKind::Reloaded => {
-                let live = matches!(&self.config_views.open, Some(Open::Mcp(mcp)) if mcp.live());
-                if live {
-                    send.extend(self.remcp_query());
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = super::read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
+                        && let Some(open) = &mut self.config_views.open
+                    {
+                        open.rejected(&id.0, &rejected.message);
+                    }
                 }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+            },
+            contract::events::Section::Unknown => {}
         }
         send
     }

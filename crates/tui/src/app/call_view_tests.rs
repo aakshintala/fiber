@@ -44,15 +44,16 @@ fn attached(width: u16, height: u16) -> App {
 
 /// One session envelope on [`SESSION`] in [`TURN`] for `action`.
 fn envelope(kind: &str, payload: Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: Some(contract::TurnId(TURN.to_owned())),
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            Some(contract::TurnId(TURN.to_owned())),
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -129,30 +130,13 @@ fn open_inline(app: &mut App, id: usize) {
 
 /// The command lines an effect sends, parsed.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
+    match crate::app::testkit::sent_lines(effect) {
+        Ok(lines) => lines
+            .into_iter()
+            .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
             .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None => Vec::new(),
-        Effect::Quit
-        | Effect::ExitTracked(_)
-        | Effect::ListFiles
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::Copy(_)
-        | Effect::FindPause { .. }
-        | Effect::OpenLink(_)
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::OpenFile(_) => panic!("no lines in {effect:?}"),
+        Err(Effect::None) => Vec::new(),
+        Err(effect) => panic!("no lines in {effect:?}"),
     }
 }
 
@@ -302,12 +286,24 @@ fn the_frame_names_the_kind_and_target_with_a_copy_footer() {
     let id = shell_cut(&mut app, ACTION);
     open_inline(&mut app, id);
     let request = page_request(app.open_call_view(id));
+    let Some(frame) = app.call_view().map(|view| view.frame()) else {
+        panic!("no call view open");
+    };
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close"
+    );
     let shown = screen(&app, 80, 24);
     let top = shown.lines().next().unwrap_or_default().to_owned();
     assert!(top.contains("Shell"), "{top:?}");
     assert!(top.contains(COMMAND), "{top:?}");
-    assert!(top.contains("Esc returns"), "{top:?}");
-    assert!(shown.contains("y copies the whole call"), "{shown:?}");
+    assert!(!top.contains("Esc returns"), "{top:?}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| { line.contains("y copy call") && line.contains("Esc close") }),
+        "{shown:?}"
+    );
     // The whole call draws with no 20-line cap: the shell's command
     // row and its closing draw around the pages.
     let rows = frame_text(&app);
@@ -1730,11 +1726,11 @@ fn pager_queue_skips_the_request_on_the_wire_but_takes_a_new_offset() {
 fn shown_height_leaves_top_notice_and_footer_rows() {
     use crate::app::call_view_rows::{shown_height, window};
     use crate::swapped::List;
-    assert_eq!(shown_height(24, 0), 22);
-    assert_eq!(shown_height(24, 1), 21);
+    assert_eq!(shown_height(24, 0), 21);
+    assert_eq!(shown_height(24, 1), 20);
     let rows: Vec<crate::app::call_view_rows::Row> = Vec::new();
     let list = List::default();
-    assert_eq!(window(&rows, &list, 0, 24), (0, 22));
+    assert_eq!(window(&rows, &list, 0, 24), (0, 21));
 }
 
 #[test]
@@ -1957,8 +1953,7 @@ fn only_the_current_match_draws_brightest() {
 }
 
 #[test]
-fn clicking_close_shuts_while_a_body_row_only_selects() {
-    use crate::swapped::Spot;
+fn clicking_the_footer_esc_shuts_while_a_body_row_only_selects() {
     let mut app = attached(80, 24);
     turn_started(&mut app);
     let id = shell_cut(&mut app, ACTION);
@@ -1967,8 +1962,32 @@ fn clicking_close_shuts_while_a_body_row_only_selects() {
     assert!(app.call_view_open());
     app.session_view_click(Spot::Row(0));
     assert!(app.call_view_open(), "a body row keeps the view open");
-    app.session_view_click(Spot::Close);
-    assert!(!app.call_view_open(), "the top row closes the view");
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buffer, None);
+    let target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the close target");
+    assert_eq!(
+        target.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
+    let shown = crate::view::text(&buffer);
+    let footer = shown
+        .lines()
+        .nth(target.rect.y as usize)
+        .expect("footer row");
+    let label_at = footer.find("Esc close").expect("drawn close label");
+    assert_eq!(
+        target.rect.x as usize,
+        crate::format::width(&footer[..label_at])
+    );
+    app.on_click(TargetId::View(Spot::Esc));
+    assert!(
+        !app.call_view_open(),
+        "the footer Esc action closes the view"
+    );
 }
 
 #[test]
@@ -2286,15 +2305,16 @@ fn refresh_ignores_a_completion_for_another_session() {
     let payload = json!({"status": "completed",
         "content": [{"type": "text", "text": "other"}],
         "details": {"command": COMMAND, "exit_code": 0}});
-    let line = Line::Session(contract::Envelope {
-        kind: EventKind::ToolCallCompleted,
-        session_id: contract::SessionId("s_other".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: Some(contract::TurnId(TURN.to_owned())),
-        action_id: Some(contract::ActionId(ACTION.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::ToolCallCompleted,
+            contract::SessionId("s_other".to_owned()),
+            0,
+            Some(contract::TurnId(TURN.to_owned())),
+            Some(contract::ActionId(ACTION.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     });
     assert!(app.on_line(line).is_empty());
     let view = app.call_view().expect("the view stays open");
@@ -2845,9 +2865,9 @@ fn a_message_call_with_an_artifact_pages_after_its_recipient_and_text() {
 #[test]
 fn a_message_wraps_at_the_width_of_the_view() {
     let mut app = attached(80, 24);
-    // A word-spaced paragraph exactly the view's width: the view has no
-    // scroll-bar column, so it stays on one row.
-    let total = usize::from(app.column_width());
+    // A word-spaced paragraph exactly the call view's body width: the
+    // view has no scroll-bar column, so it stays on one row.
+    let total = usize::from(app.column_width().saturating_sub(4));
     let half = (total - 1) / 2;
     let paragraph = format!("{} {}", "a".repeat(half), "b".repeat(total - 1 - half));
     assert_eq!(paragraph.len(), total);
@@ -3030,7 +3050,10 @@ fn a_call_view_rebuilds_only_when_the_column_width_changes() {
     // One column narrower lays the rows out again.
     app.set_size(99, 24);
     assert!(has_message(&app), "a one-column change did not rebuild");
-    assert_eq!(app.call_view().expect("open").width, app.column_width());
+    assert_eq!(
+        app.call_view().expect("open").width,
+        app.column_width().saturating_sub(4)
+    );
 }
 
 #[test]

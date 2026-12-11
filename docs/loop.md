@@ -194,8 +194,7 @@ the budget and its second stage is refused. Its `permission_resolved` has
 reason `budget_exceeded`. The next step's check then ends the turn as above.
 
 A call that crosses the limit completes, so the tree overshoots by at most
-one call in flight per running session in it, or by one run of a delegate on
-another harness, which reports its cost only when the run ends. A delegate checks no budget of its own; its
+one call in flight per running session in it. A delegate checks no budget of its own; its
 parent's covers it. To continue, the person raises `budget.usd` and reloads
 (`/settings` does both), or resumes with `-c budget.usd=…`
 (`docs/configuration.md`, "When Fiber reads configuration"), then sends a

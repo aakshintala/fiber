@@ -806,6 +806,7 @@ fn build_profile(settings: &Settings, workspace: &Path) -> Result<Prepared, Setu
          (deny system-socket)\n\
          (deny mach-lookup (global-name \"com.apple.launchd\"))\n",
     );
+    append_git_metadata_denies(&workspace, &mut profile, &mut bindings)?;
     Ok(Prepared { profile, bindings })
 }
 
@@ -824,9 +825,7 @@ fn canonicalize_root(label: &'static str, root: &Path) -> Result<PathBuf, SetupE
 
 /// The binding text for one path. Paths are carried as argv values, never
 /// parsed by a shell, so no quoting applies here.
-#[cfg(target_os = "macos")]
-// mutants run on Linux, where it is not compiled.
-#[cfg_attr(false, mutants::skip)]
+#[cfg(any(target_os = "macos", test))]
 fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -1366,6 +1365,38 @@ fn normalize_absolute(path: &Path) -> PathBuf {
     } else {
         out
     }
+}
+
+/// Adds exact Seatbelt write denials for registered worktree and submodule
+/// metadata not covered by the fixed main-worktree rules above.
+#[cfg(any(target_os = "macos", test))]
+fn append_git_metadata_denies(
+    workspace: &Path,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) -> Result<(), SetupError> {
+    let metadata = protected::baseline::registered_git_metadata(workspace).map_err(|detail| {
+        SetupError::Ruleset {
+            detail: format!("Git metadata discovery failed: {detail}"),
+        }
+    })?;
+    for path in metadata {
+        append_git_path_deny(&path.path, path.subtree, profile, bindings);
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn append_git_path_deny(
+    path: &Path,
+    subtree: bool,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) {
+    let name = format!("FIBER_GIT_PROTECTED_{}", bindings.len());
+    bindings.push((name.clone(), path_text(path)));
+    let kind = if subtree { "subpath" } else { "literal" };
+    profile.push_str(&format!("(deny file-write* ({kind} (param \"{name}\")))\n"));
 }
 
 #[cfg(test)]

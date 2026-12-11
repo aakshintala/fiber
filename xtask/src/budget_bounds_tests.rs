@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::rules::RustFile;
 
-/// Compiled-in `docs/testing.md` for the selector's compiled-in list
+/// Compiled-in `docs/testing.md` for the source-derived mapping
 /// (`docs/ci.md`, "Selection"): kept as `include_str!` so the check sees it.
-#[allow(dead_code, reason = "compiled-in list needs the include, not a read")]
+#[allow(dead_code, reason = "derived mapping needs the include, not a read")]
 const DOCS_TESTING: &str = include_str!("../../docs/testing.md");
 
 fn file(path: &str, rel: &str, source: &str) -> RustFile {
@@ -237,6 +237,19 @@ fn a_short_named_bound_passes() {
         assert!(
             check("crates/x/tests/a.rs", "tests/a.rs", &source, &[1]).is_empty(),
             "{after} passes"
+        );
+    }
+}
+
+#[test]
+fn unlisted_local_bound_names_fail_closed() {
+    for after in ["RERUN_WITHIN", "PROBE_RESULT_GUARD", "RERUN_OUTER"] {
+        let source = format!("fn a() {{ Deadline::after({after}); }}");
+        let failures = check("crates/x/tests/a.rs", "tests/a.rs", &source, &[1]);
+        assert_eq!(failures.len(), 1, "{after}: {failures:?}");
+        assert!(
+            failures[0].contains("(readable: WAIT, DEADLINE, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, Duration::ZERO) is not shown below 60 s"),
+            "{after}: {failures:?}"
         );
     }
 }

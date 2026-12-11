@@ -33,7 +33,9 @@ use std::fs::OpenOptions;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use contract::clock::Clock;
 
 type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 
@@ -43,9 +45,12 @@ type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 /// repository share the one baseline (`docs/state.md`, "Projects").
 #[derive(Debug)]
 pub struct ProtectedPaths {
+    #[cfg(any(target_os = "linux", test))]
     home: PathBuf,
-    dir: baseline::StatePaths,
+    dir: OnceLock<Result<baseline::StatePaths, String>>,
     workspace: PathBuf,
+    #[cfg(any(target_os = "linux", test))]
+    deferred_identity: bool,
     pending: PendingBaselines,
 }
 
@@ -151,33 +156,122 @@ impl ProtectedPaths {
     pub fn open(
         home: &Path,
         workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
     ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
-        let dir =
-            baseline::state_paths(home, workspace).map_err(ProtectedPathsOpenError::Project)?;
-        let handle = Arc::new(Self {
-            home: home.to_path_buf(),
-            dir,
-            workspace: workspace
-                .canonicalize()
-                .unwrap_or_else(|_| workspace.to_path_buf()),
-            pending: Arc::default(),
-        });
-        let dir = &handle.dir;
+        let dir = baseline::state_paths(home, workspace, program, bound, clock)
+            .map_err(ProtectedPathsOpenError::Project)?;
+        let normalized_workspace = workspace
+            .canonicalize()
+            .unwrap_or_else(|_| workspace.to_path_buf());
         if !dir.dir.exists() {
             // No state yet: no stale baseline can exist, and the first
             // confined call's begin records it. A session that ends
             // before any call leaves the home untouched. A home that
             // exists but is no directory can never hold state, so
             // opening fails closed instead of deferring the failure.
-            if std::fs::metadata(&handle.home).is_ok_and(|meta| !meta.is_dir()) {
+            if std::fs::metadata(home).is_ok_and(|meta| !meta.is_dir()) {
                 return Err(ProtectedPathsOpenError::HomeNotDirectory {
-                    path: handle.home.clone(),
+                    path: home.to_path_buf(),
                 });
             }
-            return Ok((handle, None));
+            return Ok((
+                Arc::new(Self {
+                    #[cfg(any(target_os = "linux", test))]
+                    home: home.to_path_buf(),
+                    dir: OnceLock::from(Ok(dir)),
+                    workspace: normalized_workspace.clone(),
+                    #[cfg(any(target_os = "linux", test))]
+                    deferred_identity: false,
+                    pending: Arc::default(),
+                }),
+                None,
+            ));
         }
-        let recovered = recover(dir).map_err(ProtectedPathsOpenError::Recovery)?;
-        Ok((handle, recovered))
+        let recovered = recover(&dir).map_err(ProtectedPathsOpenError::Recovery)?;
+        Ok((
+            Arc::new(Self {
+                #[cfg(any(target_os = "linux", test))]
+                home: home.to_path_buf(),
+                dir: OnceLock::from(Ok(dir)),
+                workspace: normalized_workspace,
+                #[cfg(any(target_os = "linux", test))]
+                deferred_identity: false,
+                pending: Arc::default(),
+            }),
+            recovered,
+        ))
+    }
+
+    /// Opens existing protected state for startup recovery, or defers identity
+    /// discovery when the home has no project state yet.
+    pub fn open_or_defer(
+        home: &Path,
+        workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
+        if config::has_project_state(home) {
+            Self::open(home, workspace, program, bound, clock)
+        } else {
+            Self::deferred(home, workspace).map(|handle| (handle, None))
+        }
+    }
+
+    /// Creates a session handle without resolving project identity. The
+    /// first confined call initializes and caches protected-path state.
+    pub fn deferred(home: &Path, workspace: &Path) -> Result<Arc<Self>, ProtectedPathsOpenError> {
+        if std::fs::metadata(home).is_ok_and(|meta| !meta.is_dir()) {
+            return Err(ProtectedPathsOpenError::HomeNotDirectory {
+                path: home.to_path_buf(),
+            });
+        }
+        Ok(Arc::new(Self {
+            #[cfg(any(target_os = "linux", test))]
+            home: home.to_path_buf(),
+            dir: OnceLock::new(),
+            workspace: workspace
+                .canonicalize()
+                .unwrap_or_else(|_| workspace.to_path_buf()),
+            #[cfg(any(target_os = "linux", test))]
+            deferred_identity: true,
+            pending: Arc::default(),
+        }))
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn state_paths(
+        &self,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<&baseline::StatePaths, String> {
+        self.dir
+            .get_or_init(|| {
+                baseline::state_paths(&self.home, &self.workspace, program, bound, clock)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    #[cfg(test)]
+    pub(super) fn initialized_for_test(
+        home: &Path,
+        workspace: &Path,
+        deferred_identity: bool,
+        dir: baseline::StatePaths,
+    ) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            dir: OnceLock::from(Ok(dir)),
+            workspace: workspace
+                .canonicalize()
+                .unwrap_or_else(|_| workspace.to_path_buf()),
+            deferred_identity,
+            pending: Arc::default(),
+        }
     }
 
     /// Takes or reuses the project baseline for a confined call in
@@ -185,25 +279,43 @@ impl ProtectedPaths {
     /// before spawn when protection cannot be established, so the call
     /// never runs unprotected.
     #[cfg(any(target_os = "linux", test))]
-    pub(crate) fn begin(&self, workspace: &Path) -> Result<Begin, SetupError> {
-        let live = baseline::identity(workspace).map_err(|message| SetupError { message })?;
-        let _key = config::ProjectKey::new(support::project_key::project_key(&live.path)).map_err(
-            |source| SetupError {
-                message: source.to_string(),
-            },
-        )?;
-        let expected = self
-            .dir
-            .identity_marker
-            .parent()
-            .and_then(baseline::canonical);
-        if Some(live.path) != expected {
-            return Err(SetupError {
-                message: "the protected-path baseline belongs to another project identity"
-                    .to_owned(),
-            });
+    pub(crate) fn begin(
+        &self,
+        workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<Begin, SetupError> {
+        let requested = workspace
+            .canonicalize()
+            .unwrap_or_else(|_| workspace.to_path_buf());
+        let dir = self
+            .state_paths(program, bound, clock)
+            .map_err(|message| SetupError { message })?
+            .clone();
+        if requested != self.workspace {
+            let live = baseline::identity(workspace, program, bound, clock)
+                .map_err(|message| SetupError { message })?;
+            let _key = config::ProjectKey::new(support::project_key::project_key(&live.path))
+                .map_err(|source| SetupError {
+                    message: source.to_string(),
+                })?;
+            if live.path != dir.identity.path {
+                return Err(SetupError {
+                    message: "the protected-path baseline belongs to another project identity"
+                        .to_owned(),
+                });
+            }
+        } else if !self.deferred_identity {
+            let live = baseline::identity(workspace, program, bound, clock)
+                .map_err(|message| SetupError { message })?;
+            if live.path != dir.identity.path {
+                return Err(SetupError {
+                    message: "the protected-path baseline belongs to another project identity"
+                        .to_owned(),
+                });
+            }
         }
-        let dir = self.dir.clone();
         baseline::create_dir(&dir.dir).map_err(setup)?;
         let baseline_file = baseline::open_lock(&dir.baseline_lock).map_err(setup)?;
         baseline_file.lock().map_err(setup)?;
@@ -223,8 +335,8 @@ impl ProtectedPaths {
                     }
                     None => restore::compare_restore_report(&dir).map_err(setup)?,
                 };
-                let entries =
-                    baseline::snapshot(workspace).map_err(|message| SetupError { message })?;
+                let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
+                    .map_err(|message| SetupError { message })?;
                 baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
@@ -306,7 +418,9 @@ impl ProtectedPaths {
                 "the protected-path baseline belongs to another project identity".to_owned(),
             );
         }
-        let dir = &self.dir;
+        let Some(Ok(dir)) = self.dir.get() else {
+            return Ok(());
+        };
         if !dir.dir.exists() {
             // No state yet: no baseline can hold the path, and the first
             // confined call's begin will snapshot it.
@@ -695,4 +809,41 @@ fn sorted(values: &[u64]) -> Vec<u64> {
     ordered.sort_unstable();
     ordered.dedup();
     ordered
+}
+
+#[cfg(test)]
+mod deferred_tests {
+    use super::*;
+
+    #[test]
+    fn open_or_defer_uses_existing_project_state() {
+        let temp = fakes::TempDir::new("fiber-protected-existing-project-state");
+        let home = temp.path().join("home");
+        std::fs::create_dir_all(home.join("projects")).expect("project state directory created");
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace created");
+
+        let (handle, _) = ProtectedPaths::open_or_defer(
+            &home,
+            &workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("existing project state opens");
+        assert!(!handle.deferred_identity);
+    }
+
+    #[test]
+    fn deferred_rejects_a_home_that_is_a_file() {
+        let temp = fakes::TempDir::new("fiber-protected-deferred-file-home");
+        let home = temp.path().join("home");
+        std::fs::write(&home, b"not a directory").expect("home file created");
+        let error = ProtectedPaths::deferred(&home, temp.path())
+            .expect_err("a file cannot be a protected-path home");
+        assert!(matches!(
+            error,
+            ProtectedPathsOpenError::HomeNotDirectory { .. }
+        ));
+    }
 }

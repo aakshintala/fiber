@@ -1,213 +1,300 @@
-#!/bin/bash
-# Self-test for the `scripts/check --rules-by-path` branch (`docs/workflow.md`,
-# "Rules by path"; issue #4861): usage conflicts, closed invalid base, seven-name coupling against the doc,
-# and crate-list narrowing through the built xtask.
+#!/usr/bin/env bash
+# Self-test for the `scripts/check --rules-by-path` local subset
+# (`docs/workflow.md`, "Rules by path"); issue #5268.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 top=$PWD
-
 fail() { echo "test-check-rules-by-path: $1" >&2; exit 1; }
 
-# Keep the gate's resource refusal distinct from an ordinary self-test failure.
-run_check() {
-  code=0
-  (cd "$2" && "${@:3}") >"$1" 2>&1 || code=$?
-  if [ "$code" -eq 75 ]; then
-    cat "$1" >&2
-    exit 75
-  fi
-  return "$code"
-}
-
 work=$(mktemp -d)
-trap 'git worktree remove --force "${proto_wt-}" 2>/dev/null || true; git worktree remove --force "${example_wt-}" 2>/dev/null || true; rm -rf "$work" "${proto_parent-}" "${example_parent-}"' EXIT
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tmp" "$work/fixture/scripts" "$work/bin"
+export TMPDIR="$work/tmp"
 
-# A nested preflight refusal must escape the self-test as a refusal.
-if [ "${RULES_BY_PATH_REFUSAL_PROBE-}" = 1 ]; then
-  code=0
-  if ! run_check "$work/nested-refusal" "$top" env \
-    CHECK_RESOURCES_DF_AVAIL_KIB=0 \
-    PATH="$top/xtask/tests/check_resources:$PATH" TMPDIR="$work" \
-    scripts/check --rules-by-path --base HEAD; then
-    cat "$work/nested-refusal" >&2
-    fail "forced nested preflight refusal failed"
-  fi
-  exit 0
+# Usage and argument refusals remain part of the script's interface.
+code=0
+if bash "$top/scripts/check" --rules-by-path --platform-only >"$work/usage" 2>&1; then
+  fail "--rules-by-path --platform-only passed"
+else
+  code=$?
 fi
-code=0
-RULES_BY_PATH_REFUSAL_PROBE=1 bash "$top/scripts/test-check-rules-by-path" >"$work/refusal-probe" 2>&1 || code=$?
-[ "$code" -eq 75 ] || fail "forced nested refusal exited $code, not 75"
-grep -q "not started:" "$work/refusal-probe" || fail "forced nested refusal text was lost"
-
-# A flag conflict prints usage and exits 2, like any unknown flag.
-code=0
-run_check "$work/usage" "$top" scripts/check --rules-by-path --platform-only || code=$?
 [ "$code" -eq 2 ] || fail "--rules-by-path --platform-only exited $code, not 2"
-grep -q -- "--rules-by-path" "$work/usage" || fail "usage text names no --rules-by-path"
+grep -q -- "--rules-by-path" "$work/usage" || fail "usage omits --rules-by-path"
 code=0
-run_check "$work/conflict" "$top" scripts/check --rules-by-path --shared-only || code=$?
+if bash "$top/scripts/check" --rules-by-path --shared-only >"$work/conflict" 2>&1; then
+  fail "--rules-by-path --shared-only passed"
+else
+  code=$?
+fi
 [ "$code" -eq 2 ] || fail "--rules-by-path --shared-only exited $code, not 2"
-
-# An unknown flag still exits 2.
 code=0
-run_check "$work/bogus" "$top" scripts/check --bogus || code=$?
+if bash "$top/scripts/check" --bogus >"$work/bogus" 2>&1; then
+  fail "--bogus passed"
+else
+  code=$?
+fi
 [ "$code" -eq 2 ] || fail "--bogus exited $code, not 2"
 
-# An invalid base fails closed: non-zero exit, no PASS line.
-code=0
-run_check "$work/closed" "$top" scripts/check --rules-by-path --base nonexistent-base || code=$?
-[ "$code" -ne 0 ] || fail "invalid base passed"
-grep -q "scripts/check: PASS" "$work/closed" && fail "invalid base printed PASS"
-
-# The seven xtask names in the rules branch equal the doc list.
-expected="$work/expected"
-printf '%s\n' compiled-in crate-edges dependency-list image-isolation must-succeed signal-sites tui-isolation >"$expected"
-sed -n '/# rules-by-path: start/,/# rules-by-path: end/p' scripts/check \
-  | grep -vE '^[[:space:]]*#' | grep -oE 'cargo xtask [a-z-]+' | awk '{print $3}' | grep -v '^select$' | sort -u >"$work/branch"
-diff "$expected" "$work/branch" || fail "branch xtask names differ from the doc list"
-while IFS= read -r name; do
-  grep -q "cargo xtask $name" docs/workflow.md || fail "docs/workflow.md names no cargo xtask $name"
-done <"$expected"
-
-# The prototype trigger matches a prototype-only changed list with a single
-# slash: `prototype` carries no trailing slash, so the grep tests for
-# `^research/tui-prototype/`, never `^research/tui-prototype//`
-# (`docs/workflow.md`, "Rules by path").
-pattern=$(sed -n 's/^  prototype=//p' scripts/check | head -1)
-[ -n "$pattern" ] || fail "no prototype= line in scripts/check"
-case "$pattern" in
-*/ ) fail "prototype '$pattern' carries a trailing slash" ;;
-esac
-printf '%s\n' "research/tui-prototype/src/main.rs" >"$work/changed"
-grep -q "^$pattern/" "$work/changed" || fail "a prototype-only diff trips no trigger"
-printf '%s\n' "crates/log/src/lib.rs" >"$work/unchanged"
-grep -q "^$pattern/" "$work/unchanged" && fail "a non-prototype file trips the prototype trigger"
-
-# A selected non-main jig package builds its plain example binary before
-# nextest. Cargo's test harness is a separate hashed artifact and cannot stand
-# in for the binary a jig starts (`docs/workflow.md`, "Rules by path").
-example_parent=$(mktemp -d)
-example_wt="$example_parent/wt"
-git worktree add -q --detach "$example_wt" HEAD
-mkdir -p "$example_wt/crates/log/src" "$work/example-bin"
-printf '%s\n' '//! selected log package' >"$example_wt/crates/log/src/rules-selftest-probe.rs"
-cat >"$work/example-bin/cargo" <<'STUB'
+# Run scripts/check in a minimal committed repository. This keeps the trace
+# independent of this test's own edits under scripts/ and avoids real builds.
+cp "$top/scripts/check" "$work/fixture/scripts/check"
+cp "$top/scripts/check-docs" "$work/fixture/scripts/check-docs"
+cat >"$work/fixture/scripts/check-resources" <<'SH'
 #!/bin/bash
 set -euo pipefail
-printf '%s\n' "$*" >>"$CARGO_CALLS"
-if [[ "$*" == "xtask select"* ]]; then
-  printf '%s\n' 'mode=crates' 'packages=log' 'package_specs=log@0.0.0' 'library_specs=log@0.0.0' 'extension_packages='
-  exit 0
-fi
-if [[ "$*" == "build -p log@0.0.0 --examples" ]]; then
-  if [[ "${NO_EXAMPLES-}" != 1 ]]; then
-    mkdir -p "$CARGO_TARGET_DIR/debug/examples"
-    : >"$CARGO_TARGET_DIR/debug/examples/check"
-  fi
-  exit 0
-fi
-if [[ "$*" == "nextest run --all-targets -p log@0.0.0" ]]; then
-  if [[ "${NO_EXAMPLES-}" != 1 ]]; then
-    test -e "$CARGO_TARGET_DIR/debug/examples/check" || { echo 'jig example check is absent' >&2; exit 1; }
-  fi
-  exit 0
-fi
-exit 0
-STUB
-chmod +x "$work/example-bin/cargo"
-export CARGO_CALLS="$work/calls" CARGO_TARGET_DIR="$work/example-target"
-if ! run_check "$work/example-check" "$example_wt" env PATH="$work/example-bin:$PATH" \
-  bash "$top/scripts/check" --rules-by-path --base HEAD; then
-  cat "$work/example-check" >&2
-  fail "selected log jig ran without its plain example build"
-fi
-build_line=$(grep -n '^build -p log@0.0.0 --examples$' "$work/calls" | cut -d: -f1 || true)
-test_line=$(grep -n '^nextest run --all-targets -p log@0.0.0$' "$work/calls" | cut -d: -f1 || true)
-if ! { [ -n "$build_line" ] && [ -n "$test_line" ] && [ "$build_line" -lt "$test_line" ]; }; then
-  fail "log examples were not built before nextest"
-fi
-[ "$(grep -c '^build -p main --examples$' "$work/calls" || true)" -eq 0 ] || fail "main examples build was unexpectedly duplicated"
-grep -q '^build -q -p fakes --example process-extension$' "$work/calls" || fail "fakes process-extension build changed"
-# A selected package with no examples still passes through the examples build
-# and narrowed test without requiring an example artifact.
-: >"$work/no-examples-calls"
-export CARGO_CALLS="$work/no-examples-calls"
-if ! run_check "$work/no-examples-check" "$example_wt" env PATH="$work/example-bin:$PATH" \
-  NO_EXAMPLES=1 bash "$top/scripts/check" --rules-by-path --base HEAD; then
-  cat "$work/no-examples-check" >&2
-  fail "selected package with no examples failed its narrowed run"
-fi
-build_line=$(grep -n '^build -p log@0.0.0 --examples$' "$work/no-examples-calls" | cut -d: -f1 || true)
-test_line=$(grep -n '^nextest run --all-targets -p log@0.0.0$' "$work/no-examples-calls" | cut -d: -f1 || true)
-if ! { [ -n "$build_line" ] && [ -n "$test_line" ] && [ "$build_line" -lt "$test_line" ]; }; then
-  fail "no-example package build did not precede nextest"
-fi
-
-
-# A narrowed smoke run through the built xtask carries no dependent crate.
-cargo build -q -p xtask
-fixture="$work/fixture"
-mkdir -p "$fixture/crates/a/src" "$fixture/crates/b/src"
-cat >"$fixture/Cargo.toml" <<'EOF'
-[workspace]
-members = ["crates/a", "crates/b"]
-resolver = "3"
-EOF
-cat >"$fixture/crates/a/Cargo.toml" <<'EOF'
-[package]
-name = "a"
-version = "0.0.0"
-edition = "2021"
-EOF
-cat >"$fixture/crates/b/Cargo.toml" <<'EOF'
-[package]
-name = "b"
-version = "0.0.0"
-edition = "2021"
-
-[dependencies]
-a = { path = "../a" }
-EOF
-echo '//! a' >"$fixture/crates/a/src/lib.rs"
-echo '//! b' >"$fixture/crates/b/src/lib.rs"
-git -C "$fixture" init -q -b main
-git -C "$fixture" -c user.email=t@t -c user.name=t add .
-git -C "$fixture" -c user.email=t@t -c user.name=t commit -qm base
-echo '//! a, changed' >"$fixture/crates/a/src/lib.rs"
-narrowed=$(git -C "$fixture" rev-parse HEAD >/dev/null && (cd "$fixture" && "$top/target/debug/xtask" select --base HEAD --rules-by-path))
-packages=$(sed -n 's/^packages=//p' <<<"$narrowed")
-[ "$packages" = "a" ] || fail "narrowed packages are '$packages', not 'a'"
-mkdir -p "$fixture/scripts"
-echo true >"$fixture/scripts/noop"
-narrowed=$(cd "$fixture" && "$top/target/debug/xtask" select --base HEAD --rules-by-path)
-packages=$(sed -n 's/^packages=//p' <<<"$narrowed")
-[ "$packages" = "a" ] || fail "a scripts file changed the narrowed packages to '$packages'"
-
-# A prototype-only diff through scripts/check prints the prototype step
-# (`docs/workflow.md`, "Rules by path"): a scratch worktree at HEAD plus one
-# untracked prototype file is a prototype-only diff against HEAD. cargo is
-# stubbed except for `xtask select`, so the prototype trio and check-docs
-# succeed without building; the `== tui-prototype` line comes from the rules
-# branch itself, so a deleted branch or a changed `changed` computation fails
-# this test.
-proto_parent=$(mktemp -d)
-proto_wt="$proto_parent/wt"
-git worktree add -q --detach "$proto_wt" HEAD
-touch "$proto_wt/research/tui-prototype/.rules-selftest-probe"
-mkdir -p "$work/bin"
-real_cargo=$(command -v cargo)
-cat >"$work/bin/cargo" <<STUB
+case "${1-}" in
+  preflight)
+    if [[ "${DENY_PREFLIGHT-}" = 1 ]]; then echo 'not started: fixture refusal' >&2; exit 75; fi
+    printf '%s\n' 'scratch space adequate'
+    ;;
+  classify) exit 0 ;;
+  *) exit 2 ;;
+esac
+SH
+cat >"$work/fixture/scripts/test-leak-probe" <<'SH'
 #!/bin/bash
-if [[ " \$* " == *" xtask select "* || " \$* " == *" metadata "* ]]; then
-  exec "$real_cargo" "\$@"
-fi
 exit 0
-STUB
+SH
+cat >"$work/fixture/scripts/leak-scan" <<'SH'
+#!/bin/bash
+exit 0
+SH
+chmod +x "$work/fixture/scripts/check" "$work/fixture/scripts/check-docs" "$work/fixture/scripts/check-resources" "$work/fixture/scripts/test-leak-probe" "$work/fixture/scripts/leak-scan"
+git -C "$work/fixture" init -q -b main
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test add scripts
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+set -euo pipefail
+printf 'CALL\t' >>"$CARGO_TRACE"
+printf '%s\t' "$@" >>"$CARGO_TRACE"
+printf '\n' >>"$CARGO_TRACE"
+if [[ "${1-}" = xtask && "${2-}" = select ]]; then
+  if [[ "${3-}" = --base ]] && ! git rev-parse --verify "${4-}^{commit}" >/dev/null 2>&1; then
+    echo 'invalid base' >&2
+    exit 2
+  fi
+  if [[ "${RULES_MODE-}" = docs ]]; then
+    printf '%s\n' 'mode=docs' 'packages=' 'package_specs=' 'library_specs=' 'extension_packages='
+  else
+    printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' 'library_specs=log@0.0.0 main@0.0.0' 'extension_packages='
+  fi
+elif [[ "${1-}" = xtask && "${2-}" = rules-tests ]]; then
+  if [[ "${RULES_MODE-}" = large ]]; then
+    printf 'log@0.0.0\t'
+    python3 - <<'PY'
+for i in range(4000):
+    print(f'(package(log) & test(=selected_{i:04}))', end=' | ' if i < 3999 else '')
+PY
+    printf '\t'
+  elif [[ "${RULES_MODE-}" != docs ]]; then
+    printf '%s\t%s\n' 'log@0.0.0' 'test(=log::cache::selected)' 'main@0.0.0' 'test(=cache::tests::selected)'
+  fi
+fi
+SH
 chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" CARGO_TRACE="$work/cargo.calls"
+
+# Preserve the resource-refusal status and message before selection starts.
 code=0
-run_check "$work/proto" "$proto_wt" env PATH="$work/bin:$PATH" \
-  CARGO_TARGET_DIR="$top/target" bash "$top/scripts/check" --rules-by-path --base HEAD || code=$?
-[ "$code" -eq 0 ] || { cat "$work/proto" >&2; fail "prototype-only scripts/check exited $code, not 0"; }
-grep -q "== tui-prototype" "$work/proto" || { cat "$work/proto" >&2; fail "prototype-only diff printed no '== tui-prototype'"; }
+: >"$CARGO_TRACE"
+(cd "$work/fixture" && DENY_PREFLIGHT=1 RULES_MODE=crates bash scripts/check --rules-by-path --base HEAD) >"$work/refusal.out" 2>&1 || code=$?
+[ "$code" -eq 75 ] || fail "forced preflight refusal exited $code, not 75"
+grep -q '^not started:' "$work/refusal.out" || fail "forced refusal text was lost"
+if grep -Fq "$(printf 'CALL\txtask\tselect\t')" "$CARGO_TRACE"; then
+  fail "preflight refusal reached xtask selection"
+fi
+
+# An invalid base continues to fail closed without a PASS line.
+code=0
+PATH="$work/bin:$PATH" bash "$top/scripts/check" --rules-by-path --base nonexistent-base >"$work/invalid-base.out" 2>&1 || code=$?
+[ "$code" -ne 0 ] || fail "invalid base passed"
+if grep -Fq 'scripts/check: PASS' "$work/invalid-base.out"; then fail "invalid base printed PASS"; fi
+
+run_rules() {
+  : >"$CARGO_TRACE"
+  (cd "$work/fixture" && RULES_MODE="$1" bash scripts/check --rules-by-path --base HEAD) >"$work/$2.out" 2>&1 || {
+    cat "$work/$2.out" >&2
+    fail "$2 rules-by-path run failed"
+  }
+  grep -Fqx 'scripts/check: PASS' "$work/$2.out" || fail "$2 run did not pass"
+}
+
+run_rules crates crates
+has_call() {
+  local expected=CALL arg
+  for arg in "$@"; do expected+=$'\t'"$arg"; done
+  expected+=$'\t'
+  grep -Fq "$expected" "$CARGO_TRACE" || fail "missing cargo call: $*"
+}
+has_call fmt --check -p log
+has_call fmt --check -p main
+has_call clippy -p log@0.0.0 --all-targets -- -D warnings
+has_call clippy -p main@0.0.0 --bins --tests -- -D warnings
+has_call nextest run -p log@0.0.0 -E 'test(=log::cache::selected)'
+has_call nextest run -p main@0.0.0 -E 'test(=cache::tests::selected)'
+# `docs/testing/fakes.md`, "Jigs": build current jig binaries before selected tests.
+has_call build -p fakes --example process-extension
+has_call build -p main --examples
+has_call build -p log@0.0.0 --examples
+# `docs/testing/fakes.md`, "Jigs": exactly one filtered command per selected package.
+# `docs/workflow.md`, "Rules by path".
+[ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
+
+# `docs/testing/fakes.md`, "Jigs": the ordering loop verifies prerequisites precede tests.
+for prerequisite in \
+  "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess-extension\t')" \
+  "$(printf 'CALL\tbuild\t-p\tmain\t--examples\t')" \
+  "$(printf 'CALL\tbuild\t-p\tlog@0.0.0\t--examples\t')"; do
+  prerequisite_line=$(grep -nF "$prerequisite" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
+  [ -n "$prerequisite_line" ] || fail "missing example prerequisite: $prerequisite"
+  if grep -nF "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE" | cut -d: -f1 | awk -v before="$prerequisite_line" '$1 < before { found=1 } END { exit !found }'; then
+    fail "example prerequisite followed a selected test run"
+  fi
+done
+python3 - "$CARGO_TRACE" <<'PY'
+from pathlib import Path
+import sys
+
+for line in Path(sys.argv[1]).read_text().splitlines():
+    fields = line.split("\t")
+    if not fields or fields[0] != "CALL":
+        continue
+    if len(fields) > 2 and fields[1] == "xtask" and fields[2] not in {
+        "select", "rules-tests", "check-docs", "ci-needs"
+    }:
+        raise SystemExit(f"rules-by-path ran an unrelated xtask check: {line}")
+    if len(fields) > 1 and fields[1] == "nextest" and "-E" not in fields:
+        raise SystemExit(f"rules-by-path ran an unfiltered nextest suite: {line}")
+PY
+for name in signal-sites compiled-in crate-edges dependency-list image-isolation tui-isolation must-succeed; do
+  if grep -Fq "$(printf 'CALL\txtask\t%s\t' "$name")" "$CARGO_TRACE"; then
+    fail "rules-by-path ran cargo xtask $name"
+  fi
+done
+if grep -Fq "$(printf 'CALL\ttest\t')" "$CARGO_TRACE"; then fail "rules-by-path ran cargo test"; fi
+if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; then
+  fail "rules-by-path ran a whole-target nextest suite"
+fi
+if grep -Fq 'untouched' "$CARGO_TRACE"; then fail "an unrelated test entered the nextest filter"; fi
+if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail "rules-by-path built unrelated fakes examples"; fi
+
+# An oversized selection is split only at nextest's top-level union delimiter;
+# the calls retain every expression exactly once and stay below MAX_ARG_STRLEN.
+# An oversized selection runs as several nextest calls; selected expressions
+# run once each, in selector order. See `docs/workflow.md`, "Rules by path".
+: >"$CARGO_TRACE"
+(cd "$work/fixture" && RULES_MODE=large bash scripts/check --rules-by-path --base HEAD) >"$work/large.out" 2>&1 || {
+  cat "$work/large.out" >&2
+  fail "large-filter rules-by-path run failed"
+}
+python3 - "$CARGO_TRACE" <<'PY'
+from pathlib import Path
+import sys
+
+filters = []
+for line in Path(sys.argv[1]).read_text().splitlines():
+    fields = line.split("\t")
+    if len(fields) > 2 and fields[:3] == ["CALL", "nextest", "run"]:
+        filters.append(fields[fields.index("-E") + 1])
+expected = [f"(package(log) & test(=selected_{i:04}))" for i in range(4000)]
+if len(filters) < 2:
+    raise SystemExit("oversized filter was not split into multiple nextest calls")
+if any(len(value.encode()) >= 100_000 for value in filters):
+    raise SystemExit("a nextest filter argument is not safely bounded")
+actual = [item for value in filters for item in value.split(" | ")]
+if actual != expected:
+    raise SystemExit("chunk filters did not preserve every selected expression exactly once")
+PY
+
+# A changed non-workspace prototype still gets its separately documented checks.
+mkdir -p "$work/fixture/research/tui-prototype/src"
+printf 'fn main() {}\n' >"$work/fixture/research/tui-prototype/src/main.rs"
+# Keep a prototype path first while making the changed-file list exceed the
+# pipe buffer: grep -q must not close git diff's pipe under pipefail.
+for i in $(seq 1 6000); do
+  : >"$work/fixture/research/tui-prototype/src/changed-module-$i.rs"
+done
+: >"$CARGO_TRACE"
+(cd "$work/fixture" && RULES_MODE=docs bash scripts/check --rules-by-path --base HEAD) >"$work/prototype.out" 2>&1 || {
+  cat "$work/prototype.out" >&2
+  fail "prototype rules-by-path run failed with a large changed-file list"
+}
+grep -Fq 'scripts/check: PASS' "$work/prototype.out" || fail "prototype run did not pass"
+has_call fmt --check --manifest-path research/tui-prototype/Cargo.toml
+has_call clippy --all-targets --manifest-path research/tui-prototype/Cargo.toml -- -D warnings
+has_call test --manifest-path research/tui-prototype/Cargo.toml
+rm -r "$work/fixture/research"
+
+# Docs-only selection runs the docs check and no crate or test command. See
+# `docs/workflow.md`, "Rules by path".
+run_rules docs docs
+for command in rules-tests fmt clippy nextest build; do
+  if grep -Fq "$(printf 'CALL\t%s\t' "$command")" "$CARGO_TRACE"; then
+    fail "docs-only selection ran cargo $command"
+  fi
+done
+[ "$(grep -Fc "$(printf 'CALL\txtask\tselect\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run xtask selection once" # `docs/workflow.md`, "Rules by path"
+[ "$(grep -Fc "$(printf 'CALL\txtask\tcheck-docs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run check-docs" # `docs/workflow.md`, "Rules by path"
+[ "$(grep -Fc "$(printf 'CALL\txtask\tci-needs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run the documented docs check" # `docs/workflow.md`, "Rules by path"
+
+if [[ "${RULES_BY_PATH_SELFTEST_PROBE-}" != 1 ]]; then
+# Check the self-test against an unrelated census update outside the branch it covers.
+# Such an update must not make the rules-by-path self-test depend on origin/main.
+init_selftest_repo() {
+  local repo=$1
+  mkdir -p "$repo/scripts"
+  cp "$top/scripts/check" "$repo/scripts/check"
+  cp "$top/scripts/check-docs" "$repo/scripts/check-docs"
+  cp "$top/scripts/test-check-rules-by-path" "$repo/scripts/test-check-rules-by-path"
+  git -C "$repo" init -q -b main
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test add scripts
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+}
+
+mkdir -p "$work/census-change"
+init_selftest_repo "$work/census-change"
+python3 - "$work/census-change/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "crates/bench/examples/bench/attach.rs 3\n"
+if text.count(old) != 1:
+    raise SystemExit("expected one census entry to update")
+path.write_text(text.replace(old, "crates/bench/examples/bench/attach.rs 4\n", 1))
+PY
+if (cd "$work/census-change" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/census-change.out" 2>&1; then
+  :
+else
+  cat "$work/census-change.out" >&2
+  fail "self-test rejected a census change outside the rules-by-path markers"
+fi
+
+# Prove the assertions still catch a broken rules-by-path selection path.
+mkdir -p "$work/broken-selection"
+init_selftest_repo "$work/broken-selection"
+python3 - "$work/broken-selection/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = '      cargo fmt --check -p "$crate"\n'
+if text.count(old) != 1:
+    raise SystemExit("expected one rules-by-path crate formatter call")
+path.write_text(text.replace(old, "      : # broken selection skips the crate formatter\n", 1))
+PY
+if (cd "$work/broken-selection" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/broken-selection.out" 2>&1; then
+  fail "self-test accepted a broken rules-by-path selection"
+fi
+grep -Fq 'missing cargo call: fmt --check -p log' "$work/broken-selection.out" || {
+  cat "$work/broken-selection.out" >&2
+  fail "broken selection failed for an unexpected reason"
+}
+fi
 
 echo "test-check-rules-by-path: ok"

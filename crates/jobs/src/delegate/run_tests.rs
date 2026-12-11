@@ -10,7 +10,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::os::unix::process::CommandExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::process::{Command, Stdio};
 use std::sync::{
     Arc, Barrier, Condvar, Mutex,
@@ -36,14 +36,15 @@ use fakes::{
 };
 
 use super::{
-    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat, Watch, Watched,
-    Watcher, cap_due, classify_job_kind, kill_due, mint_session_id, note_seq, over_len, park_due,
+    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat,
+    TIMELINE_EVENT_LIMIT, Timeline, TimelineEventKind, Watch, Watched, Watcher, cap_due,
+    classify_job_kind, kill_due, mint_session_id, note_seq, over_len, park_due,
 };
 use crate::delegate::outcome::Termination;
 use crate::registry::Registry;
 use crate::support::{exited, usage};
 use crate::timing_tests::{Step, try_step};
-use support::clock::Parker;
+use support::clock::{Miss, Parker};
 
 /// The stop bound the tests run with, on the fake clock.
 const BOUND: Duration = Duration::from_secs(5);
@@ -255,7 +256,7 @@ impl Script {
 fn envelope(seq: u64, kind: &str, payload: serde_json::Value) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -291,6 +292,7 @@ struct Rig {
     /// a thread that never started from one that never reached its first
     /// watch or park.
     runner_started: Arc<AtomicBool>,
+    timeline: Mutex<Option<Arc<Mutex<super::Timeline>>>>,
 }
 
 fn rig(replies: Vec<WatchReply>) -> Rig {
@@ -320,10 +322,28 @@ fn rig(replies: Vec<WatchReply>) -> Rig {
         worktree_run: Mutex::new(None),
         timing: None,
         runner_started: Arc::new(AtomicBool::new(false)),
+        timeline: Mutex::new(None),
     }
 }
 
 impl Rig {
+    fn timeline_handle(&self) -> Arc<Mutex<super::Timeline>> {
+        self.timeline
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("the rig has started its runner")
+    }
+
+    fn timeline_output(&self) -> String {
+        self.timeline
+            .lock()
+            .unwrap()
+            .clone()
+            .map(|timeline| format!("\ntimeline:\n{}", super::lock(&timeline)))
+            .unwrap_or_default()
+    }
+
     /// Mirrors the tool's order: build the runner, spawn, record, drive.
     /// Returns the runner's stop, so tests stop through the registry as
     /// `jobs stop` does.
@@ -344,6 +364,76 @@ impl Rig {
 
     /// Builds the runner, spawns, records and drives it. `on_usage` is
     /// the watcher's tap; `None` keeps the existing unwired behavior.
+    fn start_hosted_with(
+        &self,
+        after: Option<u64>,
+        watch: Watch,
+    ) -> (
+        mpsc::SyncSender<contract::keeper::HostEvent>,
+        mpsc::Receiver<()>,
+    ) {
+        let (runner, stop) = Runner::new(
+            self.job.clone(),
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            self.events.clone(),
+            Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
+            BOUND,
+            1024,
+            watch,
+            after,
+            None,
+            None,
+            None,
+        );
+        let timeline = runner.timeline();
+        *self.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
+        let stop = Arc::new(Mutex::new(Some(stop)));
+        let stop_for_registry = Arc::clone(&stop);
+        let (_started, finish) = self.registry.open_started(
+            self.job.clone(),
+            "delegate_spawn".into(),
+            "hosted fixture".into(),
+            self.events.to_string_lossy().into_owned(),
+            contract::jobs::Stop(Box::new(move || {
+                if let Some(stop) = stop_for_registry.lock().unwrap().take() {
+                    (stop.0)();
+                }
+            })),
+            crate::support::identity(),
+            crate::support::delegate_started("s_child"),
+        );
+        let host = crate::delegate::tests::test_rig::test_host(
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        runner.set_hosted(host, "c_hosted_fixture".into(), 0);
+        let (events_tx, events_rx) = mpsc::sync_channel(4);
+        let (done_tx, done_rx) = mpsc::channel();
+        let started = Arc::clone(&self.runner_started);
+        thread::spawn(move || {
+            started.store(true, Ordering::Relaxed);
+            runner.drive_host(events_rx, finish);
+            let _sent = done_tx.send(());
+        });
+        (events_tx, done_rx)
+    }
+
+    fn start_hosted(
+        &self,
+        after: Option<u64>,
+    ) -> (
+        mpsc::SyncSender<contract::keeper::HostEvent>,
+        mpsc::Receiver<()>,
+    ) {
+        let script = Arc::clone(&self.script);
+        let watch: Watch = Arc::new(
+            move |id: &SessionId, after: Option<u64>, on_line: &mut dyn FnMut(&Envelope)| {
+                script.watch(id, after, on_line)
+            },
+        );
+        self.start_hosted_with(after, watch)
+    }
+
     fn start_timeout(
         &self,
         shell: &str,
@@ -368,7 +458,7 @@ impl Rig {
         });
         let (runner, stop) = Runner::new(
             self.job.clone(),
-            SessionId("s_child".into()),
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             events.clone(),
             Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
             bound,
@@ -379,13 +469,15 @@ impl Rig {
             on_usage,
             self.timing.clone(),
         );
+        let timeline = runner.timeline();
+        *self.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
         let runner = runner.with_worktree(self.worktree_run.lock().unwrap().take());
         let launched = Launched {
             worktree: None,
             depth: 1,
-            session_id: SessionId("s_child".into()),
+            session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             job_id: self.job.clone(),
-            parent: SessionId("s_parent".into()),
+            parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             prompt: "hi".into(),
             workspace: self.events.parent().unwrap().to_path_buf(),
             added: Vec::new(),
@@ -414,6 +506,143 @@ impl Rig {
             let _sent = done.send(());
         });
         (waited, park)
+    }
+}
+
+fn record_driver_advance(
+    timeline: &Arc<Mutex<super::Timeline>>,
+    clock: &FakeClock,
+    fake_delta: Duration,
+    park_until: Option<Instant>,
+) {
+    super::lock(timeline).record(
+        clock.now(),
+        TimelineEventKind::DriverAdvanced {
+            fake_delta,
+            park_until,
+        },
+    );
+}
+
+fn record_driver_zero_wake(
+    timeline: &Arc<Mutex<super::Timeline>>,
+    clock: &FakeClock,
+    horizon: Option<Instant>,
+) {
+    super::lock(timeline).record(clock.now(), TimelineEventKind::DriverZeroWake { horizon });
+}
+
+fn pause_after_host_retry_baseline(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    super::AFTER_HOST_RETRY_BASELINE.lock().unwrap().push((
+        job_id.clone(),
+        Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }),
+    ));
+    (reached_rx, release_tx)
+}
+
+fn pause_after_child_reap() -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let previous = super::AFTER_CHILD_REAP
+        .lock()
+        .unwrap()
+        .replace(Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }));
+    assert!(previous.is_none(), "one child-reap pause per test");
+    (reached_rx, release_tx)
+}
+
+fn pause_before_host_watch_decision(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    super::BEFORE_HOST_WATCH_DECISION.lock().unwrap().push((
+        job_id.clone(),
+        Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }),
+    ));
+    (reached_rx, release_tx)
+}
+
+#[track_caller]
+fn host_poll(rig: &Rig, until: Instant) {
+    assert!(
+        rig.clock
+            .await_parked(until, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the hosted runner reaches its poll at {until:?}; now={:?}, parked={:?}",
+        rig.clock.now(),
+        rig.clock.parked()
+    );
+}
+
+fn advance_host_poll(rig: &Rig, until: Instant) {
+    let fake_delta = until.duration_since(rig.clock.now());
+    rig.clock.advance_when_parked(
+        Some(until),
+        None,
+        fake_delta,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(until));
+}
+
+fn advance_next_host_park(rig: &Rig, done: &mpsc::Receiver<()>) -> bool {
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    loop {
+        match done.try_recv() {
+            Ok(()) => return true,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                panic!("hosted runner exits without panicking")
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if let Some(until) = park_ahead(&rig.clock) {
+            let now = rig.clock.now();
+            let pause = deadline.left().min(Duration::from_millis(50));
+            let fake_delta = until.duration_since(now);
+            if rig
+                .clock
+                .try_advance_when_parked(Some(until), None, fake_delta, pause)
+                .is_ok()
+            {
+                record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(until));
+                return false;
+            }
+        }
+        assert!(
+            deadline.left() > Duration::ZERO,
+            "the hosted runner reaches a park to observe its exit"
+        );
+        thread::yield_now();
+    }
+}
+
+fn finish_hosted(
+    rig: &Rig,
+    events: mpsc::SyncSender<contract::keeper::HostEvent>,
+    done: mpsc::Receiver<()>,
+) {
+    events
+        .send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+            code: Some(0),
+            signal: None,
+            timed_out: false,
+            output_cap: false,
+            output_write_failure: None,
+        }))
+        .unwrap();
+    if !advance_next_host_park(rig, &done) {
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("hosted runner reports and exits");
     }
 }
 
@@ -463,12 +692,14 @@ fn reported(rig: &Rig) -> contract::inbox::JobNotice {
 /// park never reached its first watch or park. The elapsed time comes
 /// from the wait's own deadline, never from a fresh clock read.
 fn expiry_diagnostic(deadline: &Deadline, rig: &Rig) -> String {
+    let timeline = rig.timeline_output();
     expiry_diagnostic_parts(
         deadline,
         rig.runner_started.load(Ordering::Relaxed),
         rig.script.calls().len(),
         rig.clock.now(),
         &rig.clock.parked(),
+        &timeline,
     )
 }
 
@@ -481,18 +712,19 @@ fn expiry_diagnostic_parts(
     watch_calls: usize,
     now: Instant,
     parked: &[Option<Instant>],
+    timeline: &str,
 ) -> String {
     let elapsed = MUST_SUCCEED_WITHIN.saturating_sub(deadline.left());
     format!(
-        "elapsed={elapsed:?} runner_started={started} watch_calls={watch_calls} now={now:?} parked={parked:?}"
+        "elapsed={elapsed:?} runner_started={started} watch_calls={watch_calls} now={now:?} parked={parked:?}{timeline}"
     )
 }
 
 #[test]
 fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
-    let rig = rig(Vec::new());
+    let diagnostic_rig = rig(Vec::new());
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
-    let fresh = expiry_diagnostic(&deadline, &rig);
+    let fresh = expiry_diagnostic(&deadline, &diagnostic_rig);
     assert!(
         fresh.contains("runner_started=false"),
         "an unstarted runner reads as starved before its thread ran: {fresh}"
@@ -505,11 +737,93 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
         fresh.contains("elapsed="),
         "the wait names its wall time: {fresh}"
     );
-    rig.runner_started.store(true, Ordering::Relaxed);
-    let started = expiry_diagnostic(&deadline, &rig);
+    diagnostic_rig.runner_started.store(true, Ordering::Relaxed);
+    let started = expiry_diagnostic(&deadline, &diagnostic_rig);
     assert!(
         started.contains("runner_started=true"),
         "a started runner reads as past thread start: {started}"
+    );
+
+    let runner_rig = rig(vec![WatchReply::Exited(vec![fiber_exited_line(
+        1, "Done.",
+    )])]);
+    let line = json_line(1, "Done.");
+    let done = runner_rig.start(&format!("printf '%s\\n' '{line}'; exit 0"), BOUND, 1024);
+    let notice = reported(&runner_rig);
+    assert_eq!(notice.completed.status, Outcome::Completed);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("the runner returns after reporting");
+    let timeline = runner_rig
+        .timeline
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the rig retains the runner's timeline");
+    let timeline = format!("{}", timeline.lock().unwrap());
+    assert!(
+        timeline.contains("RunnerStarted"),
+        "runner start is recorded: {timeline}"
+    );
+    assert!(
+        timeline.contains("LeaderReaped"),
+        "leader reap is recorded: {timeline}"
+    );
+    assert!(
+        timeline.contains("ReportSent"),
+        "report send is recorded: {timeline}"
+    );
+    assert!(
+        expiry_diagnostic(&deadline, &runner_rig).contains("timeline:"),
+        "an expired wait appends its timeline"
+    );
+    assert!(
+        timeline.contains("[wall +"),
+        "wall stamps are rendered: {timeline}"
+    );
+    assert!(
+        timeline.contains("[fake "),
+        "fake stamps are rendered: {timeline}"
+    );
+}
+
+#[test]
+fn failure_timeline_stays_bounded() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    for _ in 0..=TIMELINE_EVENT_LIMIT {
+        timeline.record(clock.now(), TimelineEventKind::WatchLaunched);
+    }
+
+    assert!(
+        timeline.events.len() <= TIMELINE_EVENT_LIMIT,
+        "the delegate timeline stays bounded (`docs/performance.md`, \"What a budget covers\")"
+    );
+}
+
+#[test]
+fn runner_started_survives_timeline_eviction() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    timeline.record(clock.now(), TimelineEventKind::RunnerStarted);
+    for _ in 0..=TIMELINE_EVENT_LIMIT {
+        timeline.record(
+            clock.now(),
+            TimelineEventKind::DriverAdvanced {
+                fake_delta: Duration::ZERO,
+                park_until: None,
+            },
+        );
+    }
+
+    let output = format!("{timeline}");
+    assert!(
+        output.contains("RunnerStarted"),
+        "the retained timeline keeps the runner start marker: {output}"
+    );
+    assert!(
+        timeline.events.len() <= TIMELINE_EVENT_LIMIT,
+        "the delegate timeline stays bounded (`docs/performance.md`, \"What a budget covers\")"
     );
 }
 
@@ -566,6 +880,7 @@ fn drive_runner_clock(
     clock: &Arc<FakeClock>,
     script: &Arc<Script>,
     started: &Arc<AtomicBool>,
+    timeline: &Arc<Mutex<super::Timeline>>,
     deadline: &Deadline,
     horizon: Option<std::time::Instant>,
 ) {
@@ -575,6 +890,7 @@ fn drive_runner_clock(
             return;
         }
         if deadline.left().is_zero() {
+            let timeline = format!("\ntimeline:\n{}", super::lock(timeline));
             panic!(
                 "the runner did not report; {}",
                 expiry_diagnostic_parts(
@@ -583,6 +899,7 @@ fn drive_runner_clock(
                     script.calls().len(),
                     clock.now(),
                     &clock.parked(),
+                    &timeline,
                 )
             );
         }
@@ -597,7 +914,8 @@ fn drive_runner_clock(
                     // advance wakes the parked pass without moving
                     // time, staying short of the park.
                     match try_step(clock, until, Duration::ZERO) {
-                        Step::Moved | Step::NoPark => {}
+                        Step::Moved => record_driver_zero_wake(timeline, clock, horizon),
+                        Step::NoPark => {}
                         Step::Next(watched) => {
                             carried = Some(watched);
                         }
@@ -606,7 +924,10 @@ fn drive_runner_clock(
                     let now = clock.now();
                     match until.checked_duration_since(now) {
                         Some(gap) if gap <= super::POLL => match try_step(clock, until, gap) {
-                            Step::Moved | Step::NoPark => {}
+                            Step::Moved => {
+                                record_driver_advance(timeline, clock, gap, Some(until));
+                            }
+                            Step::NoPark => {}
                             Step::Next(watched) => {
                                 carried = Some(watched);
                             }
@@ -643,9 +964,14 @@ fn reported_with_usage_before(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, horizon));
+        scope.spawn(|| {
+            drive_runner_clock(
+                &stop, &clock, &script, &started, &timeline, &deadline, horizon,
+            )
+        });
         let mut usages = Vec::new();
         let notice = take_report(rig, &stop, "the runner did not report", &mut usages);
         (notice, usages)
@@ -666,6 +992,7 @@ fn reported_with_usage_before(
 #[track_caller]
 fn wake_until_draining(
     clock: &Arc<FakeClock>,
+    timeline: &Arc<Mutex<super::Timeline>>,
     _bound: Duration,
     reached: mpsc::Receiver<()>,
     release: mpsc::Sender<()>,
@@ -673,6 +1000,7 @@ fn wake_until_draining(
     let stop = Arc::new(AtomicBool::new(false));
     let driver_stop = Arc::clone(&stop);
     let driver_clock = Arc::clone(clock);
+    let driver_timeline = Arc::clone(timeline);
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let (done_tx, done_rx) = mpsc::channel();
     thread::scope(|scope| {
@@ -699,6 +1027,12 @@ fn wake_until_draining(
                         reason = "no code under test waits on the clock (ruling 6179406086)"
                     )]
                     driver_clock.advance(Duration::from_secs(1));
+                    record_driver_advance(
+                        &driver_timeline,
+                        &driver_clock,
+                        Duration::from_secs(1),
+                        None,
+                    );
                     let _sent = release.send(());
                     continue;
                 }
@@ -713,7 +1047,13 @@ fn wake_until_draining(
                             return;
                         }
                         Some(gap) => match try_step(&driver_clock, until, gap) {
-                            Step::Moved | Step::NoPark => {}
+                            Step::Moved => record_driver_advance(
+                                &driver_timeline,
+                                &driver_clock,
+                                gap,
+                                Some(until),
+                            ),
+                            Step::NoPark => {}
                             Step::Next(watched) => {
                                 carried = Some(watched);
                             }
@@ -850,7 +1190,7 @@ fn a_delivered_line_is_in_the_output_file_before_its_fold() {
     let mut folds = Vec::new();
     script
         .watch(
-            &SessionId("s_child".into()),
+            &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             None,
             &mut |line: &Envelope| {
                 folds.push(serde_json::to_string(line).unwrap());
@@ -892,7 +1232,11 @@ fn the_folded_signal_comes_after_on_line_returns() {
                     .recv_or_fail(&release_rx, "the test to release on_line");
             };
             watching
-                .watch(&SessionId("s_child".into()), None, &mut on_line)
+                .watch(
+                    &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+                    None,
+                    &mut on_line,
+                )
                 .expect("the watch delivers its line");
         });
         Deadline::after(MUST_SUCCEED_WITHIN)
@@ -996,10 +1340,11 @@ fn the_receive_and_deliver_traces_fire_in_order_for_one_exit() {
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     thread::scope(|scope| {
         scope.spawn(|| {
             let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
-            drive_runner_clock(&stop, &clock, &script, &started, &deadline, None);
+            drive_runner_clock(&stop, &clock, &script, &started, &timeline, &deadline, None);
         });
         // The watcher folds the scripted line while the child still
         // blocks: the receive lands with no reap in flight.
@@ -1046,6 +1391,7 @@ fn wake_retry(rig: &Rig, at: std::time::Instant, gap: Duration, calls: usize) {
         gap,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&rig.timeline_handle(), &rig.clock, gap, Some(at));
     wait_calls(rig, calls);
 }
 
@@ -1068,6 +1414,61 @@ fn wait_ready(path: &std::path::Path) {
     );
 }
 
+fn ps_output(raw_status: i32, stdout: &str) -> std::process::Output {
+    std::process::Output {
+        status: std::process::ExitStatus::from_raw(raw_status),
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    }
+}
+
+/// Checks a successful `ps` result for the wanted group and command columns.
+fn sleeper_found(output: &std::process::Output, want: &str) -> bool {
+    assert!(
+        output.status.success(),
+        "ps exited unsuccessfully: {}",
+        output.status
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().any(|line| {
+        let mut columns = line.split_whitespace();
+        columns.next() == Some(want) && columns.next() == Some("sleep")
+    })
+}
+
+#[test]
+fn sleeper_found_matches_the_wanted_group_and_sleep_command() {
+    let output = ps_output(0, " 1234 sleep\n");
+    assert!(sleeper_found(&output, "1234"));
+}
+
+#[test]
+fn sleeper_found_is_false_when_the_group_or_command_differs() {
+    let output = ps_output(0, " 9999 sleep\n 1234 sh\n");
+    assert!(!sleeper_found(&output, "1234"));
+}
+
+#[test]
+fn sleeper_found_rejects_unsuccessful_ps_status() {
+    let status = std::process::ExitStatus::from_raw(1 << 8);
+    let output = std::process::Output {
+        status,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    let failure = std::panic::catch_unwind(|| sleeper_found(&output, "1234"))
+        .expect_err("an unsuccessful ps result fails before it is read as absent");
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains(&status.to_string()),
+        "the failure names the ps exit status: {message}"
+    );
+}
+
 /// Waits until the group's sleeper is listed: the stop must land after
 /// the grandchild's `sleep` exists, not just after its trap is armed;
 /// without this the runner never reports. Lists every process with its
@@ -1085,12 +1486,7 @@ fn wait_sleeper(pgid: u32) {
                     .args(["-e", "-o", "pgid=,comm="])
                     .output()
                     .expect("ps lists the processes");
-                let text = String::from_utf8_lossy(&out.stdout);
-                let listed = text.lines().any(|line| {
-                    let mut columns = line.split_whitespace();
-                    columns.next() == Some(want.as_str()) && columns.next() == Some("sleep")
-                });
-                if listed {
+                if sleeper_found(&out, &want) {
                     return;
                 }
                 thread::yield_now();
@@ -1106,15 +1502,16 @@ fn wait_sleeper(pgid: u32) {
 /// park's own `until` (`docs/testing.md`, "Waits and timeouts": a test
 /// advances a fake clock only after a signal that the code under test is
 /// waiting on that clock); with no park ahead the wait yields.
-fn wait_retired(clock: &Arc<FakeClock>, pgid: u32) {
+fn wait_retired(clock: &Arc<FakeClock>, timeline: &Arc<Mutex<super::Timeline>>, pgid: u32) {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut carried: Option<Instant> = None;
     while listed(pgid) {
         if deadline.left().is_zero() {
             panic!(
-                "pgid {pgid} retires; now={:?} parked={:?}",
+                "pgid {pgid} retires; now={:?} parked={:?}\ntimeline:\n{}",
                 clock.now(),
-                clock.parked()
+                clock.parked(),
+                super::lock(timeline)
             );
         }
         let mut candidate = carried.take();
@@ -1124,7 +1521,10 @@ fn wait_retired(clock: &Arc<FakeClock>, pgid: u32) {
         match candidate.or_else(|| park_ahead(clock)) {
             Some(until) => match until.checked_duration_since(clock.now()) {
                 Some(gap) if gap <= super::POLL => match try_step(clock, until, gap) {
-                    Step::Moved | Step::NoPark => {}
+                    Step::Moved => {
+                        record_driver_advance(timeline, clock, gap, Some(until));
+                    }
+                    Step::NoPark => {}
                     Step::Next(watched) => {
                         carried = Some(watched);
                     }
@@ -1281,13 +1681,14 @@ fn an_unknown_kind_with_a_valid_usage_payload_is_not_adopted_forwarded_or_folded
             .push(line.generation_id.0.clone());
     });
     let clock = FakeClock::new();
+    let shared = Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND);
     let fold = Arc::new(Mutex::new(Fold::default()));
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after: None,
         fold: Arc::clone(&fold),
-        shared: Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND),
+        shared: Arc::clone(&shared),
         cap: 1 << 20,
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         last_check: Arc::new(Mutex::new(None)),
@@ -1296,6 +1697,7 @@ fn an_unknown_kind_with_a_valid_usage_payload_is_not_adopted_forwarded_or_folded
         wake: Arc::new(Parker::new()),
         on_usage: Some(on_usage),
         worktree_guard: Some(guard),
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
@@ -1740,6 +2142,311 @@ fn the_last_stdout_verdict_wins() {
 }
 
 #[test]
+fn hosted_disconnect_before_exit_reports_indeterminate() {
+    let rig = rig(Vec::new());
+    let watch: Watch = Arc::new(
+        |_: &SessionId, _: Option<u64>, _: &mut dyn FnMut(&Envelope)| {
+            Err(io::Error::other("no delegate socket"))
+        },
+    );
+    let (runner, _stop) = Runner::new(
+        rig.job.clone(),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        rig.events.clone(),
+        Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
+        BOUND,
+        1024,
+        watch,
+        None,
+        None,
+        None,
+        None,
+    );
+    let (_started, finish) = rig.registry.open_started(
+        rig.job.clone(),
+        "delegate_spawn".into(),
+        "fixture".into(),
+        rig.events.to_string_lossy().into_owned(),
+        contract::jobs::Stop(Box::new(|| {})),
+        crate::support::identity(),
+        crate::support::delegate_started("s_child"),
+    );
+    let (tx, events) = mpsc::sync_channel(1);
+    drop(tx);
+    let host = crate::delegate::tests::test_rig::test_host(
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    runner.set_hosted(host, "c_disconnected".into(), 0);
+    runner.drive_host(events, finish);
+    let Delivery::Job(notice) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&rig.inbox)
+        .unwrap()
+    else {
+        panic!("the disconnected host reports a job end");
+    };
+    assert_eq!(notice.completed.status, Outcome::Failed);
+    assert_eq!(
+        notice.completed.error.as_ref().unwrap().code,
+        ErrorCode::Indeterminate
+    );
+}
+
+#[test]
+fn hosted_watch_folds_only_events_after_the_last_sequence() {
+    let rig = rig(Vec::new());
+    let stale = fiber_exited_line(8, "stale delegate result");
+    let newer = envelope(9, "turn_completed", serde_json::json!({}));
+    let script = Arc::clone(&rig.script);
+    let (delivered_tx, delivered_rx) = mpsc::channel();
+    let (after_tx, after_rx) = mpsc::channel();
+    let watch: Watch = Arc::new(move |_, after, on_line| {
+        let _sent = after_tx.send(after);
+        script.emit(&stale, on_line);
+        script.emit(&newer, on_line);
+        let _sent = delivered_tx.send(());
+        Ok(Watched::Exited)
+    });
+    let (events, done) = rig.start_hosted_with(Some(8), watch);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&delivered_rx)
+        .expect("the hosted watch delivers the stale and newer events");
+
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    let mut stdout_line = json_line(10, "current stdout result").into_bytes();
+    stdout_line.push(b'\n');
+    events
+        .send(contract::keeper::HostEvent::Output {
+            stream: contract::keeper::Stream::Out,
+            bytes: stdout_line,
+        })
+        .unwrap();
+    advance_host_poll(&rig, first_poll);
+    finish_hosted(&rig, events, done);
+
+    let Delivery::Job(notice) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&rig.inbox)
+        .expect("the hosted report arrives")
+    else {
+        panic!("the hosted runner reports a job end");
+    };
+    assert_eq!(
+        notice
+            .delegate
+            .as_ref()
+            .map(|delegate| delegate.text.as_str()),
+        Some("current stdout result"),
+        "the stale fiber_exited at the boundary cannot replace the current result: {:?}",
+        notice.delegate
+    );
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&after_rx)
+            .expect("the watch receives the prior sequence"),
+        Some(8)
+    );
+}
+
+#[test]
+fn hosted_watch_does_not_start_a_second_watch_while_one_is_outstanding() {
+    let (first_release, first_gate) = mpsc::channel();
+    let (second_release, second_gate) = mpsc::channel();
+    let rig = rig(vec![
+        WatchReply::Block(first_gate),
+        WatchReply::Block(second_gate),
+    ]);
+    let (events, done) = rig.start_hosted(None);
+    wait_calls(&rig, 1);
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    advance_host_poll(&rig, first_poll);
+    let second_poll = rig.clock.now() + POLL;
+    host_poll(&rig, second_poll);
+    let calls_while_outstanding = rig.script.calls().len();
+
+    let _released = first_release.send(());
+    let _released = second_release.send(());
+    finish_hosted(&rig, events, done);
+    assert_eq!(
+        calls_while_outstanding, 1,
+        "the outstanding watcher prevents a second socket read"
+    );
+}
+
+#[test]
+fn hosted_watch_does_not_retry_after_exit_seen() {
+    let rig = rig(vec![WatchReply::Exited(vec![fiber_exited_line(
+        1, "finished",
+    )])]);
+    let (events, done) = rig.start_hosted(None);
+    wait_calls(&rig, 1);
+    wait_folded(&rig, 1);
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    advance_host_poll(&rig, first_poll);
+    let second_poll = rig.clock.now() + POLL;
+    host_poll(&rig, second_poll);
+    let calls_after_exit = rig.script.calls().len();
+
+    finish_hosted(&rig, events, done);
+    assert_eq!(
+        calls_after_exit, 1,
+        "an observed fiber_exited prevents every later watch launch"
+    );
+}
+
+#[test]
+fn hosted_retry_backoff_doubles_after_each_refusal() {
+    let (first_release, first_gate) = mpsc::channel();
+    let (second_release, second_gate) = mpsc::channel();
+    let (third_release, third_gate) = mpsc::channel();
+    let rig = rig(vec![
+        WatchReply::Block(first_gate),
+        WatchReply::Block(second_gate),
+        WatchReply::Block(third_gate),
+    ]);
+    let (events, done) = rig.start_hosted(None);
+    let started_at = rig.clock.now();
+    wait_calls(&rig, 1);
+
+    let first_poll = started_at + POLL;
+    host_poll(&rig, first_poll);
+    let (first_retry, release_first_retry) = pause_before_host_watch_decision(&rig.job);
+    let _released = first_release.send(());
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&first_retry)
+        .expect("the first refusal schedules its retry");
+    let _released = release_first_retry.send(());
+
+    // The first refusal schedules 50 ms. The next watch runs at that
+    // boundary; its refusal must schedule 100 ms more, not 25 ms.
+    let first_deadline = started_at + super::START_BACKOFF;
+    advance_host_poll(&rig, first_deadline);
+    wait_calls(&rig, 2);
+    let (second_retry, release_second_retry) = pause_before_host_watch_decision(&rig.job);
+    let _released = second_release.send(());
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&second_retry)
+        .expect("the second refusal schedules its backoff");
+    let _released = release_second_retry.send(());
+
+    let second_deadline = started_at + super::START_BACKOFF * 3;
+    let second_advance = Duration::from_millis(50);
+    let advance_to_second_boundary = rig.clock.try_advance_when_parked(
+        Some(second_deadline),
+        None,
+        second_advance,
+        MUST_SUCCEED_WITHIN,
+    );
+    if advance_to_second_boundary.is_ok() {
+        record_driver_advance(
+            &rig.timeline_handle(),
+            &rig.clock,
+            second_advance,
+            Some(second_deadline),
+        );
+    }
+    let (retry_park, calls_before_second_deadline) = match advance_to_second_boundary {
+        Ok(_) => (second_deadline, rig.script.calls().len()),
+        Err(Miss::Mismatch {
+            watched: (_, Some(actual)),
+            ..
+        }) => {
+            let fake_delta = actual.duration_since(rig.clock.now());
+            rig.clock.advance_when_parked(
+                Some(actual),
+                None,
+                fake_delta,
+                &Deadline::after(MUST_SUCCEED_WITHIN),
+            );
+            record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(actual));
+            wait_calls(&rig, 3);
+            (actual, rig.script.calls().len())
+        }
+        Err(Miss::NoPark | Miss::Mismatch { .. }) => {
+            panic!("the second retry reaches a deadline-bearing park")
+        }
+    };
+
+    let _released = third_release.send(());
+    finish_hosted(&rig, events, done);
+    assert!(
+        rig.timeline_output().contains("DriverAdvanced"),
+        "hosted driver advances are recorded"
+    );
+    assert_eq!(retry_park, second_deadline);
+    assert_eq!(
+        calls_before_second_deadline, 2,
+        "the doubled retry deadline is still in the future at 100 ms"
+    );
+}
+
+#[test]
+fn hosted_retry_comparison_launches_after_the_deadline() {
+    let rig = rig(vec![WatchReply::Closed(Vec::new())]);
+    let (decision_reached, decision_release) = pause_after_host_retry_baseline(&rig.job);
+    let (events, done) = rig.start_hosted(None);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&decision_reached)
+        .expect("the initial launch decision is reached");
+    let _released = decision_release.send(());
+    let retry_deadline = rig.clock.now() + super::START_BACKOFF;
+    assert!(
+        rig.clock
+            .await_parked(retry_deadline, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the hosted runner parks until its retry deadline"
+    );
+    let fake_delta = Duration::from_nanos(1);
+    rig.clock.advance_when_parked(
+        Some(retry_deadline),
+        None,
+        fake_delta,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(retry_deadline),
+    );
+    let launched = rig.script.await_calls(1, MUST_SUCCEED_WITHIN);
+    finish_hosted(&rig, events, done);
+    assert!(
+        launched,
+        "a watch starts once the retry deadline is strictly in the past"
+    );
+}
+
+#[test]
+fn hosted_stdout_accepts_the_line_cap_but_rejects_one_more_byte() {
+    let valid = json_line(1, "At the cap.");
+    let cap = support::framing::MAX_LINE;
+    let mut exact = valid.as_bytes().to_vec();
+    exact.resize(cap, b' ');
+    exact.push(b'\n');
+    let mut latest = None;
+    super::feed_host_stdout(&mut Vec::new(), &exact, &mut latest);
+    assert_eq!(
+        latest
+            .as_ref()
+            .map(|exit| exit.final_message.as_ref().map(|m| m.text.as_str())),
+        Some(Some("At the cap.")),
+        "a valid exit at the cap is accepted"
+    );
+
+    let mut over = valid.into_bytes();
+    over.resize(cap + 1, b' ');
+    over.push(b'\n');
+    let mut latest = None;
+    super::feed_host_stdout(&mut Vec::new(), &over, &mut latest);
+    assert!(
+        latest.is_none(),
+        "a valid exit one byte over the cap is ignored"
+    );
+}
+
+#[test]
 fn a_malformed_stdout_line_ends_indeterminate() {
     // Garbage on stdout is no verdict at all: the job ends without a
     // result, and keeps the process's own exit code.
@@ -1838,7 +2545,13 @@ fn a_delayed_drain_still_feeds_the_fold() {
     // bound. Each wake is given only after the runner has parked on the
     // clock, so the reap lands on a wake it is waiting for; the clock stays
     // still once the bound park is seen, so only the drain's end can wake it.
-    wake_until_draining(&rig.clock, Duration::from_secs(30), reached_rx, release_tx);
+    wake_until_draining(
+        &rig.clock,
+        &rig.timeline_handle(),
+        Duration::from_secs(30),
+        reached_rx,
+        release_tx,
+    );
     assert!(
         rig.inbox.try_recv().is_err(),
         "the fold waits for the drain"
@@ -1892,6 +2605,8 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
     let stop = Arc::new(AtomicBool::new(false));
     let driver_stop = Arc::clone(&stop);
     let clock = Arc::clone(&rig.clock);
+    let timeline = rig.timeline_handle();
+    let driver_timeline = Arc::clone(&timeline);
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let notice = thread::scope(|scope| {
         scope.spawn(move || {
@@ -1902,9 +2617,10 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
                 }
                 if deadline.left().is_zero() {
                     panic!(
-                        "the drain's end did not report; now={:?} parked={:?}",
+                        "the drain's end did not report; now={:?} parked={:?}\ntimeline:\n{}",
                         clock.now(),
-                        clock.parked()
+                        clock.parked(),
+                        super::lock(&driver_timeline)
                     );
                 }
                 // The carried instant stands in for the park read this
@@ -1935,8 +2651,13 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
                 let until = ahead[0];
                 let advance = until - now;
                 match try_step(&clock, until, advance) {
-                    Step::Moved if until >= now + BOUND => return,
-                    Step::Moved | Step::NoPark => {}
+                    Step::Moved => {
+                        record_driver_advance(&driver_timeline, &clock, advance, Some(until));
+                        if until >= now + BOUND {
+                            return;
+                        }
+                    }
+                    Step::NoPark => {}
                     Step::Next(watched) => {
                         carried = Some(watched);
                     }
@@ -2046,12 +2767,14 @@ fn a_stalled_startup_backs_off_to_one_second_then_flows() {
             ),
             "the runner parks until {at:?}"
         );
+        let fake_delta = Duration::from_millis(gap);
         rig.clock.advance_when_parked(
             Some(at),
             None,
-            Duration::from_millis(gap),
+            fake_delta,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(at));
         wait_calls(&rig, held + 2);
     }
     // The eighth call succeeds; the child binds and its lines flow.
@@ -2123,11 +2846,18 @@ fn a_closed_watch_is_retried_and_each_seq_counts_once() {
     // runner's own park, and the take above the pause saw nothing, because
     // the watch is still gated.
     let at = rig.script.calls()[0];
+    let fake_delta = super::POLL;
     rig.clock.advance_when_parked(
         Some(at + super::POLL),
         None,
-        super::POLL,
+        fake_delta,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(at + super::POLL),
     );
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&reached_rx)
@@ -2156,12 +2886,14 @@ fn a_closed_watch_is_retried_and_each_seq_counts_once() {
                 .await_parked(at, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
             "the runner parks until {at:?}"
         );
+        let fake_delta = Duration::from_millis(gap);
         rig.clock.advance_when_parked(
             Some(at),
             None,
-            Duration::from_millis(gap),
+            fake_delta,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(at));
         wait_calls(&rig, calls);
     }
     // The fourth call returns before the watch folds the envelope:
@@ -2222,11 +2954,18 @@ fn the_watch_is_not_called_again_after_fiber_exited() {
     // runner's own park, and the take above the pause saw nothing, because
     // the watch is still gated.
     let at = rig.script.calls()[0];
+    let fake_delta = super::POLL;
     rig.clock.advance_when_parked(
         Some(at + super::POLL),
         None,
-        super::POLL,
+        fake_delta,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(at + super::POLL),
     );
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&reached_rx)
@@ -2327,6 +3066,12 @@ fn timeout_stops_a_term_trap_without_sigkill() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     rig.clock
         .advance_when_parked(Some(origin + timeout), None, timeout, &deadline);
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        timeout,
+        Some(origin + timeout),
+    );
     // Wake subsequent polls without moving beyond the stop bound.
     let notice = timeout_report(&rig, &park);
     assert_eq!(notice.completed.status, Outcome::Failed);
@@ -2483,6 +3228,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     let driver_clock = Arc::clone(&rig.clock);
     let driver_script = Arc::clone(&rig.script);
     let driver_started = Arc::clone(&rig.runner_started);
+    let driver_timeline = rig.timeline_handle();
     let driver_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let notice = thread::scope(|scope| {
         scope.spawn(|| {
@@ -2491,6 +3237,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
                 &driver_clock,
                 &driver_script,
                 &driver_started,
+                &driver_timeline,
                 &driver_deadline,
                 Some(kill_at),
             )
@@ -2703,6 +3450,75 @@ fn a_stop_before_the_cap_keeps_cancelled() {
 }
 
 #[test]
+fn a_group_kill_after_reap_does_not_change_the_leaders_status() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
+
+    let dir = TempDir::new("fiber-delegate-group-kill-after-reap");
+    let pidfile = dir.path().join("pid");
+    let ready = dir.path().join("ready");
+    let block_fifo = fifo(dir.path(), "block");
+    let shell = format!(
+        "trap 'exit 0' TERM; echo $$ > '{}'; echo ready > '{}'; read _ < '{}'",
+        pidfile.display(),
+        ready.display(),
+        block_fifo.display()
+    );
+    let rig = rig(vec![]);
+    let (reaped, release) = pause_after_child_reap();
+    let done = rig.start(&shell, BOUND, 1024);
+    let pgid = pid_in_file(&pidfile);
+    let watchdog = Watchdog::group(pgid);
+    wait_ready(&ready);
+
+    let mut member_command = Command::new("sh");
+    member_command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(i32::try_from(pgid).unwrap());
+    let mut member = member_command.spawn().unwrap();
+    let member_id = Pid::from_raw(i32::try_from(member.id()).unwrap()).unwrap();
+    let (member_exited, exited) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = rustix::process::waitid(
+            WaitId::Pid(member_id),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        );
+        let _sent = member_exited.send(result.map(|_| ()));
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&exited)
+        .expect("the group member exits without being reaped")
+        .expect("waitid observes the member exit");
+
+    assert_eq!(rig.registry.stop_delegates(), 1);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&reaped)
+        .expect("runner reaped its leader");
+    assert!(
+        support::group::alive(pgid),
+        "unreaped member keeps the group present"
+    );
+    release.send(()).unwrap();
+    let notice = reported(&rig);
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(0)
+    );
+    assert!(member.wait().unwrap().success());
+    wait_retired(&rig.clock, &rig.timeline_handle(), pgid);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("runner returns");
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+#[test]
 fn a_child_that_exits_in_the_stop_timer_sends_no_kill() {
     let dir = TempDir::new("fiber-delegate-quick-stop");
     let pidfile = dir.path().join("pid");
@@ -2790,7 +3606,7 @@ fn a_member_outliving_a_stop_is_killed_and_the_job_still_cancels() {
     );
     // Retired, not just empty, once the runner has run: without the
     // retire loop the pgid would stay listed after its members are gone.
-    wait_retired(&rig.clock, pgid);
+    wait_retired(&rig.clock, &rig.timeline_handle(), pgid);
     assert!(!listed(pgid));
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
@@ -2830,6 +3646,7 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         None,
         None,
     );
+    let timeline = runner.timeline();
     // The stop sets the bound; the member ignores nothing and no other
     // thread signals this group.
     stop.0();
@@ -2838,19 +3655,28 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         runner.retire(&mut listing);
         let _sent = done_tx.send(());
     });
+    let first_until = clock.origin() + Duration::from_secs(1);
     let mut mark = clock.advance_when_parked(
-        Some(clock.origin() + Duration::from_secs(1)),
+        Some(first_until),
         None,
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&timeline, &clock, super::POLL, Some(first_until));
+    assert_eq!(
+        kills(pgid),
+        0,
+        "retire must not send SIGKILL before the stop bound (`docs/delegates.md`, \"Lifetime\")"
+    );
     for k in 2..=BOUND.as_secs() {
+        let until = clock.origin() + Duration::from_secs(k);
         mark = clock.advance_when_parked(
-            Some(clock.origin() + Duration::from_secs(k)),
+            Some(until),
             None,
             super::POLL,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&timeline, &clock, super::POLL, Some(until));
     }
     let after_bound = clock.origin() + BOUND + Duration::from_secs(1);
     assert!(
@@ -2878,6 +3704,7 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&timeline, &clock, super::POLL, Some(after_bound));
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done_rx)
         .expect("retire returned once the group was empty");
@@ -2952,6 +3779,7 @@ fn a_blocked_watch_still_lets_a_stop_through() {
             super::POLL,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, super::POLL, Some(at));
     }
     let notice = reported(&rig);
     assert_eq!(notice.completed.status, Outcome::Cancelled);
@@ -3140,7 +3968,7 @@ fn run_watch(
     let waker: Arc<dyn contract::clock::Wake> = Arc::new(Parker::new());
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after: None,
         fold: Arc::new(Mutex::new(Fold::default())),
         shared: Arc::clone(shared),
@@ -3152,6 +3980,7 @@ fn run_watch(
         wake: waker,
         on_usage: None,
         worktree_guard: None,
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
@@ -3306,7 +4135,7 @@ fn the_fold_starts_from_the_run_boundary() {
     });
     let (runner, stop) = Runner::new(
         rig.job.clone(),
-        SessionId("s_child".into()),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         events.clone(),
         Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
         BOUND,
@@ -3317,12 +4146,14 @@ fn the_fold_starts_from_the_run_boundary() {
         None,
         None,
     );
+    let timeline = runner.timeline();
+    *rig.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
     let launched = Launched {
         worktree: None,
         depth: 1,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         job_id: rig.job.clone(),
-        parent: SessionId("s_parent".into()),
+        parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         prompt: "hi".into(),
         workspace: rig.events.parent().unwrap().to_path_buf(),
         added: Vec::new(),
@@ -3380,10 +4211,9 @@ fn minted_command_ids_carry_their_prefix_and_differ() {
 /// A `usage_recorded` envelope as a delegate writes it: `seq` orders the
 /// stream, the payload is the call's [`UsageRecorded`].
 fn usage_envelope(seq: u64, generation: &str, cost: Option<f64>) -> Envelope {
+    use contract::GenerationId;
     use contract::events::UsageRecorded;
     use contract::shapes::Tokens;
-    use contract::{GenerationId, SessionId as Sid};
-    let _ = Sid;
     let recorded = UsageRecorded {
         generation_id: GenerationId(generation.into()),
         model: "fake/m".into(),
@@ -3481,9 +4311,12 @@ fn take_report_with_usages(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, None));
+        scope.spawn(|| {
+            drive_runner_clock(&stop, &clock, &script, &started, &timeline, &deadline, None);
+        });
         let mut usages = Vec::new();
         let mut notice = None;
         while notice.is_none() || usages.len() < want {
@@ -3593,7 +4426,10 @@ fn the_watcher_tap_forwards_well_formed_usage_and_drops_malformed() {
     let (notice, usages) = take_report_with_usages(&rig, 1);
     assert_eq!(seen.lock().unwrap().as_slice(), ["g_1"]);
     assert_eq!(usages.len(), 1);
-    assert_eq!(usages[0].0, SessionId("s_child".into()));
+    assert_eq!(
+        usages[0].0,
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")
+    );
     assert_eq!(usages[0].1, "g_1");
     assert_eq!(notice.completed.status, Outcome::Completed);
     // After `fiber_exited` the runner starts no further watch
@@ -3645,13 +4481,14 @@ fn run_backfill(
         },
     );
     let clock = FakeClock::new();
+    let shared = Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND);
     let waker: Arc<dyn contract::clock::Wake> = Arc::new(Parker::new());
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after,
         fold: Arc::new(Mutex::new(Fold::default())),
-        shared: Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND),
+        shared: Arc::clone(&shared),
         cap: 1 << 20,
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         last_check: Arc::new(Mutex::new(None)),
@@ -3660,14 +4497,15 @@ fn run_backfill(
         wake: waker,
         on_usage: Some(on_usage),
         worktree_guard: None,
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
     .run();
     let seen = seen.lock().unwrap().clone();
     assert!(
-        seen.iter()
-            .all(|(session, _)| *session == SessionId("s_child".into())),
+        seen.iter().all(|(session, _)| *session
+            == SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")),
         "every forward names the delegate's session: {seen:?}"
     );
     seen
@@ -3735,7 +4573,10 @@ fn the_reap_replays_file_usage_the_socket_never_saw() {
     let _waited = waited;
     let (notice, usages) = take_report_with_usages(&rig, 1);
     assert_eq!(usages.len(), 1, "the file line forwards once: {usages:?}");
-    assert_eq!(usages[0].0, SessionId("s_child".into()));
+    assert_eq!(
+        usages[0].0,
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")
+    );
     assert_eq!(usages[0].1, "g_9");
     // The bare shell reports no `fiber_exited`, so the job ends without
     // a result; the forward is what this test proves.
@@ -3767,7 +4608,7 @@ fn raced_replays() -> Vec<String> {
     let (entered_tx, entered_rx) = mpsc::channel::<String>();
     let release = Arc::new(Barrier::new(2));
     let parked = Arc::new(AtomicBool::new(false));
-    let session = SessionId("s_child".into());
+    let session = SessionId::parse("s_efdc31613ea05900").expect("canonical session ID");
     let on_usage: super::UsageForward = {
         let seen = Arc::clone(&seen);
         let release = Arc::clone(&release);
@@ -3923,6 +4764,12 @@ fn the_trip_calls_stop_once_on_crossing_and_never_before() {
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        super::POLL,
+        Some(at + super::POLL),
+    );
     // The crossing line persisted and parked before its fold: the first
     // line already streamed below the budget, so only the replay can
     // trip the crossing from here.
@@ -4055,7 +4902,7 @@ fn sibling_arrivals_racing_a_publication_lose_no_delta_and_trip_once() {
                 for n in 0..4 {
                     let generation = format!("g_{thread}_{n}");
                     forward(
-                        SessionId("s_child".into()),
+                        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
                         contract::events::UsageRecorded {
                             generation_id: contract::GenerationId(generation),
                             model: "fake/m".into(),

@@ -1,7 +1,8 @@
 //! Why a session boundary call failed: prompting, sockets, subscribing,
-//! watching, and worktree isolation (`docs/errors.md`, "Where a code comes
-//! from"). Each case maps to its stable code with no wildcard arm, so a new
-//! case does not compile until it has one.
+//! watching, session-directory validation, and worktree isolation
+//! (`docs/errors.md`, "Where a code comes from"). Each case maps to its
+//! stable code with no wildcard arm, so a new case does not compile until
+//! it has one.
 
 use std::io;
 use std::path::PathBuf;
@@ -10,8 +11,9 @@ use contract::shapes::Failure;
 use contract::{ErrorCode, SCHEMA_VERSION, SessionId};
 
 /// Why a session boundary call failed: `prompt` and `no_prompt`, the
-/// session socket, the subscribe handshake, and worktree isolation. A
-/// failure forwarded from another crate's value keeps that value.
+/// session socket, session-directory validation, the subscribe handshake,
+/// and worktree isolation. A failure forwarded from another crate's value
+/// keeps that value.
 #[derive(thiserror::Error)]
 pub enum SessionError {
     /// No prompt was supplied on the arguments or stdin.
@@ -83,7 +85,7 @@ pub enum SessionError {
         #[source]
         source: io::Error,
     },
-    /// The session rejected a command, with the wire code and message.
+    /// A command or session directory was rejected, with its code and message.
     #[error("{message}")]
     Rejected {
         /// The rejection code read off the wire.
@@ -94,7 +96,7 @@ pub enum SessionError {
     /// The session runs another schema version.
     #[error(
         "session {} runs schema version {version}, this Fiber runs schema version {}; close the session or let it exit, then resume",
-        id.0,
+        id.as_str(),
         SCHEMA_VERSION
     )]
     VersionMismatch {
@@ -104,7 +106,7 @@ pub enum SessionError {
         version: u64,
     },
     /// The session ended before its turn completed.
-    #[error("session {} ended before its turn completed", id.0)]
+    #[error("session {} ended before its turn completed", id.as_str())]
     SessionEnded {
         /// The session that ended.
         id: SessionId,

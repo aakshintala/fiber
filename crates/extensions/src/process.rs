@@ -145,7 +145,6 @@ impl Shared {
 
 /// What one `pump_once` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Pumped {
     /// One line handled and answered.
     Handled,
@@ -315,10 +314,7 @@ impl ProcessExtension {
     /// Retires the generation at the process seam: pending requests end
     /// stale, and the next request mints under a new generation. Reload
     /// uses this; death uses the lifecycle, which also counts the child.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
+    #[cfg(test)]
     pub(crate) fn retire(&self) {
         self.shared.table.retire();
     }
@@ -338,10 +334,7 @@ impl ProcessExtension {
     }
 
     /// The runtime, resolving generation-keyed references.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
+    #[cfg(test)]
     pub(crate) fn runtime(&self) -> &Runtime {
         &self.shared.runtime
     }
@@ -398,155 +391,6 @@ impl ProcessExtension {
             });
         }
         Ok(())
-    }
-
-    /// Dispatches the stream item behind `func`: hooks, watcher
-    /// deliveries and commands, one at a time in arrival order. Resolves
-    /// the reference first, so a stale generation never runs.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    pub(crate) fn dispatch_stream(
-        &self,
-        func: &FunctionRef,
-        args: Value,
-        timeout: Duration,
-        state_call: Option<u64>,
-        caller: &dyn contract::tool::Cancel,
-    ) -> Result<Option<Value>, Error> {
-        self.dispatch_stream_after_admission(func, args, timeout, state_call, caller, || {})
-    }
-
-    #[cfg(test)]
-    pub(crate) fn dispatch_stream_with_admission_pause(
-        &self,
-        func: &FunctionRef,
-        args: Value,
-        timeout: Duration,
-        state_call: Option<u64>,
-        caller: &dyn contract::tool::Cancel,
-        after_admission: impl FnOnce(),
-    ) -> Result<Option<Value>, Error> {
-        self.dispatch_stream_after_admission(
-            func,
-            args,
-            timeout,
-            state_call,
-            caller,
-            after_admission,
-        )
-    }
-
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    fn dispatch_stream_after_admission(
-        &self,
-        func: &FunctionRef,
-        args: Value,
-        timeout: Duration,
-        state_call: Option<u64>,
-        caller: &dyn contract::tool::Cancel,
-        after_admission: impl FnOnce(),
-    ) -> Result<Option<Value>, Error> {
-        let family = self.resolve_family(func)?;
-        after_admission();
-        match family {
-            // A hook delivery joins its state transaction: the run begins
-            // it, success commits it, and any failure discards it, as the
-            // Lua scheduler does around its hook calls. Watchers and
-            // commands never join a transaction: their `state_call`, if
-            // one arrived, would write into no open call. The committed
-            // lines go to the session fold; the store applies them here.
-            Some(Family::Hook { point }) => {
-                if let Some(call) = state_call {
-                    self.shared.state.begin(call);
-                }
-                let outcome = self.send_request(
-                    requests::Dispatch::stream(
-                        func,
-                        format!("hook {point}"),
-                        args,
-                        timeout,
-                        state_call,
-                    ),
-                    caller,
-                );
-                match (state_call, &outcome) {
-                    (Some(call), Ok(_)) => {
-                        self.shared.state.take_call(call);
-                    }
-                    (Some(call), Err(_)) => {
-                        self.shared.state.discard_call(call);
-                    }
-                    (None, _) => {}
-                }
-                outcome
-            }
-            Some(Family::Watcher { index }) => self.send_request(
-                requests::Dispatch::stream(func, format!("watcher {index}"), args, timeout, None),
-                caller,
-            ),
-            Some(Family::Command { name }) => self.send_request(
-                requests::Dispatch::stream(func, format!("command {name}"), args, timeout, None),
-                caller,
-            ),
-            _ => Err(Error::UnknownCallback {
-                extension: self.shared.owner.clone(),
-                callback: format!(
-                    "`{}` (generation {}): it has since re-registered",
-                    func.key, func.generation
-                ),
-            }),
-        }
-    }
-
-    /// Dispatches the tool behind `func`: tools run as they arrive, so
-    /// several can be outstanding and a long tool never holds up the
-    /// stream. Resolves the reference first, so a stale generation never
-    /// runs.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    pub(crate) fn dispatch_tool(
-        &self,
-        func: &FunctionRef,
-        args: Value,
-        timeout: Duration,
-        caller: &dyn contract::tool::Cancel,
-    ) -> Result<Option<Value>, Error> {
-        match self.resolve_family(func)? {
-            Some(Family::Tool { name }) => self.send_request(
-                requests::Dispatch::tool(func, format!("tool {name}"), args, timeout),
-                caller,
-            ),
-            _ => Err(Error::UnknownCallback {
-                extension: self.shared.owner.clone(),
-                callback: format!(
-                    "`{}` (generation {}): it has since re-registered",
-                    func.key, func.generation
-                ),
-            }),
-        }
-    }
-
-    /// Sends one `dispatch` and waits for its answer, as the free
-    /// `run_request` does: the stream gate first for stream items, then
-    /// the line, then the reply, the deadline, the cancel or the hang
-    /// guard, whichever is first.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    fn send_request(
-        &self,
-        dispatch: requests::Dispatch,
-        caller: &dyn contract::tool::Cancel,
-    ) -> Result<Option<Value>, Error> {
-        requests::run_request(&self.shared, dispatch, caller)
     }
 
     /// The `extension_hello` line: the session's identity, why it
@@ -702,95 +546,6 @@ impl ProcessExtension {
             );
         }
     }
-
-    /// Resolves `func`'s family before checking its runtime generation.
-    /// The returned family is the call's admission snapshot: a restart
-    /// after the runtime check cannot turn an admitted call stale by
-    /// replacing the registry before dispatch uses it.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    fn resolve_family(&self, func: &FunctionRef) -> Result<Option<Family>, Error> {
-        let family = self.family_of(func);
-        self.shared.runtime.resolve(func)?;
-        Ok(family)
-    }
-
-    /// Which registered family `func` names, for dispatching it as a
-    /// stream item, a tool or a nested function.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    fn family_of(&self, func: &FunctionRef) -> Option<Family> {
-        let registry = support::lock(&self.shared.registry);
-        for ((point, _), reference) in registry.hook_runs() {
-            if reference == func {
-                return Some(Family::Hook {
-                    point: point.clone(),
-                });
-            }
-        }
-        for (index, reference) in registry.watcher_runs() {
-            if reference == func {
-                return Some(Family::Watcher { index: *index });
-            }
-        }
-        for (name, entry) in registry.commands() {
-            if entry.run == *func {
-                return Some(Family::Command { name: name.clone() });
-            }
-        }
-        for (name, entry) in registry.tools() {
-            if entry.run == *func {
-                return Some(Family::Tool { name: name.clone() });
-            }
-            if entry.effects.as_ref() == Some(func) {
-                return Some(Family::Effects { name: name.clone() });
-            }
-        }
-        for (name, (timeout, reference)) in registry.search() {
-            if reference == func {
-                let _ = timeout;
-                return Some(Family::Search { name: name.clone() });
-            }
-        }
-        for (name, provider) in registry.providers() {
-            for (key, reference) in &provider.runs {
-                if reference == func {
-                    return Some(Family::Provider {
-                        name: name.clone(),
-                        func: key.clone(),
-                    });
-                }
-            }
-        }
-        for (name, harness) in registry.harness() {
-            for (key, reference) in &harness.runs {
-                if reference == func {
-                    return Some(Family::Harness {
-                        name: name.clone(),
-                        func: key.clone(),
-                    });
-                }
-            }
-        }
-        None
-    }
-}
-
-/// Which registered family a reference names.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
-enum Family {
-    Hook { point: String },
-    Watcher { index: usize },
-    Command { name: String },
-    Tool { name: String },
-    Effects { name: String },
-    Search { name: String },
-    Provider { name: String, func: String },
-    Harness { name: String, func: String },
 }
 
 /// The hang guard one request waits under: the callback's deadline with
@@ -798,7 +553,6 @@ enum Family {
 /// timer call's timeout, only the bound that fails a wedged wait instead
 /// of hanging it: the reply, the deadline or the cancel always ends the
 /// wait first.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn hang_guard(
     clock: &dyn contract::clock::Clock,
     deadline: Option<std::time::Instant>,
@@ -812,7 +566,6 @@ pub(crate) fn hang_guard(
 /// build's schema version. Every Fiber-to-child line travels this way. A
 /// run outside a session carries reason `call` and uses the sessionless
 /// line with no session id; every other run uses the session envelope.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn envelope_line(
     shared: &Shared,
     kind: line::ProcessLineKind,
@@ -849,7 +602,6 @@ pub(crate) fn envelope_line(
 }
 
 /// Answers a driven command accepted, on the pump's thread.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn answer_on(
     shared: &Shared,
     id: &contract::CommandId,
@@ -882,7 +634,6 @@ pub(crate) fn answer_on(
 }
 
 /// Answers a driven command rejected, on the pump's thread.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn answer_off(
     shared: &Shared,
     id: &contract::CommandId,

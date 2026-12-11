@@ -300,7 +300,7 @@ impl Loop {
         self.warming.set_cap(settings.warm_cap);
         self.reviewer = prepared.reviewer;
         self.reviewer_observe = prepared.reviewer_observe;
-        self.reviewer_sent = None;
+        self.reset_reviewer_chains();
         crate::switch::deny_also(&mut self.credential_files, prepared.credential_files);
         (self.tools, self.replaced) = crate::calls::register(prepared.tools);
         self.hooks = prepared.hooks;
@@ -337,6 +337,7 @@ impl Loop {
 
     fn apply_reload(&mut self, prepared: ReloadPrepared, ack: Ack) -> Result<(), Error> {
         use contract::events::{Event, ExtensionsLoaded, PreambleReason, Reloaded};
+        self.invalidate_background_note();
         let installed = self.install(prepared);
         #[cfg(test)]
         if tests::fail_reload_write() {

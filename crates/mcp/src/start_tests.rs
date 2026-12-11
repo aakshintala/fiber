@@ -1,7 +1,7 @@
 //! Parallel start, filtering, overrides and failures, through
 //! [`Setup::start`] and [`start_observed_tracked`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use contract::shapes::Effect;
 use fakes::Deadline;
 use serde_json::json;
 
-use super::{DEFAULT_STARTUP_TIMEOUT, start, start_observed_tracked};
+use super::{DEFAULT_STARTUP_TIMEOUT, StartProgress, StartState, start, start_observed_tracked};
 use crate::effects::Hints;
 use crate::error::McpError;
 use crate::test_support::{FakeImages, Setup, WITHIN};
@@ -91,11 +91,11 @@ fn two_names_share_a_url_token_but_a_changed_url_does_not() {
         ),
         ("a", format!("{}/other", fake.url()), None),
     ] {
-        let offset = fake.requests().len();
+        let after = fake.mark();
         let started = setup.start(vec![setup.remote_spec_with(name, &url, files.clone())]);
         assert!(started.failed.is_empty(), "{:?}", started.failed);
         assert_eq!(
-            fake.requests()[offset].header("authorization"),
+            fake.requests_since(&after)[0].header("authorization"),
             expected.as_deref()
         );
         fakes::within("remote stop", Deadline::after(WITHIN), move || {
@@ -160,39 +160,42 @@ fn names(started: &super::Started) -> Vec<String> {
 #[test]
 fn tools_of_two_servers_declare_in_one_sorted_order() {
     let first = Setup::new();
-    first.tools(&json!([{"name": "zeta"}]));
-    first.result("zeta", r#"{"content":[]}"#);
+    let first_spec = first.spec("one");
+    crate::cache::write(
+        &first.cache(),
+        "one",
+        &first_spec.key(),
+        &crate::cache::Cached {
+            tools: serde_json::from_value(json!([{"name": "zeta"}])).expect("the cached zeta tool"),
+            prompts: Vec::new(),
+            resources: false,
+        },
+    );
     let second = Setup::new();
-    second.tools(&json!([{"name": "alpha"}]));
-    second.result("alpha", r#"{"content":[]}"#);
-    let (held_one, release_one, reached_one) = held_spec_with_reached(&first, "one");
-    let (held_two, release_two, reached_two) = held_spec_with_reached(&second, "two");
-    // Detached, not scoped: a scope joins its thread even after a
-    // receive panic, so a hung start would hang the test.
-    let (done, result) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        done.send(first.start(vec![held_one, held_two]))
-            .unwrap_or(());
-    });
-    // Each spawn signals it reached the test's release before it
-    // blocks, so the test waits for the spawns, never for a budget.
-    // One deadline for the whole wait (`docs/testing.md`, "Waits and
-    // timeouts"): the two receives are consecutive parts of one wait.
-    let wait = Deadline::after(WITHIN);
-    wait.recv_or_fail(&reached_one, "one reaches its spawn");
-    wait.recv_or_fail(&reached_two, "two reaches its spawn");
-    release_one.send(()).expect("the one spawn is released");
-    release_two.send(()).expect("the two spawn is released");
-    let started = Deadline::after(WITHIN)
-        .recv(&result)
-        .unwrap_or_else(|_| panic!("the start ends within {WITHIN:?}"));
+    let second_spec = second.spec("two");
+    crate::cache::write(
+        &first.cache(),
+        "two",
+        &second_spec.key(),
+        &crate::cache::Cached {
+            tools: serde_json::from_value(json!([{"name": "alpha"}]))
+                .expect("the cached alpha tool"),
+            prompts: Vec::new(),
+            resources: false,
+        },
+    );
+    let started = first.start(vec![first_spec, second_spec]);
+    // A cache-hit mutant that starts either child is caught for that server.
+    assert!(!first.spawned(), "one stays unspawned on a cache hit");
+    assert!(!second.spawned(), "two stays unspawned on a cache hit");
+    // A failed cached declaration must not be reported as a successful start.
     assert!(started.failed.is_empty());
-    // `docs/mcp.md`, "Tools and their names": tools are sorted by name.
+    // `docs/mcp.md`, "Tools and their names": this catches an ordering swap.
     assert_eq!(names(&started), ["mcp__one__zeta", "mcp__two__alpha"]);
     // The infos run parallel to the sorted tools: `start` sorts the
     // tools by name and unzips the infos from the same sorted list
-    // (`crates/mcp/src/start.rs:678-682`). `docs/mcp.md` promises tool
-    // order only; the infos order follows from that construction.
+    // (`crates/mcp/src/start.rs:678-682`). The infos-order mutation is caught
+    // by this exact source order, which follows the promised tool order.
     assert_eq!(
         started
             .infos
@@ -244,6 +247,20 @@ fn held_spec_with_reached(
     std::sync::mpsc::Sender<()>,
     std::sync::mpsc::Receiver<()>,
 ) {
+    held_spec_with_reached_result(setup, name, false)
+}
+
+/// As [`held_spec_with_reached`], but refuses the spawn after the test
+/// releases it when `fail` is true.
+fn held_spec_with_reached_result(
+    setup: &Setup,
+    name: &str,
+    fail: bool,
+) -> (
+    super::ServerSpec,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+) {
     let (release, held) = std::sync::mpsc::channel();
     let (reached, arrived) = std::sync::mpsc::channel();
     let held = std::sync::Mutex::new(held);
@@ -258,10 +275,152 @@ fn held_spec_with_reached(
             held.lock()
                 .expect("the test holds the release")
                 .recv()
-                .map_err(|_| "the test dropped the release".to_owned())
+                .map_err(|_| "the test dropped the release".to_owned())?;
+            if fail {
+                Err("the held spawn was refused".to_owned())
+            } else {
+                Ok(())
+            }
         }),
     });
     (spec, release, arrived)
+}
+
+fn session_start_snapshot(progress: &StartProgress) -> Option<BTreeMap<String, StartState>> {
+    let progress = progress.clone();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(progress.session_start_snapshot_timeout(Duration::from_millis(20)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("the session-start snapshot returns within {WITHIN:?}"))
+}
+
+#[test]
+fn finish_classification_publishes_an_empty_snapshot() {
+    let progress = StartProgress::default();
+    progress.finish_classification();
+    assert_eq!(session_start_snapshot(&progress), Some(BTreeMap::new()));
+}
+
+#[test]
+fn session_start_snapshot_waits_for_classification() {
+    let progress = StartProgress::default();
+    assert_eq!(
+        progress.session_start_snapshot_timeout(Duration::ZERO),
+        None,
+        "unclassified startup has no session-start snapshot",
+    );
+
+    let (done, result) = std::sync::mpsc::channel();
+    let (calling, called) = std::sync::mpsc::channel();
+    let waiting = progress.clone();
+    std::thread::spawn(move || {
+        calling.send(()).unwrap_or(());
+        done.send(waiting.session_start_snapshot_timeout(Duration::from_secs(5)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&called, "the unclassified snapshot wait to start");
+    assert!(
+        matches!(
+            Deadline::after(Duration::from_millis(20)).recv(&result),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "the snapshot wait returns before classification",
+    );
+
+    progress.finish_classification();
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result, "the classified session-start snapshot",),
+        Some(BTreeMap::new()),
+    );
+}
+
+#[test]
+fn tracked_start_publishes_each_server_settlement() {
+    let ready_setup = Setup::new();
+    let failed_setup = Setup::new();
+    let (ready, release_ready, reached_ready) = held_spec_with_reached(&ready_setup, "ready");
+    let (failed, release_failed, reached_failed) =
+        held_spec_with_reached_result(&failed_setup, "failed", true);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
+    let workspace = ready_setup.workspace();
+    let artifacts = ready_setup.artifacts();
+    let cache = ready_setup.cache();
+    let clock = ready_setup.clock();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(start_observed_tracked(
+            vec![ready, failed],
+            &workspace,
+            &artifacts,
+            FakeImages::ok(),
+            &cache,
+            &clock,
+            "0.0.0",
+            None,
+            None,
+            Some(watching),
+        ))
+        .unwrap_or(());
+    });
+
+    let wait = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
+    wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
+    let starting = BTreeMap::from([
+        ("failed".to_owned(), StartState::Starting),
+        ("ready".to_owned(), StartState::Starting),
+    ]);
+    assert_eq!(progress.snapshot(), starting);
+    assert_eq!(session_start_snapshot(&progress), Some(starting));
+
+    release_failed
+        .send(())
+        .expect("the failed spawn is released");
+    crate::test_support::await_until("failed server settles", {
+        let progress = progress.clone();
+        move || progress.state("failed") == Some(StartState::Failed)
+    });
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Starting),
+        ]),
+        "one normal result settles without changing the other server",
+    );
+    assert!(
+        progress
+            .failure_message("failed")
+            .is_some_and(|message| message.contains("the held spawn was refused"))
+    );
+
+    release_ready.send(()).expect("the ready spawn is released");
+    crate::test_support::await_until("ready server settles", {
+        let progress = progress.clone();
+        move || progress.state("ready") == Some(StartState::Ready)
+    });
+    let started = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("both starts settle within the required bound"));
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Ready),
+        ]),
+        "both normal results settle exactly once",
+    );
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "failed");
+    assert_eq!(started.failed[0].reason, ServerFailure::StartFailed);
+    started.servers.stop();
 }
 
 /// A start where one server never answers `initialize` still declares
@@ -518,6 +677,42 @@ fn a_failing_command_leaves_the_other_servers_tools_declared() {
 }
 
 #[test]
+fn startup_zombie_child_exit_with_held_stdout_stalls_the_join() {
+    // The sighting's interleaving: the bad child exits while its handshake
+    // is in flight, but a grandchild holds its stdout open, so the reader
+    // never sees EOF and the handshake never observes the exit. The sibling
+    // lists. On the base this stalls the startup join until the wall guard
+    // names the still-starting server; the fix makes the exit observable
+    // without needing the clock.
+    let good = Setup::new();
+    good.tools(&json!([{"name": "echo"}]));
+    good.result("echo", r#"{"content":[]}"#);
+    let mut bad = good.spec("bad");
+    bad.stdio_mut().command = "/bin/bash".to_owned();
+    let grandchild = good.dir.path().join("grandchild.pid");
+    let quoted = grandchild.display().to_string().replace('\'', "'\\''");
+    bad.stdio_mut().args = vec![
+        "-c".to_owned(),
+        format!("sleep 30 & echo $! > '{quoted}'; exit 1"),
+    ];
+    let started = good.start(vec![good.spec("good"), bad]);
+    assert_eq!(names(&started), ["mcp__good__echo"]);
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "bad");
+    started.servers.stop();
+    // The skipped group KILL leaves the grandchild alive by design (its pid
+    // may be reused, so no signal may use it): kill it here so no holder
+    // outlives the fixture. The write runs before the leader's exit, so the
+    // file is there once the start has failed.
+    let pid: u32 = std::fs::read_to_string(&grandchild)
+        .expect("grandchild pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    fakes::kill_pid(pid, "KILL").expect("the grandchild is killed");
+}
+
+#[test]
 fn a_server_that_misses_its_deadline_is_left_out() {
     let setup = Setup::new();
     // Silent: `sleep` answers nothing, so only the deadline ends the
@@ -618,10 +813,10 @@ fn servers_stop_at_once() {
     let workspace = setups[0].workspace();
     let artifacts = setups[0].artifacts();
     let cache = workspace.join("cache");
-    // Each server leaves the outstanding set when its start reports, so
+    // Each server settles its progress state when its start reports, so
     // a missed deadline names exactly the servers that did not report.
-    let outstanding: Arc<Mutex<BTreeSet<String>>> = Arc::new(Mutex::new(BTreeSet::new()));
-    let watching = Arc::clone(&outstanding);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
     // The sink observes the stop: stdio servers make no HTTP requests,
     // so it stays empty through the start and the stop.
     let lines = Arc::new(Lines::default());
@@ -644,11 +839,10 @@ fn servers_stop_at_once() {
             .expect("collected");
     });
     let started = Deadline::after(WITHIN).recv(&started).unwrap_or_else(|_| {
-        let waiting = outstanding
-            .lock()
-            .expect("the outstanding set")
-            .iter()
-            .cloned()
+        let waiting = progress
+            .snapshot()
+            .into_iter()
+            .filter_map(|(name, state)| (state == StartState::Starting).then_some(name))
             .collect::<Vec<_>>()
             .join(", ");
         panic!("waited {WITHIN:?} for the start, waiting on [{waiting}]")

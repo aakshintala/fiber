@@ -1,0 +1,29 @@
+{
+  "artifacts": [
+    {
+      "name": "benchmarks-1111111111111111111111111111111111111111",
+      "expired": false,
+      "workflow_run": {"head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    },
+    {
+      "name": "benchmarks-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expired": false,
+      "workflow_run": {"head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    },
+    {
+      "name": "benchmarks-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "expired": false,
+      "workflow_run": {"head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    },
+    {
+      "name": "benchmarks-cccccccccccccccccccccccccccccccccccccccc",
+      "expired": false,
+      "workflow_run": {"head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    },
+    {
+      "name": "benchmarks-dddddddddddddddddddddddddddddddddddddddd",
+      "expired": false,
+      "workflow_run": {"head_branch": "main", "head_repository_id": 1, "repository_id": 1}
+    }
+  ]
+}

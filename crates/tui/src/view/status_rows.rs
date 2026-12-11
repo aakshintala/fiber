@@ -17,7 +17,7 @@ use crate::format;
 use crate::mouse::{Target, TargetId};
 use crate::text::to_u16;
 use crate::theme::{Role, style};
-use crate::view::panel::{Card, branch_text, cards, fit_spans};
+use crate::view::panel::{Card, branch_text, cards};
 
 /// One status-line row: its line and the targets on it (column offset,
 /// width, spot).
@@ -113,17 +113,16 @@ pub(super) fn cut_row(joined: Joined, width: usize) -> StatusRow {
     let line = if text == 0 {
         Line::default()
     } else if wide > text {
-        Line::from(fit_spans(joined.spans, text))
+        Line::from(crate::text::cut_prose_spans(&joined.spans, text))
     } else {
         Line::from(joined.spans)
     };
+    let visible = to_u16(line.width()).min(to_u16(text));
     let spots = joined
         .spots
         .into_iter()
         .filter_map(|(start, wide, spot)| {
-            let end = start
-                .saturating_add(wide)
-                .min(u16::try_from(text).unwrap_or(u16::MAX));
+            let end = start.saturating_add(wide).min(visible);
             let start = start.min(end);
             // A spot keeps the visible columns it covers: none past the
             // edge, none without width.
@@ -432,35 +431,39 @@ fn running(n: usize, what: &str) -> String {
 /// collapsed to its first line or open to every line. None without a
 /// widget.
 pub(crate) fn widget(app: &App, width: u16) -> Vec<Line<'static>> {
-    let wide = usize::from(width);
-    let widgets = app.panel_state().widgets();
-    let names: Vec<(&str, &str)> = widgets
-        .iter()
-        .map(|widget| (widget.extension.as_str(), widget.widget.as_str()))
-        .collect();
-    let at = cards(app.panel_cards(), &names)
-        .into_iter()
-        .find_map(|card| match card {
-            Card::Widget(at) => Some(at),
-            Card::Session | Card::ChangedFiles | Card::Jobs | Card::Delegates | Card::Quota => None,
-        });
-    let Some(lines) = at
-        .and_then(|at| widgets.get(at))
-        .map(|widget| &widget.lines)
-    else {
+    let Some(at) = first_widget_at(app) else {
         return Vec::new();
     };
-    let Some(first) = lines.first() else {
+    let Some(widget) = app.panel_state().widgets().get(at) else {
+        return Vec::new();
+    };
+    let wide = usize::from(width);
+    let Some(first) = widget.lines.first() else {
         return Vec::new();
     };
     if app.widget_open() {
         std::iter::once(format!("▾ {first}"))
-            .chain(lines.iter().skip(1).cloned())
+            .chain(widget.lines.iter().skip(1).cloned())
             .map(|row| Line::raw(format::cut(&row, wide)))
             .collect()
     } else {
         vec![Line::raw(format::cut(&format!("▸ {first}"), wide))]
     }
+}
+
+/// The first widget in panel card order, if it has one.
+fn first_widget_at(app: &App) -> Option<usize> {
+    let widgets = app.panel_state().widgets();
+    let names: Vec<(&str, &str)> = widgets
+        .iter()
+        .map(|widget| (widget.extension.as_str(), widget.widget.as_str()))
+        .collect();
+    cards(app.panel_cards(), &names)
+        .into_iter()
+        .find_map(|card| match card {
+            Card::Widget(at) => Some(at),
+            Card::Session | Card::ChangedFiles | Card::Jobs | Card::Delegates | Card::Quota => None,
+        })
 }
 
 /// The running delegates' rows at `width`, at most 4: the Delegates
@@ -471,6 +474,54 @@ pub(crate) fn delegates(app: &App, width: u16) -> Vec<(Line<'static>, Option<Spo
         .into_iter()
         .map(|row| (row.line, row.spot))
         .take(4)
+        .collect()
+}
+
+/// A narrow card row with its inherited panel target and fitted clicks.
+type NarrowCardRow = (
+    Line<'static>,
+    Option<Spot>,
+    Option<crate::ext::spans::FittedLine>,
+);
+
+/// Draws a narrow form through the same card slot, without changing its
+/// built-in fit.
+fn narrow_card_rows(
+    bound: &crate::ext::Bound,
+    slot: &str,
+    input: &Input<'_>,
+    width: u16,
+    built_in: &[(Line<'static>, Option<Spot>)],
+    cap: usize,
+) -> Vec<NarrowCardRow> {
+    if built_in.is_empty() {
+        return Vec::new();
+    }
+    let builtin = &|_: &Input<'_>, _width: u16| {
+        built_in
+            .iter()
+            .map(|(line, _)| crate::ext::spans::from_ratatui(&line.spans))
+            .collect()
+    };
+    let fitted = bound.slot_lines(SlotDraw::Paint, slot, input, width, builtin);
+    if let Some(lines) = fitted {
+        let shared = built_in.first().and_then(|(_, spot)| {
+            spot.filter(|spot| {
+                built_in
+                    .iter()
+                    .all(|(_, row_spot)| *row_spot == Some(*spot))
+            })
+        });
+        return lines
+            .iter()
+            .take(cap)
+            .map(|line| (line.line.clone(), shared, Some(line.clone())))
+            .collect();
+    }
+    built_in
+        .iter()
+        .take(cap)
+        .map(|(line, spot)| (line.clone(), *spot, None))
         .collect()
 }
 
@@ -500,7 +551,9 @@ fn lines_live(app: &App) -> bool {
 
 /// Every changed file in the order the built-in ranks them: the Changed
 /// files card's ranking, borrowed for the status fold.
-fn ranked_files(changes: &std::collections::BTreeMap<String, (u64, u64)>) -> Vec<ChangedFile<'_>> {
+pub(super) fn ranked_files(
+    changes: &std::collections::BTreeMap<String, (u64, u64)>,
+) -> Vec<ChangedFile<'_>> {
     crate::changed_files_view::ranked(changes)
         .into_iter()
         .map(|(path, added, removed)| ChangedFile {
@@ -545,7 +598,11 @@ fn branch_name(panel: &crate::app::panel::PanelState) -> Option<BranchName<'_>> 
 
 /// The status rows' renderer input: the same figures the Session card
 /// draws, folded the way its rows read them.
-fn status_input<'a>(app: &'a App, files: &'a [ChangedFile<'a>], flat: bool) -> StatusRows<'a> {
+pub(super) fn status_input<'a>(
+    app: &'a App,
+    files: &'a [ChangedFile<'a>],
+    flat: bool,
+) -> StatusRows<'a> {
     let panel = app.panel_state();
     // While a Fiber delegate's view is open the Session card reads the
     // delegate's fold, never the parent's; every other row stays the
@@ -798,19 +855,51 @@ pub(super) fn draw_widget(
     if app.narrow_fit().is_none() {
         return;
     }
-    let rows = widget(app, area.width);
-    for (index, line) in rows.iter().enumerate().rev() {
+    let Some(at) = first_widget_at(app) else {
+        return;
+    };
+    let built_lines = widget(app, area.width);
+    if built_lines.is_empty() {
+        return;
+    }
+    let built_in: Vec<_> = built_lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| (line, (index == 0).then_some(Spot::Widget)))
+        .collect();
+    let bound = super::notice_rows::frame_bound(app);
+    let Some(widget) = super::panel::widget_card_input(app, at, bound.flat) else {
+        return;
+    };
+    let slot = format!("card:{}/{}", widget.extension, widget.widget);
+    let rows = narrow_card_rows(
+        &bound,
+        &slot,
+        &Input::Card(crate::ext::Card::Widget(widget)),
+        area.width,
+        &built_in,
+        built_in.len(),
+    );
+    for (line, spot, fitted) in rows.into_iter().rev() {
         let Some(y) = bottom.checked_sub(1).filter(|y| *y >= area.y) else {
             continue;
         };
-        buf.set_line(area.x, y, line, area.width);
+        buf.set_line(area.x, y, &line, area.width);
         *bottom = y;
-        if index == 0 {
+        if let Some(spot) = spot {
             let wide = u16::try_from(line.width().min(usize::from(area.width))).unwrap_or(u16::MAX);
             targets.push(Target {
-                id: TargetId::Panel(Spot::Widget),
+                id: TargetId::Panel(spot),
                 rect: Rect::new(area.x, y, wide, 1),
             });
+        }
+        if let Some(line) = fitted {
+            super::marks::paint_fitted_clicks(
+                &app.pages().ext.cache,
+                &line,
+                Rect::new(area.x, y, area.width, 1),
+                targets,
+            );
         }
     }
 }
@@ -826,9 +915,25 @@ pub(super) fn draw_delegates(
     targets: &mut Vec<Target>,
 ) {
     let keep = app.narrow_fit().map_or(0, |fit| fit.delegates);
+    let built_in: Vec<_> = delegates(app, area.width).into_iter().take(keep).collect();
+    if built_in.is_empty() {
+        return;
+    }
+    let bound = super::notice_rows::frame_bound(app);
+    let input = Input::Card(crate::ext::Card::Delegates(
+        super::panel::delegates_card_input(app, bound.flat),
+    ));
+    let rows = narrow_card_rows(
+        &bound,
+        "card:delegates",
+        &input,
+        area.width,
+        &built_in,
+        keep,
+    );
     // A drawn state row's spinner moves on the tick.
     super::panel::delegates::ask(app, 0..keep);
-    for (line, spot) in delegates(app, area.width).into_iter().take(keep).rev() {
+    for (line, spot, fitted) in rows.into_iter().rev() {
         let Some(y) = bottom.checked_sub(1).filter(|y| *y >= area.y) else {
             continue;
         };
@@ -841,6 +946,14 @@ pub(super) fn draw_delegates(
                     rect: Rect::new(area.x, y, wide, 1),
                 });
             }
+        }
+        if let Some(line) = fitted {
+            super::marks::paint_fitted_clicks(
+                &app.pages().ext.cache,
+                &line,
+                Rect::new(area.x, y, area.width, 1),
+                targets,
+            );
         }
         *bottom = y;
     }

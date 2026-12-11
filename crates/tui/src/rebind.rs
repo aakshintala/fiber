@@ -10,10 +10,11 @@ use crate::keyset::Keyset;
 use crate::keyset::edit::Refused;
 use crate::rows::Join;
 use crate::stroke::{Code, Mods, Stroke};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{FRAME_INSET, Frame, GUTTER, Ink, List, Spot, rows_height};
 
 /// The browse footer: the screen's fixed controls.
-const BROWSE_FOOTER: &str = "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close";
+const BROWSE_FOOTER: &str =
+    "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close";
 
 /// The clash prompt's footer.
 const SWAP_FOOTER: &str = "Enter swap · Esc cancel";
@@ -471,9 +472,11 @@ impl KeysScreen {
                 }
                 Outcome::Nothing
             }
-            Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
-                Outcome::Nothing
-            }
+            Spot::Esc
+            | Spot::Cell(_, _)
+            | Spot::Switch { .. }
+            | Spot::Revoke(_)
+            | Spot::Item(_) => Outcome::Nothing,
         }
     }
 
@@ -481,6 +484,22 @@ impl KeysScreen {
     pub(crate) fn failed(&mut self, message: String) {
         self.mode = Mode::Browse;
         self.message = Some(format!("Not saved: {message}"));
+    }
+
+    /// The source values read by the rebinding body, without selection,
+    /// display-line scrolling or width-wrapped columns.
+    pub(crate) fn slot_value(&self, keys: &Keyset) -> serde_json::Value {
+        let bindings = BINDINGS
+            .iter()
+            .map(|binding| {
+                serde_json::json!({
+                    "id": binding.id,
+                    "keys": keys.shown(binding),
+                    "description": binding.description,
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"bindings": bindings})
     }
 
     /// The frame at `height`: every action wrapped inside its own
@@ -531,6 +550,7 @@ impl KeysScreen {
             below.push(clash_line(other, stroke));
         }
         let mut frame = Frame {
+            footer_action: false,
             title: "Keys".to_owned(),
             command: "/keys".to_owned(),
             rows,
@@ -540,6 +560,8 @@ impl KeysScreen {
             below,
             field: None,
             footer: self.footer(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
         };
         let shown = rows_height(&frame, height);
@@ -579,7 +601,7 @@ pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
         wide.1 = wide.1.max(crate::format::width(binding.id));
         wide.2 = wide.2.max(crate::format::width(binding.description));
     }
-    let room = width.saturating_sub(GUTTER).saturating_sub(2);
+    let room = width.saturating_sub(FRAME_INSET + GUTTER).saturating_sub(2);
     if wide.0 + wide.1 + wide.2 <= room {
         return wide;
     }

@@ -112,15 +112,16 @@ fn now() -> std::time::Instant {
 
 /// A session line.
 fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1103,7 +1104,6 @@ fn a_bare_url_in_a_prompt_bubble_is_on_its_drawn_cells() {
 
 #[test]
 fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
-    use crate::home::Launch;
     use crate::swapped::Spot;
     use crate::theme::hover_bg;
     use ratatui::style::Modifier;
@@ -1114,13 +1114,20 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
     // action wraps to two lines, so at least three display lines exist
     // to bar two and hover another).
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(80, 24);
     for ch in "/keys".chars() {
@@ -1174,7 +1181,7 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
         .map(|x| buf[(x, focus_rect.y)].symbol().to_owned())
         .collect();
     assert!(
-        first.starts_with("› "),
+        first.starts_with("  › "),
         "gutter mark on the focused first line: {first:?}"
     );
     let second: String = (0..area.width)

@@ -267,7 +267,7 @@ fn package_undeclared_provider_fails_the_package() {
 fn process_context(dir: &fakes::TempDir) -> super::process::context::ProcessContext {
     super::process::context::ProcessContext {
         run: super::process::context::ProcessRun::Session {
-            session_id: contract::SessionId("s_test".into()),
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             reason: contract::events::SessionReason::New,
         },
         workspace: dir.path().to_path_buf(),
@@ -555,13 +555,19 @@ fn load_process_starts_manifest_program_inside_package() {
     )
     .expect("write manifest");
 
-    let started = Package::load_process_provider_with(
-        PackageOptions {
-            dir,
-            clock: fakes::clock::FakeClock::new(),
+    let started = fakes::within(
+        "the process extension's ready reply",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            Package::load_process_provider_with(
+                PackageOptions {
+                    dir,
+                    clock: fakes::clock::FakeClock::new(),
+                },
+                super::package::ProcessProviderMode::Sessionless,
+                None,
+            )
         },
-        super::package::ProcessProviderMode::Sessionless,
-        None,
     )
     .expect("an in-package slash-relative program starts");
     let package = started.package;

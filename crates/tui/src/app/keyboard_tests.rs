@@ -20,29 +20,36 @@ use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
 };
 use crate::home::{Launch, Spot};
-use crate::keys::{Edit, Key};
+use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::keyset::Context;
 use crate::link::Line;
 use crate::stroke::{Code, Mods, Stroke};
 
 /// The launch description: `/w`, outside git, default shares.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     }
 }
 
@@ -57,15 +64,16 @@ fn homed(width: u16, height: u16) -> App {
 
 /// One session envelope.
 fn envelope(kind: &str, payload: Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1289,9 +1297,12 @@ fn the_key_map_scrolls_by_binding_and_searches() {
     let map = app.keymap().expect("open");
     let total = map.visible(app.keys()).len();
     assert_eq!(map.focus(), 80 % total);
-    let last = app.keymap_top();
+    let top = app.keymap_top();
     app.on_key(Key::Down, now());
-    assert_ne!(app.keymap_top(), last);
+    // Wrapped tabs reserve more rows for the key map chrome, so this
+    // small body need not scroll at this binding boundary
+    // (`docs/tui.md`, "Bindings": "the row wraps onto further rows").
+    assert_eq!(app.keymap_top(), top);
     // Typing narrows the rows to the query; the draft keeps nothing.
     app.on_key(Key::Esc, now());
     app.on_key(Key::F1, now());
@@ -2014,6 +2025,74 @@ fn focus_drains_failure_notices_to_the_screen() {
 }
 
 #[test]
+fn a_focused_input_notice_settles_an_unhandled_stroke() {
+    let focused = Rc::new(Focused::default());
+    let mut app = focused_app(&focused);
+    focused
+        .pending
+        .borrow_mut()
+        .push(("hook_failed".into(), "focused input failed".to_owned()));
+
+    let (effect, settle) = app.on_press_inner(Stroke::parse("f10").unwrap(), now());
+
+    assert_eq!(effect, Effect::None);
+    assert!(settle, "the queued notice must be drawn");
+    assert_eq!(app.notice(), Some("focused input failed"));
+}
+
+#[test]
+fn a_key_on_the_keys_screen_does_not_arm_ctrl_c() {
+    let mut app = attached(80, 24);
+    app.open_keys();
+    assert_eq!(press(&mut app, "x"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn a_rebound_quit_still_arms_ctrl_c_on_a_stroke() {
+    let mut app = attached(80, 24);
+    keyed(&mut app, &[("quit", json!("ctrl+q"))]);
+
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn an_unrelated_stroke_does_not_arm_ctrl_c() {
+    let mut app = attached(80, 24);
+    assert_eq!(press(&mut app, "f10"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn clearing_a_draft_with_ctrl_c_does_not_arm_the_next_press() {
+    let mut app = attached(80, 24);
+    type_text(&mut app, "draft");
+
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_twice_quits_through_the_clear_question_on_a_stroke() {
+    let mut app = attached(80, 24);
+    app.open_clear(
+        contract::SessionId(SESSION.to_owned()),
+        "session".to_owned(),
+        "start".to_owned(),
+    );
+    let ctrl_c = Stroke::parse("ctrl+c").unwrap();
+    let at = now();
+
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+}
+
+#[test]
 fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
     let canned = Keyed::canned();
     canned.run_handled.set(true);
@@ -2040,4 +2119,60 @@ fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
             ("enter".to_owned(), false)
         ]
     );
+}
+
+#[test]
+fn workspace_picker_pages_dynamic_recents_and_keeps_the_focused_row_visible() {
+    fn recent(index: usize, workspace: &str) -> Line {
+        let mut envelope = crate::app::testkit::envelope("", "", json!({}));
+        envelope.kind = EventKind::SessionStatus;
+        envelope.session_id = contract::SessionId(format!("s_{index:016x}"));
+        envelope.payload = json!({
+            "name": format!("session-{index}"),
+            "workspace": workspace,
+            "project": "project",
+            "started": 0,
+            "calls": 0,
+            "since": 0,
+            "state": "idle",
+            "spend": {"tokens": {"input": 1, "cache_read": 0,
+                "cache_write": {}, "output": 2}, "cost": 0.0,
+                "subscription_cost": 0.0},
+            "model": "test/model",
+            "delegates": 0,
+            "jobs": 0,
+            "clients": 0,
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        Line::Session(envelope)
+    }
+
+    let mut app = home_with(80, 16, launch());
+    for index in 0..9 {
+        let _ = app.on_line(recent(index, &format!("/workspace-{index:02}")));
+    }
+    assert_eq!(app.home_click(Spot::Workspace), Effect::None);
+
+    let top = screen(&app);
+    assert!(top.contains("Workspaces"), "{top}");
+    assert!(!top.contains("/workspace-08"), "{top}");
+    let slab = app.frames().slab_of(Surface::WorkspacePicker).unwrap();
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    let wheeled = screen(&app);
+    assert!(wheeled.contains("/workspace-03"), "{wheeled}");
+
+    for _ in 0..10 {
+        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    }
+    let bottom = screen(&app);
+    assert!(bottom.contains("/workspace-08"), "{bottom}");
+    assert!(bottom.contains("Workspaces"), "{bottom}");
+    assert!(bottom.contains("PgUp/PgDn page"), "{bottom}");
+    assert!(bottom.contains("› "), "{bottom}");
 }

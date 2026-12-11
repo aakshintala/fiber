@@ -8,7 +8,6 @@
 //! remotes the person never saw.
 
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use super::entry::{WordAt, word_at};
@@ -20,8 +19,8 @@ use super::syntax::Word;
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
 /// The most bytes read from a `.git` or `commondir` pointer file: the same
-/// bound the git repository guards hold (`super::git::MAX_GITFILE_BYTES`).
-const MAX_POINTER_BYTES: usize = super::git::MAX_GITFILE_BYTES;
+/// bound the shared git reader holds (`support::git`, 512 bytes).
+const MAX_POINTER_BYTES: usize = 512;
 
 /// Whether a built-in `gh` stage is own: every repository it names belongs
 /// to a workspace remote owner. Anything else stays reviewed.
@@ -234,7 +233,7 @@ fn common_dir(start: &Path) -> Option<PathBuf> {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return None,
         }
-        if super::git::is_bare(&current) {
+        if support::git::is_bare(&current) {
             return None;
         }
         if !current.pop() {
@@ -263,6 +262,12 @@ fn gitdir_common(dir: &Path) -> Option<PathBuf> {
 /// holds for a worktree, else the gitdir itself. A symlinked `commondir`
 /// file, an unbounded pointer, and a target outside a `.git` component
 /// have no owners.
+///
+/// Ruling (grants: round 4, https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320345513,
+/// following RULING-5187-2 https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320155503):
+/// "this PR changes no shell-classifier verdict", so the non-NotFound
+/// fallback stays `Some(gitdir)` here as on main, inside `gh_owner` only.
+/// It still fails closed through the unreadable config.
 fn commondir_common(gitdir: &Path) -> Option<PathBuf> {
     let pointer = gitdir.join("commondir");
     match std::fs::symlink_metadata(&pointer) {
@@ -311,31 +316,12 @@ fn parse_pointer(bytes: &[u8], prefix: &str) -> Option<String> {
 }
 
 /// The whole of a pointer file when it holds at most 512 bytes: a longer
-/// file has no owners, exactly as the git repository guards hold.
+/// file has no owners, exactly as the git repository guards hold. The bytes
+/// come from the shared bounded reader, so the two classifiers share one
+/// `NOFOLLOW`, regular-file-only boundary.
 fn read_pointer(path: &Path) -> Option<Vec<u8>> {
-    let bytes = read_bounded(path, MAX_POINTER_BYTES)?;
+    let bytes = support::git::read_bounded(path, MAX_POINTER_BYTES)?;
     (bytes.len() <= MAX_POINTER_BYTES).then_some(bytes)
-}
-
-/// At most `bound + 1` bytes of `path`: `None` when the file cannot be
-/// read, so the caller fails closed. The file is opened without following
-/// a trailing symlink, and the opened descriptor must be a regular file
-/// before a byte is read, so a swap between check and open cannot redirect
-/// the read and a FIFO cannot block the classifier.
-fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
-    use rustix::fs::OFlags;
-    let flags = OFlags::RDONLY
-        .union(OFlags::NOFOLLOW)
-        .union(OFlags::CLOEXEC)
-        .union(OFlags::NONBLOCK);
-    let fd: std::os::fd::OwnedFd = rustix::fs::open(path, flags, rustix::fs::Mode::empty()).ok()?;
-    let file = std::fs::File::from(fd);
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(bound as u64 + 1).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
 }
 
 /// The `github.com` remote owners in `config`: at most 64 KiB, parsed
@@ -343,7 +329,7 @@ fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
 /// values on `github.com`. A longer file, an unreadable one, and any
 /// malformed line yield no owners rather than partial ones.
 fn read_owners(config: &Path) -> BTreeSet<String> {
-    let Some(bytes) = read_bounded(config, MAX_CONFIG_BYTES) else {
+    let Some(bytes) = support::git::read_bounded(config, MAX_CONFIG_BYTES) else {
         return BTreeSet::new();
     };
     if bytes.len() > MAX_CONFIG_BYTES {
@@ -648,4 +634,52 @@ fn normalized(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::common_dir;
+
+    /// A `commondir` stat error other than not-found still falls back to the
+    /// gitdir itself, as on main: the owners then fail closed through the
+    /// unreadable config. The shared project reader declines this case, so
+    /// the fallback lives in `gh_owner` only.
+    ///
+    /// Ruling (grants: round 4, https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320345513,
+    /// following RULING-5187-2 https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320155503).
+    /// Flipping the `Err(_) => Some(gitdir)` arm back to `None` fails this test.
+    #[test]
+    fn a_commondir_stat_error_falls_back_to_the_gitdir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = fakes::TempDir::new("fiber-shell-gh-commondir-error-fallback");
+        let root = dir.path().join("ws");
+        let gitdir = root.join("repo").join(".git").join("worktrees").join("wt");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        let checkout = root.join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+        let expected = gitdir.canonicalize().unwrap();
+        // Baseline: a missing `commondir` resolves to the gitdir itself.
+        assert_eq!(common_dir(&checkout), Some(expected.clone()));
+        // Removing every permission makes stating the `commondir` child fail
+        // with `PermissionDenied`, not `NotFound`, so the owner reader still
+        // falls back to the gitdir itself.
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let stat = std::fs::symlink_metadata(gitdir.join("commondir"));
+        let found = match &stat {
+            // Running as root (or a platform that ignores mode bits) still
+            // stats the child: there is no error to pin, so skip the fallback
+            // assertion rather than asserting on an error that never fired.
+            Ok(_) => None,
+            Err(error) => {
+                assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+                Some(common_dir(&checkout))
+            }
+        };
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if let Some(found) = found {
+            assert_eq!(found, Some(expected));
+        }
+    }
 }

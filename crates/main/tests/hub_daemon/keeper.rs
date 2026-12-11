@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::Child;
+use std::process::{Child, Command, Stdio};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -41,6 +41,53 @@ fn configured() -> Setup {
     );
     setup
 }
+
+#[test]
+fn keeper_binary_entrypoint() {
+    let setup = Setup::new();
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("s_0123456789abcdef")
+        .env("FIBER_HOME", setup.home())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper entrypoint",
+        command,
+    );
+    // With no session log, the existing runtime returns its ordinary I/O
+    // failure; Fiber's CLI would instead reject this positional argument.
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "fiber-keeper did not reach its runtime: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn keeper_binary_rejects_a_session_id_that_could_escape_the_home() {
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("../outside")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper rejects an invalid session id",
+        command,
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
 fn probe(
     connect: impl FnOnce() -> std::io::Result<UnixStream>,
     last: &Mutex<Option<String>>,
@@ -371,7 +418,7 @@ pub(super) fn wait_for_refuse_only_socket(
                 .clone(),
             &path,
             &keeper_state_at_expiry(
-                &format!("keeper --id {id}"),
+                &format!("fiber-keeper {id}"),
                 setup,
                 id,
                 kill_marker.as_deref(),
@@ -461,7 +508,7 @@ fn fixture_for(
     );
     let seed = complete_lines(&String::from_utf8(seed.stdout).unwrap());
     let id = seed[0]["session_id"].as_str().unwrap().to_owned();
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let marker = format!(
         "keeper-job-{}",
@@ -540,13 +587,14 @@ i=0
 while [ $i -lt 24 ]; do emit $i; i=$((i + 1)); done
 echo $$ > "{first}"
 cat "{gate}"
-while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); echo $i > "{receipt}"; done
+while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); printf '%s\n' "$i" > "{receipt_tmp}"; mv -f "{receipt_tmp}" "{receipt}"; done
 echo $i > "{final_count}"
 "#,
                 first = ready.path().display(),
                 gate = gate.display(),
                 stop = stop.display(),
                 receipt = receipt.display(),
+                receipt_tmp = format!("{}.tmp", receipt.display()),
                 final_count = final_count.display(),
             ),
         )
@@ -596,14 +644,19 @@ fn crash_after(
     settle: impl FnOnce(&std::path::Path),
 ) -> Crashed {
     let setup = &fixture.setup;
-    let mut ask = setup.fiber(&[
+    let args = [
         "ask",
         "--resume",
-        &fixture.id,
+        fixture.id.as_str(),
         "--model",
         "scripted/job.json",
         "start the job",
-    ]);
+    ];
+    let mut ask = if bound_ms.is_some() {
+        setup.fiber_debug_build(&args)
+    } else {
+        setup.fiber(&args)
+    };
     ask.current_dir(setup.workspace());
     if let Some(bound_ms) = bound_ms {
         ask.env("FIBER_KEEPER_BOUND_MS", bound_ms);
@@ -860,9 +913,276 @@ fn a_crash_leaves_the_job_to_the_keeper_and_the_resume_delivers_it() {
         .stand_down(setup.deadline.cleanup_phase());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_resume_with_an_empty_handover_starts_without_restoring() {
+    let mut setup = configured();
+    setup.deadline = Deadline::after(Duration::from_secs(20));
+
+    let seed = run(&setup, &["ask", "seed"]);
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let seeded = complete_lines(&String::from_utf8(seed.stdout).unwrap());
+    let id = seeded[0]["session_id"].as_str().unwrap().to_owned();
+    let dir = session_dir(&setup, &id);
+    let sessions = dir.parent().unwrap();
+    let held = log::Log::open_as(
+        sessions,
+        contract::SessionId(id.clone()),
+        Arc::new(support::SystemClock),
+        "keeper 4242",
+    )
+    .unwrap();
+    assert_eq!(log::lock_label(&dir).as_deref(), Some("keeper 4242"));
+
+    // The fake keeper holds the log through Identify and Handover. The
+    // relay exposes the empty wire reply, and the request channel lets the
+    // test release the lock only after takeover reaches the keeper.
+    let (original, listener) = doors::bind(&setup.home(), &dir).unwrap();
+    let (mut relay, handover_event_paused) = Relay::start_with_handover_event_paused(original);
+    let (handover_request, requested) = mpsc::channel();
+    let (send_reply, reply) = mpsc::channel();
+    let (finished_send, finished) = mpsc::channel();
+    let fake_id = id.clone();
+    let deadline = setup.deadline;
+    let fake_keeper = thread::spawn(move || {
+        let outcome = (|| -> Result<(), String> {
+            let (mut stream, _) = listener
+                .accept()
+                .map_err(|error| format!("accepting the relayed resume: {error}"))?;
+            let mut reader = BufReader::new(
+                stream
+                    .try_clone()
+                    .map_err(|error| format!("cloning the fake keeper stream: {error}"))?,
+            );
+            let send_reply = |stream: &mut UnixStream,
+                              response: &contract::keeper::FromKeeper,
+                              what: &str|
+             -> Result<(), String> {
+                let mut bytes = serde_json::to_vec(response)
+                    .map_err(|error| format!("encoding {what}: {error}"))?;
+                bytes.push(b'\n');
+                support::write_line(stream, deadline, &bytes, what)
+                    .map_err(|error| format!("writing {what}: {error}"))
+            };
+
+            let identify = support::read_line(&mut reader, deadline, "resume Identify")
+                .map_err(|error| format!("reading Identify: {error}"))
+                .and_then(|line| line.ok_or_else(|| "resume ended before Identify".to_owned()))?;
+            let identify: Value = serde_json::from_str(&identify)
+                .map_err(|error| format!("parsing Identify: {error}"))?;
+            if identify["identify"].as_str() != Some(fake_id.as_str()) {
+                return Err(format!("unexpected Identify: {identify}"));
+            }
+            send_reply(
+                &mut stream,
+                &contract::keeper::FromKeeper::Identity {
+                    session_id: contract::SessionId(fake_id.clone()),
+                },
+                "keeper identity",
+            )?;
+
+            let handover = support::read_line(&mut reader, deadline, "resume Handover")
+                .map_err(|error| format!("reading Handover: {error}"))
+                .and_then(|line| line.ok_or_else(|| "resume ended before Handover".to_owned()))?;
+            let handover: Value = serde_json::from_str(&handover)
+                .map_err(|error| format!("parsing Handover: {error}"))?;
+            if handover["handover"].as_bool() != Some(true) {
+                return Err(format!("unexpected Handover: {handover}"));
+            }
+            handover_request
+                .send(())
+                .map_err(|_| "the test stopped waiting for Handover".to_owned())?;
+            reply
+                .recv()
+                .map_err(|_| "the test did not release the empty handover".to_owned())?;
+            send_reply(
+                &mut stream,
+                &contract::keeper::FromKeeper::Handover {
+                    running: Vec::new(),
+                },
+                "empty keeper handover",
+            )?;
+
+            loop {
+                let line = support::read_line(&mut reader, deadline, "resume adoption")
+                    .map_err(|error| format!("reading adoption: {error}"))?;
+                let Some(line) = line else {
+                    break;
+                };
+                let request: Value = serde_json::from_str(&line)
+                    .map_err(|error| format!("parsing adoption: {error}"))?;
+                if request["adopted"].as_bool() != Some(true) {
+                    return Err(format!("unexpected post-handover request: {request}"));
+                }
+                send_reply(
+                    &mut stream,
+                    &contract::keeper::FromKeeper::AdoptDone(true),
+                    "empty keeper adoption acknowledgement",
+                )?;
+            }
+            Ok(())
+        })();
+        match finished_send.send(outcome) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+
+    let workspace = setup.workspace();
+    let args = [
+        "session",
+        "--id",
+        id.as_str(),
+        "--workspace",
+        workspace.to_str().unwrap(),
+        "--resume",
+        "--model",
+        "scripted/s.json",
+    ];
+    let mut command = setup.fiber(&args);
+    command.current_dir(&workspace);
+    let (mut child, session_watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let session_guard = KillGroup(group);
+    let session_lines = stdout(&mut child);
+
+    setup
+        .deadline
+        .recv_or_fail(&requested, "resume to request the handover");
+    setup.deadline.recv_or_fail(
+        &handover_event_paused,
+        "the relay to hold the request event after forwarding its wire line",
+    );
+    assert_eq!(
+        log::lock_label(&dir).as_deref(),
+        Some("keeper 4242"),
+        "takeover reaches the keeper while it still holds the log"
+    );
+    drop(held);
+    send_reply
+        .send(())
+        .expect("the fake keeper waits for the log release");
+    relay.release();
+
+    let mut identify = None;
+    let mut handover = None;
+    let (reply_raw, reply_jobs) = loop {
+        match setup
+            .deadline
+            .recv_or_fail(&relay.events, "the empty handover reply")
+        {
+            RelayEvent::Identify { raw } => identify = Some(raw),
+            RelayEvent::Handover { raw } => handover = Some(raw),
+            RelayEvent::HandoverReply { raw, jobs } => break (raw, jobs),
+            RelayEvent::AdoptedHeld { .. }
+            | RelayEvent::AdoptDone { .. }
+            | RelayEvent::Output { .. }
+            | RelayEvent::Exit { .. } => {}
+        }
+    };
+    // Check the test-only pause forced this interleaving. The message check
+    // below still compares the two handover lines without ordering them.
+    assert!(handover.is_none(), "the request event is still held");
+    relay.release_handover_event();
+    assert_eq!(
+        identify.as_deref(),
+        Some(format!(r#"{{"identify":"{id}"}}"#).as_str())
+    );
+    let handover_raw = loop {
+        match setup
+            .deadline
+            .recv_or_fail(&relay.events, "the empty handover request event")
+        {
+            RelayEvent::Handover { raw } => break raw,
+            RelayEvent::Identify { .. }
+            | RelayEvent::HandoverReply { .. }
+            | RelayEvent::AdoptedHeld { .. }
+            | RelayEvent::AdoptDone { .. }
+            | RelayEvent::Output { .. }
+            | RelayEvent::Exit { .. } => {}
+        }
+    };
+    let mut handover_lines = vec![handover_raw, reply_raw];
+    handover_lines.sort_unstable();
+    assert_eq!(
+        handover_lines,
+        vec![
+            r#"{"handover":true}"#.to_owned(),
+            r#"{"handover":{"running":[]}}"#.to_owned(),
+        ]
+    );
+    assert!(reply_jobs.is_empty(), "the relay observed no running jobs");
+    event(&session_lines, "fiber_started", setup.deadline);
+    let resumed_pid = group.to_string();
+    let resumed_dir = dir.clone();
+    fakes::wait_until(
+        "the resumed process to hold the log",
+        setup.deadline.start_wait(),
+        move || log::lock_label(&resumed_dir).as_deref() == Some(resumed_pid.as_str()),
+    );
+    let after_resume = log_lines(&setup, &id);
+    assert!(
+        after_resume
+            .iter()
+            .any(|line| line["kind"] == "fiber_started"),
+        "the resumed process starts: {after_resume:?}"
+    );
+    assert!(
+        !after_resume
+            .iter()
+            .any(|line| line["kind"] == "job_started"),
+        "the empty handover restores no job: {after_resume:?}"
+    );
+
+    let fake_outcome = setup.deadline.recv_or_fail(
+        &finished,
+        "the fake keeper to see EOF after an empty handover",
+    );
+    assert!(
+        fake_outcome.is_ok(),
+        "fake keeper outcome: {fake_outcome:?}"
+    );
+    assert!(fake_keeper.join().is_ok(), "fake keeper thread joins");
+
+    let serving = Serving {
+        child: Some(child),
+        group,
+        watchdog: Some(session_watchdog),
+        socket: setup.session_socket(&id),
+        link: None,
+        deadline: setup.deadline,
+        guard: Some(session_guard),
+    };
+    serving.close();
+    relay.shutdown();
+    assert!(
+        relay
+            .finish(setup.deadline.cleanup_phase(), "the empty-handover relay")
+            .is_ok(),
+        "the relay finishes"
+    );
+    let counts = relay.shared.counts.lock().unwrap();
+    assert_eq!(
+        (
+            counts.identify,
+            counts.handover,
+            counts.handover_reply,
+            counts.adopted,
+            counts.adopt_done,
+            counts.exit
+        ),
+        (1, 1, 1, 0, 0, 0),
+        "an empty handover starts without restoring jobs"
+    );
+}
+
 #[test]
 fn a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending() {
-    let fixture = bound_fixture();
+    let mut fixture = bound_fixture();
+    fixture.setup.deadline = Deadline::after(Duration::from_secs(20));
     let crashed = crash(&fixture, None);
     let setup = &fixture.setup;
     let id = fixture.id.as_str();
@@ -999,11 +1319,159 @@ struct TwoKeepers {
     _guards: [KillGroup; 2],
 }
 
+const AC3_APPROVAL_COMMAND: &str = "echo fiber-4042-ac3-approval";
+
+/// The old keeper's job process: reads one reply request from its FIFO, sends
+/// it through the hub, and saves the hub's command answer for the parent test.
+#[test]
+#[ignore = "re-run by the old-keeper hub refusal test inside its keeper job"]
+fn old_keeper_hub_reply_helper() {
+    let fifo = PathBuf::from(
+        std::env::var_os("FIBER_4042_OLD_REPLY_FIFO").expect("the keeper job sets its FIFO"),
+    );
+    let mut input = String::new();
+    BufReader::new(fs::File::open(fifo).expect("the keeper job's FIFO opens"))
+        .read_line(&mut input)
+        .expect("the FIFO provides the reply request");
+    let request: Value = serde_json::from_str(&input).expect("the FIFO line is JSON");
+    let session = request["session_id"]
+        .as_str()
+        .expect("the request names its session");
+    let request_id = request["request_id"]
+        .as_str()
+        .expect("the request names its approval");
+    let result_path = PathBuf::from(
+        request["result_path"]
+            .as_str()
+            .expect("the request names its result file"),
+    );
+    let home = PathBuf::from(std::env::var_os("FIBER_HOME").expect("the session sets FIBER_HOME"));
+    let hub_path = home.join("run/hub");
+    let deadline = Deadline::after(Duration::from_secs(15));
+    let stream = support::bounded(
+        deadline,
+        "the old keeper helper to connect to the hub",
+        move || UnixStream::connect(hub_path),
+    )
+    .expect("the old keeper helper connects to the hub");
+    stream
+        .set_read_timeout(Some(deadline.left()))
+        .expect("the hub socket has a read timeout");
+    stream
+        .set_write_timeout(Some(deadline.left()))
+        .expect("the hub socket has a write timeout");
+    let mut reader = BufReader::new(stream.try_clone().expect("the hub socket clones"));
+    let mut line = String::new();
+    assert!(reader.read_line(&mut line).expect("the hub greeting reads") > 0);
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap()["kind"],
+        "hub_hello"
+    );
+    let subscribe = json!({
+        "id": "c_old_keeper_subscribe",
+        "session_id": session,
+        "command": "subscribe",
+        "args": {"level": "full"}
+    });
+    let reply = json!({
+        "id": "c_old_keeper_reply",
+        "session_id": session,
+        "command": "reply",
+        "args": {"request_id": request_id, "decision": "allow"}
+    });
+    let mut writer = stream;
+    let mut read_answer = |command_id: &str| {
+        loop {
+            line.clear();
+            let left = deadline.left();
+            assert!(
+                !left.is_zero(),
+                "the old keeper helper receives {command_id}"
+            );
+            reader
+                .get_ref()
+                .set_read_timeout(Some(left))
+                .expect("the hub socket keeps its bounded read");
+            assert!(reader.read_line(&mut line).expect("the hub answer reads") > 0);
+            let answer: Value = serde_json::from_str(&line).expect("the hub answer is JSON");
+            if answer["payload"]["command_id"] == command_id
+                || answer["payload"]["code"] == "malformed"
+            {
+                return answer;
+            }
+        }
+    };
+    let subscribe_answer = if request["include_subscribe"] == true {
+        writeln!(writer, "{subscribe}").expect("the helper subscribes to its hub session");
+        Some(read_answer("c_old_keeper_subscribe"))
+    } else {
+        None
+    };
+    writeln!(writer, "{reply}").expect("the helper writes its hub reply");
+    let reply_answer = read_answer("c_old_keeper_reply");
+    let answers = match subscribe_answer {
+        Some(subscribe_answer) => json!({"subscribe": subscribe_answer, "reply": reply_answer}),
+        None => reply_answer,
+    };
+    fs::write(result_path, answers.to_string()).expect("the helper saves the hub answer");
+}
+
 /// Crashes the fixture's session, resumes it, and prompts the model to start
 /// a second background command. The script then answers each later wake, such
 /// as a completion notice, with a line of text.
 fn two_keepers() -> TwoKeepers {
-    let fixture = bound_fixture();
+    two_keepers_with(
+        |marker, ready, gate| {
+            format!(
+                "sh -c 'echo before-{marker}; echo $$ > {}; cat {}; echo done-{marker}' {marker}",
+                ready.path().display(),
+                gate.display()
+            )
+        },
+        |second_marker, ready, second_gate| {
+            let command = format!(
+                "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
+                ready.path().display(),
+                second_gate.display()
+            );
+            json!([
+                {"tool_calls":[{"name":"shell","arguments":{"command":command,"run_in_background":true}}]},
+                {"text":"Started."},
+                {"text":"Noted."},
+                {"text":"Noted."},
+                {"text":"Noted."},
+                {"text":"Noted."}
+            ])
+        },
+    )
+}
+
+fn two_keepers_with(
+    old_job: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> String,
+    resumed_script: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> Value,
+) -> TwoKeepers {
+    two_keepers_from_fixture(fixture_for(old_job), resumed_script)
+}
+
+fn two_keepers_with_hub(
+    old_job: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> String,
+    resumed_script: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> Value,
+) -> (TwoKeepers, Arc<Mutex<Option<support::HubProc>>>, Socket) {
+    let fixture = fixture_for(old_job);
+    let hub_slot = Arc::new(Mutex::new(None));
+    let (hub_client, hello) = support::connect_hub(&fixture.setup, &hub_slot);
+    assert_eq!(hello["kind"], "hub_hello");
+    (
+        two_keepers_from_fixture(fixture, resumed_script),
+        hub_slot,
+        hub_client,
+    )
+}
+
+fn two_keepers_from_fixture(
+    fixture: BoundFixture,
+    resumed_script: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> Value,
+) -> TwoKeepers {
     let crashed = crash(&fixture, None);
     let setup = &fixture.setup;
     let old_keeper = fakes::matching(&fixture.keeper_pattern, setup.deadline.left())
@@ -1025,14 +1493,7 @@ fn two_keepers() -> TwoKeepers {
     script(
         setup,
         "two.json",
-        json!([
-            {"tool_calls":[{"name":"shell","arguments":{"command":command,"run_in_background":true}}]},
-            {"text":"Started."},
-            {"text":"Noted."},
-            {"text":"Noted."},
-            {"text":"Noted."},
-            {"text":"Noted."}
-        ]),
+        resumed_script(&second_marker, &ready, &second_gate),
     );
     let mut rules = fs::read_to_string(setup.home().join("rules")).unwrap();
     rules.push_str(&format!(
@@ -1074,6 +1535,11 @@ fn two_keepers() -> TwoKeepers {
 impl TwoKeepers {
     /// Ends both jobs and the keepers: the test-owned cleanup.
     fn reap(self) {
+        self.reap_after(|| {});
+    }
+
+    /// Runs extra process cleanup before the fixture drops its temporary home.
+    fn reap_after(self, after: impl FnOnce()) {
         let deadline = self.fixture.setup.deadline;
         if self.serving.child.is_some() {
             self.serving.close();
@@ -1089,7 +1555,288 @@ impl TwoKeepers {
         self.fixture
             .job_watchdog
             .stand_down(deadline.cleanup_phase());
+        after();
     }
+}
+
+#[test]
+fn an_old_keeper_job_reply_after_handover_is_refused_from_session() {
+    let helper = std::env::current_exe().expect("the binary test knows its executable");
+    let (two, hub_slot, hub_client) = two_keepers_with_hub(
+        |marker, ready, _gate| {
+            let fifo = ready.path().parent().unwrap().join("old-keeper-reply.fifo");
+            fakes::fifo(&fifo);
+            format!(
+                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
+                fakes::shell_quote(ready.path()),
+                fakes::shell_quote(&fifo),
+                fakes::shell_quote(&helper)
+            )
+        },
+        |second_marker, ready, second_gate| {
+            let second_command = format!(
+                "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
+                ready.path().display(),
+                second_gate.display()
+            );
+            json!([
+                {"tool_calls":[{"name":"shell","arguments":{"command":second_command,"run_in_background":true}}]},
+                {"text":"Started."},
+                {"tool_calls":[{"name":"shell","arguments":{"command":AC3_APPROVAL_COMMAND}}]},
+                {"text":"Finished."}
+            ])
+        },
+    );
+    let setup = &two.fixture.setup;
+
+    let mut rules = fs::read_to_string(setup.home().join("rules")).unwrap();
+    rules.push_str(&format!(
+        "{}\n",
+        json!({"decision":"ask","tool":"shell","prefix":AC3_APPROVAL_COMMAND})
+    ));
+    fs::write(setup.home().join("rules"), rules).unwrap();
+    two.serving
+        .until("the initial two-keeper turn to finish", |line| {
+            line["kind"] == "turn_completed"
+        });
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_prompt",
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "start the approval"}]}
+        })
+        .to_string(),
+    );
+    let requested = two.serving.until("the shell approval", |line| {
+        line["kind"] == "permission_requested"
+    });
+    let request_id = requested
+        .iter()
+        .find(|line| line["kind"] == "permission_requested")
+        .expect("the approval was raised")["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let fifo = setup.workspace().join("old-keeper-reply.fifo");
+    let result_path = setup.workspace().join("old-keeper-reply.json");
+    let payload = json!({
+        "session_id": two.fixture.id,
+        "request_id": request_id,
+        "result_path": result_path.to_string_lossy(),
+        "include_subscribe": true
+    });
+    support::bounded(
+        setup.deadline.start_wait(),
+        "triggering the FIFO-waiting old keeper job",
+        move || fs::write(fifo, format!("{payload}\n")),
+    )
+    .expect("the old keeper helper receives its reply request");
+    let saved_answers = result_path.clone();
+    fakes::wait_until(
+        "the old keeper helper to save its hub answers",
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&saved_answers)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .is_some_and(|answers| {
+                    answers["reply"]["payload"]["command_id"] == "c_old_keeper_reply"
+                        || answers["reply"]["payload"]["code"] == "malformed"
+                        || answers["subscribe"]["payload"]["code"] == "malformed"
+                })
+        },
+    );
+    let answers: Value = serde_json::from_str(&fs::read_to_string(result_path).unwrap()).unwrap();
+    let subscribe_answer = &answers["subscribe"];
+    let reply_answer = &answers["reply"];
+    assert_eq!(
+        subscribe_answer["payload"]["command_id"], "c_old_keeper_subscribe",
+        "{subscribe_answer}"
+    );
+    assert_eq!(
+        reply_answer["payload"]["command_id"], "c_old_keeper_reply",
+        "{reply_answer}"
+    );
+    // `docs/permissions.md`, "Sessions on the sockets": refusal 1 rejects an
+    // approval answer on any live session socket, including this hub route.
+    assert_eq!(reply_answer["kind"], "command_rejected", "{reply_answer}");
+    assert_eq!(
+        reply_answer["payload"]["code"], "from_session",
+        "{reply_answer}"
+    );
+
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_resolve",
+            "command": "reply",
+            "args": {"request_id": request_id, "decision": "deny"}
+        })
+        .to_string(),
+    );
+    let decided = two.serving.until("the approval turn to finish", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        decided.iter().any(|line| {
+            line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_ac3_resolve"
+        }),
+        "the outside client resolves the pending approval: {decided:?}"
+    );
+    two.serving.send(&stop_line(&two.second));
+    two.serving.until("the second job to stop", |line| {
+        line["kind"] == "job_completed" && line["payload"]["job_id"] == two.second.as_str()
+    });
+    assert!(fakes::group_empties(
+        two.second_group,
+        setup.deadline.start_wait()
+    ));
+    drop(hub_client);
+    two.reap_after(|| {
+        let hub_status = hub_slot.lock().unwrap().take().unwrap().kill_and_wait();
+        assert!(!hub_status.success(), "the killed hub exits unsuccessfully");
+    });
+}
+
+#[test]
+fn a_reparented_old_keeper_reply_is_refused_from_session() {
+    let helper = std::env::current_exe().expect("the binary test knows its executable");
+    let (two, hub_slot, hub_client) = two_keepers_with_hub(
+        |marker, ready, _gate| {
+            let fifo = ready.path().parent().unwrap().join("old-keeper-reply.fifo");
+            fakes::fifo(&fifo);
+            format!(
+                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
+                fakes::shell_quote(ready.path()),
+                fakes::shell_quote(&fifo),
+                fakes::shell_quote(&helper)
+            )
+        },
+        |second_marker, ready, second_gate| {
+            let second_command = format!(
+                "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
+                ready.path().display(),
+                second_gate.display()
+            );
+            json!([
+                {"tool_calls":[{"name":"shell","arguments":{"command":second_command,"run_in_background":true}}]},
+                {"text":"Started."},
+                {"tool_calls":[{"name":"shell","arguments":{"command":AC3_APPROVAL_COMMAND}}]},
+                {"text":"Finished."}
+            ])
+        },
+    );
+    let setup = &two.fixture.setup;
+
+    let mut rules = fs::read_to_string(setup.home().join("rules")).unwrap();
+    rules.push_str(&format!(
+        "{}\n",
+        json!({"decision":"ask","tool":"shell","prefix":AC3_APPROVAL_COMMAND})
+    ));
+    fs::write(setup.home().join("rules"), rules).unwrap();
+    two.serving
+        .until("the initial two-keeper turn to finish", |line| {
+            line["kind"] == "turn_completed"
+        });
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_prompt",
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "start the approval"}]}
+        })
+        .to_string(),
+    );
+    let requested = two.serving.until("the shell approval", |line| {
+        line["kind"] == "permission_requested"
+    });
+    let request_id = requested
+        .iter()
+        .find(|line| line["kind"] == "permission_requested")
+        .expect("the approval was raised")["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let fifo = setup.workspace().join("old-keeper-reply.fifo");
+    let result_path = setup.workspace().join("old-keeper-reply.json");
+    let payload = json!({
+        "session_id": two.fixture.id,
+        "request_id": request_id,
+        "result_path": result_path.to_string_lossy(),
+        "include_subscribe": true
+    });
+    support::bounded(
+        setup.deadline.start_wait(),
+        "triggering the FIFO-waiting old keeper job",
+        move || fs::write(fifo, format!("{payload}\n")),
+    )
+    .expect("the old keeper helper receives its reply request");
+    let saved_answers = result_path.clone();
+    fakes::wait_until(
+        "the old keeper helper to save its hub answers",
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&saved_answers)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .is_some_and(|answers| {
+                    answers["reply"]["payload"]["command_id"] == "c_old_keeper_reply"
+                        || answers["reply"]["payload"]["code"] == "malformed"
+                        || answers["subscribe"]["payload"]["code"] == "malformed"
+                })
+        },
+    );
+    let answers: Value = serde_json::from_str(&fs::read_to_string(result_path).unwrap()).unwrap();
+    let subscribe_answer = &answers["subscribe"];
+    let reply_answer = &answers["reply"];
+    assert_eq!(
+        subscribe_answer["payload"]["command_id"], "c_old_keeper_subscribe",
+        "{subscribe_answer}"
+    );
+    assert_eq!(
+        reply_answer["payload"]["command_id"], "c_old_keeper_reply",
+        "{reply_answer}"
+    );
+    assert_eq!(
+        subscribe_answer["kind"], "command_accepted",
+        "{subscribe_answer}"
+    );
+    assert_eq!(reply_answer["kind"], "command_rejected", "{reply_answer}");
+    assert_eq!(
+        reply_answer["payload"]["code"], "from_session",
+        "{reply_answer}"
+    );
+
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_resolve",
+            "command": "reply",
+            "args": {"request_id": request_id, "decision": "deny"}
+        })
+        .to_string(),
+    );
+    let decided = two.serving.until("the approval turn to finish", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        decided.iter().any(|line| {
+            line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_ac3_resolve"
+        }),
+        "the outside client resolves the pending approval: {decided:?}"
+    );
+    two.serving.send(&stop_line(&two.second));
+    two.serving.until("the second job to stop", |line| {
+        line["kind"] == "job_completed" && line["payload"]["job_id"] == two.second.as_str()
+    });
+    assert!(fakes::group_empties(
+        two.second_group,
+        setup.deadline.start_wait()
+    ));
+    drop(hub_client);
+    two.reap_after(|| {
+        let hub_status = hub_slot.lock().unwrap().take().unwrap().kill_and_wait();
+        assert!(!hub_status.success(), "the killed hub exits unsuccessfully");
+    });
 }
 
 #[test]
@@ -1149,8 +1896,18 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
-    two.serving.crash();
+    // The resumed serving socket reports the scripted turn's completion
+    // before the snapshot used to bound the takeover.
+    two.serving
+        .until("the serving scripted turn to end", |line| {
+            line["kind"] == "turn_completed"
+        });
+    // Take the snapshot while the serving process is still alive: the only
+    // post-snapshot `keeper_bound` can then come from the takeover after crash.
+    // Waiting below for that marker proves the append completed before reading
+    // the takeover tail.
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
+    two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
     // winner once it holds the lock, and the socket accepts once it serves.
     let holder = dir.clone();
@@ -1452,6 +2209,19 @@ struct WorkerPause {
     proceed: mpsc::Receiver<()>,
 }
 
+/// Holds the Handover request's relay event after its wire line is forwarded,
+/// so the test can make the reply event arrive first.
+struct HandoverEventPause {
+    reached: mpsc::Sender<()>,
+    proceed: mpsc::Receiver<()>,
+}
+
+#[derive(Default)]
+struct RelayPausePoints {
+    worker: Option<WorkerPause>,
+    handover_event: Option<HandoverEventPause>,
+}
+
 /// A transparent handover relay: it moves the keeper's socket pathname
 /// aside, listens at the original path, and forwards every JSON line both
 /// directions byte for byte, holding the session's Adopted until the test
@@ -1467,6 +2237,8 @@ struct Relay {
     events: mpsc::Receiver<RelayEvent>,
     release: Option<mpsc::Sender<()>>,
     proceed: Option<mpsc::Sender<()>>,
+    #[cfg(target_os = "linux")]
+    handover_event_proceed: Option<mpsc::Sender<()>>,
     shared: RelayShared,
     finished: mpsc::Receiver<Result<(), String>>,
     worker: Option<thread::JoinHandle<()>>,
@@ -1496,19 +2268,24 @@ impl Relay {
         let (proceed_send, proceed) = mpsc::channel();
         let relay = Self::launch(
             original,
-            Some(WorkerPause {
-                accepted: accepted_send,
-                proceed,
-            }),
+            RelayPausePoints {
+                worker: Some(WorkerPause {
+                    accepted: accepted_send,
+                    proceed,
+                }),
+                handover_event: None,
+            },
             Some(proceed_send),
+            None,
         );
         (relay, accepted)
     }
 
     fn launch(
         original: PathBuf,
-        pause: Option<WorkerPause>,
+        pauses: RelayPausePoints,
         proceed: Option<mpsc::Sender<()>>,
+        handover_event_proceed: Option<mpsc::Sender<()>>,
     ) -> Self {
         let upstream = original.with_file_name("keeper-upstream");
         fs::rename(&original, &upstream).expect("the keeper socket moves aside");
@@ -1525,6 +2302,8 @@ impl Relay {
             sockets: Arc::new(Mutex::new(None)),
             shutdown: Arc::new(AtomicBool::new(false)),
         };
+        #[cfg(not(target_os = "linux"))]
+        drop(handover_event_proceed);
         let worker_shared = shared.clone();
         let worker = thread::spawn(move || {
             let outcome = relay_worker(
@@ -1534,7 +2313,7 @@ impl Relay {
                 events_send,
                 release,
                 worker_shared,
-                pause,
+                pauses,
             );
             match finished_send.send(outcome) {
                 Ok(()) | Err(_) => {}
@@ -1547,6 +2326,8 @@ impl Relay {
             events,
             release: Some(release_send),
             proceed,
+            #[cfg(target_os = "linux")]
+            handover_event_proceed,
             shared,
             finished,
             worker: Some(worker),
@@ -1566,6 +2347,8 @@ impl Relay {
         self.shared.shutdown.store(true, Ordering::SeqCst);
         drop(self.release.take());
         drop(self.proceed.take());
+        #[cfg(target_os = "linux")]
+        drop(self.handover_event_proceed.take());
         Self::shut_registered(&self.shared);
     }
 
@@ -1605,12 +2388,40 @@ impl Relay {
     /// before the resume starts; every channel exists before either
     /// forwarding thread starts.
     fn start(original: PathBuf) -> Self {
-        Self::launch(original, None, None)
+        Self::launch(original, RelayPausePoints::default(), None, None)
+    }
+
+    /// Holds the request event until the test has received the keeper reply.
+    fn start_with_handover_event_paused(original: PathBuf) -> (Self, mpsc::Receiver<()>) {
+        let (reached_send, reached) = mpsc::channel();
+        let (proceed_send, proceed) = mpsc::channel();
+        let relay = Self::launch(
+            original,
+            RelayPausePoints {
+                worker: None,
+                handover_event: Some(HandoverEventPause {
+                    reached: reached_send,
+                    proceed,
+                }),
+            },
+            None,
+            Some(proceed_send),
+        );
+        (relay, reached)
     }
 
     /// Forwards the held Adopted upstream.
     fn release(&mut self) {
         if let Some(send) = self.release.take() {
+            match send.send(()) {
+                Ok(()) | Err(_) => {}
+            }
+        }
+    }
+
+    /// Lets the request event enter the queue after the reply was observed.
+    fn release_handover_event(&mut self) {
+        if let Some(send) = self.handover_event_proceed.take() {
             match send.send(()) {
                 Ok(()) | Err(_) => {}
             }
@@ -1648,8 +2459,12 @@ fn relay_worker(
     events: mpsc::Sender<RelayEvent>,
     release: mpsc::Receiver<()>,
     shared: RelayShared,
-    pause: Option<WorkerPause>,
+    pauses: RelayPausePoints,
 ) -> Result<(), String> {
+    let RelayPausePoints {
+        worker: pause,
+        handover_event: handover_event_pause,
+    } = pauses;
     let session = loop {
         match listener.accept() {
             Ok((session, _)) => break session,
@@ -1708,7 +2523,14 @@ fn relay_worker(
     let forwarder = thread::spawn(move || {
         forward_upstream(upstream, session_write, &upstream_events, &upstream_counts);
     });
-    let outcome = forward_session(session, upstream_write, &events, release, &shared.counts);
+    let outcome = forward_session(
+        session,
+        upstream_write,
+        &events,
+        release,
+        &shared.counts,
+        handover_event_pause,
+    );
     // The session side ended: shut upstream so the forwarder ends too,
     // then collect it without holding any lock.
     if let Some(sockets) = shared.sockets.lock().unwrap().take() {
@@ -1809,6 +2631,7 @@ fn forward_session(
     events: &mpsc::Sender<RelayEvent>,
     release: mpsc::Receiver<()>,
     counts: &Arc<Mutex<RelayCounts>>,
+    mut handover_event_pause: Option<HandoverEventPause>,
 ) -> Result<(), String> {
     let mut reader = BufReader::new(session);
     let mut writer = upstream;
@@ -1864,6 +2687,14 @@ fn forward_session(
             .is_some_and(|handover| handover.is_boolean())
         {
             counts.lock().unwrap().handover += 1;
+            if let Some(pause) = handover_event_pause.take() {
+                match pause.reached.send(()) {
+                    Ok(()) | Err(_) => {}
+                }
+                match pause.proceed.recv() {
+                    Ok(()) | Err(_) => {}
+                }
+            }
             send_event(
                 events,
                 RelayEvent::Handover {
@@ -2109,6 +2940,14 @@ fn keeper_handover_flood_exact_output_and_rss() {
         "the verdict restores the held job"
     );
     let serving_receipt = fixture.receipt.clone();
+    fakes::wait_until(
+        "the producer to publish a receipt before the first frame",
+        setup.deadline.start_wait(),
+        {
+            let serving_receipt = serving_receipt.clone();
+            move || published(&serving_receipt).is_some()
+        },
+    );
     let at_signal = published(&serving_receipt).expect("the receipt at the first frame");
     fakes::wait_until(
         "further whole-chunk progress past the first frame",
@@ -2457,7 +3296,7 @@ fn fabricated_expiry(body: &str, cutoff: Option<&str>, socket: bool) -> String {
                 .unwrap();
         }
     }
-    keeper_state_at_expiry(&format!("keeper --id {id}"), &setup, id, marker.as_deref())
+    keeper_state_at_expiry(&format!("fiber-keeper {id}"), &setup, id, marker.as_deref())
 }
 
 #[test]
@@ -2643,7 +3482,7 @@ fn keeper_case_truncated_no_start_falls_back() {
     fs::write(dir.join("events.jsonl"), &body).unwrap();
     assert!(body.len() > SESSION_LOG_TAIL_CAP, "the window is truncated");
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -2723,7 +3562,7 @@ fn record_scan_subsecond_gap_reads_indeterminate() {
     let body = takeover_record("session_started", 0, 1) + &takeover_record("keeper_started", 1, ts);
     fs::write(dir.join("events.jsonl"), &body).unwrap();
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -2760,7 +3599,7 @@ fn record_scan_truncated_tail_lone_bound() {
         "the start falls outside the window"
     );
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -2772,7 +3611,7 @@ fn record_scan_truncated_tail_lone_bound() {
     let stale = setup.home().join("stale_probe");
     fs::write(&stale, "2001").unwrap();
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(stale.as_path()),
@@ -2817,7 +3656,7 @@ fn keeper_case_cap_truncation_matrix() {
         let marker = kill_marker_file(&setup, id);
         assert_eq!(fs::read_to_string(&marker).unwrap(), "1023");
         let state = keeper_state_at_expiry(
-            &format!("keeper --id {id}"),
+            &format!("fiber-keeper {id}"),
             &setup,
             id,
             Some(marker.as_path()),
@@ -2893,7 +3732,7 @@ fn keeper_dead_at_expiry_with_no_takeover_names_never_spawned_died_before_openin
     // is certain, not raced.
     let setup = configured();
     let id = "s_0123456789abcdef";
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let workspace = setup.workspace();
     let mut command = setup.fiber(&[
@@ -3037,7 +3876,7 @@ fn keeper_bound_timeout_resume_delivers_keeper_timeout() {
     // Shorten the keeper's post-crash bound for this test alone: the hook is
     // per-command environment, so nothing leaks into other tests. The keeper
     // inherits it because the session spawn sets only `FIBER_HOME`.
-    let mut ask = setup.fiber(&[
+    let mut ask = setup.fiber_debug_build(&[
         "ask",
         "--resume",
         id,
@@ -3162,7 +4001,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
     let id = id_owned.as_str();
     // A long bound for this test alone: the in-bound observation lands well
     // before it. Per-command environment, so nothing leaks into other tests.
-    let mut ask = setup.fiber(&[
+    let mut ask = setup.fiber_debug_build(&[
         "ask",
         "--resume",
         id,
@@ -3269,7 +4108,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
 fn a_session_with_no_command_starts_no_keeper() {
     let setup = configured();
     let id = "s_0123456789abcdef";
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let workspace = setup.workspace();
     let mut command = setup.fiber(&[

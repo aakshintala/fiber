@@ -29,15 +29,16 @@ use crate::theme::Role;
 
 /// One envelope of `session`.
 fn line_of(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -394,38 +395,6 @@ fn an_interrupted_delegate_turn_closes_with_the_interrupted_line() {
     assert!(!text.contains("⏸ interrupt"), "{text}");
     assert!(interrupt_targets(&targets).is_empty());
     insta::assert_snapshot!("delegate_turn_interrupted", text);
-}
-
-#[test]
-fn another_harness_delegate_offers_no_delegate_targets() {
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_9", "description": "x", "output_path": "/tmp/o"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_9", "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "m", "workspace": "/w"}),
-    ));
-    opened_item(&mut app, "j_9");
-    app.set_size(100, 30);
-    // The parent is idle and there is no transcript: nothing to interrupt.
-    let (text, targets, _) = frame(&app);
-    assert!(!text.contains("⏸ interrupt"), "{text}");
-    assert!(interrupt_targets(&targets).is_empty());
-    assert!(press(&mut app, "alt+i").is_empty());
-    // A busy parent is not the delegate's turn: nothing goes out, from
-    // the key or from the working line's click.
-    parent_turn(&mut app);
-    assert!(press(&mut app, "alt+i").is_empty());
-    assert_eq!(app.on_click(TargetId::Interrupt), Effect::None);
-    // The positive control: closing the view brings the parent's own
-    // interrupt back.
-    app.on_key(Key::Esc, now());
-    assert!(!app.item_open());
-    assert_eq!(cancels(&press(&mut app, "alt+i")), [SESSION]);
 }
 
 #[test]

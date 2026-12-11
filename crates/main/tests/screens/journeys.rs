@@ -14,10 +14,15 @@
 
 use crate::support;
 
+use std::collections::VecDeque;
 use std::fs;
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
-use fakes::{ProviderServer, Response};
+use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response};
 use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
@@ -33,6 +38,314 @@ fn one(row: &str, ids: &[&str]) -> String {
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     let text = grid_text(&[row.to_owned()], (0, 0), false, &ids);
     text.strip_suffix("\ncursor=(0,0)").unwrap().to_owned()
+}
+
+type ModelListReadRecords = Arc<Mutex<Vec<ModelListReadRecord>>>;
+
+/// One model-list request and its response, plus whether the read finished.
+#[derive(Debug)]
+struct ModelListReadRecord {
+    request: ProviderRequest,
+    response: Response,
+    completed: bool,
+}
+
+/// The provider requests and exact scripted replies, for catalogue-stall diagnostics.
+fn recorded_provider(
+    responses: impl IntoIterator<Item = Response>,
+) -> std::io::Result<(ProviderServer, ModelListReadRecords)> {
+    let responses = Arc::new(Mutex::new(VecDeque::from_iter(responses)));
+    let transcript: ModelListReadRecords = Arc::new(Mutex::new(Vec::new()));
+    let scripted = Arc::clone(&responses);
+    let recorded = Arc::clone(&transcript);
+    let server = ProviderServer::start_responding(move |request| {
+        let response = scripted.lock().unwrap().pop_front().unwrap_or_else(|| {
+            Response::status(500, "fakes: no scripted response left for this request")
+        });
+        if request.path.contains("models") || request.path.contains("entry") {
+            recorded.lock().unwrap().push(ModelListReadRecord {
+                request: request.clone(),
+                response: response.clone(),
+                completed: false,
+            });
+        }
+        response
+    })?;
+    Ok((server, transcript))
+}
+
+/// An MCP fixture held before its handshake, until the test sends on its
+/// existing FIFO control. The startup acknowledgment is a file, not a
+/// delay, so the test owns the exact point its server parks.
+struct HeldMcp {
+    directory: PathBuf,
+    command: PathBuf,
+    hold: Option<fakes::Hold>,
+}
+
+impl HeldMcp {
+    fn new(setup: &Setup, name: &str) -> Self {
+        let directory = setup.root.path().join(format!("mcp-{name}"));
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("tools.json"), "[]").unwrap();
+        let release = directory.join("release");
+        fakes::fifo(&release);
+        let path = directory.to_str().unwrap().to_owned();
+        let hold = fakes::Hold::on(&release, &path);
+        let launchers = setup.root.path().join("launchers");
+        fs::create_dir_all(&launchers).unwrap();
+        let command = fakes::script(
+            &launchers,
+            &format!("mcp-{name}"),
+            "dir=\"$1\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec \"$2\" \"$dir\"\n",
+        );
+        Self {
+            directory,
+            command,
+            hold: Some(hold),
+        }
+    }
+
+    fn wait_held(&self, deadline: support::Deadline, name: &str) {
+        let held = self.directory.join("held");
+        fakes::wait_until(&format!("{name} to reach its hold"), deadline, move || {
+            held.is_file()
+        });
+    }
+
+    fn release(&mut self, deadline: support::Deadline, name: &str) {
+        self.hold
+            .as_mut()
+            .expect("the server remains held")
+            .release()
+            .write_all(b"go\n")
+            .unwrap();
+        let pid = self.directory.join("pid.txt");
+        fakes::wait_until(&format!("{name} to start"), deadline, move || pid.is_file());
+        self.hold
+            .take()
+            .expect("the server remains held")
+            .stand_down(deadline.cleanup_phase());
+    }
+}
+
+/// The `"method"` value of one fixture `requests.log` line, when the client
+/// sent it as a request or notification. An elicitation answer carries no
+/// method, so it reads as answered rather than received.
+fn method_of(line: &str) -> Option<String> {
+    let key = "\"method\":\"";
+    let at = line.find(key)? + key.len();
+    let end = line[at..].find('"')? + at;
+    Some(line[at..end].to_owned())
+}
+
+/// The one-line verdict for a held server's startup probe: whether the
+/// server never started past its hold, never received the client's first
+/// write, stalled mid-handshake, or received everything the startup asks,
+/// in which case the stall is past its handshake.
+fn mcp_server_verdict(name: &str, started: bool, methods: &[String]) -> String {
+    if !started {
+        return format!("{name} never started past its hold");
+    }
+    if !methods.iter().any(|method| method == "initialize") {
+        return format!("{name} started but never received `initialize`");
+    }
+    if !methods.iter().any(|method| method == "tools/list") {
+        return format!("{name} received `initialize` but no `tools/list`");
+    }
+    format!("{name} received the startup list: the stall is past its handshake")
+}
+
+/// What one held MCP fixture's server received, for a startup stall: the
+/// verdict above with what it is grounded in. The fixture writes `pid.txt`
+/// before reading anything and appends every line it reads to
+/// `requests.log`, so a missing `initialize` means the client's first write
+/// never arrived, not that the server never spawned. Never panics: every
+/// unreadable file reads as itself missing, so the report survives whatever
+/// state the stall left behind.
+fn mcp_server_report(name: &str, directory: &Path) -> String {
+    let started = directory.join("pid.txt").is_file();
+    let log = match fs::read_to_string(directory.join("requests.log")) {
+        Ok(log) => log,
+        Err(error) => {
+            if started {
+                return format!(
+                    "{name} started but logged nothing it read; requests.log unreadable: {error}"
+                );
+            }
+            return format!(
+                "{}; requests.log unreadable: {error}",
+                mcp_server_verdict(name, false, &[])
+            );
+        }
+    };
+    let mut methods = Vec::new();
+    let mut answers = 0;
+    for line in log.lines() {
+        match method_of(line) {
+            Some(method) => methods.push(method),
+            None => answers += 1,
+        }
+    }
+    format!(
+        "{}; started: {started}, received: [{}], answers: {answers}",
+        mcp_server_verdict(name, started, &methods),
+        methods.join(", ")
+    )
+}
+
+/// The failure-only stall report for the two-held-server waits: each held
+/// server's probe, whether the first model request reached the fake, and
+/// the session log tail. Every read falls back to naming itself, so the
+/// report survives whatever state the stall left behind; it runs only on
+/// failure and borrows nothing the run's own grid holds.
+fn mcp_stall_report(
+    alpha_dir: &Path,
+    beta_dir: &Path,
+    model: &ProviderServer,
+    model_mark: &RequestMark,
+    setup: &Setup,
+) -> String {
+    let alpha = mcp_server_report("alpha", alpha_dir);
+    let beta = mcp_server_report("beta", beta_dir);
+    let model_requests = model.requests_since(model_mark).len();
+    let tail = session_mcp_tail(setup);
+    format!("{alpha}\n{beta}\nmodel requests received: {model_requests}\n{tail}")
+}
+
+/// The tail of the session log for a startup stall: the last lines' kinds,
+/// and every line settling an MCP server, so the report names the stuck
+/// read or start from the session's side. Never panics: no session, or an
+/// unreadable log, reads as itself, so the report survives whatever state
+/// the stall left behind.
+fn session_mcp_tail(setup: &Setup) -> String {
+    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+    let mut ids: Vec<String> = match fs::read_dir(&sessions) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(error) => return format!("no session listing: {error}"),
+    };
+    if ids.len() != 1 {
+        return format!("{} sessions, not one", ids.len());
+    }
+    let id = ids.pop().unwrap_or_default();
+    let text = match fs::read_to_string(support::session_dir(setup, &id).join("events.jsonl")) {
+        Ok(text) => text,
+        Err(error) => return format!("session {id} has no events.jsonl: {error}"),
+    };
+    let lines: Vec<Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    if lines.is_empty() {
+        return format!(
+            "session {id} log holds no complete line yet ({} bytes)",
+            text.len()
+        );
+    }
+    let kinds: Vec<String> = lines
+        .iter()
+        .rev()
+        .take(12)
+        .rev()
+        .map(|line| {
+            line.get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned()
+        })
+        .collect();
+    let settled: Vec<String> = lines
+        .iter()
+        .filter(|line| {
+            line.get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind.contains("mcp"))
+        })
+        .take(5)
+        .map(|line| line.to_string().chars().take(240).collect())
+        .collect();
+    format!(
+        "session {id} last kinds: [{}]; mcp lines: [{}]",
+        kinds.join(", "),
+        settled.join(" | ")
+    )
+}
+
+#[test]
+fn mcp_server_report_names_a_server_that_logged_nothing_it_read() {
+    let dir = fakes::TempDir::under(&std::env::temp_dir(), "fiber-5337-probe");
+    fs::write(dir.path().join("pid.txt"), "1234\n").unwrap();
+    let report = mcp_server_report("beta", dir.path());
+    assert!(
+        report.contains("beta started but logged nothing it read"),
+        "{report}"
+    );
+    assert!(report.contains("requests.log unreadable"), "{report}");
+}
+
+#[test]
+fn mcp_server_report_names_a_server_that_never_started() {
+    let report = mcp_server_report("beta", Path::new("/nonexistent-fiber-5337-probe-dir"));
+    assert!(
+        report.contains("beta never started past its hold"),
+        "{report}"
+    );
+    assert!(report.contains("requests.log unreadable"), "{report}");
+}
+
+#[test]
+fn method_of_reads_requests_and_notifications_but_not_answers() {
+    assert_eq!(
+        method_of("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{}}"),
+        Some("initialize".to_owned())
+    );
+    assert_eq!(
+        method_of("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"),
+        Some("notifications/initialized".to_owned())
+    );
+    assert_eq!(
+        method_of("{\"jsonrpc\":\"2.0\",\"id\":\"el-1\",\"result\":{}}"),
+        None
+    );
+    assert_eq!(method_of("not json"), None);
+}
+
+#[test]
+fn mcp_server_verdict_names_which_side_the_stall_is_on() {
+    assert_eq!(
+        mcp_server_verdict("beta", false, &[]),
+        "beta never started past its hold"
+    );
+    assert_eq!(
+        mcp_server_verdict("beta", true, &[]),
+        "beta started but never received `initialize`"
+    );
+    assert_eq!(
+        mcp_server_verdict(
+            "beta",
+            true,
+            &[
+                "initialize".to_owned(),
+                "notifications/initialized".to_owned()
+            ]
+        ),
+        "beta received `initialize` but no `tools/list`"
+    );
+    assert_eq!(
+        mcp_server_verdict(
+            "beta",
+            true,
+            &[
+                "initialize".to_owned(),
+                "notifications/initialized".to_owned(),
+                "tools/list".to_owned()
+            ]
+        ),
+        "beta received the startup list: the stall is past its handshake"
+    );
 }
 
 #[test]
@@ -397,11 +710,82 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
 
 /// A vendor-only model appears as new, can be chosen from the picker, and
 /// receives the next turn at the fake provider endpoint.
+fn model_list_read_diagnostics(setup: &Setup, records: &ModelListReadRecords) -> String {
+    let logs = setup.home().join("logs");
+    let mut completed = Vec::new();
+    if let Ok(entries) = fs::read_dir(&logs) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("tui-")
+                && let Ok(text) = fs::read_to_string(entry.path())
+            {
+                completed.extend(
+                    text.lines()
+                        .filter(|line| line.contains("models_read_done"))
+                        .map(str::to_owned),
+                );
+            }
+        }
+    }
+    let reads: Vec<_> = records
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record.request.clone(),
+                record.response.clone(),
+                record.completed,
+            )
+        })
+        .collect();
+    format!("model-list reads: {reads:#?}; models_read_done: {completed:?}")
+}
+
+fn catalogue_process_diagnostics(setup: &Setup, tui_pid: u32) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let home = setup.home().to_string_lossy().into_owned();
+        let hub_pids =
+            support::pty::hub_pids(&support::pty::list_processes(Duration::from_secs(2)), &home);
+        let hub = hub_pids.first().map_or_else(
+            || "hub process not found".to_owned(),
+            |pid| command_diagnostic("lsof", &["-p", &pid.to_string()]),
+        );
+        let tui = command_diagnostic("sample", &[&tui_pid.to_string(), "1"]);
+        format!("failure-only process diagnostics: lsof: {hub}; sample: {tui}")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (setup, tui_pid);
+        "failure-only process diagnostics unavailable outside macOS".to_owned()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn command_diagnostic(program: &str, args: &[&str]) -> String {
+    use std::process::Command;
+
+    match Command::new(program).args(args).output() {
+        Ok(output) => format!(
+            "status {}; stdout: {}; stderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(error) => format!("could not run {program}: {error}"),
+    }
+}
+
 #[test]
 fn journey_vendor_only_model_runs_a_turn() {
     let setup = Setup::new();
-    let server = ProviderServer::start([reply("Initial."), reply("Vendor answer.")]).unwrap();
+    let (server, transcript) =
+        recorded_provider([reply("Initial."), reply("Vendor answer.")]).unwrap();
     install_vendor_picker_provider(&setup, &server);
+    let mut config: Value =
+        serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
+    config["diagnostics"] = json!({"level": "debug"});
+    write_json(&setup.home().join("config.json"), &config);
     let mut run = Run::spawn(
         &setup,
         120,
@@ -423,12 +807,26 @@ fn journey_vendor_only_model_runs_a_turn() {
     run.turn_finished(from);
 
     run.write(b"\x0c");
-    let opened = run.wait_screen("the picker with the vendor-only model", |screen| {
-        shows(screen, "Type to search")
-            && shows(screen, "known")
-            && shows(screen, "vendor-only")
-            && shows(screen, "· new")
-    });
+    let tui_pid = run.id();
+    let opened = run.wait_screen_reporting(
+        "the picker with the vendor-only model",
+        |screen| {
+            shows(screen, "Type to search")
+                && shows(screen, "known")
+                && shows(screen, "vendor-only")
+                && shows(screen, "· new")
+        },
+        || {
+            format!(
+                "{}; {}",
+                model_list_read_diagnostics(&setup, &transcript),
+                catalogue_process_diagnostics(&setup, tui_pid)
+            )
+        },
+    );
+    for record in transcript.lock().unwrap().iter_mut() {
+        record.completed = true;
+    }
     assert!(shows(&opened, "vendor-only"), "{opened:?}");
     assert!(shows(&opened, "· new"), "{opened:?}");
     insta::assert_snapshot!(
@@ -617,6 +1015,21 @@ fn journey_question_form_answered_then_declined() {
     assert_eq!(finished.status.code(), Some(0));
 }
 
+/// The home logo's build version folded to one stable placeholder.
+fn fold_home_banner_version(text: &str, version: &str) -> String {
+    text.replace(version, "[version]")
+}
+
+#[test]
+fn fold_home_banner_version_canon_is_build_version_stable() {
+    for version in ["0.0.0", "0.0.1-nightly.20990101"] {
+        assert_eq!(
+            fold_home_banner_version(&format!("▀▄ █▄▄▄▀   {version}"), version),
+            "▀▄ █▄▄▄▀   [version]"
+        );
+    }
+}
+
 /// Whether the grid's text holds the answer to the pasted image, drawn
 /// with its image line.
 fn pixel_answered(screen: &Grid) -> bool {
@@ -750,7 +1163,10 @@ fn journey_image_paste_answer_close_resume() {
     });
     insta::assert_snapshot!(
         "image_paste_pasted",
-        grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids)
+        fold_home_banner_version(
+            &grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids),
+            env!("CARGO_PKG_VERSION")
+        )
     );
     let from = run.output().len();
     run.write(b"\r");
@@ -842,6 +1258,71 @@ fn working_elapsed_needs_the_count() {
     assert!(!working_elapsed("Working · Esc to interrupt"));
     assert!(!working_elapsed("Working"));
     assert!(!working_elapsed("idle"));
+}
+
+/// A turn's first model call waits for two session-starting MCP servers:
+/// each held handshake is released separately, and the line counts the
+/// servers that have not finished starting yet.
+#[test]
+fn the_working_line_shows_mcp_startup_progress() {
+    let setup = Setup::new_with_mcp_fixture();
+    let model = ProviderServer::start([stalled()]).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    let mut alpha = HeldMcp::new(&setup, "alpha");
+    let mut beta = HeldMcp::new(&setup, "beta");
+    let fixture = fakes::mcp_fixture();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {
+                "alpha": {"command": alpha.command.clone(), "args": [alpha.directory.clone(), fixture.clone()], "startup_timeout_ms": 60000},
+                "beta": {"command": beta.command.clone(), "args": [beta.directory.clone(), fixture], "startup_timeout_ms": 60000},
+            }},
+        }),
+    );
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let model_mark = model.mark();
+    run.write(b"say hi\r");
+    // The report rides only a failure: the owned fixture directories and
+    // shared reads of the model fake and the session home go in per wait,
+    // never the run's own grid.
+    let alpha_dir = alpha.directory.clone();
+    let beta_dir = beta.directory.clone();
+    alpha.wait_held(setup.deadline, "alpha");
+    beta.wait_held(setup.deadline, "beta");
+    run.wait_screen_reporting(
+        "both MCP servers connecting",
+        |screen| shows(screen, "Connecting 2 MCP servers…"),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
+    );
+
+    alpha.release(setup.deadline, "alpha");
+    run.wait_screen_reporting(
+        "one MCP server connecting",
+        |screen| shows(screen, "Connecting 1 MCP server…"),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
+    );
+    beta.release(setup.deadline, "beta");
+    run.wait_screen_reporting(
+        "the model request running",
+        |screen| working_elapsed(&screen.contents),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
+    );
+    assert!(
+        model.await_partial(1, setup.deadline),
+        "the first model request started"
+    );
+    run.write(b"\x03\x03\r");
+    run.wait_screen("the primary screen with the resume line", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
 }
 
 /// An interrupted turn, then a turn whose first model call fails with a

@@ -2,12 +2,12 @@
 source: crates/tui/src/changed_files_view_tests.rs
 expression: screen(&app_with_files())
 ---
-  Changed files  diff against HEAD                                   Esc returns
-   src/
- ›     M  a.rs  +4 −2
-       M  b.rs  +1 −0
-   ──────────────────
+  Changed files  diff against HEAD
 
+     src/
+   ›     M  a.rs  +4 −2
+         M  b.rs  +1 −0
+     ──────────────────
 
 
 
@@ -19,8 +19,8 @@ expression: screen(&app_with_files())
 
 
 
- 2 files  +5 −2
- ↑↓ file · Ctrl+G open in editor
+   2 files  +5 −2
+ ↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

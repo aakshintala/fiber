@@ -19,6 +19,7 @@ use crate::support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use contract::SessionId;
 use contract::notes::{Evidence, Topic, strip_userinfo};
@@ -107,8 +108,9 @@ fn expected_topic(
     workspace: &Path,
     shell: &tools::Shell,
     topic: Topic,
+    clock: &dyn contract::clock::Clock,
 ) -> Value {
-    let items = doors::gather(home, dir, workspace, topic, Some(shell));
+    let items = doors::gather(home, dir, workspace, topic, Some(shell), clock);
     Value::Array(items.iter().map(sanitized).collect())
 }
 
@@ -225,7 +227,8 @@ fn evidence_json_matches_gather_with_credentials_removed() {
     let key = log::project_key(&worktree::project(&workspace));
     seed_logs(&home, &key, workspace.to_str().unwrap());
     let dir = log::session_dir(&home, &key, &SessionId("cli".to_owned()));
-    let shell = tools::Shell::new(workspace.clone(), fakes::clock::FakeClock::new());
+    let clock: Arc<dyn contract::clock::Clock> = Arc::new(fakes::clock::SystemClock);
+    let shell = tools::Shell::new(workspace.clone(), Arc::clone(&clock));
 
     let output = run(&setup, &workspace);
     assert_eq!(
@@ -241,7 +244,7 @@ fn evidence_json_matches_gather_with_credentials_removed() {
         let name = serde_json::to_value(topic).unwrap();
         expected.insert(
             name.as_str().unwrap().to_owned(),
-            expected_topic(&home, &dir, &workspace, &shell, topic),
+            expected_topic(&home, &dir, &workspace, &shell, topic, &*clock),
         );
     }
     assert_eq!(shown, Value::Object(expected));

@@ -16,6 +16,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::fs;
@@ -96,11 +97,6 @@ fn first_output_number(grid: &Grid) -> Option<u16> {
         .iter()
         .filter_map(|row| row.trim_start().get(..3)?.parse().ok())
         .min()
-}
-
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
 }
 
 /// A click at cell (`x`, `y`).
@@ -388,26 +384,28 @@ fn snapshot_text(setup: &Setup, grid: &Grid, extra: &[String]) -> String {
 /// The wait checks each asserted row property before the grid read
 /// (`docs/testing/screens.md`, grid-read rule).
 fn settled_call_view(rows: &[String]) -> bool {
-    rows.get(1)
+    rows.get(2)
         .is_some_and(|row| row.contains("── the model's view resumes ──"))
-        && rows.get(38).is_some_and(|row| row.contains("TAIL"))
+        && rows.get(39).is_some_and(|row| row.contains("TAIL"))
 }
 
 #[test]
 fn settled_call_view_rejects_unsettled_and_accepts_settled_rows() {
-    let mut unsettled = vec![String::new(); 39];
+    let mut unsettled = vec![String::new(); 40];
     unsettled[0] = "Shell awk".to_owned();
-    unsettled[1] = "463 output".to_owned();
-    unsettled[2] = "── the model's view resumes ──".to_owned();
-    unsettled[38] = "TAIL output".to_owned();
-    let mut settled = vec![String::new(); 39];
+    unsettled[1] = String::new();
+    unsettled[2] = "463 output".to_owned();
+    unsettled[3] = "── the model's view resumes ──".to_owned();
+    unsettled[39] = "TAIL output".to_owned();
+    let mut settled = vec![String::new(); 40];
     settled[0] = "Shell awk".to_owned();
-    settled[1] = "── the model's view resumes ──".to_owned();
-    settled[37] = "499 output".to_owned();
-    settled[38] = "TAIL output".to_owned();
+    settled[1] = String::new();
+    settled[2] = "── the model's view resumes ──".to_owned();
+    settled[38] = "499 output".to_owned();
+    settled[39] = "TAIL output".to_owned();
     let mut misplaced_tail = settled.clone();
-    misplaced_tail[37] = "TAIL output".to_owned();
-    misplaced_tail[38] = "499 output".to_owned();
+    misplaced_tail[38] = "TAIL output".to_owned();
+    misplaced_tail[39] = "499 output".to_owned();
     assert!(
         unsettled
             .iter()
@@ -440,9 +438,9 @@ fn assert_view_chrome(grid: &Grid, kind: &str, target: &str, resume: bool) {
         "the resume marker draws exactly on a both-ends cut"
     );
     assert!(
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call")),
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        }),
         "the footer names the copy key"
     );
     assert_top_row(grid, kind, target);
@@ -503,9 +501,9 @@ fn scoped_search(run: &mut Run, hit: &str) {
     // the next `y` copies instead of typing into the bar.
     run.write(b"\x1b[27u");
     run.wait_screen("the closed find bar", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call"))
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        })
     });
 }
 
@@ -594,9 +592,9 @@ fn esc_keeps_call_focus(run: &mut Run, marker: &str) {
     // Enter reopens the view on the focused call row: its top row
     // draws first, then following pages to the tail marker.
     run.wait_screen("the reopened view", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call"))
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        })
     });
     run.wait_screen("the reopened tail", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
@@ -733,13 +731,20 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     };
     // Dismiss the reviewer notice first: while it is up, the click on the
     // more row below misses, so the view never opens.
-    let notice_row = find_row(&grid.rows, "no_model").expect("the reviewer notice");
-    let notice_text = row_text(&grid, notice_row);
-    let dismiss_x = notice_text.find('✕').unwrap_or(159) as u16 + 1;
-    click(&mut run, dismiss_x, notice_row);
-    let grid = run.wait_screen("the dismissed notice", |grid| {
-        grid.rows.iter().all(|row| !row.contains("no_model"))
-    });
+    // settled: the turn finished (turn_finished); the loop appends the no_model notice before the escalation it explains (reviewer.rs no_model_notice), so it is drawn by now or never
+    let grid = if find_row(&grid.rows, "no_model").is_some() {
+        run.click_where("the reviewer notice dismiss cross", |frame| {
+            let notice_row = find_row(&frame.rows, "no_model")?;
+            let notice_text = row_text(frame, notice_row);
+            let dismiss_x = notice_text.find('✕')? as u16;
+            Some((dismiss_x, notice_row))
+        });
+        run.wait_screen("the dismissed notice", |grid| {
+            grid.rows.iter().all(|row| !row.contains("no_model"))
+        })
+    } else {
+        grid
+    };
     // Re-anchor the scroll marker on the call's header after the
     // dismissal: dropping the notice relayouts the conversation by a
     // row, so a baseline recorded before it compares two chrome

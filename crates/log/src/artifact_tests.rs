@@ -316,7 +316,12 @@ fn each_refusal_maps_to_its_stable_code() {
 
 fn logged(name: &str) -> (fakes::TempDir, Log) {
     let sessions = fakes::TempDir::new(name);
-    let log = Log::create(sessions.path(), SessionId("s_1".into()), FakeClock::new()).unwrap();
+    let log = Log::create(
+        sessions.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        FakeClock::new(),
+    )
+    .unwrap();
     (sessions, log)
 }
 
@@ -410,7 +415,13 @@ fn read_output_on_a_missing_file_or_an_invalid_path_is_io() {
 
 #[test]
 fn read_output_on_a_link_a_fifo_a_socket_or_a_directory_is_not_regular() {
-    let (_sessions, log) = logged("log-read-output-type");
+    let sessions = fakes::TempDir::under(Path::new("/tmp"), "log-read-output-type");
+    let log = Log::create(
+        sessions.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        FakeClock::new(),
+    )
+    .unwrap();
     let artifacts = log.dir().join("artifacts");
     fs::write(artifacts.join("a.log"), b"bytes").unwrap();
     fs::create_dir_all(artifacts.join("sub")).unwrap();

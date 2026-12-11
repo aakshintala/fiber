@@ -11,6 +11,7 @@ const DOC: &str = concat!(
     "| Terminal, idle | 9,048 KiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Session, busy or resumed | 24 MiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Keeper, one running job | 13,760 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |\n",
+    "| Keeper, one running job, private dirty | 2,568 KiB Private_Dirty | Linux x86_64 | measured | — | — | — | — | — |\n",
     "| `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 24 MiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Idle CPU, session and terminal | zero context switches in the idle window, on every thread | Linux x86_64 | exact | — | — | — | — | — |\n",
     "| Threads, idle headless session | 5, plus 2 per client, plus 1 per Lua extension in use | Linux x86_64 | exact | — | — | — | — | — |\n",
@@ -102,6 +103,7 @@ fn head() -> Value {
     // Hoisted out of the literal above: nested `json!` calls inside one
     // literal exceed the default macro recursion limit, so they are
     // assigned after; the values read exactly as before.
+    head["metrics"]["keeper_private_dirty_kib"] = json!(vec![1284; 5]);
     head["metrics"]["ten_busy_turns_retained_kib"] = json!(vec![ten_turn_run(19000, 19005); 5]);
     head["metrics"]["paging_counts"] = json!(vec![
         json!({"lines": 8074, "turns": 10, "calls": 1051, "pages": 120, "rows": 2915});
@@ -406,6 +408,60 @@ fn memory_at_the_ceiling_passes_and_one_kib_over_fails() {
     assert!(has(&failures_of(&over), "Session, idle, headless"));
     let over = with_metric(head(), "terminal_idle_rss_kib", json!(vec![9049; 5]));
     assert!(has(&failures_of(&over), "Terminal, idle"));
+}
+
+#[test]
+fn keeper_rss_split_is_shown_after_peak() {
+    let headed = with_metric(
+        with_metric(head(), "keeper_rss_anon_kib", json!(vec![1440; 5])),
+        "keeper_rss_file_kib",
+        json!(vec![5000; 5]),
+    );
+    let out = judge(&headed, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(
+        keeper.contains("keeper_rss_kib: 6880 KiB (anon 1440, file 5000)"),
+        "{keeper}"
+    );
+
+    let over_peak = with_metric(headed, "keeper_rss_kib", json!(vec![13761; 5]));
+    assert!(has(&failures_of(&over_peak), "Keeper, one running job"));
+}
+
+#[test]
+fn keeper_private_dirty_is_a_gated_memory_budget() {
+    assert_eq!(failures_of(&head()), Vec::<String>::new());
+
+    let over = with_metric(head(), "keeper_private_dirty_kib", json!(vec![2569; 5]));
+    assert!(has(
+        &failures_of(&over),
+        "Keeper, one running job, private dirty"
+    ));
+}
+
+#[test]
+fn missing_keeper_rss_split_is_omitted() {
+    let out = judge(&head(), Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(keeper.contains("keeper_rss_kib: 6880 KiB"), "{keeper}");
+    assert!(!keeper.contains("anon"), "{keeper}");
+    assert!(!keeper.contains("file"), "{keeper}");
+
+    let headed = with_metric(
+        with_metric(head(), "keeper_rss_anon_kib", json!(vec![1440; 5])),
+        "keeper_rss_file_kib",
+        json!([1, 2, 3, 4]),
+    );
+    let out = judge(&headed, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(
+        keeper.contains("keeper_rss_kib: 6880 KiB (anon 1440)"),
+        "{keeper}"
+    );
+    assert!(!keeper.contains("file"), "{keeper}");
 }
 
 #[test]
@@ -3777,6 +3833,8 @@ const MIDDLE_MODEL: &str = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz";
 const SLOW_MODEL: &str = "AMD EPYC 7763 64-Core Processor";
 const SLOW_ADVISORY_MODEL: &str = "AMD EPYC 9V74 80-Core Processor";
 const UNCLASSIFIED_MODEL: &str = "INTEL(R) XEON(R) PLATINUM 8573C";
+const XEON_6975P_MODEL: &str = "Intel(R) Xeon(R) 6975P-C";
+const XEON_6975P_STORED: usize = 44;
 
 /// Every scalar timing row, by comment lookup prefix and metric id, with
 /// its ruled class ceilings (ms) and fast/slow tolerances (%).
@@ -4089,8 +4147,78 @@ fn eligible_models_gate_and_advisory_models_stay_advisory() {
 }
 
 #[test]
+fn xeon_6975p_stays_advisory_only_on_the_ruled_timing_rows() {
+    let advisory_rows = [
+        (
+            "Session start, the internal session command",
+            "session_start_ms",
+        ),
+        (
+            "Terminal to its first frame, new session",
+            "terminal_first_frame_ms",
+        ),
+    ];
+    for (budget, id) in advisory_rows {
+        let (h, b) = scalar_pair(
+            id,
+            json!(vec![2000.0; 5]),
+            json!(vec![1.0; 5]),
+            XEON_6975P_MODEL,
+        );
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert!(out.failures.is_empty(), "{budget}: {:?}", out.failures);
+        let line = row(&out.comment, budget);
+        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
+        assert!(line.contains("#5169 and #5170"), "{budget}: {line}");
+        assert!(line.contains("#5125"), "{budget}: {line}");
+    }
+
+    for (budget, id, ..) in SCALAR_ROWS {
+        if advisory_rows
+            .iter()
+            .any(|(_, advisory_id)| *advisory_id == id)
+        {
+            continue;
+        }
+        let (h, b) = scalar_pair(
+            id,
+            json!(vec![2000.0; 5]),
+            json!(vec![1.0; 5]),
+            XEON_6975P_MODEL,
+        );
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert_eq!(out.failures.len(), 1, "{budget}: {:?}", out.failures);
+        assert!(has(&out.failures, budget), "{budget}: {:?}", out.failures);
+        assert!(row(&out.comment, budget).ends_with("| fail |"), "{budget}");
+    }
+}
+
+#[test]
 fn model_matching_is_case_insensitive_but_not_a_substring() {
-    let id = "session_start_ms";
+    let id = "sessions_list_ms";
+    let upper = XEON_6975P_MODEL.to_ascii_uppercase();
+    let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), &upper);
+    let out = judge(&h, Some(&b), Event::PullRequest);
+    assert_eq!(
+        out.failures.len(),
+        1,
+        "upper-case 6975P-C should gate: {:?}",
+        out.failures
+    );
+    for near_match in [
+        "Intel(R) Xeon(R) 6975P",
+        "prefix Intel(R) Xeon(R) 6975P-C suffix",
+    ] {
+        let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), near_match);
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert_eq!(out.failures, Vec::<String>::new(), "{near_match}");
+        assert!(
+            row(&out.comment, "Listing 1,000 sessions").contains("unknown or not recorded"),
+            "{}",
+            out.comment
+        );
+    }
+
     let upper = SLOW_MODEL.to_ascii_uppercase();
     let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), &upper);
     let out = judge(&h, Some(&b), Event::PullRequest);
@@ -4983,6 +5111,84 @@ fn attach_middle_and_unknown_models_stay_advisory() {
 }
 
 #[test]
+fn xeon_6975p_under_ceiling_attach_rows_wait_for_5132() {
+    let (h, b) = attach_pair(
+        &[40.0; 5],
+        &[40.0; 5],
+        &[40.0; 5],
+        &[40.0; 5],
+        XEON_6975P_MODEL,
+    );
+    let out = judge(&h, Some(&b), Event::PullRequest);
+    let line = row(&out.comment, "Terminal to its first frame, attaching");
+    assert!(line.ends_with("| advisory |"), "{line}");
+    assert!(
+        line.contains("advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132"),
+        "{line}"
+    );
+}
+
+#[test]
+fn xeon_6975p_gates_scalar_rows_but_attach_rows_wait_for_5132() {
+    let (scalar_head, scalar_base) = scalar_pair(
+        "sessions_list_ms",
+        json!(vec![2000.0; 5]),
+        json!(vec![1.0; 5]),
+        XEON_6975P_MODEL,
+    );
+    let scalar = judge(&scalar_head, Some(&scalar_base), Event::PullRequest);
+    assert_eq!(scalar.failures.len(), 1, "{:?}", scalar.failures);
+    assert!(
+        row(&scalar.comment, "Listing 1,000 sessions").ends_with("| fail |"),
+        "{}",
+        scalar.comment
+    );
+
+    let mut first_frame = attach_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    first_frame.extend(attach_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let mut pass_end = attach_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    pass_end.extend(attach_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let mut fold = fold_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    fold.extend(fold_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let h = with_cpu(
+        with_metric(
+            with_metric(
+                with_metric(
+                    with_metric(head(), "terminal_attach_ms", Value::Array(first_frame)),
+                    "terminal_attach_pass_ms",
+                    Value::Array(pass_end),
+                ),
+                "attach_stage_ms",
+                Value::Array(fold),
+            ),
+            "terminal_attach_rss_kib",
+            json!(vec![300_000; 5]),
+        ),
+        XEON_6975P_MODEL,
+    );
+    let h = with_metric(h, "terminal_attach_retained_kib", json!(vec![300_000; 5]));
+    let out = judge(&h, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    for budget in [
+        "Terminal to its first frame, attaching",
+        "Terminal attaching, fold per MiB of session log",
+        "Terminal attaching, to the end of the opening pass",
+        "Terminal, attaching a 10 MiB session",
+        "Terminal, memory kept after attaching a 10 MiB session",
+    ] {
+        let line = row(&out.comment, budget);
+        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
+        if budget == "Terminal to its first frame, attaching"
+            || budget == "Terminal attaching, fold per MiB of session log"
+            || budget == "Terminal, attaching a 10 MiB session"
+            || budget == "Terminal, memory kept after attaching a 10 MiB session"
+        {
+            assert!(line.contains("#5132"), "{budget}: {line}");
+        }
+    }
+}
+
+#[test]
 fn pass_end_stays_advisory_while_every_class_cell_is_dash() {
     // Head and base carry the pass metric: the row never fails on a
     // sample, however slow, while every class cell reads `—`.
@@ -5543,6 +5749,212 @@ fn a_head_failure_with_a_missing_base_metric_shows_unavailable() {
 // --- #2427 the 9V45 session_list class data pins its own ceiling ---
 const PERFORMANCE_DOC: &str = include_str!("../../docs/performance.md");
 
+#[cfg(target_os = "linux")]
+/// Historical cached-listing equivalence record for PR #5237:
+/// using `git show d46714e:scripts/class-data` as the old script and
+/// `scripts/class-data` as the generalized script, each ran against the same
+/// cached listing of 1,549 eligible heads and `main`'s class table; `cmp` on
+/// each matching output returned identical bytes for fast `session_list`,
+/// fast listing, slow `session_list`, and slow listing. The original one-off
+/// shell invocation was not retained. The reproducible checked-in command is
+/// `scripts/test-class-data`, which passed and checks the offline fixture
+/// outputs against the recorded old expected outputs. See RULING-5127-2
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7297899244),
+/// RULING-5127-4
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7299699222),
+/// RULING-5127-6
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7305376955),
+/// and RULING-5127-7
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7339506694).
+#[test]
+fn generalized_class_data_matches_old_output_for_offline_fixture() {
+    use std::fs;
+    use std::process::Command;
+
+    fn timeout_command() -> Command {
+        let mut command = Command::new("timeout");
+        command.arg("30s");
+        command
+    }
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "fiber-class-data-{}-{}",
+        std::process::id(),
+        NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&root).expect("create the test's unique scratch directory");
+    let _cleanup = ClassDataScratch(root.clone());
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(root.join("tmp")).unwrap();
+    fs::write(
+        root.join("docs/performance.md"),
+        include_str!("../tests/class_data/class-data-equivalence/performance-main.md"),
+    )
+    .unwrap();
+
+    let fixture = root.join("fixture");
+    fs::create_dir_all(&fixture).unwrap();
+    let assets = [
+        (
+            "listing.json",
+            include_str!("../tests/class_data/class-data-equivalence/listing.json"),
+        ),
+        (
+            "benchmarks-1111111111111111111111111111111111111111/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-1111111111111111111111111111111111111111/head.json"
+            ),
+        ),
+        (
+            "benchmarks-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/head.json"
+            ),
+        ),
+        (
+            "benchmarks-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/head.json"
+            ),
+        ),
+        (
+            "benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json"
+            ),
+        ),
+        (
+            "benchmarks-dddddddddddddddddddddddddddddddddddddddd/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-dddddddddddddddddddddddddddddddddddddddd/head.json"
+            ),
+        ),
+    ];
+    for (relative, content) in assets {
+        let path = fixture.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    let script = include_str!("../../scripts/class-data");
+    let fixture_path = fixture.to_str().unwrap();
+    let temporary_path = root.join("tmp");
+    let cases = [
+        (
+            "fast",
+            "`session_list`, waiting for every running session's status",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/fast-session-list.expected.json"
+            ),
+        ),
+        (
+            "fast",
+            "Listing 1,000 sessions in one project, warm cache",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/fast-sessions-list.expected.json"
+            ),
+        ),
+        (
+            "slow",
+            "`session_list`, waiting for every running session's status",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/slow-session-list.expected.json"
+            ),
+        ),
+        (
+            "slow",
+            "Listing 1,000 sessions in one project, warm cache",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/slow-sessions-list.expected.json"
+            ),
+        ),
+    ];
+    for (class, row, expected) in cases {
+        let output = timeout_command()
+            .args([
+                "bash",
+                "-c",
+                script,
+                "class-data",
+                class,
+                row,
+                "none",
+                fixture_path,
+            ])
+            .current_dir(&root)
+            .env("TMPDIR", &temporary_path)
+            .output()
+            .expect("run the generalized class-data script");
+        assert!(
+            output.status.success(),
+            "class-data {class} {row}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            expected.as_bytes(),
+            "class-data {class} {row} differs from the pinned fixture output"
+        );
+    }
+
+    fs::write(root.join("docs/performance.md"), PERFORMANCE_DOC).unwrap();
+    let model_row = "`session_list`, waiting for every running session's status";
+    let output = timeout_command()
+        .args([
+            "bash",
+            "-c",
+            script,
+            "class-data",
+            "slow",
+            model_row,
+            "none",
+            fixture_path,
+            "intel(r) xeon(r) 6975p-c",
+        ])
+        .current_dir(&root)
+        .env("TMPDIR", &temporary_path)
+        .output()
+        .expect("run class-data for the case-insensitive CPU filter");
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        include_bytes!(
+            "../tests/class_data/class-data-equivalence/6975p-session-list.expected.json"
+        )
+    );
+
+    let output = timeout_command()
+        .args([
+            "bash",
+            "-c",
+            script,
+            "class-data",
+            "slow",
+            model_row,
+            "none",
+            fixture_path,
+            "Intel(R) Xeon(R) 6975P",
+        ])
+        .current_dir(&root)
+        .env("TMPDIR", &temporary_path)
+        .output()
+        .expect("run class-data for a non-matching CPU prefix");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[cfg(target_os = "linux")]
+struct ClassDataScratch(std::path::PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Drop for ClassDataScratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("remove the test's own scratch directory");
+    }
+}
+
 /// A gated row's fast ceiling (ms) and fast tolerance (%) in
 /// `docs/performance.md`: the row whose text starts with `prefix`.
 fn doc_gate(prefix: &str) -> (f64, f64) {
@@ -5647,6 +6059,12 @@ fn session_list_ceiling_covers_every_stored_sample_and_tolerance_the_medians() {
 const SESSIONS_LIST_FAST_DATA: &str = include_str!("../tests/class_data/9v45-sessions-list.json");
 /// Every stored slow-class file's listing samples, with the head's cpu per file.
 const SESSIONS_LIST_SLOW_DATA: &str = include_str!("../tests/class_data/slow-sessions-list.json");
+/// The new model's generated session-list samples.
+const SESSIONS_LIST_6975P_SESSION_DATA: &str =
+    include_str!("../tests/class_data/6975p-session-list.json");
+/// The new model's generated listing samples.
+const SESSIONS_LIST_6975P_LISTING_DATA: &str =
+    include_str!("../tests/class_data/6975p-sessions-list.json");
 
 /// The slow-listing pin: the ceiling covers every slow-file sample, while the
 /// tolerance uses only the 7763-cpu medians, so the advisory 9V74 never widens
@@ -5724,6 +6142,57 @@ fn listing_cells_cover_every_stored_sample_and_tolerance_the_medians() {
         true,
     );
     pinned_slow_listing_gate(SESSIONS_LIST_SLOW_DATA, "| Listing 1,000 sessions");
+}
+
+fn pin_6975p_samples(data: &str, budget: &str, expected_slow_ceiling: f64) {
+    let files: Vec<Value> = serde_json::from_str(data).unwrap();
+    assert_eq!(files.len(), XEON_6975P_STORED);
+    let samples: Vec<f64> = files
+        .iter()
+        .flat_map(|file| {
+            assert_eq!(
+                file["cpu"].as_str().unwrap_or("").to_ascii_lowercase(),
+                XEON_6975P_MODEL.to_ascii_lowercase()
+            );
+            file["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sample| sample.as_f64().unwrap())
+        })
+        .collect();
+    assert!(
+        samples
+            .iter()
+            .all(|sample| sample.is_finite() && *sample >= 0.0),
+        "6975P-C samples must be finite and non-negative"
+    );
+    let max_sample = samples.iter().copied().fold(0.0, f64::max);
+    let line = PERFORMANCE_DOC
+        .lines()
+        .find(|line| line.starts_with(budget))
+        .unwrap_or_else(|| panic!("no performance row starting with {budget:?}"));
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    let slow_ceiling: f64 = cells[7].split_whitespace().next().unwrap().parse().unwrap();
+    assert_eq!(slow_ceiling, expected_slow_ceiling, "{budget}");
+    assert!(
+        slow_ceiling >= max_sample,
+        "6975P-C {budget} sample {max_sample} exceeds slow ceiling {slow_ceiling}"
+    );
+}
+
+#[test]
+fn xeon_6975p_samples_fit_existing_slow_pins() {
+    pin_6975p_samples(
+        SESSIONS_LIST_6975P_SESSION_DATA,
+        "| `session_list`, waiting for every running",
+        72.0,
+    );
+    pin_6975p_samples(
+        SESSIONS_LIST_6975P_LISTING_DATA,
+        "| Listing 1,000 sessions",
+        109.0,
+    );
 }
 
 // --- #3503 the 1 ms quantum: one tick of runner jitter passes ---
@@ -6781,14 +7250,15 @@ fn memory_budgets_lists_exactly_the_memory_budgets() {
     // The set decides which rows' first-pass failures stand after a
     // remeasure, so the merge's `_kib` skip depends on exactly this set.
     // The memory budgets are the Budgets-table rows whose ceilings read
-    // peak RSS, RssAnon, or within a peak RSS (`docs/performance.md`,
-    // "Budgets").
+    // peak RSS, RssAnon, Private_Dirty, or within a peak RSS
+    // (`docs/performance.md`, "Budgets").
     let budgets = super::memory_budgets();
     let expected: std::collections::BTreeSet<&str> = [
         "Session, idle, headless",
         "Terminal, idle",
         "Session, busy or resumed",
         "Keeper, one running job",
+        "Keeper, one running job, private dirty",
         "`web_fetch` converting a 10 MiB HTML page, the download cap",
         "Terminal, attaching a 10 MiB session",
         "Session, memory kept after the busy turn",
@@ -6922,4 +7392,305 @@ fn a_single_http_request_is_recorded_not_none_recorded() {
         out.comment
     );
     assert!(!out.comment.contains("none recorded"), "{}", out.comment);
+}
+
+fn lower_release_doc(
+    commit: &str,
+    document: &str,
+    report_commit: Option<&str>,
+    report: Option<&Value>,
+) -> (String, String) {
+    let report_text = report.map(|report| {
+        let report = if report.get("cpu").is_some() {
+            report.clone()
+        } else {
+            with_cpu(report.clone(), FAST_MODEL)
+        };
+        report.to_string()
+    });
+    super::release_lower(commit, document, report_commit, report_text.as_deref()).unwrap()
+}
+
+// `docs/performance.md`, "When a budget is exceeded": without evidence for
+// the exact release commit, the release lowers no ceilings.
+#[test]
+fn release_lower_leaves_budgets_unchanged_without_the_exact_commit_report() {
+    let original = DOC.to_owned();
+    let absent = lower_release_doc("release-sha", DOC, None, None);
+    assert_eq!(absent.0, original);
+    assert!(absent.1.contains("no backstop report"), "{}", absent.1);
+    assert!(absent.1.contains("no ceilings lowered"), "{}", absent.1);
+
+    let wrong = lower_release_doc("release-sha", DOC, Some("other-sha"), Some(&head()));
+    assert_eq!(wrong.0, original);
+    assert!(
+        wrong.1.contains("not release commit release-sha"),
+        "{}",
+        wrong.1
+    );
+
+    let matching = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    assert_ne!(matching.0, original);
+    assert!(matching.1.contains("lowered"), "{}", matching.1);
+}
+
+// `docs/performance.md`, "When a budget is exceeded": ceilings more than
+// twice measured drop to twice measured; equal or lower ceilings never rise.
+#[test]
+fn release_lower_reduces_only_ceilings_strictly_over_twice_the_measurement() {
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    for (ceiling, expected) in [
+        ("10,001 KiB peak RSS", "10,000 KiB peak RSS"),
+        ("10,000 KiB peak RSS", "10,000 KiB peak RSS"),
+        ("9,999 KiB peak RSS", "9,999 KiB peak RSS"),
+        ("4,000 KiB peak RSS", "4,000 KiB peak RSS"),
+    ] {
+        let document = doc_with("12 MiB peak RSS", ceiling);
+        let lowered =
+            lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+        let budget_row = lowered
+            .0
+            .lines()
+            .find(|line| line.starts_with("| Session, idle, headless |"))
+            .unwrap();
+        assert!(budget_row.contains(expected), "{budget_row}");
+    }
+
+    // The keeper's current 13,760 KiB ceiling equals twice its median.
+    // An exact match stays put, as do formula-shaped rows.
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    assert!(
+        lowered
+            .0
+            .contains("| Keeper, one running job | 13,760 KiB peak RSS |"),
+        "{}",
+        lowered.0
+    );
+    assert!(
+        lowered
+            .0
+            .contains("| `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 24 MiB peak RSS |"),
+        "{}",
+        lowered.0
+    );
+}
+
+#[test]
+fn release_lower_uses_fixture_medians_and_converts_seconds_back_to_seconds() {
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    let pass = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, to the end of the opening pass"))
+        .unwrap();
+    assert!(
+        pass.contains("| 82 ms (1 MiB); 196.4 ms (10 MiB) |"),
+        "{pass}"
+    );
+
+    let session_list = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| `session_list`, waiting for every running session"))
+        .unwrap();
+    assert!(
+        session_list.contains("| 0.002 s for the whole call, up to 1,000 running sessions |"),
+        "{session_list}"
+    );
+}
+
+#[test]
+fn release_lower_rejects_a_numeric_ceiling_that_overflows() {
+    let overflowing = format!("{} KiB peak RSS", "9".repeat(400));
+    let document = doc_with("12 MiB peak RSS", &overflowing);
+    let report = with_cpu(head(), FAST_MODEL).to_string();
+    let error = super::release_lower("release-sha", &document, Some("release-sha"), Some(&report))
+        .unwrap_err();
+    assert!(error.contains("cannot parse a numeric ceiling"), "{error}");
+}
+
+#[test]
+fn release_lower_only_replaces_budget_rows_inside_the_budgets_section() {
+    let row = DOC
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    let outside_rows = format!("{row}\n Budgets\n{row}\n");
+    let document = format!("{DOC}{outside_rows}");
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    assert!(lowered.0.ends_with(&outside_rows), "{}", lowered.0);
+}
+
+#[test]
+fn release_lower_replaces_budget_rows_after_a_subheading() {
+    let subheading = "### Session measurements";
+    let document = DOC.replacen(
+        "## Budgets\n\n",
+        &format!("## Budgets\n\n{subheading}\n\n"),
+        1,
+    );
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    assert!(row.contains("| 9.765625 MiB peak RSS |"), "{row}");
+}
+
+#[test]
+fn release_lower_preserves_multi_space_padding_around_a_changed_cell() {
+    let original_row = DOC
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    let padded_row = original_row.replace("| 12 MiB peak RSS |", "|   12 MiB peak RSS   |");
+    let document = DOC.replacen(original_row, &padded_row, 1);
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    let expected_row =
+        padded_row.replace("|   12 MiB peak RSS   |", "|   9.765625 MiB peak RSS   |");
+    assert!(lowered.0.contains(&expected_row), "{}", lowered.0);
+}
+
+// `docs/performance.md`, "When a budget is exceeded": a release measurement
+// lowers the recorded ceiling for the runner class that produced it.
+#[test]
+fn release_lower_reduces_only_the_recorded_ceiling_for_the_run_cpu_class() {
+    let report = with_cpu(head(), FAST_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session start, the internal session command"))
+        .unwrap();
+    assert!(
+        row.contains("| 12 ms | Linux x86_64 | picked | 12 ms | 12 ms | 13 ms |"),
+        "{row}"
+    );
+}
+
+// `docs/performance.md`, "When a budget is exceeded": a fold-rate report
+// lowers the matching recorded class ceiling as well as the ordinary ceiling.
+#[test]
+fn release_lower_reduces_the_fold_ceiling_for_the_run_cpu_class() {
+    let report = with_cpu(head(), SLOW_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, fold per MiB"))
+        .unwrap();
+    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+    assert_ne!(cells[2], "138 ms per MiB", "{row}");
+    assert_eq!(
+        cells[2].strip_suffix(" ms per MiB"),
+        cells[7].strip_suffix(" ms"),
+        "{row}"
+    );
+}
+
+#[test]
+fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
+    let report = with_cpu(head(), XEON_6975P_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let session_start = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session start, the internal session command"))
+        .unwrap();
+    let session_cells: Vec<&str> = session_start.split('|').map(str::trim).collect();
+    assert_eq!(session_cells[7], "13 ms");
+
+    let fold = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, fold per MiB"))
+        .unwrap();
+    let fold_cells: Vec<&str> = fold.split('|').map(str::trim).collect();
+    assert_eq!(fold_cells[7], "138 ms");
+}
+
+// `docs/performance.md`, "Measuring": every results file records its CPU model.
+#[test]
+fn release_lower_rejects_matching_evidence_without_a_cpu_model() {
+    let report = head().to_string();
+    let error =
+        super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report)).unwrap_err();
+    assert!(error.contains("no CPU model"), "{error}");
+}
+
+// `docs/ci.md`, "The backstop on `main`", and `docs/performance.md`, "Measuring":
+// release lowering needs valid results from the full five-run benchmark.
+#[test]
+fn release_lower_rejects_negative_samples_even_when_the_median_is_valid() {
+    let mut report = with_cpu(head(), FAST_MODEL);
+    report["metrics"]["session_idle_rss_kib"] = json!([-1, 1, 1, 1, 1000]);
+    let report = report.to_string();
+
+    let error =
+        super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report)).unwrap_err();
+    assert!(
+        error.contains("session_idle_rss_kib") && error.contains("non-negative"),
+        "{error}"
+    );
+}
+
+#[test]
+fn release_lower_requires_five_runs_for_scalar_measurements() {
+    for runs in [4, 6] {
+        let mut report = with_cpu(head(), FAST_MODEL);
+        report["runs"] = json!(runs);
+        report["metrics"]["session_idle_rss_kib"] = json!(vec![5000; runs]);
+        let report = report.to_string();
+
+        let error = super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report))
+            .unwrap_err();
+        assert!(
+            error.contains("session_idle_rss_kib") && error.contains("expected 5"),
+            "runs={runs}: {error}"
+        );
+    }
+}
+
+#[test]
+fn release_lower_keeps_derived_ceilings_in_sync_with_their_source() {
+    let mut report = head();
+    for id in [
+        "busy_turn_rss_kib",
+        "resume_20k_rss_kib",
+        "resume_2m_rss_kib",
+    ] {
+        report["metrics"][id] = json!([5000, 5000, 5000, 5000, 5000]);
+    }
+
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = |budget: &str| {
+        lowered
+            .0
+            .lines()
+            .find(|line| line.starts_with(budget))
+            .unwrap()
+    };
+    let busy = row("| Session, busy or resumed |");
+    let source_ceiling = busy.split('|').nth(2).unwrap().trim();
+    let web_fetch = row("| `web_fetch` converting");
+    assert_eq!(
+        web_fetch.split('|').nth(2).unwrap().trim(),
+        format!("within the busy session's {source_ceiling}")
+    );
+    assert!(
+        source_ceiling.starts_with("9.765625 MiB peak RSS"),
+        "{busy}"
+    );
 }

@@ -205,7 +205,7 @@ fn a_lua_providers_session_refreshes_its_cache_signed_with_only_the_cap_changed(
     let log = Arc::new(
         Log::create(
             &parts.sessions,
-            SessionId("s_warm".into()),
+            SessionId("s_ca2c477fdd4ae765".into()),
             Arc::clone(&shared),
         )
         .unwrap(),

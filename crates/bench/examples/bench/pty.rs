@@ -5,9 +5,10 @@
 //! reader also cuts each synchronized-output frame out of the byte
 //! stream.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Write;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
@@ -208,6 +209,43 @@ impl Terminal {
         cols: u16,
         rows: u16,
     ) -> Result<Self, String> {
+        Self::spawn_prefixed(home, args, path, clock, cols, rows, None)
+    }
+
+    /// The program and its arguments for spawning `fiber` with `args`,
+    /// with `prefix` argv first when the box wraps the terminal: the
+    /// wrapper's program runs with its arguments, then the binary under
+    /// test, then `args`. Without a prefix the binary runs directly.
+    fn prefixed_argv(
+        fiber: &OsStr,
+        args: &[&str],
+        prefix: Option<(&OsStr, &[OsString])>,
+    ) -> (OsString, Vec<OsString>) {
+        match prefix {
+            None => (fiber.to_owned(), args.iter().map(OsString::from).collect()),
+            Some((program, before)) => {
+                let mut argv = before.to_vec();
+                argv.push(fiber.to_owned());
+                argv.extend(args.iter().map(OsString::from));
+                (program.to_owned(), argv)
+            }
+        }
+    }
+
+    /// Starts `fiber` with `args` in `home`'s workspace on a new pty at
+    /// `cols` by `rows`, with `prefix` argv before the binary when the
+    /// box wraps the terminal under a profiler or tracer. The wrapper's
+    /// output stays the terminal's: the harness watches the pty, never
+    /// the wrapper's pipes.
+    pub(crate) fn spawn_prefixed(
+        home: &Home,
+        args: &[&str],
+        path: Option<&OsStr>,
+        clock: &dyn Clock,
+        cols: u16,
+        rows: u16,
+        prefix: Option<(&OsStr, &[OsString])>,
+    ) -> Result<Self, String> {
         let (main, name) = fakes::pty::open().map_err(|err| format!("opening a pty: {err}"))?;
         let terminal = fs::OpenOptions::new()
             .read(true)
@@ -230,10 +268,11 @@ impl Terminal {
                 .map(Stdio::from)
                 .map_err(|e| format!("cloning the pty: {e}"))
         };
-        let mut command = crate::run::command(home.fiber(), home.root(), &home.home(), path);
+        let (program, argv) = Self::prefixed_argv(home.fiber().as_os_str(), args, prefix);
+        let mut command = crate::run::command(Path::new(&program), home.root(), &home.home(), path);
         command
             .current_dir(home.workspace())
-            .args(args)
+            .args(&argv)
             .env("TERM", "xterm-256color")
             .stdin(side()?)
             .stdout(side()?)
@@ -400,6 +439,16 @@ impl Terminal {
         self.output
             .lock()
             .map(|out| out.recorder.frames.clone())
+            .unwrap_or_default()
+    }
+
+    /// The pty bytes the terminal has drawn so far: the reader thread's
+    /// running total, for workloads that report output size
+    /// (`docs/performance.md`, "Measuring").
+    pub(crate) fn byte_count(&self) -> usize {
+        self.output
+            .lock()
+            .map(|output| output.raw.len())
             .unwrap_or_default()
     }
 

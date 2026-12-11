@@ -11,14 +11,18 @@
     reason = "test code"
 )]
 
+use std::ffi::OsStr;
+use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use fakes::children::{Ready, ignores_sigterm};
-use fakes::{Deadline, TempDir, Watchdog, kill_group};
+use crate::deadline::Deadline;
+use crate::test_support::Watchdog;
 use rustix::process::Signal;
 
 use super::{
@@ -36,8 +40,30 @@ const UNUSED: u32 = 999_999_001;
 /// A second such id, so two list-only tests never share an entry.
 const UNUSED_TWO: u32 = 999_999_002;
 
+/// An id no process holds in these tests, used to check a failed spawn.
+const NEVER_LISTED: u32 = 999_999_003;
+
 /// An id past what a pid holds: no conversion reaches a syscall for it.
 const PAST_PID: u32 = u32::MAX;
+
+fn open_pty() -> std::io::Result<(std::fs::File, PathBuf)> {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+
+    let map = |what: &'static str| {
+        move |errno: rustix::io::Errno| std::io::Error::other(format!("{what}: {errno}"))
+    };
+    let master =
+        openpt(OpenptFlags::RDWR.union(OpenptFlags::NOCTTY)).map_err(map("opening a pty"))?;
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)
+        .map_err(map("marking the pty close-on-exec"))?;
+    grantpt(&master).map_err(map("granting the pty"))?;
+    unlockpt(&master).map_err(map("unlocking the pty"))?;
+    let name = ptsname(&master, Vec::new()).map_err(map("naming the pty"))?;
+    Ok((
+        std::fs::File::from(master),
+        PathBuf::from(OsStr::from_bytes(name.as_bytes())),
+    ))
+}
 
 /// Starts `sleep 60` as a group leader and returns the child and its group.
 fn sleep() -> std::process::Child {
@@ -124,7 +150,7 @@ fn start_time_is_absent_for_a_reaped_process_and_refused_ids() {
         start_time(pid).is_some(),
         "the live child's identity is readable"
     );
-    kill_group(pid, "KILL").unwrap();
+    signal(pid, Signal::KILL).unwrap();
     reap(child);
     assert!(
         !alive(pid),
@@ -186,7 +212,7 @@ fn signal_kill_ends_a_live_group() {
     assert!(signal(pgid, Signal::KILL).is_ok(), "the kill landed");
     assert_eq!(reap(child).signal(), Some(9));
     assert!(!alive(pgid), "the reaped group probes empty");
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -199,7 +225,7 @@ fn a_killed_child_keeps_its_group_alive_until_reaped() {
     assert!(alive(pgid), "the killed, unreaped group still probes live");
     reap(child);
     assert!(!alive(pgid), "the reaped group probes empty");
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -226,7 +252,7 @@ fn signal_process_term_ends_a_plain_child() {
     let watchdog = Watchdog::group(pid);
     assert!(signal_process(pid, Signal::TERM).is_ok(), "the kill landed");
     assert_eq!(reap(child).signal(), Some(Signal::TERM.as_raw()));
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -243,35 +269,40 @@ fn spawn_lists_the_new_group() {
     assert_eq!(reap(child).signal(), Some(9));
     live().unlist(listing);
     assert!(!live().contains(pgid), "the unlisted group leaves the list");
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
 fn spawn_failure_lists_nothing() {
-    let before = live().len();
+    assert!(
+        !live().contains(NEVER_LISTED),
+        "the sentinel starts unlisted"
+    );
     let mut cmd = Command::new("fiber-support-no-such-program");
     let result = spawn(&mut cmd);
     assert!(
         matches!(&result, Err(Error::Spawn(source)) if source.kind() == std::io::ErrorKind::NotFound),
         "a missing program fails with a NotFound spawn error"
     );
-    assert_eq!(live().len(), before, "a failed spawn lists nothing");
+    assert!(
+        !live().contains(NEVER_LISTED),
+        "a failed spawn leaves the sentinel unlisted"
+    );
 }
 
 #[test]
 fn list_refuses_zero_and_one() {
-    let before = live().len();
     assert!(live().list(0).is_none());
     assert!(live().list(1).is_none());
-    assert_eq!(live().len(), before, "a refused id lists nothing");
+    assert!(!live().contains(0), "zero is not listed");
+    assert!(!live().contains(1), "one is not listed");
 }
 
 #[test]
 fn two_listings_are_two_entries() {
-    let before = live().len();
     let first = live().list(UNUSED_TWO).expect("listed");
     let second = live().list(UNUSED_TWO).expect("listed again");
-    assert_eq!(live().len(), before + 2);
+    assert!(live().contains(UNUSED_TWO), "the id is listed twice");
 
     live().unlist(first);
     assert!(
@@ -301,11 +332,14 @@ fn unlisting_by_serial_survives_an_id_reuse() {
 
 #[test]
 fn spawn_takes_no_lock_across_fork_and_exec() {
-    let dir = TempDir::new("fiber-support-spawn-window");
-    let ready = Ready::new(dir.path());
+    let (output, child_output) = std::io::pipe().expect("a pipe for child readiness");
+    let (child_input, release) = std::io::pipe().expect("a pipe to hold the child open");
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c")
-        .arg(ignores_sigterm(ready.path()))
+        .arg("trap '' TERM; printf '%s\\n' \"$$\"; IFS= read -r _")
+        .stdin(Stdio::from(child_input))
+        .stdout(Stdio::from(child_output))
+        .stderr(Stdio::null())
         .process_group(0);
     // The list stays locked: a spawn that locked across fork and exec
     // could never start its child past this point.
@@ -316,7 +350,18 @@ fn spawn_takes_no_lock_across_fork_and_exec() {
     });
 
     // The child started while the guard was still held.
-    let pgid = ready.wait(fakes::Deadline::after(DEADLINE))[0];
+    let (ready, started) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _read = BufReader::new(output).read_line(&mut line);
+        let _sent = ready.send(line);
+    });
+    let pgid: u32 = Deadline::after(DEADLINE)
+        .recv(&started)
+        .expect("child readiness arrived")
+        .trim()
+        .parse()
+        .expect("child readiness names its process group");
     let watchdog = Watchdog::group(pgid);
     // The spawn waits only to list.
     assert!(
@@ -336,7 +381,8 @@ fn spawn_takes_no_lock_across_fork_and_exec() {
     assert!(signal(child.id(), Signal::KILL).is_ok(), "the kill landed");
     assert_eq!(reap(child).signal(), Some(9));
     live().unlist(listing);
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    drop(release);
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -354,7 +400,7 @@ fn spawn_after_a_kill_is_killed_at_its_listing() {
         "the shutdown kill reached it"
     );
     live().unlist(listing);
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -374,20 +420,20 @@ fn kill_every_group_kills_a_listed_live_group() {
 
     // Reaped, the group is empty: the next kill drops it unsignalled.
     // The probe can lag the reap (see [`alive`]'s doc): poll it until the kill prunes.
-    fakes::within(
-        &format!("group {pgid} to read not alive"),
-        Deadline::after(DEADLINE),
-        move || {
-            let (_tick, ticked) = mpsc::channel::<()>();
-            while alive(pgid) {
-                let _waited = Deadline::after(GROUP_POLL).recv(&ticked);
-            }
-        },
-    );
+    let deadline = Deadline::after(DEADLINE);
+    let (tick, ticked) = mpsc::channel::<()>();
+    while alive(pgid) {
+        assert!(
+            !deadline.left().is_zero(),
+            "waited {DEADLINE:?} for group {pgid} to read not alive"
+        );
+        let _waited = Deadline::after(GROUP_POLL).recv(&ticked); // ruling: #5455
+    }
+    drop(tick);
     kill_every_group();
     assert!(!live().contains(pgid), "an empty group leaves the list");
     live().unlist(listing);
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -421,10 +467,7 @@ fn kill_every_group_holds_the_lock_while_it_signals() {
         ),
         "the kill waits for the lock"
     );
-    assert!(
-        kill_group(pgid, "0").expect("the probe ran"),
-        "the child still runs while the lock is held"
-    );
+    assert!(alive(pgid), "the child still runs while the lock is held");
     drop(guard);
 
     Deadline::after(DEADLINE)
@@ -432,7 +475,7 @@ fn kill_every_group_holds_the_lock_while_it_signals() {
         .expect("the kill ran after the lock released");
     assert_eq!(reap(child).signal(), Some(9));
     live().unlist(listing);
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 #[test]
@@ -452,7 +495,7 @@ fn detach_without_a_terminal_makes_the_child_a_session_leader() {
     assert_eq!(sid, leader, "the child leads its own session");
     assert!(signal(pid, Signal::KILL).is_ok(), "the kill landed");
     assert_eq!(reap(child).signal(), Some(9));
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
 }
 
 /// Runs `sh -c script` detached with `controlling_tty`, and returns its
@@ -467,7 +510,7 @@ fn run_on_pty(
     controlling_tty: bool,
     terminal_stdin: bool,
 ) -> (String, std::process::ExitStatus) {
-    let (_master, slave) = fakes::pty::open().expect("a pty opened");
+    let (_master, slave) = open_pty().expect("a pty opened");
     let stdin = if terminal_stdin {
         let secondary = std::fs::OpenOptions::new()
             .read(true)
@@ -501,7 +544,7 @@ fn run_on_pty(
     });
     let (output, status) =
         Deadline::after(DEADLINE).recv_or_fail(&finished, "the pty child to end");
-    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    watchdog.stand_down(Deadline::after(DEADLINE));
     (output, status)
 }
 

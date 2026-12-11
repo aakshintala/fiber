@@ -22,13 +22,14 @@ use fakes::Deadline;
 use fakes::Recorder;
 
 use super::super::run::{Fresh, Start};
-use super::super::test_rig::{DEADLINE, Rig, child_group, rig};
 use super::super::{DelegateFork, ForkPoint, Forking};
+use crate::delegate::tests::test_rig::{DEADLINE, Rig, child_group, rig};
 
 fn forking() -> Forking {
     Forking {
         point: Point {
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+            session_id: contract::SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str())
+                .expect("canonical session ID"),
             seq: Seq(41),
             project: None,
         },
@@ -279,10 +280,11 @@ fn isolation_creates_on_the_parent_workspace() {
         )]
         move |workspace, id| {
             tx.send((workspace.to_path_buf(), id.clone())).unwrap();
+            std::fs::create_dir_all(workspace.join(id.as_str())).unwrap();
             Ok((
                 super::super::EndWorktree {
-                    path: workspace.join(&id.0),
-                    branch: format!("fiber/{}", id.0),
+                    path: workspace.join(id.as_str()),
+                    branch: format!("fiber/{}", id.as_str()),
                     base: Some("base".into()),
                     remove: true,
                 },
@@ -301,8 +303,8 @@ fn isolation_creates_on_the_parent_workspace() {
     assert_eq!(created_in, workspace);
     assert_eq!(id, launched.session_id);
     let worktree = launched.worktree.unwrap();
-    assert_eq!(worktree.path, workspace.join(&id.0).to_string_lossy());
-    assert_eq!(worktree.branch, format!("fiber/{}", id.0));
+    assert_eq!(worktree.path, workspace.join(id.as_str()).to_string_lossy());
+    assert_eq!(worktree.branch, format!("fiber/{}", id.as_str()));
     assert_eq!(launched.workspace, std::path::PathBuf::from(&worktree.path));
     let [_, JobRecord::DelegateStarted(delegate)] = &output.jobs[..] else {
         panic!("the fork records its start");
@@ -448,7 +450,7 @@ fn the_start_writes_the_point_model_verbatim_with_its_point() {
             "Started delegate {}. Its log is {}.",
             started.job_id.0,
             rig.sessions
-                .join(&delegate.delegate_session_id.0)
+                .join(delegate.delegate_session_id.as_str())
                 .join("events.jsonl")
                 .to_string_lossy(),
         ),

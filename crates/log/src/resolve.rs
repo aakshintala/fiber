@@ -28,6 +28,8 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
         .flatten()
         .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
         .filter_map(|entry| {
+            let name = entry.file_name();
+            let id = SessionId::parse(&name.to_string_lossy()).ok()?;
             let opening = opening(&entry.path(), in_project)?;
             if opening.delegate {
                 return None;
@@ -36,10 +38,7 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
                 return None;
             }
             let activity = crate::last_ts(&entry.path()).unwrap_or(opening.ts);
-            Some((
-                activity,
-                SessionId(entry.file_name().to_string_lossy().into_owned()),
-            ))
+            Some((activity, id))
         })
         .max()
         .map(|(_, id)| id)
@@ -56,51 +55,10 @@ pub fn most_recent_in(
         .filter_map(|sessions| {
             let id = most_recent(sessions, in_project)?;
             let dir = crate::SessionDir::new(sessions, &id);
-            Some((
-                crate::last_ts(dir.path()).or_else(|| opening_ts(dir.path()))?,
-                id,
-            ))
+            Some((crate::activity_ts(dir.path())?, id))
         })
         .max()
         .map(|(_, id)| id)
-}
-
-/// Resolves a selector across derived session directories. Exact ids win;
-/// otherwise all accepted prefixes contribute to one ambiguity decision.
-pub fn resolve_in(
-    sessions: &[PathBuf],
-    selector: &str,
-    in_project: &dyn Fn(&str) -> bool,
-) -> Result<SessionId, Error> {
-    if selector.is_empty() {
-        return Err(Error::NotFound(
-            sessions.first().cloned().unwrap_or_default(),
-        ));
-    }
-    let mut names = std::collections::BTreeSet::new();
-    for directory in sessions {
-        match resolve(directory, selector, in_project) {
-            Ok(id) => {
-                names.insert(id.0);
-            }
-            Err(Error::Ambiguous { matches, .. }) => names.extend(matches),
-            Err(_) => {}
-        }
-    }
-    if names.contains(selector) {
-        return Ok(SessionId(selector.to_owned()));
-    }
-    let names: Vec<String> = names.into_iter().collect();
-    match names.as_slice() {
-        [id] => Ok(SessionId(id.clone())),
-        [] => Err(Error::NotFound(
-            sessions.first().cloned().unwrap_or_default(),
-        )),
-        _ => Err(Error::Ambiguous {
-            selector: selector.to_owned(),
-            matches: names,
-        }),
-    }
 }
 
 /// Resolves `selector` to the session it names in `sessions`: a name that
@@ -130,6 +88,9 @@ pub fn resolve(
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        if SessionId::parse(&name).is_err() {
+            continue;
+        }
         if entry.file_type().map(|k| k.is_dir()).unwrap_or(false)
             && entry.path().join(EVENTS).is_file()
             && opening(&entry.path(), in_project).is_some()
@@ -138,7 +99,7 @@ pub fn resolve(
         }
     }
     if names.iter().any(|name| name == selector) {
-        return Ok(SessionId(selector.to_owned()));
+        return SessionId::parse(selector).map_err(|_| Error::NotFound(sessions.to_owned()));
     }
     let mut matches: Vec<String> = names
         .into_iter()
@@ -146,13 +107,19 @@ pub fn resolve(
         .collect();
     matches.sort();
     match matches.len() {
-        1 => Ok(SessionId(matches.remove(0))),
+        1 => SessionId::parse(&matches.remove(0)).map_err(|_| Error::NotFound(sessions.to_owned())),
         0 => Err(Error::NotFound(sessions.to_owned())),
         _ => Err(Error::Ambiguous {
             selector: selector.to_owned(),
             matches,
         }),
     }
+}
+
+/// The `ts` of the log's last complete line, or the opening line's `ts`
+/// when the last line has no numeric timestamp.
+pub fn activity_ts(dir: &Path) -> Option<u64> {
+    crate::last_ts(dir).or_else(|| opening_ts(dir))
 }
 
 /// The `ts` of `dir`'s first complete line, when it is `session_started`.
@@ -235,7 +202,7 @@ mod tests {
 
     fn started_line(ts: u64) -> String {
         let line = json!({
-            "kind": "session_started", "seq": 0, "session_id": "s_1",
+            "kind": "session_started", "seq": 0, "session_id": "s_77ceec1a9c3f6d4a",
             "ts": ts, "schema_version": 1,
             "payload": {"workspace": "/w",
                 "variables": {"path": "", "names": [], "source": "login_shell"}},
@@ -245,56 +212,36 @@ mod tests {
 
     fn other_line(ts: u64) -> String {
         let line = json!({
-            "kind": "session_status", "session_id": "s_1",
+            "kind": "session_status", "session_id": "s_77ceec1a9c3f6d4a",
             "ts": ts, "schema_version": 1, "payload": {},
         });
         format!("{line}\n")
     }
 
     #[test]
-    fn candidate_resolution_combines_matches_and_latest_activity() {
-        let home = fakes::TempDir::new("log-resolve-candidates");
+    fn most_recent_in_selects_latest_activity_across_candidates() {
+        let home = fakes::TempDir::new("log-most-recent-candidates");
         let candidates = crate::candidate_sessions_dirs(home.path(), Path::new("/w"));
         for sessions in &candidates {
-            std::fs::create_dir_all(sessions).unwrap();
+            fs::create_dir_all(sessions).unwrap();
         }
         let write = |sessions: &Path, id: &str, last_ts: u64| {
             let dir = sessions.join(id);
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
                 dir.join(EVENTS),
                 format!("{}{}", started_line(1), other_line(last_ts)),
             )
             .unwrap();
         };
-        write(&candidates[0], "s_legacy", 10);
-        write(&candidates[1], "s_hashed", 20);
+        write(&candidates[0], "s_6b3ee9020c3b816b", 10);
+        write(&candidates[1], "s_39b419fc71916d56", 20);
         let predicate = |_: &str| true;
 
-        assert!(matches!(
-            resolve_in(&candidates, "s_", &predicate),
-            Err(Error::Ambiguous { .. })
-        ));
         assert_eq!(
             most_recent_in(&candidates, &predicate),
-            Some(SessionId("s_hashed".into()))
+            Some(SessionId::parse("s_39b419fc71916d56").expect("canonical session ID"))
         );
-        assert_eq!(
-            resolve_in(&candidates, "s_legacy", &predicate).unwrap(),
-            SessionId("s_legacy".into())
-        );
-        assert_eq!(
-            resolve_in(&candidates[..1], "s_legacy", &predicate).unwrap(),
-            SessionId("s_legacy".into())
-        );
-        assert_eq!(
-            resolve_in(&candidates[..1], "s_", &predicate).unwrap(),
-            SessionId("s_legacy".into())
-        );
-        assert!(matches!(
-            resolve_in(&[], "s_missing", &predicate),
-            Err(Error::NotFound(_))
-        ));
     }
 
     #[test]

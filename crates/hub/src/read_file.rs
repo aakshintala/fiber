@@ -14,7 +14,6 @@ use serde_json::{Map, Value};
 
 use crate::connection::Refused;
 use crate::feed::invalid;
-use crate::relay::valid_session_id;
 
 /// The largest file `read_file` answers: 10 MiB.
 const LIMIT: u64 = 10 * 1024 * 1024;
@@ -47,12 +46,9 @@ fn parse(args: &Map<String, Value>) -> Option<(SessionId, &str)> {
     if args.keys().any(|key| key != "session" && key != "path") {
         return None;
     }
-    let session = args.get("session")?.as_str()?;
-    if !valid_session_id(session) {
-        return None;
-    }
+    let session = SessionId::parse(args.get("session")?.as_str()?).ok()?;
     let path = args.get("path")?.as_str()?;
-    Some((SessionId(session.to_owned()), path))
+    Some((session, path))
 }
 
 /// The session's log, its real `artifacts/`, then the client's original
@@ -176,7 +172,7 @@ fn not_regular(path: &str) -> Refused {
 fn missing(session: &SessionId, path: &str) -> Refused {
     Refused {
         code: ErrorCode::NotFound,
-        message: format!("No file `{path}` in session `{}`.", session.0),
+        message: format!("No file `{path}` in session `{}`.", session.as_str()),
     }
 }
 

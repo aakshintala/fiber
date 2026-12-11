@@ -17,5 +17,12 @@ fi
 payload="built at $commit; linked $(cat "$marker")"
 case " $* " in
   *" --example "*) printf '%s\n' "$payload" > "$dir/examples/paging" ;;
-  *) printf '%s\n' "$payload" > "$dir/fiber" ;;
+  *)
+    printf '%s\n' "$payload" > "$dir/fiber"
+    chmod 755 "$dir/fiber"
+    if grep -Fq 'name = "fiber-keeper"' crates/main/Cargo.toml; then
+      printf '%s\n' "$payload" > "$dir/fiber-keeper"
+      chmod 755 "$dir/fiber-keeper"
+    fi
+    ;;
 esac

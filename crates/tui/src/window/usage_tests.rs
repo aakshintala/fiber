@@ -23,15 +23,16 @@ struct Log {
 impl Log {
     fn line(&mut self, kind: &str, action: Option<&str>, payload: Value) {
         let seq = u64::try_from(self.lines.len()).unwrap_or(u64::MAX);
-        self.lines.push(Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: SessionId(SESSION.to_owned()),
-            ts: 1_000 + seq * 700,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| ActionId(id.to_owned())),
-            seq: Some(Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        self.lines.push({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                SessionId(SESSION.to_owned()),
+                1_000 + seq * 700,
+                None,
+                action.map(|id| ActionId(id.to_owned())),
+                Some(Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         });
     }
 
@@ -273,15 +274,16 @@ fn a_late_usage_line_on_a_dropped_page_counts_the_padded_closing_rows() {
     let mut seq = 0u64;
     {
         let mut line = |kind: &str, action: Option<&str>, payload: Value| {
-            lines.push(Envelope {
-                kind: EventKind::from_name(kind),
-                session_id: SessionId(SESSION.to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: action.map(|id| ActionId(id.to_owned())),
-                seq: Some(Seq(seq)),
-                payload: payload.as_object().cloned().unwrap_or_default(),
+            lines.push({
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(kind),
+                    SessionId(SESSION.to_owned()),
+                    0,
+                    None,
+                    action.map(|id| ActionId(id.to_owned())),
+                    Some(Seq(seq)),
+                    payload.as_object().cloned().unwrap_or_default(),
+                )
             });
             seq += 1;
         };
@@ -323,20 +325,21 @@ fn a_late_usage_line_on_a_dropped_page_counts_the_padded_closing_rows() {
     assert_eq!(crate::view::rows(&closing, 20), 1);
     assert_eq!(crate::rows::fitted(&closing, crate::surface::inset(20)), 2);
     pages.residency.drop_slot_for_test(0);
-    lines.push(Envelope {
-        kind: EventKind::UsageRecorded,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_c0".to_owned())),
-        seq: Some(Seq(seq)),
-        payload: json!({"generation_id": "g0", "model": "fake/m",
-            "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
-            "input_bytes": 0, "cost": 12.5})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    lines.push({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::UsageRecorded,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(ActionId("a_c0".to_owned())),
+            Some(Seq(seq)),
+            json!({"generation_id": "g0", "model": "fake/m",
+                        "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
+                        "input_bytes": 0, "cost": 12.5})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     });
     let late = lines
         .last()
@@ -361,15 +364,16 @@ fn a_late_usage_line_with_new_rows_on_a_held_page_counts_it_again() {
     let mut seq = 0u64;
     {
         let mut line = |kind: &str, action: Option<&str>, payload: Value| {
-            lines.push(Envelope {
-                kind: EventKind::from_name(kind),
-                session_id: SessionId(SESSION.to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: action.map(|id| ActionId(id.to_owned())),
-                seq: Some(Seq(seq)),
-                payload: payload.as_object().cloned().unwrap_or_default(),
+            lines.push({
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(kind),
+                    SessionId(SESSION.to_owned()),
+                    0,
+                    None,
+                    action.map(|id| ActionId(id.to_owned())),
+                    Some(Seq(seq)),
+                    payload.as_object().cloned().unwrap_or_default(),
+                )
             });
             seq += 1;
         };
@@ -409,20 +413,21 @@ fn a_late_usage_line_with_new_rows_on_a_held_page_counts_it_again() {
     );
     let head = pages.summaries.first().expect("the first turn's totals");
     assert_eq!(head.closed_on, 0, "the first turn ends on the first page");
-    lines.push(Envelope {
-        kind: EventKind::UsageRecorded,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_c0".to_owned())),
-        seq: Some(Seq(seq)),
-        payload: json!({"generation_id": "g0", "model": "fake/m",
-            "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
-            "input_bytes": 0, "cost": 12.5})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    lines.push({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::UsageRecorded,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(ActionId("a_c0".to_owned())),
+            Some(Seq(seq)),
+            json!({"generation_id": "g0", "model": "fake/m",
+                        "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
+                        "input_bytes": 0, "cost": 12.5})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     });
     let late = lines
         .last()

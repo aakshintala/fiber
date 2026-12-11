@@ -56,7 +56,7 @@ impl Temp {
     }
 
     fn dir_of(&self, n: u64) -> PathBuf {
-        let id = SessionId(testkit::id(n));
+        let id = SessionId::parse((testkit::id(n)).as_str()).expect("canonical session ID");
         log::find_session(&self.dir, &id)
             .map(|(_, dir)| dir)
             .unwrap_or_else(|| log::session_dir(&self.dir, &project_key(), &id))
@@ -71,11 +71,19 @@ impl Temp {
     }
 
     fn logged_for_workspace(&self, n: u64, kinds: &[&str], workspace: &str) -> PathBuf {
-        self.logged_in_project(n, kinds, &log::project_key(Path::new(workspace)))
+        self.logged_in_project(
+            n,
+            kinds,
+            &support::project_key::project_key(Path::new(workspace)),
+        )
     }
 
     fn logged_in_project(&self, n: u64, kinds: &[&str], project: &str) -> PathBuf {
-        let dir = log::session_dir(&self.dir, project, &SessionId(testkit::id(n)));
+        let dir = log::session_dir(
+            &self.dir,
+            project,
+            &SessionId::parse((testkit::id(n)).as_str()).expect("canonical session ID"),
+        );
         fs::create_dir_all(&dir).unwrap();
         let mut text = String::new();
         let mut seq = 0u64;
@@ -117,9 +125,9 @@ impl Temp {
     fn indexed(&self, n: u64, workspace: &str, parent: Option<&str>) {
         let status = crate::fake::status("session", workspace, "idle", parent);
         let row = crate::recent::RecentRow {
-            session_id: SessionId(testkit::id(n)),
+            session_id: SessionId::parse((testkit::id(n)).as_str()).expect("canonical session ID"),
             ts: n,
-            project: log::project_key(Path::new(workspace)),
+            project: support::project_key::project_key(Path::new(workspace)),
             workspace: workspace.to_owned(),
             name: format!("session {n}"),
             how: crate::recent::Left::Exited,
@@ -190,7 +198,7 @@ impl Drop for Temp {
 
 /// A running `session_status` line for session `n`, as the session sends it.
 fn project_key() -> String {
-    log::project_key(Path::new("/w"))
+    support::project_key::project_key(Path::new("/w"))
 }
 
 fn running_line(n: u64) -> String {
@@ -540,7 +548,7 @@ fn a_retry_after_a_failed_index_repairs_the_row_without_a_new_event() {
             &|_| true
         )
         .unwrap()
-        .0,
+        .as_str(),
         testkit::id(8)
     );
     assert!(
@@ -552,7 +560,7 @@ fn a_retry_after_a_failed_index_repairs_the_row_without_a_new_event() {
                 .join("sessions"),
             &|_| true
         )
-        .is_none_or(|id| id.0 != testkit::id(8))
+        .is_none_or(|id| id.as_str() != testkit::id(8))
     );
 }
 
@@ -877,7 +885,7 @@ fn archived_cursor_uses_the_post_archive_position_in_the_same_answer() {
     temp.logged(2, &["fiber_exited", "archived"]);
     let rows = [
         crate::recent::RecentRow {
-            session_id: SessionId(testkit::id(1)),
+            session_id: SessionId::parse((testkit::id(1)).as_str()).expect("canonical session ID"),
             ts: 1,
             project: project_key(),
             workspace: missing_workspace,
@@ -887,7 +895,7 @@ fn archived_cursor_uses_the_post_archive_position_in_the_same_answer() {
             archived: false,
         },
         crate::recent::RecentRow {
-            session_id: SessionId(testkit::id(2)),
+            session_id: SessionId::parse((testkit::id(2)).as_str()).expect("canonical session ID"),
             ts: 2,
             project: project_key(),
             workspace,
@@ -995,7 +1003,8 @@ fn recent_cursor_uses_pre_archive_position_in_the_same_answer() {
         crate::recent::append(
             &temp.dir,
             &crate::recent::RecentRow {
-                session_id: SessionId(testkit::id(n)),
+                session_id: SessionId::parse((testkit::id(n)).as_str())
+                    .expect("canonical session ID"),
                 ts: n,
                 project: project_key(),
                 workspace: path,
@@ -1028,7 +1037,7 @@ fn keep_ten_returns_ten_rows_and_total_after_twelve_exited_sessions() {
         temp.logged_in_project(
             n,
             &["fiber_exited"],
-            &log::project_key(Path::new(&workspace)),
+            &support::project_key::project_key(Path::new(&workspace)),
         );
         temp.indexed(n, &workspace, None);
     }
@@ -1051,7 +1060,7 @@ fn keep_two_archives_the_three_oldest_top_level_sessions() {
         temp.logged_in_project(
             n,
             &["fiber_exited"],
-            &log::project_key(Path::new(&workspace)),
+            &support::project_key::project_key(Path::new(&workspace)),
         );
         temp.indexed(n, &workspace, None);
     }
@@ -1089,7 +1098,7 @@ fn keep_two_archives_oldest_parent_and_its_exited_delegates_only() {
         temp.logged_in_project(
             n,
             &["fiber_exited"],
-            &log::project_key(Path::new(&workspace)),
+            &support::project_key::project_key(Path::new(&workspace)),
         );
         let parent = (n == 4 || n == 5).then(|| testkit::id(1));
         temp.indexed(n, &workspace, parent.as_deref());
@@ -1120,7 +1129,7 @@ fn keep_two_archives_oldest_parent_and_its_exited_delegates_only() {
         assert_eq!(line["kind"], "session_archived");
         assert_eq!(
             line["payload"]["project"],
-            log::project_key(Path::new(&workspace))
+            support::project_key::project_key(Path::new(&workspace))
         );
         archived_ids.push(line["payload"]["session_id"].as_str().unwrap().to_owned());
     }
@@ -1133,7 +1142,7 @@ fn keep_two_archives_oldest_parent_and_its_exited_delegates_only() {
         assert!(
             rows.iter()
                 .rev()
-                .find(|row| row.session_id.0 == testkit::id(n))
+                .find(|row| row.session_id.as_str() == testkit::id(n))
                 .unwrap()
                 .archived,
             "session {n} has an archived recent row"
@@ -1184,7 +1193,7 @@ fn a_parent_archive_does_not_reappend_an_already_archived_delegate() {
     let delegate_log = temp.log_text(2);
     let delegate_row_count = crate::recent::read_all(&temp.dir)
         .iter()
-        .filter(|row| row.session_id.0 == testkit::id(2))
+        .filter(|row| row.session_id.as_str() == testkit::id(2))
         .count();
 
     assert_eq!(
@@ -1196,7 +1205,7 @@ fn a_parent_archive_does_not_reappend_an_already_archived_delegate() {
     assert_eq!(
         crate::recent::read_all(&temp.dir)
             .iter()
-            .filter(|row| row.session_id.0 == testkit::id(2))
+            .filter(|row| row.session_id.as_str() == testkit::id(2))
             .count(),
         delegate_row_count
     );

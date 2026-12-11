@@ -224,20 +224,37 @@ impl Fixture {
     }
 
     fn spawner(&self, launch: Launch, watch: Watch) -> DelegateSpawn {
+        self.spawner_with_host(
+            launch,
+            watch,
+            crate::delegate::tests::test_rig::test_host(
+                Arc::new(std::sync::Mutex::new(Vec::new())),
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ),
+        )
+    }
+
+    fn spawner_with_host(
+        &self,
+        launch: Launch,
+        watch: Watch,
+        host: Arc<dyn contract::keeper::CommandHost>,
+    ) -> DelegateSpawn {
         DelegateSpawn {
             resolve: resolve(),
             wiring: crate::DelegateWiring {
+                host,
                 create: crate::support::no_creation(),
                 finish: crate::support::clean_finish(),
                 depth: 0,
                 registry: Arc::clone(&self.registry),
-                parent: SessionId("s_parent".into()),
+                parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
                 workspace: self._dir.path().to_path_buf(),
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
                 events_for: {
                     let sessions = self.sessions.clone();
-                    Arc::new(move |_, id| sessions.join(&id.0).join("events.jsonl"))
+                    Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl"))
                 },
                 clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
                 bound: BOUND,
@@ -254,7 +271,7 @@ impl Fixture {
             finish: crate::support::clean_finish(),
             depth: 0,
             registry: Arc::clone(&self.registry),
-            parent: SessionId("s_parent".into()),
+            parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
             bound: BOUND,
             cap: 1024,
@@ -517,6 +534,7 @@ fn expect_end(inbox: &mpsc::Receiver<Delivery>, deadline: Deadline, what: &str) 
 }
 
 /// The two records a started delegate carries.
+#[track_caller]
 fn started_records(
     output: &contract::tool::Output,
 ) -> (
@@ -556,6 +574,27 @@ fn through_launch(
     )]
     clock.advance(step);
     release.send(()).unwrap();
+}
+
+#[test]
+fn an_exited_child_keeps_its_started_records() {
+    let fixture = Fixture::new("fiber-5281-reaped-start");
+    let marker = "fiber-5281-reaped-start-child";
+    let _watchdog = Watchdog::matching(marker);
+    let host = Arc::new(fakes::CommandHost::new().with_wait_before_return());
+    let spawn = fixture.spawner_with_host(
+        block_launch(&format!(": {marker}; exit 0")),
+        refused_watch(),
+        host,
+    );
+    let output_rx = spawn_async(spawn, spawn_args(), CancelToken::new());
+    let output = Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(
+        &output_rx,
+        "the delegate receipt after its child was reaped",
+    );
+    let (started, delegate) = started_records(&output);
+    assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
+    assert_eq!(delegate.harness, "fiber");
 }
 
 #[test]
@@ -751,11 +790,15 @@ fn refused_and_failed_starts_write_nothing() {
         // The live delegate is spawned untimed, then timing is installed:
         // its start wrote nothing countable, and the resume must write
         // nothing either.
-        let live = fixture.spawner(
-            block_launch(&format!(": {marker}; read line")),
-            refused_watch(),
-        );
-        let live_output = live.run(&spawn_args(), &CancelToken::new(), &Recorder::default());
+        let (launch, reached, release) = hold_launch(marker);
+        let live = fixture.spawner(launch, refused_watch());
+        let live_output = spawn_async(live, spawn_args(), CancelToken::new());
+        // Keep the launch at the seam until the test is ready to observe the
+        // durable start records. The child then blocks on its stdin lifeline
+        // until the later `halt`, so the live-run lookup cannot race its exit.
+        deadline.recv_or_fail(&reached, "delegate launch to reach its hold");
+        release.send(()).expect("release delegate launch");
+        let live_output = deadline.recv_or_fail(&live_output, "delegate start records");
         let (live_started, _) = started_records(&live_output);
         let (probe, records) = fixture.probe();
         fixture.registry.install_timing(probe.timing());
@@ -975,7 +1018,7 @@ fn untimed_and_timed_spawns_agree() {
         let washed = text(&output)
             .replace(&washed_dir, "DIR")
             .replace(&started.job_id.0, "ID")
-            .replace(&delegate.delegate_session_id.0, "SID");
+            .replace(delegate.delegate_session_id.as_str(), "SID");
         (
             washed,
             started.description,

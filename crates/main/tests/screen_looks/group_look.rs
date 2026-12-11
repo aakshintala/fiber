@@ -15,6 +15,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::fs;
@@ -79,11 +80,6 @@ fn locate(row: &str, needle: &str) -> Option<u16> {
         .windows(need.len().max(1))
         .position(|window| window == need.as_slice())
         .map(|at| at as u16)
-}
-
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
 }
 
 /// The turn card's edges on row `y`: the maximal run of card background

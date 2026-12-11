@@ -195,8 +195,10 @@ struct Inner {
 /// The far end of one server's wire: the child Fiber started, or a remote
 /// server's link (`docs/mcp.md`, "What Fiber does with MCP").
 pub(crate) enum Peer {
-    /// The child and its process-group registration.
-    Child(Mutex<Option<(Child, Listing)>>),
+    /// The child, its process-group registration, and whether the wait
+    /// loop already saw it exit: `try_wait` reaps, so after an observed
+    /// exit the pid is free for reuse and `reap` sends no group signal.
+    Child(Mutex<Option<(Child, Listing, bool)>>),
     /// A remote server's session link.
     Remote(std::sync::Arc<crate::http::Link>),
 }
@@ -322,7 +324,7 @@ impl Server {
         Self::open_observed(
             shared,
             writer,
-            Peer::Child(Mutex::new(Some((child, listing)))),
+            Peer::Child(Mutex::new(Some((child, listing, false)))),
             clock,
             startup_timeout,
             client_version,
@@ -554,6 +556,33 @@ impl Server {
         lock(&self.inner.shared.inner).gone
     }
 
+    /// Whether the child process exited, even when its output pipe stays
+    /// open through a grandchild that outlives it. The reader sets `gone`
+    /// only on EOF, so an exit with a held stdout would otherwise wait out
+    /// the deadline instead of reading as a death. The `try_wait` reaps
+    /// the leader, and records it, so the later `reap` skips a group signal
+    /// whose pid may already belong to another run; the child is still
+    /// reaped exactly once.
+    fn child_exited(&self) -> bool {
+        match &self.inner.peer {
+            Peer::Remote(_) => false,
+            Peer::Child(child) => {
+                let mut guard = lock(child);
+                match guard.as_mut() {
+                    None => true,
+                    Some((child, _, exited)) => match child.try_wait() {
+                        Ok(Some(_)) => {
+                            *exited = true;
+                            true
+                        }
+                        Ok(None) => false,
+                        Err(_) => false,
+                    },
+                }
+            }
+        }
+    }
+
     /// Whether the remote server ended its session.
     pub(crate) fn is_expired(&self) -> bool {
         lock(&self.inner.shared.inner).expired
@@ -573,7 +602,7 @@ impl Server {
                 // Under the child's lock: a reap takes the child under
                 // it, so the group id is unreaped while the SIGTERM runs.
                 let child = lock(child);
-                if let Some((child, _)) = child.as_ref() {
+                if let Some((child, _, _)) = child.as_ref() {
                     before_signal();
                     match support::group::signal(child.id(), Signal::TERM) {
                         Ok(()) | Err(_) => {}
@@ -644,6 +673,13 @@ impl Server {
             if view.gone {
                 break Err(CallError::Gone);
             }
+            // A child that exited while a grandchild holds its stdout open
+            // never delivers EOF, so the reader never marks `gone`. The
+            // exit itself still ends the call as a death, without waiting
+            // out the deadline.
+            if self.child_exited() {
+                break Err(CallError::Gone);
+            }
             if view.cancelled {
                 inner.send(encode_notification(
                     "notifications/cancelled",
@@ -709,7 +745,8 @@ impl Server {
         self.inner.close_stdin();
     }
 
-    /// Kills and reaps the child exactly once; later calls find none.
+    /// Kills and reaps the child exactly once, skipping the group signal
+    /// when the wait loop already reaped the leader; later calls find none.
     fn reap(&self) {
         match &self.inner.peer {
             Peer::Remote(link) => link.close(),
@@ -718,12 +755,19 @@ impl Server {
                     before_lock("child");
                     lock(child).take()
                 };
-                if let Some((mut child, listing)) = taken {
-                    // The leader is taken but unreaped, so the group id
-                    // cannot have been reused: the SIGKILL reaches this
-                    // server's group.
-                    match support::group::signal(child.id(), Signal::KILL) {
-                        Ok(()) | Err(_) => {}
+                if let Some((mut child, listing, exited)) = taken {
+                    // The wait loop may have reaped the leader already while
+                    // group members still lived: the pid is then free for
+                    // reuse, so a group signal could reach another run's
+                    // group and the reap sends none. A leader taken but
+                    // unreaped still reserves its pid — this is the only
+                    // handle that can reap it — so the reported `kill`
+                    // below reaches this server's group.
+                    if !exited {
+                        before_lock("kill");
+                        match support::group::signal(child.id(), Signal::KILL) {
+                            Ok(()) | Err(_) => {}
+                        }
                     }
                     before_lock("live");
                     // Unlisted under the shared list's lock, before the

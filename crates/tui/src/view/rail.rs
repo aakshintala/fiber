@@ -26,8 +26,10 @@ pub(crate) const CARD_ROWS: usize = 6;
 
 /// A project's cards under its header.
 pub(crate) struct Group<'a> {
-    /// The project's name: its first card's workspace's last segment.
+    /// The project's name, disambiguated from other group basenames.
     pub(crate) name: String,
+    /// Whether identical full paths require dim styling.
+    pub(crate) dim_name: bool,
     /// The summed spend of its live cards, in US dollars.
     pub(crate) spend: f64,
     /// Its cards, in feed order.
@@ -63,19 +65,27 @@ pub(crate) fn groups<'a>(
         let launch = projects.remove(at);
         projects.insert(0, launch);
     }
+    let labels: Vec<&str> = projects
+        .iter()
+        .map(|project| {
+            cards
+                .iter()
+                .find(|card| card.project == **project)
+                .map(|card| card.workspace.as_str())
+                .unwrap_or_default()
+        })
+        .collect();
+    let labels = crate::home::project_labels(&labels);
     projects
         .into_iter()
-        .map(|project| {
+        .zip(labels)
+        .map(|(project, label)| {
             let cards: Vec<&Row> = cards
                 .iter()
                 .copied()
                 .filter(|card| card.project == project)
                 .collect();
-            let name = cards
-                .first()
-                .and_then(|card| card.workspace.split('/').rfind(|part| !part.is_empty()))
-                .unwrap_or_default()
-                .to_owned();
+            let name = label.text;
             // A crashed card is not live, so its spend is left out.
             let spend = cards
                 .iter()
@@ -96,6 +106,7 @@ pub(crate) fn groups<'a>(
                 .unwrap_or((0, None));
             Group {
                 name,
+                dim_name: label.dim,
                 spend,
                 cards,
                 exited,
@@ -198,7 +209,7 @@ pub(crate) fn rows(app: &App, width: u16) -> Vec<RailRow> {
         let done = format!("{} ✓", group.exited);
         let right = format!("{spend} · {done}");
         let room = text.saturating_sub(format::width(&right) + 1);
-        let name = format::cut(&group.name, room.saturating_sub(2));
+        let name = crate::text::cut_prose(&group.name, room.saturating_sub(2));
         // The chip follows the two margin columns, the name and a
         // space.
         let plus = 2u16
@@ -207,7 +218,14 @@ pub(crate) fn rows(app: &App, width: u16) -> Vec<RailRow> {
         let mut header = vec![Span::raw("  ")];
         header.extend(sides(
             vec![
-                Span::styled(name, style(Role::Accent).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    name,
+                    if group.dim_name {
+                        Style::new().add_modifier(Modifier::DIM)
+                    } else {
+                        style(Role::Accent).add_modifier(Modifier::BOLD)
+                    },
+                ),
                 Span::raw(" +"),
             ],
             vec![Span::styled(right, style(Role::Muted))],
@@ -292,7 +310,7 @@ fn card(app: &App, row: &Row, width: u16, out: &mut Vec<RailRow>) {
     stripe.style = stripe.style.patch(stripe_style(app, row));
     let texts = [
         first_row(app, row, text),
-        vec![Span::raw(format::cut(&title(row), text))],
+        vec![Span::raw(crate::text::cut_prose(&title(row), text))],
         third_row(row, text),
         usage(row, text, width >= BAR_FROM),
     ];
@@ -424,7 +442,7 @@ fn first_row(app: &App, row: &Row, text: usize) -> Vec<Span<'static>> {
 fn third_row(row: &Row, text: usize) -> Vec<Span<'static>> {
     if let Some(waiting) = &row.waiting {
         return vec![Span::styled(
-            format::cut(waiting, text),
+            crate::text::cut_prose(waiting, text),
             style(Role::Attention),
         )];
     }
@@ -492,24 +510,11 @@ fn usage(row: &Row, text: usize, bar: bool) -> Vec<Span<'static>> {
 /// right, `left` cut to the columns left less one.
 fn sides(left: Vec<Span<'static>>, right: Vec<Span<'static>>, text: usize) -> Vec<Span<'static>> {
     let right_w: usize = right.iter().map(Span::width).sum();
-    let mut out = cut_spans(left, text.saturating_sub(right_w + 1));
+    let mut out = crate::text::cut_prose_spans(&left, text.saturating_sub(right_w + 1));
     let left_w: usize = out.iter().map(Span::width).sum();
     out.push(Span::raw(" ".repeat(text.saturating_sub(left_w + right_w))));
     out.extend(right);
     out
-}
-
-/// `spans` cut to at most `max` columns, each keeping its style.
-fn cut_spans(spans: Vec<Span<'static>>, max: usize) -> Vec<Span<'static>> {
-    let mut room = max;
-    spans
-        .into_iter()
-        .map(|span| {
-            let cut = format::cut(&span.content, room);
-            room = room.saturating_sub(format::width(&cut));
-            Span::styled(cut, span.style)
-        })
-        .collect()
 }
 
 /// Draws the rail's rows into `area` past its scroll, each row's tint

@@ -154,7 +154,7 @@ fn block(out: &mut dyn Write, number: usize, hit: &Hit) -> Result<(), CliError> 
         out,
         &format!(
             "{number}. {label}, session {} \"{}\", seq {}, {}",
-            one_line(&hit.session_id.0),
+            one_line(hit.session_id.as_str()),
             one_line(&hit.name),
             hit.seq.0,
             utc(hit.ts / 1_000)
@@ -175,7 +175,7 @@ fn block(out: &mut dyn Write, number: usize, hit: &Hit) -> Result<(), CliError> 
 /// A hit as one `--json` row.
 fn row(hit: &Hit) -> Row {
     Row {
-        session_id: hit.session_id.0.clone(),
+        session_id: hit.session_id.as_str().to_owned(),
         name: hit.name.clone(),
         seq: hit.seq.0,
         ts: hit.ts,

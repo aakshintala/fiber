@@ -45,6 +45,76 @@ pub(crate) fn set_source_mtime(dir: &std::path::Path, mtime: std::time::SystemTi
 }
 
 #[test]
+fn models_composition_parity() {
+    let setup = Setup::new();
+    let models = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    }]);
+    setup.install("acme-ext", "acme", &models);
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    data["models_dev"] = json!({"source": "acme", "pins": {}});
+    fs::write(provider, data.to_string()).unwrap();
+    setup.write_config(&json!({
+        "model": "acme/m",
+        "model_lists": {"models_dev": true}
+    }));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup.home().join("config/acme-ext.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+
+    let no_spawn = |_| Ok(());
+    let (result, out, err) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    result.unwrap_or_else(|error| panic!("fiber models failed: {error}; {err}"));
+    let row: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(row["model"], "acme/m");
+    assert_eq!(row["context_window"], 16000);
+}
+
+#[test]
+fn models_fail_closed_on_a_placeholder_settings_error() {
+    let setup = Setup::new();
+    let models = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    }]);
+    setup.install("acme-ext", "acme", &models);
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    fs::write(provider, data.to_string()).unwrap();
+    setup.write_config(&json!({"model": "acme/m"}));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(setup.home().join("config/acme-ext.json"), "not JSON").unwrap();
+
+    let no_spawn = |_| Ok(());
+    let (result, _, _) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    let error = result.expect_err("a broken placeholder setting prevents a model list");
+    assert_eq!(error.code(), contract::ErrorCode::ConfigInvalid);
+    assert!(
+        error.to_string().contains("config/acme-ext.json"),
+        "{error}"
+    );
+}
+
+#[test]
 fn catalogue_and_cached_model_lists_follow_project_configuration() {
     fakes::within(
         "project model catalogue",
@@ -782,9 +852,9 @@ fn models_omits_catalog_deprecated_rows_but_keeps_other_models() {
     data["models_dev"] = json!({"source":"acme"});
     fs::write(provider_file, data.to_string()).unwrap();
     setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"1h"}}));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"retired":{"status":"deprecated"}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
 
@@ -1175,10 +1245,11 @@ fn the_refresh_child_writes_the_catalogue_and_keeps_it_on_failure() {
     for fail in [false, true] {
         let setup = Setup::new();
         setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"60s"}}));
-        let expected = br#"{"acme":{"m":{"limit":{"context":200}}}}"#.to_vec();
-        let old = br#"{"acme":{"m":{"limit":{"context":150}}}}"#.to_vec();
+        let expected =
+            fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":200}}}));
+        let old = fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":150}}}));
         if fail {
-            config::write_models_dev(&setup.home(), &old).unwrap();
+            fakes::write_models_dev(&setup.home(), &old).unwrap();
             let file = config::models_dev_cache_file(&setup.home()).unwrap();
             fs::File::options()
                 .write(true)

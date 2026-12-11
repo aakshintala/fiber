@@ -61,7 +61,10 @@ fn a_line_naming_a_session_carries_session_id_after_process() {
     let diag = temp.diag();
     diag.line(
         Severity::Info,
-        Some(&SessionId("s_0123456789abcdef".into())),
+        Some(
+            &SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+                .expect("canonical session ID"),
+        ),
         "session_started",
         "Session started for local.",
     );
@@ -79,7 +82,10 @@ fn a_failure_is_a_warn_line_with_the_rejection_code() {
     let diag = temp.diag();
     diag.line(
         Severity::Warn,
-        Some(&SessionId("s_0123456789abcdef".into())),
+        Some(
+            &SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+                .expect("canonical session ID"),
+        ),
         "io_failed",
         "Session s_0123456789abcdef could not start: refused.",
     );

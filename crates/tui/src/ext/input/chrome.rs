@@ -69,9 +69,9 @@ impl LayoutInput {
     }
 }
 
-/// Home's source data, already projected to the documented renderer table.
-#[derive(Debug, Clone)]
-pub struct HomeInput {
+/// A projected multi-row renderer input, already shaped as its documented table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueInput {
     /// The table sent to Lua, including `flat`; inapplicable fields are
     /// absent rather than null.
     pub value: Value,
@@ -82,8 +82,8 @@ pub struct HomeInput {
     pub(crate) cache_fingerprint: u64,
 }
 
-impl HomeInput {
-    /// Creates a projected home input without terminal-owned cache state.
+impl ValueInput {
+    /// Creates a projected value input without terminal-owned cache state.
     pub fn new(value: Value, flat: bool) -> Self {
         Self {
             value,

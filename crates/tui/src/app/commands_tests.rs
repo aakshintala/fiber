@@ -11,7 +11,7 @@ use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
     TuiCommand,
 };
-use crate::keys::Key;
+use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::ErrorCode;
 use serde_json::{Value, json};
@@ -41,14 +41,21 @@ fn first_run_enter_login(model: Option<String>) {
     }]);
     let mut app = connected();
     app.set_configure(seam.clone());
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: model.clone(),
-        ..Default::default()
+        };
+        test_value.model = model.clone();
+        test_value
     });
     app.defer_first_run();
     let mut catalogue = crate::catalogue::Catalogue::default();
@@ -107,14 +114,21 @@ fn first_run_enter_login(model: Option<String>) {
 fn first_run_usable_credential_keeps_normal_enter_behavior() {
     for model in [None, Some("acme/m1".to_owned())] {
         let mut app = connected();
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Local {
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = crate::LaunchLocation::Local {
                 workspace: PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
-            },
-            model: model.clone(),
-            ..Default::default()
+            };
+            test_value.model = model.clone();
+            test_value
         });
         app.defer_first_run();
         app.on_models(Ok(crate::catalogue::Catalogue::default()));
@@ -138,13 +152,9 @@ fn remote_enter_needs_a_workspace_before_a_model_and_keeps_the_prompt() {
     for model in [None, Some("test/model".to_owned())] {
         let mut app = connected();
         type_text(&mut app, "keep this draft");
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Remote {
-                hub: "box".to_owned(),
-            },
-            model,
-            ..Default::default()
-        });
+        let mut launch = crate::app::testkit::launch_remote("box");
+        launch.model = model;
+        app.set_home(launch);
         // Enter sends only the open picker's home listing, never a start.
         let asks = sent(app.on_enter());
         assert_eq!(asks.len(), 1);
@@ -230,9 +240,16 @@ fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     use std::sync::atomic::Ordering;
     let mut app = attached();
     let loader = crate::ext::tests::TestLoad::new("replacement");
-    app.set_home(crate::home::Launch {
-        extensions: Some(loader.clone()),
-        ..Default::default()
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.extensions = Some(loader.clone());
+        test_value
     });
     enter(&mut app, "/reload");
     assert_eq!(loader.calls.load(Ordering::SeqCst), 1); // One rebuild per /reload.
@@ -789,19 +806,20 @@ fn report_keys_keep_the_held_conversation_position() {
     let mut app = attached();
     app.set_size(80, 24);
     // One durable row for the held anchor to name.
-    let held = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "hi"}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    let held = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            json!({"input": [{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": "hi"}]}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     });
     // The replayed start asks `commands` again; answering with no rows
     // leaves the held row to the anchor below.
@@ -1276,18 +1294,61 @@ fn home_refuses_an_unknown_slash_and_keeps_its_built_ins() {
 }
 
 #[test]
+fn an_unrelated_direct_key_does_not_arm_ctrl_c() {
+    let mut app = connected();
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.draft(), "x");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+}
+
+#[test]
+fn clearing_a_draft_does_not_arm_the_next_direct_ctrl_c() {
+    let mut app = connected();
+    type_text(&mut app, "draft");
+
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_twice_quits_through_the_clear_question() {
+    let mut app = attached();
+    app.open_clear(
+        contract::SessionId(SESSION.to_owned()),
+        "session".to_owned(),
+        "start".to_owned(),
+    );
+    let at = now();
+
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+}
+
+#[test]
 fn start_carries_no_content() {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     // Held before `hub_hello`, sent after it.
     assert_eq!(enter(&mut app, "hi"), Effect::None);
@@ -1751,6 +1812,91 @@ fn fork_accept_and_refusal_survive_opening_another_view() {
 }
 
 #[test]
+fn read_only_fork_picker_sends_hub_fork_for_the_selected_workspace() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    assert_eq!(
+        app.read_only_picker_screen().map(|screen| screen.recents),
+        Some(vec!["/w".to_owned()]),
+        "the read-only picker offers the launch workspace",
+    );
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "fork");
+    assert_eq!(lines[0]["session_id"], SESSION);
+    assert_eq!(lines[0]["args"], json!({"workspace": "/w"}));
+}
+
+#[test]
+fn read_only_fork_accept_attaches_to_the_child() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    let answered = app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": lines[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let answered: Vec<Value> = answered
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(answered.iter().any(|line| line["command"] == "subscribe"
+        && line["session_id"] == NEW
+        && line["args"] == json!({"level": "full"})));
+    assert!(
+        answered
+            .iter()
+            .any(|line| line["command"] == "commands" && line["session_id"] == NEW)
+    );
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
+}
+
+#[test]
+fn read_only_fork_refusal_keeps_the_source_and_shows_code_and_message() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    assert!(
+        app.on_line(hub_line(
+            "command_rejected",
+            json!({"command_id": lines[0]["id"], "code": "busy", "message": "start failed"}),
+        ))
+        .is_empty()
+    );
+    assert!(matches!(
+        app.notices().first(),
+        Some(crate::app::NoticeLine::Notice {
+            code: ErrorCode::Busy,
+            text,
+            ..
+        }) if text == "start failed"
+    ));
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(SESSION)
+    );
+    assert_eq!(app.unwritable(), Some("/gone"));
+    assert!(!app.fork_picker_open());
+}
+
+#[test]
+fn read_only_enter_while_disconnected_does_not_send_or_leave_the_picker() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    app.outbox.link = crate::app::Link::Down;
+    assert_eq!(app.on_enter(), Effect::None);
+    assert!(app.home_picker_open());
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(SESSION)
+    );
+}
+
+#[test]
 fn fork_hub_refusal_shows_the_ruled_notice_or_the_start_code() {
     let mut app = attached();
     let lines = sent(enter(&mut app, "/fork"));
@@ -1882,9 +2028,60 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
     assert!(screen.contains("/feedback the sound"), "{screen}");
     app.on_feedback(Ok(feedback_done()));
     assert!(app.draft().is_empty());
-    assert_eq!(
-        app.notice(),
-        Some("Wrote /w/fiber-feedback-7.md\nhttps://example.test/new?title=x")
+    assert!(app.notice().is_none());
+    let screen = screen_text(&app);
+    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    assert!(
+        screen.contains("Open this link to file the issue:"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("https://example.test/new?title=x"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn feedback_success_opens_feedback_overlay() {
+    let mut app = attached();
+    app.set_feedback(Some(feedback_writer(feedback_done())));
+    app.on_feedback(Ok(feedback_done()));
+    let screen = screen_text(&app);
+    assert!(screen.contains("Feedback"), "{screen}");
+    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    assert!(
+        screen.contains("Open this link to file the issue:"),
+        "{screen}"
+    );
+    assert!(screen.contains("y copy link · Esc close"), "{screen}");
+    insta::assert_snapshot!(
+        screen,
+        @r###"
+
+
+
+
+
+
+                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+                      Feedback                           ✕
+
+                      Wrote /w/fiber-feedback-7.md.
+⋮                     Open this link to file the issue:
+⋮                     https://example.test/new?title=x
+⋮
+                      y copy link · Esc close
+
+                    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ ▌ ›
+ ▌─────────────────────────────────────────────────────────────────────────────
+ ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+"###
     );
 }
 
@@ -1956,19 +2153,172 @@ fn feedback_fallback_notice_tells_the_person_to_attach_the_file() {
     ));
     app.on_feedback(Ok(done));
     assert!(app.draft().is_empty());
-    assert!(
-        app.notice()
-            .unwrap()
-            .contains("The full report was too long for a link: attach the report file.")
-    );
     let screen = screen_text(&app);
-    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    let visible = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+    // `docs/tui.md`, "Feedback report": the attach instruction is on its own line under the link.
     assert!(
-        screen.contains("https://example.test/new?title=x"),
+        visible.contains("Wrote /w/fiber-feedback-7.md."),
         "{screen}"
     );
-    // #4981 owns the display split; assert the full instruction once it lands.
-    assert!(!screen.contains("attach the report file"), "{screen}");
+    assert!(
+        visible.contains("https://example.test/new?title=x"),
+        "{screen}"
+    );
+    assert!(
+        visible.contains(contract::feedback::ATTACH_INSTRUCTION),
+        "{screen}"
+    );
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains(contract::feedback::ATTACH_INSTRUCTION)),
+        "{screen}"
+    );
+    assert!(
+        visible.find(contract::feedback::ATTACH_INSTRUCTION)
+            > visible.find("https://example.test/new?title=x"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn feedback_wraps_full_path_and_link_and_copies_the_complete_link() {
+    // `docs/tui.md`, "Feedback report": the path precedes the prompt and full link, each on subsequent rows.
+    let mut app = attached();
+    let mut done = feedback_done();
+    let path = format!("/w/{}", "report-component-".repeat(6));
+    done.path = PathBuf::from(&path);
+    done.link = format!("https://example.test/{}?title=x", "link-segment-".repeat(7));
+    let link = done.link.clone();
+    app.on_feedback(Ok(done));
+    let screen = screen_text(&app);
+    let rows = screen
+        .lines()
+        .map(|line| line.trim().trim_start_matches('⋮').trim())
+        .collect::<Vec<_>>();
+    let path_start = rows
+        .iter()
+        .position(|row| row.contains("Wrote "))
+        .expect("path row");
+    let prompt = rows
+        .iter()
+        .position(|row| row.contains("Open this link to file the issue:"))
+        .expect("link prompt row");
+    let shown_path = rows[path_start..prompt].join("");
+    assert!(shown_path.contains(&path), "{screen}");
+    let path_rows = &rows[path_start..prompt];
+    assert!(
+        path_rows.last().is_some_and(|row| row.ends_with(".")),
+        "{screen}"
+    );
+    assert!(
+        path_rows[..path_rows.len() - 1]
+            .iter()
+            .all(|row| !row.ends_with('.')),
+        "{screen}"
+    );
+    let link_start = rows
+        .iter()
+        .position(|row| row.contains("https://"))
+        .expect("link row");
+    let link_end = rows[link_start..]
+        .iter()
+        .position(|row| row.is_empty())
+        .map_or(rows.len(), |end| link_start + end);
+    let shown_link = rows[link_start..link_end].join("");
+    assert_eq!(shown_link, link);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::Copy(link));
+}
+
+#[test]
+fn feedback_success_refreshes_the_open_overlay() {
+    let mut app = attached();
+    let mut first = feedback_done();
+    first.path = PathBuf::from("/w/first-report.md");
+    app.on_feedback(Ok(first));
+    let mut latest = feedback_done();
+    latest.path = PathBuf::from("/w/latest-report.md");
+    latest.link = "https://example.test/latest".to_owned();
+    app.on_feedback(Ok(latest));
+    // `docs/tui.md`, "Feedback report": a second success refreshes the existing overlay.
+    assert_eq!(
+        app.top_surfaces()
+            .iter()
+            .filter(|surface| **surface == crate::app::Surface::Feedback)
+            .count(),
+        1
+    );
+    let screen = screen_text(&app);
+    assert!(screen.contains("/w/latest-report.md"), "{screen}");
+    assert!(screen.contains("https://example.test/latest"), "{screen}");
+    assert!(!screen.contains("/w/first-report.md"), "{screen}");
+}
+
+#[test]
+fn feedback_esc_closes_only_the_overlay() {
+    // `docs/tui.md`, "Feedback report": Esc closes only the overlay.
+    let mut app = attached();
+    app.notices
+        .push(ErrorCode::ExtensionFailed, "Existing notice".to_owned());
+    app.open_more_notices();
+    app.on_feedback(Ok(feedback_done()));
+    assert_eq!(app.top_surface(), crate::app::Surface::Feedback);
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert!(!app.feedback_overlay_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Notice);
+    assert_eq!(app.notice(), Some("Existing notice"));
+}
+
+#[test]
+fn feedback_other_keys_leave_the_draft_untouched() {
+    let mut app = attached();
+    type_text(&mut app, "keep this draft");
+    app.on_feedback(Ok(feedback_done()));
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.draft(), "keep this draft");
+    assert!(app.feedback_overlay_open());
+}
+
+#[test]
+fn feedback_clicking_close_dismisses_it() {
+    let mut app = attached();
+    app.on_feedback(Ok(feedback_done()));
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == crate::mouse::TargetId::CloseOverlay)
+    );
+    assert_eq!(
+        app.on_click(crate::mouse::TargetId::CloseOverlay),
+        Effect::None
+    );
+    assert!(!app.feedback_overlay_open());
+}
+
+#[test]
+fn feedback_outside_click_dismisses_it() {
+    let mut app = attached();
+    app.on_feedback(Ok(feedback_done()));
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    let mut pointer = crate::mouse::Pointer::default();
+    let effect = app.on_mouse(
+        &crate::keys::Mouse {
+            kind: crate::keys::MouseKind::Press(crate::keys::Button::Left),
+            col: 0,
+            row: 0,
+        },
+        &targets,
+        &mut pointer,
+        false,
+        now(),
+    );
+    assert_eq!(effect, Effect::None);
+    assert!(!app.feedback_overlay_open());
 }
 
 #[test]
@@ -2207,6 +2557,9 @@ fn credential_disconnected_pick_stays_open_and_shortcut_keeps_draft() {
     assert_eq!(enter(&mut app, "/credential work"), Effect::None);
     assert_eq!(app.draft(), "/credential work");
     let mut home = connected();
+    home.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        vec![],
+    )));
     assert_eq!(enter(&mut home, "/credential"), Effect::None);
     assert!(credential_notice(
         &home,
@@ -2310,13 +2663,20 @@ fn credential_overlays_and_rebound_session_only_route_to_the_picker() {
     );
     assert!(app.config_view_open());
     app.close_keymap();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     // The introducing status queues its project's scoped ask, drained
     // on the same outgoing pass as the fresh feed and recent.
@@ -2451,14 +2811,21 @@ fn a_malformed_accept_leaves_a_non_import_entry_pending() {
 /// A home app with the link down: Enter holds the start for `hub_hello`.
 fn unlinked() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }
@@ -2723,4 +3090,1149 @@ fn command_tui_run_not_handled_keeps_draft() {
     assert!(sent(effect).is_empty());
     assert_eq!(app.draft(), "/ledger-diff fast");
     assert_eq!(recording.runs().len(), 1);
+}
+
+#[test]
+fn a_global_key_result_opens_its_extension_view() {
+    let mut app = attached();
+    let value = json!({"title": "Key opened"});
+    let renderer = Rc::new(OpeningKey {
+        value: value.clone(),
+        rendered: RefCell::new(Vec::new()),
+    });
+    app.install_renderer(renderer.clone());
+
+    let (effect, _) = app.on_press_inner(
+        crate::stroke::Stroke {
+            code: crate::stroke::Code::Char('z'),
+            mods: crate::stroke::Mods::CTRL | crate::stroke::Mods::ALT,
+        },
+        now(),
+    );
+    assert_eq!(effect, Effect::None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+    let (screen, _) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        screen.contains("Key opened"),
+        "key result did not open the view:\n{screen}"
+    );
+    assert!(
+        renderer
+            .rendered
+            .borrow()
+            .iter()
+            .any(|input| { input == &json!({"value": value, "flat": false}) })
+    );
+}
+
+#[test]
+fn clicking_an_extension_overlay_calls_its_close_handler() {
+    use crate::keys::{Button, Mouse, MouseKind};
+
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    let target = targets
+        .iter()
+        .find(|target| matches!(target.id, crate::mouse::TargetId::Extension(_)))
+        .expect("the overlay's renderer click span is a target");
+    let (col, row) = (target.rect.x, target.rect.y);
+    let mut pointer = crate::mouse::Pointer::default();
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col,
+        row,
+    };
+    let release = Mouse {
+        kind: MouseKind::Release,
+        col,
+        row,
+    };
+    app.on_mouse_inner(&press, &targets, &mut pointer, true, now());
+    app.on_mouse_inner(&release, &targets, &mut pointer, true, now());
+
+    assert_eq!(
+        renderer.clicks.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "confirm".to_owned())]
+    );
+    assert!(!app.extension_overlay_open());
+}
+
+#[test]
+fn an_extension_overlay_ignores_a_close_result_from_another_extension() {
+    use crate::keys::{Button, Mouse, MouseKind};
+
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    renderer.foreign_close.set(true);
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    let target = targets
+        .iter()
+        .find(|target| matches!(target.id, crate::mouse::TargetId::Extension(_)))
+        .expect("the overlay's renderer click span is a target");
+    let (col, row) = (target.rect.x, target.rect.y);
+    let mut pointer = crate::mouse::Pointer::default();
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Press(Button::Left),
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now(),
+    );
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now(),
+    );
+
+    assert_eq!(
+        renderer.clicks.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "confirm".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
+fn an_extension_overlay_key_close_handler_closes_its_surface() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(!app.extension_overlay_open());
+}
+
+#[test]
+fn an_extension_overlay_still_closes_when_its_key_handler_handles_esc() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    renderer.handled_esc.set(true);
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+
+    // A handled Esc keeps the open surface; only an unhandled, erroring
+    // or timed-out Esc falls through to the built-in close
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
+fn an_extension_overlay_closes_when_its_renderer_fails_and_notices_once() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    renderer.fail.set(true);
+    app.install_renderer(renderer);
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(app.drawn(&targets), "the failed frame asks for a redraw");
+    assert!(!app.extension_overlay_open());
+    assert_eq!(app.notices().len(), 1);
+    assert!(has_code(&app, ErrorCode::HookFailed));
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    app.drawn(&targets);
+    assert!(!app.extension_overlay_open());
+    assert_eq!(app.notices().len(), 1);
+}
+
+#[test]
+fn an_extension_overlay_closes_when_its_extension_is_switched_off() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(json!({"message": "Confirm?"})));
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    renderer.enabled.set(false);
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        app.drawn(&targets),
+        "closing the unavailable surface redraws"
+    );
+
+    assert!(!app.extension_overlay_open());
+}
+
+#[test]
+fn an_extension_overlay_closes_when_the_session_on_screen_changes() {
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        json!({"message": "Confirm?"}),
+    ));
+    let next = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+
+    app.fire_focus_change(Some(next));
+
+    assert!(!app.extension_overlay_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn focused_extension_input_requires_esc_and_an_extension_surface() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    app.open_keys();
+
+    assert_eq!(
+        app.offer_focused_input(crate::ext::FocusedInput::Key("esc")),
+        (false, false)
+    );
+    assert_eq!(app.top_surface(), crate::app::Surface::KeysScreen);
+    assert!(app.keys_screen_open());
+    assert_eq!(app.extension_surface().unwrap().value, value);
+    assert!(renderer.focused.borrow().is_empty());
+
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    // A non-Esc key now routes to the open surface, which leaves it to
+    // the terminal (`docs/tui.md`, "Input and focus").
+    assert_eq!(
+        app.offer_focused_input(crate::ext::FocusedInput::Key("enter")),
+        (false, false)
+    );
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+    assert!(app.extension_view_open());
+    assert_eq!(app.extension_surface().unwrap().value, value);
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "enter".to_owned())]
+    );
+}
+
+#[test]
+fn extension_surface_keys_esc_handled_stays_open_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    renderer.handled_esc.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "esc".to_owned())]
+    );
+    assert!(app.extension_view_open());
+}
+
+#[test]
+fn extension_surface_keys_esc_handled_stays_open_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    renderer.handled_esc.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
+fn extension_surface_keys_esc_unhandled_closes_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "esc".to_owned())]
+    );
+    assert!(!app.extension_view_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn extension_surface_keys_esc_unhandled_closes_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(!app.extension_overlay_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn extension_surface_keys_focus_returns_to_draft_after_close() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+
+    // With the surface closed the slot below has focus again: typing
+    // edits the draft (`docs/tui.md`, "Input and focus").
+    type_text(&mut app, "hi");
+    assert_eq!(app.draft(), "hi");
+}
+
+#[test]
+fn extension_surface_keys_ctrlc_second_quits_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    renderer.swallow.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    // The first Ctrl+C reaches the swallowing handler and arms the quit.
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "ctrl+c".to_owned())]
+    );
+    assert!(app.extension_view_open());
+
+    // The second Ctrl+C within the quit window quits without reaching
+    // the handler (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+    assert_eq!(renderer.focused.borrow().len(), 1);
+}
+
+#[test]
+fn extension_surface_keys_ctrlc_second_quits_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    renderer.swallow.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    // The first Ctrl+C reaches the swallowing handler and arms the quit.
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "ctrl+c".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+
+    // The second Ctrl+C within the quit window quits without reaching
+    // the handler (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+    assert_eq!(renderer.keys.borrow().len(), 1);
+}
+
+#[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    // A key, typed text and a paste each reach the open view's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[
+            ("view:inspector".to_owned(), "down".to_owned()),
+            ("view:inspector".to_owned(), "x".to_owned()),
+            ("view:inspector".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_view_open());
+}
+
+#[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionOverlay);
+
+    // A key, typed text and a paste each reach the open overlay's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[
+            ("overlay:prompt".to_owned(), "down".to_owned()),
+            ("overlay:prompt".to_owned(), "x".to_owned()),
+            ("overlay:prompt".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
+fn replacing_an_extension_surface_requires_both_identity_parts() {
+    use crate::mouse::TargetId;
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "other".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "other extension"}),
+    ));
+    let active = app.extension_surface().expect("replacement remains open");
+    assert_eq!(active.extension, "other");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "other extension"}));
+    assert_eq!(app.focused(), None);
+    assert_eq!(app.keymap(), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:details".to_owned(),
+        json!({"title": "other slot"}),
+    ));
+    let active = app.extension_surface().expect("replacement remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:details");
+    assert_eq!(active.value, json!({"title": "other slot"}));
+    assert_eq!(app.focused(), None);
+    assert_eq!(app.keymap(), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "updated"}),
+    ));
+    let active = app.extension_surface().expect("the same view stays open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "updated"}));
+    assert_eq!(app.focused(), Some(TargetId::Badge));
+    assert!(app.keymap().is_some());
+    assert_eq!(app.top_surface(), crate::app::Surface::Keymap);
+}
+
+#[test]
+fn reopening_a_different_extension_does_not_replace_the_surface_value_in_place() {
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+
+    assert!(app.open_extension_surface(
+        "other".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "other extension"}),
+    ));
+
+    let active = app.extension_surface().expect("the new view stays open");
+    assert_eq!(active.extension, "other");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "other extension"}));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+}
+
+#[test]
+fn reopening_a_different_slot_does_not_replace_the_surface_value_in_place() {
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:details".to_owned(),
+        json!({"title": "other slot"}),
+    ));
+
+    let active = app.extension_surface().expect("the new view stays open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:details");
+    assert_eq!(active.value, json!({"title": "other slot"}));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+}
+
+#[test]
+fn extension_session_change_closes_only_a_changed_overlay() {
+    let mut view = attached();
+    let value = json!({"title": "Persistent view"});
+    assert!(view.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    let next = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(!view.close_extension_overlay_on_session_change(Some(&next)));
+    assert_eq!(view.top_surface(), crate::app::Surface::ExtensionView);
+    assert_eq!(view.extension_surface().unwrap().value, value);
+
+    let mut unchanged_overlay = attached();
+    let value = json!({"message": "Same session"});
+    assert!(unchanged_overlay.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+    let same = contract::SessionId(SESSION.to_owned());
+    assert!(!unchanged_overlay.close_extension_overlay_on_session_change(Some(&same)));
+    assert_eq!(
+        unchanged_overlay.top_surface(),
+        crate::app::Surface::ExtensionOverlay
+    );
+    assert_eq!(unchanged_overlay.extension_surface().unwrap().value, value);
+
+    let mut changed_overlay = attached();
+    assert!(changed_overlay.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        json!({"message": "Old session"}),
+    ));
+    assert!(changed_overlay.close_extension_overlay_on_session_change(Some(&next)));
+    assert_eq!(changed_overlay.extension_surface(), None);
+    assert_eq!(changed_overlay.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn opening_an_extension_view_closes_the_keys_screen() {
+    let mut app = attached();
+    app.open_keys();
+    assert!(app.keys_screen_open());
+
+    let value = json!({"title": "Inspector"});
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert!(!app.keys_screen_open());
+    assert_eq!(app.keys_frame(24), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+    assert_eq!(app.extension_surface().unwrap().value, value);
+}
+
+#[test]
+fn reopening_the_same_extension_slot_updates_only_its_value() {
+    let mut app = attached();
+    let first = json!({"title": "first"});
+    let second = json!({"title": "second"});
+    assert!(app.open_extension_surface("acme".to_owned(), "view:inspector".to_owned(), first,));
+    app.focus = Some(crate::mouse::TargetId::Badge);
+
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        second.clone(),
+    ));
+
+    let active = app.extension_surface().expect("the view stays open");
+    assert_eq!(active.value, second);
+    assert_eq!(
+        active.session,
+        Some(contract::SessionId(SESSION.to_owned()))
+    );
+    assert_eq!(app.focus, Some(crate::mouse::TargetId::Badge));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+}
+
+#[test]
+fn command_result_opens_an_overlay_with_its_value_and_focus() {
+    let mut app = attached();
+    let value = json!({"message": "Confirm?", "choice": "yes"});
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.set_flat(true);
+    app.install_renderer(renderer.clone());
+
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionOverlay);
+    let (screen, _) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        screen.contains("Confirm?"),
+        "custom overlay was not drawn:\n{screen}"
+    );
+    assert!(
+        renderer
+            .rendered
+            .borrow()
+            .iter()
+            .any(|input| { input == &json!({"value": value, "flat": true}) }),
+        "renderer did not receive the unchanged value and flat flag: {:?}",
+        renderer.rendered.borrow()
+    );
+    assert!(
+        renderer
+            .sessions
+            .borrow()
+            .contains(&Some(SESSION.to_owned()))
+    );
+}
+
+#[test]
+fn an_extension_view_closes_when_renderer_fails_and_notices_once() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(json!({"title": "Run"})));
+    renderer.fail.set(true);
+    app.install_renderer(renderer);
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(app.drawn(&targets), "the failed frame asks for a redraw");
+    assert!(!app.extension_view_open());
+    assert_eq!(app.notices().len(), 1);
+    assert!(has_code(&app, ErrorCode::HookFailed));
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    app.drawn(&targets);
+    assert!(!app.extension_view_open());
+    assert_eq!(app.notices().len(), 1);
+}
+
+#[test]
+fn an_extension_view_closes_when_its_extension_is_switched_off() {
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(json!({"title": "Run"})));
+    app.install_renderer(renderer.clone());
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    renderer.enabled.set(false);
+
+    let (_, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        app.drawn(&targets),
+        "closing the unavailable surface redraws"
+    );
+    assert!(!app.extension_view_open());
+}
+
+#[test]
+fn command_result_opens_a_view_with_its_value_and_focus_until_esc() {
+    use crate::keys::{Button, Mouse, MouseKind};
+
+    let mut app = attached();
+    let value = json!({"title": "Run", "details": {"steps": ["build", "test"]}});
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+
+    assert_eq!(enter(&mut app, "/inspect"), Effect::None);
+    let (screen, targets) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        !targets.iter().any(|target| matches!(
+            target.id,
+            crate::mouse::TargetId::View(crate::swapped::Spot::Row(_))
+        )),
+        "extension view rows must not publish built-in row actions"
+    );
+    assert!(
+        screen.contains("Run"),
+        "custom view was not drawn:\n{screen}"
+    );
+    let target = targets
+        .iter()
+        .find(|target| matches!(target.id, crate::mouse::TargetId::Extension(_)))
+        .expect("the extension view's click span is a target");
+    let (col, row) = (target.rect.x, target.rect.y);
+    let mut pointer = crate::mouse::Pointer::default();
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Press(Button::Left),
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now(),
+    );
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now(),
+    );
+    assert_eq!(
+        renderer.clicks.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "details".to_owned())]
+    );
+    assert!(app.extension_view_open());
+    assert!(
+        renderer
+            .rendered
+            .borrow()
+            .iter()
+            .any(|input| { input == &json!({"value": value, "flat": false}) }),
+        "renderer did not receive the unchanged value and flat flag: {:?}",
+        renderer.rendered.borrow()
+    );
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "esc".to_owned())]
+    );
+    let (screen, _) = super::commands_testkit::painted(&mut app, 80, 24);
+    assert!(
+        !screen.contains("Run"),
+        "Esc left the extension view open:\n{screen}"
+    );
+}
+
+#[derive(Debug)]
+struct OpeningKey {
+    value: Value,
+    rendered: RefCell<Vec<Value>>,
+}
+
+impl Renderer for OpeningKey {
+    fn name(&self) -> &str {
+        "acme"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "view:inspector"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        input: &RendererInput<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        assert_eq!(slot, "view:inspector");
+        let RendererInput::View(input) = input else {
+            panic!("an extension view receives its view input")
+        };
+        self.rendered.borrow_mut().push(input.value.clone());
+        Decision::Draw {
+            extension: "acme".to_owned(),
+            lines: vec![vec![RawSpan {
+                text: self.value["title"].as_str().unwrap_or_default().to_owned(),
+                ..RawSpan::default()
+            }]],
+        }
+    }
+
+    fn run_key_result(
+        &self,
+        _ctx: &SessionCtx,
+        key: &str,
+        person_bound: bool,
+    ) -> crate::ext::HandlerResult {
+        assert_eq!(key, "ctrl+alt+z");
+        assert!(!person_bound);
+        crate::ext::HandlerResult::Open {
+            extension: "acme".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: self.value.clone(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct OpeningOverlay {
+    value: Value,
+    rendered: RefCell<Vec<Value>>,
+    enabled: Cell<bool>,
+    fail: Cell<bool>,
+    clicks: RefCell<Vec<(String, String)>>,
+    keys: RefCell<Vec<(String, String)>>,
+    sessions: RefCell<Vec<Option<String>>>,
+    handled_esc: Cell<bool>,
+    foreign_close: Cell<bool>,
+    swallow: Cell<bool>,
+}
+
+impl OpeningOverlay {
+    fn new(value: Value) -> Self {
+        Self {
+            value,
+            rendered: RefCell::new(Vec::new()),
+            enabled: Cell::new(true),
+            fail: Cell::new(false),
+            clicks: RefCell::new(Vec::new()),
+            keys: RefCell::new(Vec::new()),
+            sessions: RefCell::new(Vec::new()),
+            handled_esc: Cell::new(false),
+            foreign_close: Cell::new(false),
+            swallow: Cell::new(false),
+        }
+    }
+}
+
+impl Renderer for OpeningOverlay {
+    fn name(&self) -> &str {
+        "acme"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        self.enabled.get() && slot == "overlay:prompt"
+    }
+
+    fn render(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: &RendererInput<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        assert_eq!(slot, "overlay:prompt");
+        if self.fail.get() {
+            return Decision::Fail(crate::ext::Failure {
+                kind: crate::ext::FailureKind::HookFailed,
+                extension: "acme".to_owned(),
+                message: "renderer failed".to_owned(),
+            });
+        }
+        let RendererInput::View(input) = input else {
+            panic!("an extension overlay receives its view input")
+        };
+        self.sessions
+            .borrow_mut()
+            .push(ctx.session_id.as_ref().map(|session| session.0.clone()));
+        self.rendered.borrow_mut().push(input.value.clone());
+        Decision::Draw {
+            extension: "acme".to_owned(),
+            lines: vec![vec![RawSpan {
+                text: input.value["value"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                click: Some("confirm".to_owned()),
+                ..RawSpan::default()
+            }]],
+        }
+    }
+
+    fn on_key_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        input: crate::ext::FocusedInput<'_>,
+    ) -> crate::ext::HandlerResult {
+        // The offer reaches every renderer for every slot, as the
+        // terminal does: only the filled slot observes its input.
+        if !self.fills(slot) {
+            return crate::ext::HandlerResult::Handled(false);
+        }
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
+        };
+        self.keys
+            .borrow_mut()
+            .push((slot.to_owned(), text.to_owned()));
+        // A swallowing slot handles every input, arming the quit on the
+        // first Ctrl+C (`docs/tui.md`, "Input and focus").
+        if self.swallow.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
+        // Only Esc answers with a close: other keys, text and pastes
+        // fall through to the surfaces below.
+        if !matches!(input, crate::ext::FocusedInput::Key("esc")) {
+            return crate::ext::HandlerResult::Handled(false);
+        }
+        if self.handled_esc.get() {
+            crate::ext::HandlerResult::Handled(true)
+        } else {
+            crate::ext::HandlerResult::Close {
+                extension: "acme".to_owned(),
+            }
+        }
+    }
+
+    fn on_click_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        id: &str,
+    ) -> crate::ext::HandlerResult {
+        self.clicks
+            .borrow_mut()
+            .push((slot.to_owned(), id.to_owned()));
+        crate::ext::HandlerResult::Close {
+            extension: if self.foreign_close.get() {
+                "other".to_owned()
+            } else {
+                "acme".to_owned()
+            },
+        }
+    }
+
+    fn tui_commands(&self, _ctx: &SessionCtx) -> Vec<TuiCommand> {
+        vec![tui_cmd("inspect", "acme")]
+    }
+
+    fn run_tui_command_result(
+        &self,
+        _ctx: &SessionCtx,
+        name: &str,
+        _args: &str,
+    ) -> crate::ext::HandlerResult {
+        assert_eq!(name, "inspect");
+        crate::ext::HandlerResult::Open {
+            extension: "acme".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: self.value.clone(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct OpeningCommand {
+    value: Value,
+    rendered: RefCell<Vec<Value>>,
+    focused: RefCell<Vec<(String, String)>>,
+    clicks: RefCell<Vec<(String, String)>>,
+    enabled: Cell<bool>,
+    fail: Cell<bool>,
+    handled_esc: Cell<bool>,
+    swallow: Cell<bool>,
+}
+
+impl OpeningCommand {
+    fn new(value: Value) -> Self {
+        Self {
+            value,
+            rendered: RefCell::new(Vec::new()),
+            focused: RefCell::new(Vec::new()),
+            clicks: RefCell::new(Vec::new()),
+            enabled: Cell::new(true),
+            fail: Cell::new(false),
+            handled_esc: Cell::new(false),
+            swallow: Cell::new(false),
+        }
+    }
+}
+
+impl Renderer for OpeningCommand {
+    fn name(&self) -> &str {
+        "acme"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        self.enabled.get() && slot == "view:inspector"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        input: &RendererInput<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        assert_eq!(slot, "view:inspector");
+        if self.fail.get() {
+            return Decision::Fail(crate::ext::Failure {
+                kind: crate::ext::FailureKind::HookFailed,
+                extension: "acme".to_owned(),
+                message: "renderer failed".to_owned(),
+            });
+        }
+        let RendererInput::View(input) = input else {
+            panic!("an extension view receives its view input")
+        };
+        self.rendered.borrow_mut().push(input.value.clone());
+        Decision::Draw {
+            extension: "acme".to_owned(),
+            lines: vec![vec![RawSpan {
+                text: input.value["value"]["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                click: Some("details".to_owned()),
+                ..RawSpan::default()
+            }]],
+        }
+    }
+
+    fn tui_commands(&self, _ctx: &SessionCtx) -> Vec<TuiCommand> {
+        vec![tui_cmd("inspect", "acme")]
+    }
+
+    fn run_tui_command_result(
+        &self,
+        _ctx: &SessionCtx,
+        name: &str,
+        _args: &str,
+    ) -> crate::ext::HandlerResult {
+        assert_eq!(name, "inspect");
+        crate::ext::HandlerResult::Open {
+            extension: "acme".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: self.value.clone(),
+        }
+    }
+
+    fn on_click_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        id: &str,
+    ) -> crate::ext::HandlerResult {
+        self.clicks
+            .borrow_mut()
+            .push((slot.to_owned(), id.to_owned()));
+        crate::ext::HandlerResult::Handled(true)
+    }
+
+    fn on_key_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        input: crate::ext::FocusedInput<'_>,
+    ) -> crate::ext::HandlerResult {
+        // The offer reaches every renderer for every slot, as the
+        // terminal does: only the filled slot observes its input.
+        if !self.fills(slot) {
+            return crate::ext::HandlerResult::Handled(false);
+        }
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
+        };
+        self.focused
+            .borrow_mut()
+            .push((slot.to_owned(), text.to_owned()));
+        // A swallowing slot handles every input, arming the quit on the
+        // first Ctrl+C; a handled Esc keeps the view open; anything else
+        // falls through to the surfaces below.
+        if self.swallow.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
+        if matches!(input, crate::ext::FocusedInput::Key("esc")) && self.handled_esc.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
+        crate::ext::HandlerResult::Handled(false)
+    }
 }

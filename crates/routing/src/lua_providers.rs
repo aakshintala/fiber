@@ -50,6 +50,28 @@ impl Access {
 /// the discovery and placeholder notices for the session's startup lines.
 pub type AddedLua = (Vec<(String, String)>, Vec<Notice>);
 
+/// A provider-model composition stage reported by [`add_lua_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Lua providers' models have been added.
+    LuaAdded,
+    /// The caller's catalog hook has run.
+    CatalogApplied,
+    /// Account-specific host placeholders have been filled.
+    PlaceholdersFilled,
+}
+
+impl Stage {
+    /// The stable stage name written in startup diagnostics.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::LuaAdded => "lua_add",
+            Self::CatalogApplied => "catalog_apply",
+            Self::PlaceholdersFilled => "placeholder_fill",
+        }
+    }
+}
+
 /// Merges every Lua provider's models into `providers`
 /// (`docs/model-routing.md`, "Model discovery"): with no cached copy
 /// `models()` runs synchronously once at startup for a provider with a
@@ -76,13 +98,10 @@ pub fn add_lua(
 ) -> Result<AddedLua, Failure> {
     let mut notices = providers.add_session(extensions, config, run, lookup);
     let naming = providers.naming();
-    notices.extend(
-        providers
-            .fill_placeholders(config, lookup)
-            .map_err(|e| failure(e.code(), e))?,
-    );
-    // Detached: nothing joins them, and `fiber ask` does not wait on them
-    // to exit.
+    let fill_notices = providers
+        .fill_placeholders(config, lookup)
+        .map_err(|e| failure(e.code(), e))?;
+    notices.extend(fill_notices);
     let started = extensions::refresh_lists(
         &extensions
             .lua_providers()
@@ -97,6 +116,69 @@ pub fn add_lua(
     );
     let _detached = started;
     Ok((naming, notices))
+}
+
+/// As [`add_lua`], composing the installed models through
+/// [`extensions::models_dev::compose`] and reporting each composition stage
+/// through `on_stage`. Catalog notices are returned in the composition, not
+/// in the startup notices, so the caller appends them once with its others.
+pub fn add_lua_with(
+    extensions: &SessionExtensions,
+    mut providers: Providers,
+    inputs: extensions::models_dev::ComposeInputs<'_>,
+    run: config::Runner<'_>,
+    on_stage: &mut dyn FnMut(Stage, &Providers, &[Notice]),
+) -> Result<(AddedLua, extensions::models_dev::Composition), Failure> {
+    let extensions::models_dev::ComposeInputs {
+        home,
+        config,
+        max_age,
+        now,
+        lookup,
+        fill,
+    } = inputs;
+    let mut notices = providers.add_session(extensions, config, run, lookup);
+    let naming = providers.naming();
+    on_stage(Stage::LuaAdded, &providers, &notices);
+    let composition = extensions::models_dev::compose(
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config,
+            max_age,
+            now,
+            lookup,
+            fill,
+        },
+        Vec::new(),
+        |providers, applied| {
+            on_stage(Stage::CatalogApplied, providers, &applied.notices);
+            Vec::new()
+        },
+    )
+    .map_err(|error| failure(error.code(), error))?;
+    on_stage(
+        Stage::PlaceholdersFilled,
+        &composition.providers,
+        &composition.placeholder_notices,
+    );
+    notices.extend(composition.placeholder_notices.iter().cloned());
+    // Detached: nothing joins them, and `fiber ask` does not wait on them
+    // to exit.
+    let started = extensions::refresh_lists(
+        &extensions
+            .lua_providers()
+            .iter()
+            .map(|(_, provider)| Arc::clone(provider))
+            .collect::<Vec<_>>(),
+        &composition.providers,
+        config,
+        Some(config::refresh_after(config)),
+        run,
+        lookup,
+    );
+    let _detached = started;
+    Ok(((naming, notices), composition))
 }
 
 /// The session's key and signer for `provider`, whose Lua provider is

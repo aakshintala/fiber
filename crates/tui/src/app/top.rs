@@ -15,12 +15,16 @@ use std::cell::RefCell;
 pub(crate) enum Frame {
     /// The accepted-import report.
     Report,
+    /// An extension-owned overlay.
+    ExtensionOverlay,
     /// The quit question.
     Quit,
     /// The clear question.
     Clear,
     /// The hooks install offer.
     HooksOffer,
+    /// The successful `/feedback` result.
+    Feedback,
     /// Home's delete question.
     DeleteQuestion,
 }
@@ -30,9 +34,11 @@ impl Frame {
     pub(crate) fn surface(self) -> Surface {
         match self {
             Self::Report => Surface::Report,
+            Self::ExtensionOverlay => Surface::ExtensionOverlay,
             Self::Quit => Surface::Quit,
             Self::Clear => Surface::Clear,
             Self::HooksOffer => Surface::HooksOffer,
+            Self::Feedback => Surface::Feedback,
             Self::DeleteQuestion => Surface::DeleteQuestion,
         }
     }
@@ -41,15 +47,18 @@ impl Frame {
     pub(crate) fn from_surface(surface: Surface) -> Option<Self> {
         match surface {
             Surface::Report => Some(Self::Report),
+            Surface::ExtensionOverlay => Some(Self::ExtensionOverlay),
             Surface::Quit => Some(Self::Quit),
             Surface::Clear => Some(Self::Clear),
             Surface::HooksOffer => Some(Self::HooksOffer),
+            Surface::Feedback => Some(Self::Feedback),
             Surface::DeleteQuestion => Some(Self::DeleteQuestion),
             Surface::KeysScreen
             | Surface::Keymap
             | Surface::Picker
             | Surface::ConfigView
             | Surface::SessionView
+            | Surface::ExtensionView
             | Surface::WorkspacePicker
             | Surface::Panel
             | Surface::Offer
@@ -80,6 +89,8 @@ pub(crate) enum Surface {
     Quit,
     /// The accepted-import report.
     Report,
+    /// An extension-owned floating overlay.
+    ExtensionOverlay,
     /// The `/keys` screen.
     KeysScreen,
     /// The key map.
@@ -90,6 +101,8 @@ pub(crate) enum Surface {
     ConfigView,
     /// A session view.
     SessionView,
+    /// An extension-owned swapped view.
+    ExtensionView,
     /// Home's delete question or import offer.
     DeleteQuestion,
     /// Home's workspace picker.
@@ -110,6 +123,8 @@ pub(crate) enum Surface {
     Completion,
     /// A running `tty` job's view.
     Job,
+    /// The successful `/feedback` result, above notices.
+    Feedback,
     /// The notice overlay, a notice's whole text or the list.
     Notice,
     /// The input box, always last.
@@ -136,6 +151,7 @@ impl Surface {
                 | Surface::WorkspacePicker
                 | Surface::Search
                 | Surface::Completion
+                | Surface::Feedback
                 | Surface::Notice
         )
     }
@@ -166,7 +182,6 @@ impl Frames {
 
     /// Notes `surface`'s slab, replacing its earlier note; an empty slab
     /// notes nothing, so a frame squeezed to nothing takes the old path.
-    // debt: replace branch stays as double-note insurance; drop it only if notes become provably once-per-frame by construction.
     pub(crate) fn note(&self, surface: Surface, slab: Rect) {
         if slab.is_empty() {
             return;
@@ -216,6 +231,7 @@ impl App {
             || self.model_picker_open()
             || self.keys_screen_open()
             || self.session_view_open()
+            || self.extension_view_open()
     }
 
     /// The surfaces open now, topmost first, ending with the input box.
@@ -225,6 +241,7 @@ impl App {
             (Surface::HooksOffer, self.hooks_offer_open()),
             (Surface::Quit, self.quit_open()),
             (Surface::Report, self.import_report_open()),
+            (Surface::ExtensionOverlay, self.extension_overlay_open()),
             (Surface::KeysScreen, self.keys_screen_open()),
             (Surface::Keymap, self.keymap_top().is_some()),
             (
@@ -236,6 +253,7 @@ impl App {
                 self.config_view_open() && !self.credential_view_open(),
             ),
             (Surface::SessionView, self.session_view_open()),
+            (Surface::ExtensionView, self.extension_view_open()),
             (Surface::DeleteQuestion, self.home_question_open()),
             (Surface::WorkspacePicker, self.home_picker_open()),
             (Surface::Panel, self.queue.open()),
@@ -246,6 +264,7 @@ impl App {
             (Surface::Focus, self.focus.is_some()),
             (Surface::Completion, self.completions().is_some()),
             (Surface::Job, self.item_job_target().is_some()),
+            (Surface::Feedback, self.feedback_overlay_open()),
             (Surface::Notice, self.notice_overlay().is_some()),
         ];
         open.into_iter()
@@ -288,6 +307,8 @@ impl App {
             | Surface::HooksOffer
             | Surface::Quit
             | Surface::Report
+            | Surface::ExtensionOverlay
+            | Surface::ExtensionView
             | Surface::Keymap
             | Surface::ConfigView
             | Surface::SessionView
@@ -297,6 +318,7 @@ impl App {
             | Surface::Offer
             | Surface::Search
             | Surface::Completion
+            | Surface::Feedback
             | Surface::Notice => Context::Overlay,
             Surface::Picker => Context::Picker,
             Surface::Results | Surface::Find => Context::Search,
@@ -342,6 +364,7 @@ impl App {
                 .or_else(|| self.config_view_key(key)),
             Surface::ConfigView => self.config_view_key(key),
             Surface::SessionView => self.session_view_key(key),
+            Surface::ExtensionOverlay | Surface::ExtensionView => self.extension_surface_key(key),
             Surface::DeleteQuestion => self.question_key(key),
             Surface::WorkspacePicker => self.picker_key(key),
             Surface::Panel => match self.queue.on_key(key) {
@@ -356,7 +379,8 @@ impl App {
             Surface::Find => self.find_key(key),
             Surface::Focus => self.focus_key(key),
             Surface::Job => self.item_job_key(key),
-            Surface::Notice => (*key == Key::Esc && self.notices.close()).then_some(Effect::None),
+            Surface::Feedback => self.feedback_overlay_key(key),
+            Surface::Notice => self.notice_overlay_key(key),
             Surface::Draft => Some(self.input_key(key)),
         }
     }

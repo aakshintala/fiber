@@ -75,6 +75,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::new("fis"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         for dir in ["stub", "home", "tmp", "release"] {
             fs::create_dir(setup.path(dir)).unwrap();
@@ -95,16 +96,19 @@ impl Setup {
         format!("file://{}", self.path("release").display())
     }
 
-    /// Writes each target's archive, holding the stub as `fiber`, and its
-    /// `.sha256` file as `sha256sum` writes it, under `release/<dir>/`.
+    /// Writes each target's archive, holding the stub as both binaries, and
+    /// its `.sha256` file as `sha256sum` writes it, under `release/<dir>/`.
     fn publish(&self, dir: &str, targets: &[&str]) {
         let at = self.path("release").join(dir);
         fs::create_dir_all(&at).unwrap();
         let stub = stub();
-        let bytes = gzip(&archive(&[(
-            header("fiber", b'0', stub.len() as u64, 0o755, ""),
-            &stub,
-        )]));
+        let bytes = gzip(&archive(&[
+            (header("fiber", b'0', stub.len() as u64, 0o755, ""), &stub),
+            (
+                header("fiber-keeper", b'0', stub.len() as u64, 0o755, ""),
+                &stub,
+            ),
+        ]));
         for target in targets {
             let name = format!("fiber-{target}.tar.gz");
             fs::write(at.join(&name), &bytes).unwrap();
@@ -116,8 +120,8 @@ impl Setup {
         }
     }
 
-    /// Writes each target's archive, holding the stub as `fiber`, and its
-    /// `.sha256` file as `sha256sum` writes it, under `release/download/<tag>/`.
+    /// Writes each target's archive, holding the stub as both binaries, and
+    /// its `.sha256` file as `sha256sum` writes it, under `release/download/<tag>/`.
     fn publish_nightly(&self, tag: &str, targets: &[&str]) {
         self.publish(&format!("download/{tag}"), targets);
     }
@@ -208,19 +212,21 @@ impl Setup {
         Output::from(output)
     }
 
-    /// Asserts `dest/fiber` is the stub with mode 755 and no staging
-    /// directory is left beside it.
+    /// Asserts both executables are the stub with mode 755 and no staging
+    /// directory is left beside them.
     fn assert_installed(&self, dest: &Path) {
-        let installed = dest.join("fiber");
-        assert_eq!(fs::read(&installed).unwrap(), stub());
-        assert_eq!(
-            fs::metadata(&installed).unwrap().permissions().mode() & 0o777,
-            0o755
-        );
+        for name in ["fiber", "fiber-keeper"] {
+            let installed = dest.join(name);
+            assert_eq!(fs::read(&installed).unwrap(), stub());
+            assert_eq!(
+                fs::metadata(&installed).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
         let left: Vec<_> = fs::read_dir(dest)
             .unwrap()
             .map(|e| e.unwrap().file_name())
-            .filter(|n| n != "fiber")
+            .filter(|n| n != "fiber" && n != "fiber-keeper")
             .collect();
         assert!(left.is_empty(), "{left:?}");
     }
@@ -330,6 +336,44 @@ fn a_checksum_mismatch_leaves_the_destination_untouched() {
             assert!(!setup.dest().exists());
         }
     }
+}
+
+#[test]
+fn an_archive_without_the_keeper_leaves_both_installed_files_untouched() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &["x86_64-unknown-linux-musl"]);
+    let at = setup.path("release/latest/download");
+    let name = "fiber-x86_64-unknown-linux-musl.tar.gz";
+    let stub = stub();
+    let bytes = gzip(&archive(&[(
+        header("fiber", b'0', stub.len() as u64, 0o755, ""),
+        &stub,
+    )]));
+    fs::write(at.join(name), &bytes).unwrap();
+    fs::write(
+        at.join(format!("{name}.sha256")),
+        format!("{}  {name}\n", sha256(&bytes)),
+    )
+    .unwrap();
+    fs::create_dir(setup.dest()).unwrap();
+    fs::write(setup.dest().join("fiber"), "old fiber").unwrap();
+    fs::write(setup.dest().join("fiber-keeper"), "old keeper").unwrap();
+
+    let run = setup.install_args(&LINUX_X86_64, &["--no-setup"], &[]);
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert_eq!(
+        run.stderr,
+        format!("fiber: {name} holds no fiber-keeper binary.\n")
+    );
+    assert_eq!(
+        fs::read_to_string(setup.dest().join("fiber")).unwrap(),
+        "old fiber"
+    );
+    assert_eq!(
+        fs::read_to_string(setup.dest().join("fiber-keeper")).unwrap(),
+        "old keeper"
+    );
 }
 
 #[test]

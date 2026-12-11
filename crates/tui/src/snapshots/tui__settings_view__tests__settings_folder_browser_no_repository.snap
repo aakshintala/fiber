@@ -2,8 +2,9 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
- Repository extensions  /settings                                    Esc returns
-› + Add
+ Repository extensions  /settings
+
+  › + Add
 
 
 
@@ -22,7 +23,6 @@ expression: screen(&settings)
 
 
 
-
-
-No repository to pick folders from.
-Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+  No repository to pick folders from.
+↑↓/PgUp/PgDn move · Enter browse · Space required/add · Delete remove
+⌥↑⌥↓ move · Esc back

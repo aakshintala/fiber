@@ -5,11 +5,17 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 
+use contract::clock::Clock;
+
 use crate::Input;
+
+/// The maximum time to list the tracked files in a repository.
+pub const FILES_LIST_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How many paths a search keeps.
 pub(crate) const KEPT: usize = 50;
@@ -308,13 +314,28 @@ const DROPPED: u64 = u64::MAX;
 /// The files git tracks in the repository holding `workspace`, relative to
 /// its root; or why there are none: the first line git wrote to stderr, or
 /// the error running it.
-pub fn list(workspace: &Path) -> Result<Vec<String>, String> {
-    let output = support::git::command("git")
+pub fn list(
+    workspace: &Path,
+    program: &str,
+    bound: std::time::Duration,
+    clock: &dyn Clock,
+) -> Result<Vec<String>, String> {
+    let mut command = git_list_command(workspace, program);
+    let output = support::git::output_bounded(&mut command, bound, clock)
+        .map_err(|error| error.to_string())?;
+    list_from_output(output)
+}
+
+fn git_list_command(workspace: &Path, program: &str) -> Command {
+    let mut command = support::git::command(program);
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["ls-files", "-z", "--full-name", ":/"])
-        .output()
-        .map_err(|error| error.to_string())?;
+        .args(["ls-files", "-z", "--full-name", ":/"]);
+    command
+}
+
+fn list_from_output(output: Output) -> Result<Vec<String>, String> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(stderr

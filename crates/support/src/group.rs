@@ -189,6 +189,24 @@ pub fn pid_alive(pid: u32) -> bool {
     )
 }
 
+/// Shell script for a watchdog process: `sh -c WATCHDOG_SCRIPT watchdog <group>`. A
+/// line on stdin means the run finished; EOF means the test process died, so
+/// the script kills `<group>`. An argument of 1 or less exits before signaling.
+pub const WATCHDOG_SCRIPT: &str =
+    r#"[ "$1" -gt 1 ] || exit 2; read -r line || kill -s KILL -- "-$1""#;
+
+/// Environment variable naming the process pattern used by a matching watchdog.
+pub const MATCHING_PATTERN_VAR: &str = "FIBER_WATCHDOG_PATTERN";
+
+/// Shell script for a matching watchdog: `sh -c MATCHING_WATCHDOG_SCRIPT watchdog`.
+/// It reads the pattern from [`MATCHING_PATTERN_VAR`] so it cannot match its
+/// own command line. A line on stdin means the run finished; EOF means the
+/// test process died, so the script kills every matching process and its
+/// process group. An empty pattern exits before `pgrep` can run. The lookup
+/// is bounded by the script's three-second timer; a hung lookup is killed and
+/// its partial results are still cleaned up.
+pub const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-watchdog-$$"; pgrep -f -- "$FIBER_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (trap 'kill -9 "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 0' TERM; sleep 3 & timer=$!; wait "$timer" 2>/dev/null; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -TERM "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; } # lookup bound: WATCHDOG_LOOKUP_WITHIN"#;
+
 /// Sends `signal` to process group `pgid`, through `kill(-pgid, signal)`. A
 /// refused id, or one past what a pid holds, is [`Error::Refused`], returned
 /// before any conversion. A group already gone (`ESRCH`) is `Ok(())`; any

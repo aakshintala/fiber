@@ -1,6 +1,7 @@
 //! Tests for the overlay frame: edges, padding, titles, bars, widths,
 //! placement and clipping.
 
+use crate::app::testkit::rows;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
@@ -44,18 +45,6 @@ fn drawn(overlay: &super::Overlay, area: Rect, place: Place) -> (Buffer, Rect, V
     let mut targets = Vec::new();
     let slab = draw(&mut buf, area, overlay, place, &mut targets);
     (buf, slab, targets)
-}
-
-/// The symbols of `buf` as rows.
-fn rows(buf: &Buffer) -> Vec<String> {
-    let area = buf.area;
-    (area.top()..area.bottom())
-        .map(|y| {
-            (area.left()..area.right())
-                .map(|x| buf[(x, y)].symbol().to_owned())
-                .collect::<String>()
-        })
-        .collect()
 }
 
 #[test]
@@ -505,6 +494,125 @@ fn bar_marks_the_focused_row() {
 }
 
 #[test]
+fn an_overwide_footer_entry_gets_its_own_cut_row() {
+    let entry = "x".repeat(41);
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: Vec::new(),
+        footer: Some(hint(&format!("ok · {entry}"))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 30, 20);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.width, 30);
+    let inner_left = slab.x + 2;
+    let inner_right = slab.right() - 2;
+    let footer_rows: Vec<_> = (slab.y + 1..slab.bottom() - 1)
+        .filter_map(|y| {
+            let text: String = (inner_left..inner_right)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect();
+            (!text.trim().is_empty()).then_some((y, text))
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2, "{footer_rows:?}");
+    assert_eq!(footer_rows[0].1.trim_end(), "ok");
+    assert_eq!(footer_rows[1].1, "x".repeat(26));
+    for (y, _) in &footer_rows {
+        assert_eq!(buf[(inner_right, *y)].symbol(), " ");
+        assert_eq!(buf[(inner_right + 1, *y)].symbol(), " ");
+    }
+    assert!(matches!(buf[(slab.x, slab.y)].symbol(), "▄" | "┌"));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.y)].symbol(),
+        "▄" | "┐"
+    ));
+    assert!(matches!(
+        buf[(slab.x, slab.bottom() - 1)].symbol(),
+        "▀" | "└"
+    ));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.bottom() - 1)].symbol(),
+        "▀" | "┘"
+    ));
+}
+
+#[test]
+fn a_long_footer_widens_past_the_preferred_overlay_width() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&"x".repeat(98))),
+        prefer: 96,
+    };
+    let (_, slab, _) = drawn(&framed, Rect::new(0, 0, 160, 24), Place::Centre);
+    assert_eq!(slab.width, 102);
+}
+
+#[test]
+fn wrapped_footer_rows_start_at_the_body_text_column() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("first · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let (buf, slab, _) = drawn(&framed, Rect::new(0, 0, 40, 20), Place::Centre);
+    let text_x = slab.x + 2;
+    let (body_y, _) = super::body_rows(&framed, Rect::new(0, 0, 40, 20), Place::Centre).1[0];
+    let footer_rows: Vec<_> = (slab.y..slab.bottom())
+        .filter(|y| {
+            (text_x..slab.right() - 2)
+                .any(|x| buf[(x, *y)].symbol() == "f" || buf[(x, *y)].symbol() == "x")
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2);
+    assert_eq!(buf[(text_x, body_y)].symbol(), "r");
+    assert_eq!(buf[(text_x, footer_rows[0])].symbol(), "f");
+    assert_eq!(buf[(text_x, footer_rows[1])].symbol(), "x");
+}
+
+#[test]
+fn a_short_area_drops_all_wrapped_footer_rows_with_their_gap() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("a · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 6);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.height, 5);
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("row"), "{shown}");
+    assert!(!shown.contains('a'), "{shown}");
+    assert!(!shown.contains('x'), "{shown}");
+}
+
+#[test]
+fn layout_height_counts_every_wrapped_footer_row() {
+    let footer = |text: &str| super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(text)),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 20);
+    let (_, one, _) = drawn(&footer("ok"), area, Place::Centre);
+    let (_, two, _) = drawn(
+        &footer(&format!("first · {}", "x".repeat(40))),
+        area,
+        Place::Centre,
+    );
+    assert_eq!(one.height + 1, two.height);
+}
+
+#[test]
 fn the_right_end_keeps_priority_when_cut() {
     let framed = super::Overlay {
         title: None,
@@ -805,4 +913,601 @@ fn body_text_keeps_the_right_end() {
         "name    $1"
     );
     assert_eq!(super::body_text(&guttered(&["name"], &[]), 10), "name");
+}
+
+/// A titled overlay with numbered rows and a short footer.
+fn numbered_overlay(count: usize, footer: &str) -> super::Overlay {
+    super::Overlay {
+        title: Some(("Title".to_owned(), None)),
+        close: None,
+        body: (0..count)
+            .map(|at| Row {
+                spans: vec![Span::raw(format!("row {at}"))],
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            })
+            .collect(),
+        footer: Some(hint(footer)),
+        prefer: 71,
+    }
+}
+
+fn overlay_body_text(buf: &Buffer, slab: Rect, y: u16) -> String {
+    (slab.x + 2..slab.right() - 2)
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+#[test]
+fn exact_fit_ignores_the_offset_and_the_first_overflow_adds_scroll_keys() {
+    let framed = numbered_overlay(3, "Esc close");
+    let exact = Rect::new(0, 0, 80, 11);
+    let (buf, slab, _) = drawn_from(&framed, exact, usize::MAX);
+    let (_, placed) = super::body_rows_from(&framed, exact, Place::Centre, usize::MAX);
+    assert_eq!(
+        placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert!(!rows(&buf).join("\n").contains("PgUp/PgDn"));
+    assert!(
+        placed
+            .iter()
+            .all(|(y, _)| buf[(slab.right() - 1, *y)].symbol() == " ")
+    );
+
+    let first_overflow = Rect::new(0, 0, 80, 10);
+    let (buf, slab, _) = drawn_from(&framed, first_overflow, 0);
+    let (_, placed) = super::body_rows_from(&framed, first_overflow, Place::Centre, 0);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
+    let (last_y, _) = placed[0];
+    assert_eq!(buf[(slab.right() - 1, last_y)].symbol(), "↓");
+    let footer_text = rows(&buf).join("\n");
+    assert!(footer_text.contains("PgUp/PgDn page"));
+    assert!(footer_text.contains("↑↓ scroll"));
+}
+
+#[test]
+fn footer_choices_suppress_arrow_scroll_labels() {
+    let mut framed = numbered_overlay(7, "Enter run");
+    if let Some(footer) = framed.footer.as_mut() {
+        footer.targets.push((0, u16::MAX, TargetId::Badge));
+    }
+    let (buf, _, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), 0);
+    let text = rows(&buf).join("\n");
+    assert!(text.contains("PgUp/PgDn page"), "{text}");
+    assert!(text.contains("wheel scroll"), "{text}");
+    assert!(!text.contains("↑↓ scroll"), "{text}");
+}
+
+#[test]
+fn scrolling_clips_both_ends_and_keeps_the_title_and_footer_fixed() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 80, 11);
+
+    let (top_buf, top_slab, _) = drawn_from(&framed, area, 0);
+    let (_, top_rows) = super::body_rows_from(&framed, area, Place::Centre, 0);
+    assert_eq!(
+        top_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert_eq!(top_buf[(top_slab.right() - 1, top_rows[0].0)].symbol(), " ");
+    assert_eq!(top_buf[(top_slab.right() - 1, top_rows[1].0)].symbol(), "↓");
+
+    let (middle_buf, middle_slab, _) = drawn_from(&framed, area, 2);
+    let (_, middle_rows) = super::body_rows_from(&framed, area, Place::Centre, 2);
+    assert_eq!(
+        middle_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [2, 3]
+    );
+    assert_eq!(
+        middle_buf[(middle_slab.right() - 1, middle_rows[0].0)].symbol(),
+        "↑"
+    );
+    assert_eq!(
+        middle_buf[(middle_slab.right() - 1, middle_rows[1].0)].symbol(),
+        "↓"
+    );
+
+    let (bottom_buf, bottom_slab, _) = drawn_from(&framed, area, usize::MAX);
+    let (_, bottom_rows) = super::body_rows_from(&framed, area, Place::Centre, usize::MAX);
+    assert_eq!(
+        bottom_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [5, 6]
+    );
+    assert_eq!(
+        bottom_buf[(bottom_slab.right() - 1, bottom_rows[0].0)].symbol(),
+        "↑"
+    );
+    assert_eq!(
+        bottom_buf[(bottom_slab.right() - 1, bottom_rows[1].0)].symbol(),
+        " "
+    );
+
+    assert_eq!(top_slab, bottom_slab);
+    for (buf, slab) in [(&top_buf, top_slab), (&bottom_buf, bottom_slab)] {
+        assert_eq!(slab.height, 11);
+        assert!(overlay_body_text(buf, slab, slab.y + 2).contains("Title"));
+        assert!(overlay_body_text(buf, slab, slab.bottom() - 4).contains("PgUp/PgDn page"));
+        assert!(overlay_body_text(buf, slab, slab.bottom() - 3).contains("wheel scroll"));
+    }
+}
+
+#[test]
+fn the_scroll_legend_gives_way_before_it_hides_the_last_body_row() {
+    let framed = numbered_overlay(4, "Esc close");
+    let area = Rect::new(0, 0, 80, 9);
+    let (buf, slab, _) = drawn_from(&framed, area, 0);
+    let (_, placed) = super::body_rows_from(&framed, area, Place::Centre, 0);
+
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("Esc close"), "{shown}");
+    assert!(!shown.contains("PgUp/PgDn page"), "{shown}");
+}
+
+#[test]
+fn a_fixed_body_row_stays_above_the_scrolling_window() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 80, 11);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab =
+        super::draw_from_fixed_body(&mut buf, area, &framed, Place::Centre, 3, 1, &mut targets);
+    let (_, placed) = super::body_rows_from_fixed_body(&framed, area, Place::Centre, 3, 1);
+
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0, 4]);
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), " ");
+    assert_eq!(buf[(slab.right() - 2, placed[1].0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, placed[1].0)].symbol(), "↓");
+    assert!(rows(&buf).join("\n").contains("PgUp/PgDn page"));
+}
+
+#[test]
+fn a_scrolled_fixed_only_window_marks_both_clipped_ends() {
+    let area = Rect::new(0, 0, 80, 3);
+    let fully_fixed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("fixed row")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: None,
+        prefer: 71,
+    };
+    let mut fixed_buf = Buffer::empty(area);
+    let fixed_slab = super::draw_from_fixed_body(
+        &mut fixed_buf,
+        area,
+        &fully_fixed,
+        Place::Centre,
+        0,
+        1,
+        &mut Vec::new(),
+    );
+    let (_, fixed_rows) = super::body_rows_from_fixed_body(&fully_fixed, area, Place::Centre, 0, 1);
+    assert_eq!(fixed_rows.len(), 1);
+    assert_eq!(
+        fixed_buf[(fixed_slab.right() - 1, fixed_rows[0].0)].symbol(),
+        " "
+    );
+
+    let framed = super::Overlay {
+        title: Some(("Title".to_owned(), None)),
+        close: None,
+        body: (0..4)
+            .map(|at| Row {
+                spans: vec![Span::raw(format!("row {at}"))],
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            })
+            .collect(),
+        footer: None,
+        prefer: 71,
+    };
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab =
+        super::draw_from_fixed_body(&mut buf, area, &framed, Place::Centre, 1, 1, &mut targets);
+    let (_, placed) = super::body_rows_from_fixed_body(&framed, area, Place::Centre, 1, 1);
+
+    assert_eq!(placed.len(), 1, "the title makes keep zero");
+    assert_eq!(placed[0].1, 0);
+    assert!(placed[0].0 < area.bottom());
+    assert_eq!(buf[(slab.right() - 2, placed[0].0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
+
+    // The fallback needs an unfinished body; equality must not add a marker.
+    let mut no_overflow = super::Layout {
+        slab: area,
+        placed: vec![(super::Slot::FixedBody(0), 1)],
+        footer_rows: Vec::new(),
+        markers: Vec::new(),
+    };
+    super::mark_overflow(&mut no_overflow, &fully_fixed, 1, 0);
+    assert!(no_overflow.markers.is_empty());
+
+    // With a scrollable body, a window containing only its fixed row marks below.
+    let mut clipped_below = super::Layout {
+        slab: area,
+        placed: vec![(super::Slot::FixedBody(0), 1)],
+        footer_rows: Vec::new(),
+        markers: Vec::new(),
+    };
+    super::mark_overflow(&mut clipped_below, &framed, 1, 0);
+    assert_eq!(
+        clipped_below
+            .markers
+            .iter()
+            .map(|marker| (marker.symbol, marker.y, marker.right_offset))
+            .collect::<Vec<_>>(),
+        [('↓', 1, 1)]
+    );
+}
+
+#[test]
+fn an_overflow_frame_without_visible_body_rows_keeps_its_tiny_layout() {
+    let framed = numbered_overlay(4, "Esc close");
+    let area = Rect::new(0, 0, 80, 8);
+    let (buf, _, _) = drawn_from(&framed, area, 0);
+
+    assert!(
+        !rows(&buf).join("\n").contains("Esc close"),
+        "the scroll footer gives way when no body row fits"
+    );
+}
+
+#[test]
+fn a_missing_footer_gets_no_separator_before_scroll_labels() {
+    let scrolling = hint("PgUp/PgDn page");
+    let appended = super::append_footer(None, &scrolling);
+    let text: String = appended
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+
+    assert_eq!(text, "PgUp/PgDn page");
+}
+
+#[test]
+fn overflow_markers_are_not_written_outside_the_buffer() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 80, 11);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 11));
+
+    let slab = super::draw_from(&mut buf, area, &framed, Place::Centre, 2, &mut Vec::new());
+
+    assert!(!slab.is_empty());
+}
+
+#[test]
+fn wrapped_scroll_legend_reduces_the_window_and_keeps_the_last_row_reachable() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 40, 11);
+    let (buf, slab, _) = drawn_from(&framed, area, usize::MAX);
+    let (_, placed) = super::body_rows_from(&framed, area, Place::Centre, usize::MAX);
+
+    assert_eq!(slab, Rect::new(0, 0, 40, 11));
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [5, 6]);
+    assert_eq!(overlay_body_text(&buf, slab, placed[0].0), "row 5");
+    assert_eq!(overlay_body_text(&buf, slab, placed[1].0), "row 6");
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, placed[1].0)].symbol(), " ");
+    assert!(overlay_body_text(&buf, slab, slab.y + 2).contains("Title"));
+    assert!(overlay_body_text(&buf, slab, slab.bottom() - 4).contains("PgUp/PgDn page"));
+    assert!(overlay_body_text(&buf, slab, slab.bottom() - 3).contains("wheel scroll"));
+}
+
+#[test]
+fn a_scroll_legend_wraps_without_widening_the_overlay() {
+    let framed = numbered_overlay(7, "Esc close");
+    let (buf, slab, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), usize::MAX);
+
+    assert_eq!(slab.width, 40);
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("PgUp/PgDn page"), "{shown}");
+    assert!(shown.contains("wheel scroll"), "{shown}");
+}
+
+#[test]
+fn scroll_markers_leave_choice_gutters_and_targets_untouched() {
+    let mut framed = numbered_overlay(7, "Esc close");
+    framed.body = (0..7)
+        .map(|at| Row {
+            spans: vec![Span::raw("› "), Span::raw(format!("choice {at}"))],
+            right: Vec::new(),
+            targets: (at == 1)
+                .then_some((0, 2, TargetId::Badge))
+                .into_iter()
+                .collect(),
+            barred: at == 1,
+        })
+        .collect();
+    let area = Rect::new(0, 0, 80, 11);
+    let (buf, slab, targets) = drawn_from_with_targets(&framed, area, 1);
+    let (_, placed) = super::body_rows_from(&framed, area, Place::Centre, 1);
+    let first_y = placed[0].0;
+
+    assert_eq!(placed[0].1, 1);
+    assert_eq!(buf[(slab.x + 2, first_y)].symbol(), "›");
+    assert_eq!(buf[(slab.right() - 1, first_y)].symbol(), "↑");
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::Badge && target.rect == Rect::new(slab.x + 2, first_y, 2, 1)
+    }));
+    assert!(!rows(&buf).join("\n").contains("↑↓ scroll"));
+}
+
+#[test]
+fn both_clipping_markers_fit_when_only_one_body_row_is_visible() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: (0..5)
+            .map(|at| Row {
+                spans: vec![Span::raw(format!("row {at}"))],
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            })
+            .collect(),
+        footer: None,
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 80, 1);
+    let (buf, slab, _) = drawn_from(&framed, area, 2);
+    let (_, placed) = super::body_rows_from(&framed, area, Place::Centre, 2);
+
+    assert_eq!(placed, [(0, 2)]);
+    assert_eq!(buf[(slab.right() - 2, 0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, 0)].symbol(), "↓");
+}
+
+#[test]
+fn a_resize_clamps_the_old_offset_to_the_new_last_window() {
+    let framed = numbered_overlay(9, "Esc close");
+    let short = Rect::new(0, 0, 80, 10);
+    let (_, short_rows) = super::body_rows_from(&framed, short, Place::Centre, usize::MAX);
+    assert_eq!(short_rows.last().map(|(_, at)| *at), Some(8));
+
+    let taller = Rect::new(0, 0, 80, 13);
+    let (_, taller_rows) = super::body_rows_from(&framed, taller, Place::Centre, usize::MAX);
+    assert_eq!(taller_rows.last().map(|(_, at)| *at), Some(8));
+    assert!(taller_rows.len() > short_rows.len());
+}
+
+#[test]
+fn offset_paths_preserve_the_width_footer_and_body_mapping() {
+    let framed = numbered_overlay(7, "Esc close");
+    let width_footer = hint(&"w".repeat(80));
+    let area = Rect::new(0, 0, 140, 11);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab = super::draw_with_width_footer_from(
+        &mut buf,
+        area,
+        &framed,
+        Place::Centre,
+        Some(&width_footer),
+        5,
+        &mut targets,
+    );
+    let (mapped_slab, mapped) = super::body_rows_with_width_footer_from(
+        &framed,
+        area,
+        Place::Centre,
+        Some(&width_footer),
+        5,
+    );
+
+    assert_eq!(mapped_slab, slab);
+    assert!(slab.width > super::footer::width(&width_footer, area.width));
+    assert!(slab.width <= area.width);
+    assert_eq!(
+        mapped.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
+        [4, 5, 6]
+    );
+    assert_eq!(overlay_body_text(&buf, slab, mapped[0].0), "row 4");
+
+    let mut legacy_buf = Buffer::empty(area);
+    let mut legacy_targets = Vec::new();
+    let legacy_slab = super::draw_with_width_footer(
+        &mut legacy_buf,
+        area,
+        &framed,
+        Place::Centre,
+        Some(&width_footer),
+        &mut legacy_targets,
+    );
+    let (legacy_mapped_slab, legacy_mapped) =
+        super::body_rows_with_width_footer(&framed, area, Place::Centre, Some(&width_footer));
+    assert_eq!(legacy_mapped_slab, legacy_slab);
+    assert!(legacy_slab.width > super::footer::width(&width_footer, area.width));
+    assert_eq!(legacy_mapped.first().map(|(_, at)| *at), Some(0));
+    assert_eq!(
+        overlay_body_text(&legacy_buf, legacy_slab, legacy_mapped[0].0),
+        "row 0"
+    );
+}
+
+fn drawn_from(overlay: &super::Overlay, area: Rect, top: usize) -> (Buffer, Rect, Vec<Target>) {
+    drawn_from_with_targets(overlay, area, top)
+}
+
+fn drawn_from_with_targets(
+    overlay: &super::Overlay,
+    area: Rect,
+    top: usize,
+) -> (Buffer, Rect, Vec<Target>) {
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab = super::draw_from(&mut buf, area, overlay, Place::Centre, top, &mut targets);
+    (buf, slab, targets)
+}
+
+#[test]
+fn only_a_trailing_esc_action_in_a_legend_is_clickable() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]);
+    let text = footer
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    let start = crate::format::width(&text[..text.find("Esc back").expect("Esc entry")]);
+    assert_eq!(
+        footer.targets,
+        [(
+            u16::try_from(start).expect("footer start fits"),
+            u16::try_from(start + crate::format::width("Esc back")).expect("footer end fits"),
+            TargetId::View(Spot::Esc),
+        )]
+    );
+    assert!(
+        legend(&[("Esc", "back"), ("Enter", "save")])
+            .targets
+            .is_empty()
+    );
+    assert!(
+        legend(&[("↑↓", "move"), ("Enter", "save")])
+            .targets
+            .is_empty()
+    );
+
+    let compact = legend(&[("↑↓/PgUp/PgDn", "move/page"), ("Enter/Space, Esc", "close")]);
+    let compact_text = compact
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    let compact_start =
+        crate::format::width(&compact_text[..compact_text.find("Esc close").expect("Esc entry")]);
+    assert_eq!(
+        compact.targets,
+        [(
+            u16::try_from(compact_start).expect("compact footer start fits"),
+            u16::try_from(compact_start + crate::format::width("Esc close"))
+                .expect("compact footer end fits"),
+            TargetId::View(Spot::Esc),
+        )]
+    );
+    assert!(
+        legend(&[("Enter/Space, Esc", "close"), ("Enter", "save"),])
+            .targets
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_wrapped_esc_target_covers_only_its_drawn_label_cells() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    let framed = super::Overlay {
+        title: Some(("Confirm".to_owned(), Some(Span::raw("✕")))),
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("Delete item?")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: Some(footer),
+        prefer: 71,
+    };
+
+    for (width, expected) in [(11, false), (12, true), (13, true)] {
+        let area = Rect::new(0, 0, width, 18);
+        let (buf, _, targets) = drawn(&framed, area, Place::Centre);
+        let esc: Vec<_> = targets
+            .iter()
+            .filter(|target| target.id == TargetId::View(Spot::Esc))
+            .collect();
+        assert_eq!(esc.len() == 1, expected, "area width {width}");
+        if let Some(target) = esc.first() {
+            assert_eq!(target.rect.width, 8);
+            assert_eq!(
+                (target.rect.x..target.rect.right())
+                    .map(|x| buf[(x, target.rect.y)].symbol())
+                    .collect::<String>(),
+                "Esc back"
+            );
+        }
+        assert_eq!(targets.len(), esc.len(), "other legend entries stay hints");
+    }
+}
+
+#[test]
+fn a_compact_list_footer_only_targets_its_drawn_esc_label() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("↑↓", "move/PgUp/PgDn page"), ("Enter/Space, Esc", "close")]);
+    let framed = super::Overlay {
+        title: Some(("Log in".to_owned(), Some(Span::raw("✕")))),
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("Provider")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: Some(footer),
+        prefer: 71,
+    };
+
+    for (width, expected) in [(25, false), (26, true), (27, true)] {
+        let area = Rect::new(0, 0, width, 18);
+        let (buf, _, targets) = drawn(&framed, area, Place::Centre);
+        let esc: Vec<_> = targets
+            .iter()
+            .filter(|target| target.id == TargetId::View(Spot::Esc))
+            .collect();
+        assert_eq!(esc.len() == 1, expected, "area width {width}");
+        if let Some(target) = esc.first() {
+            assert_eq!(target.rect.width, 9);
+            assert_eq!(
+                (target.rect.x..target.rect.right())
+                    .map(|x| buf[(x, target.rect.y)].symbol())
+                    .collect::<String>(),
+                "Esc close"
+            );
+        }
+        assert_eq!(targets.len(), esc.len(), "other list keys stay hints");
+    }
+}
+
+#[test]
+fn overflow_legend_does_not_repeat_a_footer_page_hint() {
+    let overflow = |footer| {
+        super::scroll_legend(&super::Overlay {
+            title: None,
+            close: None,
+            body: Vec::new(),
+            footer: Some(footer),
+            prefer: 71,
+        })
+    };
+    let text = |row: Row| {
+        row.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    };
+
+    let page_already_named = text(overflow(legend(&[("PgUp/PgDn", "page"), ("Esc", "close")])));
+    assert!(!page_already_named.contains("PgUp/PgDn page"));
+    assert!(page_already_named.contains("wheel scroll"));
+
+    let page_not_named = text(overflow(legend(&[("Esc", "close")])));
+    assert!(page_not_named.contains("PgUp/PgDn page"));
+    assert!(page_not_named.contains("wheel scroll"));
 }

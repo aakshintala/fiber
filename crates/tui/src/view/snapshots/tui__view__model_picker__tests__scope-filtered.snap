@@ -2,21 +2,21 @@
 source: crates/tui/src/view/model_picker_tests.rs
 expression: text
 ---
-                       Models  /model                                                                                  Esc returns
-                                                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                       Models  /model
+                               ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-                                                    › z█
-                                                     2 of 4 models · 2 marked
-                                                    zeta
-                                                    › [ ] z1
-                                                          thinking low
-                                                      [x] z2 [chat] $2.00 in · $8.00 out /M
-                                                          thinking low high
+                                 › z
+                                  2 of 4 models · 2 marked
+                                 zeta
+                                 › [ ] z1
+                                       thinking low
+                                   [x] z2 [chat] $2.00 in · $8.00 out /M
+                                       thinking low high
 
-                                                    ↑↓ move · Enter toggle · Ctrl+S save · Esc close
+                                 ↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase · Ctrl+S save
+                                 Ctrl+R refresh · Esc close
 
-                                                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-
+                               ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
 
 

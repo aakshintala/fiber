@@ -23,20 +23,48 @@ use contract::hook::{
 use contract::inbox::{Ack, Answer, Delivery, Message};
 use contract::jobs::{Foreground, Jobs, OpenError, Opened, Opening};
 use contract::shapes::{ContentPart, Origin, Sender};
-use contract::{CommandId, Envelope, ErrorCode, JobId, SessionId, TurnId};
-use fakes::{Deadline, NoRules};
+use contract::{CommandId, Envelope, ErrorCode, JobId, TurnId};
+use fakes::Deadline;
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use log::Log;
 
 use crate::before_message::Hooked;
 use crate::inbox::TurnInput;
 use crate::jobs::Queued;
-use crate::{Error, Loop, Model};
+use crate::{Error, Loop};
 
 /// One hang bound for every wait: the turn runs on a thread of its own, so
 /// a stuck hook fails the test instead of hanging it.
 const TURN_DEADLINE: Duration = Duration::from_secs(10);
 /// The idle delay the unattended check counts from the last prompt.
 const IDLE: Duration = Duration::from_secs(60);
+
+const SESSION_START: [EventKind; 1] = [EventKind::SessionStarted];
+const TURN_ADMISSION: [EventKind; 3] = [
+    EventKind::PreambleBuilt,
+    EventKind::OpeningMessage,
+    EventKind::TurnStarted,
+];
+const TWO_CONTEXTS: [EventKind; 2] = [EventKind::ContextAdded, EventKind::ContextAdded];
+const TEXT_TURN: [EventKind; 6] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+    EventKind::TurnCompleted,
+];
+const NOTICE: [EventKind; 1] = [EventKind::Notice];
+const DELTA_TURN: [EventKind; 8] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::AssistantMessageDelta,
+    EventKind::AssistantMessageDelta,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+    EventKind::TurnCompleted,
+];
 
 /// A scripted `Hooks` fake: seen `before_message` contents and a queue of
 /// answers, with an optional shutdown to start inside `before_message`.
@@ -268,72 +296,33 @@ struct World {
 fn started_with(
     script: Vec<fakes::Scripted>,
     hooks: Option<Arc<FakeHooks>>,
-    prepare: impl FnOnce(&Path),
+    prepare: impl FnOnce(&Path) + 'static,
 ) -> World {
-    let home = fakes::TempDir::new("fiber-before-message");
-    let workspace = home.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    prepare(&workspace);
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
-    let provider = Arc::new(fakes::ScriptedProvider::new(script));
-    let (inbox, rx) = mpsc::channel();
-    // Subscribed before the loop starts: the stream holds every line the
-    // turn writes, ephemeral notices included, which the durable read skips.
-    let watcher = log.watch();
     let rewrites: Rewrites = Arc::new(Mutex::new(Vec::new()));
     let recording = Arc::clone(&rewrites);
-    let mut looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider: Arc::clone(&provider) as Arc<dyn contract::provider::Provider>,
-            model: Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: rx,
-            tools: Vec::new(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(NoRules),
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .answerable(false)
-    .on_rewrite(Arc::new(move |id, content| {
-        recording
-            .lock()
-            .unwrap()
-            .push((id.clone(), content.to_vec()));
-    }));
-    if let Some(hooks) = hooks {
-        looped = looped.hooks(hooks as Arc<dyn Hooks>);
-    }
+    let started = crate::test_world::Builder::new(script)
+        .prepare(prepare)
+        .answerable(false)
+        .watch()
+        .wire(move |looped| {
+            looped.on_rewrite(Arc::new(move |id, content| {
+                recording
+                    .lock()
+                    .unwrap()
+                    .push((id.clone(), content.to_vec()));
+            }))
+        })
+        .hooks(hooks.map(|hooks| hooks as Arc<dyn Hooks>))
+        .build();
     World {
-        looped: Some(looped),
-        log,
-        inbox,
-        provider,
-        dir: home.path().join("s_test"),
+        looped: Some(started.looped),
+        log: started.log,
+        inbox: started.inbox,
+        provider: started.scripted_provider,
+        dir: started.dir,
         rewrites,
-        watcher: Some(watcher),
-        _home: home,
+        watcher: started.watcher,
+        _home: started.home,
     }
 }
 
@@ -746,28 +735,20 @@ fn passed_context_is_logged_after_turn_started_before_the_acceptance() {
     // here (`docs/extensions.md`, "The hook points").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "context_added",
-        "context_added",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &TURN_ADMISSION[..],
+        &TWO_CONTEXTS[..],
+        &TEXT_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
     let contexts: Vec<&Envelope> = all
         .iter()
         .filter(|line| line.kind() == EventKind::ContextAdded)
@@ -1195,29 +1176,26 @@ fn a_non_blocking_failure_writes_a_notice_without_a_turn_and_runs_the_original()
     // per code (`docs/errors.md`, "Registry").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "notice",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &NOTICE[..],
+        &TURN_ADMISSION[..],
+        &DELTA_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["notice", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
     let input = started_input(&all);
     assert_eq!(input.len(), 1);
     let InputItem::Message { content, .. } = &input[0] else {
@@ -1306,29 +1284,26 @@ fn two_non_blocking_failures_write_one_grouped_notice() {
     // per code (`docs/tui.md`, "Notices").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "notice",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &NOTICE[..],
+        &TURN_ADMISSION[..],
+        &DELTA_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["notice", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
 }
 
 #[test]

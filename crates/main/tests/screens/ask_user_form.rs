@@ -22,6 +22,197 @@ use std::sync::{Arc, Mutex};
 use fakes::ProviderServer;
 use serde_json::{Value, json};
 use support::*;
+const CALL_MODEL_REPLY_KINDS: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const CALL_EXECUTION_START_KINDS: &[&str] = &["tool_call_started"];
+const CALL_INTERACTION_KINDS: &[&str] = &[
+    "interaction_requested",
+    "interaction_resolved",
+    "tool_call_completed",
+];
+const CALL_NEXT_STEP_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const CALL_END_KINDS: &[&str] = &["turn_completed"];
+const CALL_STEERED_STEP_KINDS: &[&str] = &[
+    "step_started",
+    "steering_applied",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RESUME_PROCESS_START_KINDS: &[&str] =
+    &["fiber_started", "extensions_loaded", "preamble_built"];
+const RESUME_INTERACTION_KINDS: &[&str] = &[
+    "interaction_requested",
+    "interaction_resolved",
+    "tool_call_completed",
+];
+const RESUME_TURN_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const RESUME_NEXT_TURN_KINDS: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const RESUME_PREVIOUS_TURN_END_KINDS: &[&str] = &["turn_completed"];
+const PENDING_CALL_START_KINDS: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+];
+const PENDING_CALL_EXIT_KINDS: &[&str] = &["interaction_requested", "fiber_exited"];
+
+fn assert_doc_order<T: AsRef<str>>(actual: &[T], expected: &[&str], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual.as_ref() == *kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind} ({doc})"));
+        start += offset + 1;
+    }
+}
+
+fn assert_call_kinds(actual: &[&str], final_kinds: &[&str]) {
+    support::assert_kinds_multiset(
+        actual,
+        &[
+            CALL_MODEL_REPLY_KINDS,
+            CALL_EXECUTION_START_KINDS,
+            CALL_INTERACTION_KINDS,
+            final_kinds,
+        ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+}
+
+fn assert_normal_call_order(actual: &[&str]) {
+    let doc = "`docs/events.md`, \"tool_call_requested\", \"assistant_message_completed\", \"interaction_requested\", \"interaction_resolved\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        actual,
+        &[
+            "tool_call_requested",
+            "assistant_message_completed",
+            "tool_call_started",
+            "interaction_requested",
+            "interaction_resolved",
+            "tool_call_completed",
+            "step_started",
+            "assistant_message_started",
+        ],
+        doc,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+        ],
+        doc,
+    );
+}
+
+fn assert_ended_call_order(actual: &[&str]) {
+    assert_doc_order(
+        actual,
+        &[
+            "tool_call_requested",
+            "assistant_message_completed",
+            "tool_call_started",
+            "interaction_requested",
+            "interaction_resolved",
+            "tool_call_completed",
+            "turn_completed",
+        ],
+        "`docs/events.md`, \"Actions\" and \"Interactions\"; `docs/loop.md`, \"Interrupt\" and \"Ending a turn\"; `docs/tools.md`, \"When a person can answer\" and \"When a program drives the session\"",
+    );
+}
+
+fn assert_resumed_turn_order(actual: &[&str]) {
+    let doc = "`docs/events.md`, \"Process boundary\", \"Preamble\", \"Interactions\" and \"Actions\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(actual, &["fiber_started", "preamble_built"], doc);
+    assert_doc_order(
+        actual,
+        &[
+            "interaction_requested",
+            "interaction_resolved",
+            "tool_call_completed",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+        ],
+        doc,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "assistant_message_completed",
+            "turn_completed",
+            "fiber_exited",
+        ],
+        doc,
+    );
+}
+
+fn assert_resumed_next_turn_order(actual: &[&str]) {
+    let doc = "`docs/events.md`, \"Process boundary\", \"Preamble\", \"Interactions\" and \"Actions\"; `docs/invocation.md`, \"Replying\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(actual, &["fiber_started", "preamble_built"], doc);
+    assert_doc_order(
+        actual,
+        &[
+            "interaction_requested",
+            "interaction_resolved",
+            "tool_call_completed",
+            "turn_completed",
+            "turn_started",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+        ],
+        doc,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+            "fiber_exited",
+        ],
+        doc,
+    );
+}
 
 /// `Base`, a multi-select with two options, and `Name`, free text.
 fn base_and_name() -> Value {
@@ -320,24 +511,10 @@ fn a_form_is_answered_by_any_client_and_the_model_gets_one_line_per_question() {
     assert_eq!(output["call_id"], "call_ask");
     assert_eq!(output["output"], text);
     hubbed.close();
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-    );
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    assert_call_kinds(&kinds, CALL_NEXT_STEP_KINDS);
+    assert_normal_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -410,24 +587,10 @@ fn a_reply_that_does_not_fit_the_form_is_rejected_and_the_form_stays_pending() {
         "Base: dev\nPick: b"
     );
     hubbed.close();
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-    );
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    assert_call_kinds(&kinds, CALL_NEXT_STEP_KINDS);
+    assert_normal_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -452,24 +615,10 @@ fn a_declined_form_completes_with_declined() {
     assert_eq!(ended["payload"]["outcome"], "completed");
     assert!(ended["payload"].get("questions").is_none(), "{ended}");
     hubbed.close();
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-    );
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    assert_call_kinds(&kinds, CALL_NEXT_STEP_KINDS);
+    assert_normal_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -491,19 +640,10 @@ fn a_cancel_while_the_form_is_pending_resolves_it_by_fiber() {
     assert_eq!(ended["payload"]["outcome"], "interrupted");
     assert!(ended["payload"].get("questions").is_none(), "{ended}");
     hubbed.close();
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-    );
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    assert_call_kinds(&kinds, CALL_END_KINDS);
+    assert_ended_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -532,19 +672,10 @@ fn a_close_while_the_form_is_pending_ends_the_turn_with_its_questions() {
     let exited = lines.last().unwrap();
     assert_eq!(exited["payload"]["questions"], base_and_name());
     assert_eq!(hubbed.server.requests().len(), 1, "no second model request");
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-    );
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    assert_call_kinds(&kinds, CALL_END_KINDS);
+    assert_ended_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -578,25 +709,22 @@ fn a_form_waits_without_a_timeout() {
         "Base: skipped\nName: \"x\""
     );
     hubbed.close();
-    assert_eq!(
-        kinds_of_the_call(&hubbed.log()),
-        [
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    let log = hubbed.log();
+    let kinds = kinds_of_the_call(&log);
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            CALL_MODEL_REPLY_KINDS,
+            CALL_EXECUTION_START_KINDS,
+            CALL_INTERACTION_KINDS,
+            CALL_STEERED_STEP_KINDS,
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
+    assert_normal_call_order(&kinds);
     hubbed.finish();
 }
 
@@ -731,24 +859,20 @@ fn a_session_idle_on_a_form_exits_suspended_and_a_reply_through_the_hub_resumes_
     drop(a);
     let lines = log_of(&setup, &session);
     assert_one_continued_log(&lines, 2);
-    assert_eq!(
-        kinds_after_suspension(&lines),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    let kinds = kinds_after_suspension(&lines);
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            RESUME_PROCESS_START_KINDS,
+            RESUME_INTERACTION_KINDS,
+            RESUME_TURN_KINDS,
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
+    assert_resumed_turn_order(&kinds);
     if let Some(mut running) = hub.lock().unwrap().take() {
         running.stop();
     }
@@ -761,7 +885,7 @@ fn fiber_ask_resume_on_a_form_suspended_session_ends_the_turn_with_the_questions
     setup.provider(&server);
     idle(&setup, Some(0));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let suspended = run_to_exit(
         setup.deadline,
         "fiber session",
@@ -800,26 +924,21 @@ fn fiber_ask_resume_on_a_form_suspended_session_ends_the_turn_with_the_questions
     );
     let lines = log_of(&setup, &id);
     assert_one_continued_log(&lines, 2);
-    assert_eq!(
-        kinds_after_suspension(&lines),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    let kinds = kinds_after_suspension(&lines);
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            RESUME_PROCESS_START_KINDS,
+            RESUME_INTERACTION_KINDS,
+            RESUME_PREVIOUS_TURN_END_KINDS,
+            RESUME_NEXT_TURN_KINDS,
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
+    assert_resumed_next_turn_order(&kinds);
     let raised = of_kind(&lines, "interaction_requested");
     assert_eq!(raised.len(), 2, "raised again");
     assert_eq!(
@@ -881,16 +1000,25 @@ fn sigterm_on_a_session_pending_on_a_form_exits_143_suspended_and_a_reply_throug
     fakes::try_matching_exits(&session_match, hubbed.setup.deadline).unwrap_or_else(|err| {
         panic!("waited until the deadline for the session process to exit: {err}")
     });
-    assert_eq!(
-        kinds_through_exit(&hubbed.log()),
-        [
+    let log = hubbed.log();
+    let kinds = kinds_through_exit(&log);
+    support::assert_kinds_multiset(
+        &kinds,
+        &[PENDING_CALL_START_KINDS, PENDING_CALL_EXIT_KINDS].concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    assert_doc_order(
+        &kinds,
+        &[
             "tool_call_requested",
-            "usage_recorded",
             "assistant_message_completed",
             "tool_call_started",
             "interaction_requested",
             "fiber_exited",
-        ]
+        ],
+        "`docs/events.md`, \"Process boundary\", \"Actions\" and \"Interactions\"",
     );
 
     let answered = json!([{"labels": ["dev"]}, {"labels": [], "text": "fiber-cli"}]);
@@ -940,23 +1068,19 @@ fn sigterm_on_a_session_pending_on_a_form_exits_143_suspended_and_a_reply_throug
     hubbed.close();
     let lines = hubbed.log();
     assert_one_continued_log(&lines, 2);
-    assert_eq!(
-        kinds_after_suspension(&lines),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    let kinds = kinds_after_suspension(&lines);
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            RESUME_PROCESS_START_KINDS,
+            RESUME_INTERACTION_KINDS,
+            RESUME_TURN_KINDS,
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
+    assert_resumed_turn_order(&kinds);
     hubbed.finish();
 }

@@ -59,10 +59,12 @@ pub use name::session_name;
 pub use name::session_parent;
 pub use read::{
     Injector, Lines, Scan, Watcher, complete_len_of, find_logged_session, find_logged_session_in,
-    find_logged_session_matching, find_session, find_session_in_project, is_archived, kind_of,
-    last_kind, lines, lines_from, read, tail_lines,
+    find_session, find_session_in_project, is_archived, kind_of, last_kind, lines, lines_from,
+    read, tail_lines,
 };
-pub use resolve::{most_recent, most_recent_in, opening_ts, resolve, resolve_in};
+pub use resolve::activity_ts;
+pub use resolve::{most_recent, most_recent_in, opening_ts, resolve};
+pub use scan::workspace_identified;
 pub use scan::{
     FirstLineError, Hold, MalformedWorktree, SessionLock, SessionStarted, Started, last_line_where,
     last_ts, remaining, session_bytes, started_first, started_sessions, started_sessions_in,
@@ -97,6 +99,16 @@ pub fn project_key(project: &Path) -> String {
     support::project_key::project_key(project)
 }
 
+/// The project key a session directory sits under: the name of its
+/// grandparent (`projects/<key>/sessions/<id>`); `""` when it has none.
+pub fn project_of(dir: &Path) -> String {
+    dir.parent()
+        .and_then(|sessions| sessions.parent())
+        .and_then(|project| project.file_name())
+        .map(|key| key.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// The session directory of `id` in `project`: `home/projects/<key>/sessions/<id>`,
 /// a plain join. Rows in `recent.jsonl` are written by Fiber, so no shape
 /// check happens here.
@@ -104,7 +116,7 @@ pub fn session_dir(home: &Path, project: &str, id: &SessionId) -> PathBuf {
     home.join("projects")
         .join(project)
         .join("sessions")
-        .join(&id.0)
+        .join(id.as_str())
 }
 
 /// Whether the session directory is still there, following links as
@@ -172,10 +184,10 @@ impl SessionDir {
 
 /// Where a project's session directories live in Fiber home
 /// (`docs/state.md`, "Projects"): `projects/<key>/sessions`, the key from
-/// [`project_key`].
+/// [`support::project_key::project_key`].
 pub fn sessions_dir(home: &Path, project: &Path) -> PathBuf {
     home.join("projects")
-        .join(project_key(project))
+        .join(support::project_key::project_key(project))
         .join("sessions")
 }
 
@@ -333,5 +345,5 @@ pub(crate) fn open_log(dir: &Path) -> Result<File, Error> {
 
 /// The session directory of `id` in `sessions`.
 fn session_path(sessions: &Path, id: &SessionId) -> PathBuf {
-    sessions.join(&id.0)
+    sessions.join(id.as_str())
 }

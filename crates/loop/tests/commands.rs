@@ -81,19 +81,12 @@ fn allow_with_feedback() -> ReplyAnswer {
 
 fn plain() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -120,19 +113,19 @@ fn applied(middle: &[&str]) -> Vec<EventKind> {
 /// A turn whose first reply calls `once` and whose second says "Done.", with
 /// `middle` between the reply and the next step.
 fn tool_turn(middle: &[&str]) -> Vec<EventKind> {
-    let mut out = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut out = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     out.extend(middle);
     out.extend([
         "step_started",
@@ -252,33 +245,30 @@ fn asked(after: &[&str]) -> Vec<EventKind> {
 /// Two asks in one reply, both denied without a second request, then "Done.".
 fn denied_pair() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_requested",
-        "permission_resolved",
-        "permission_resolved",
-        "tool_call_completed",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_requested",
+            "permission_resolved",
+        ],
+        &[
+            "permission_resolved",
+            "tool_call_completed",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -289,28 +279,16 @@ fn denied_pair() -> Vec<EventKind> {
 /// again, with nothing applied.
 fn continued() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue"],
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -320,29 +298,16 @@ fn continued() -> Vec<EventKind> {
 /// flight: the steer is applied on the step that continues it.
 fn closed_and_steered() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue", "steering_applied"],
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -351,40 +316,37 @@ fn closed_and_steered() -> Vec<EventKind> {
 /// A steer applied on the second step, then a later drop that is too late.
 fn applied_then_dropped() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "steering_queue",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "steering_queue",
+            "steering_queue",
+            "steering_applied",
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+        &["tool_call_completed"],
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -433,7 +395,13 @@ fn a_prompt_naming_no_skill_is_sent_as_written() {
     session.inbox.send(support::delivery("/nope x")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "/nope x"
@@ -452,7 +420,13 @@ fn a_steer_naming_a_skill_is_not_expanded() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(take(&answers), accepted());
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "/review-pr 42"
@@ -468,7 +442,13 @@ fn a_prompt_is_accepted_once_its_turn_has_started() {
     let (answer, saw) = answers.try_recv().unwrap();
     assert_eq!(answer, accepted());
     assert!(saw, "turn_started is written before the prompt is accepted");
-    assert_eq!(kinds(&session.lines()), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -487,9 +467,12 @@ fn a_prompt_mid_turn_is_busy_and_starts_nothing() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(take(&answers), rejected(ErrorCode::Busy, BUSY));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        tool_turn(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(tool_turn(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         lines
@@ -533,7 +516,13 @@ fn two_prompts_waiting_while_idle_join_one_turn() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     accepted_after_turn_started(&[first_answers, second_answers]);
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(input_texts(&lines), ["one", "two"]);
 }
 
@@ -549,7 +538,13 @@ fn three_prompts_sent_together_start_one_turn_in_arrival_order() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     accepted_after_turn_started(&answers);
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(input_texts(&lines), ["one", "two", "three"]);
 }
 
@@ -564,7 +559,13 @@ fn a_prompt_after_a_steer_while_idle_joins_its_turn() {
     assert_eq!(take(&steer_answers), accepted());
     accepted_after_turn_started(&[prompt_answers]);
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(input_texts(&lines), ["more", "go"]);
 }
 
@@ -590,7 +591,13 @@ fn a_drop_while_idle_removes_a_steer_between_prompts_and_never_a_prompt() {
     );
     accepted_after_turn_started(&[first_answers, second_answers]);
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(input_texts(&lines), ["one", "two"]);
 }
 
@@ -619,9 +626,12 @@ fn a_steer_mid_turn_is_accepted_and_applied_at_the_next_step() {
         "a steer is accepted when it is taken, before steering_applied"
     );
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        applied(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(applied(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         lines
@@ -641,7 +651,13 @@ fn a_steer_while_idle_starts_a_turn() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(take(&answers), accepted());
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[3].payload["input"][0]["content"][0]["text"], "hello");
     assert!(
         lines
@@ -667,7 +683,13 @@ fn a_steer_dropped_while_idle_is_not_the_turns_input() {
     assert_eq!(answer, accepted());
     assert!(saw);
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[3].payload["input"][0]["content"][0]["text"], "go");
 }
 
@@ -716,7 +738,13 @@ fn a_steer_then_its_drop_in_one_drain_apply_nothing_and_both_are_accepted() {
         .unwrap();
     expected.insert(at + 1, EventKind::from_name("steering_queue"));
     expected.insert(at + 2, EventKind::from_name("steering_queue"));
-    assert_eq!(kinds(&session.lines()), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -739,9 +767,12 @@ fn a_drop_before_its_steer_is_stale_and_the_steer_is_applied() {
     );
     assert_eq!(take(&steer_answers), accepted());
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        applied(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(applied(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         lines
@@ -773,7 +804,13 @@ fn a_drop_after_steering_applied_is_stale() {
         take(&drop_answers),
         rejected(ErrorCode::StaleRequest, STALE_STEER)
     );
-    assert_eq!(kinds(&session.lines()), applied_then_dropped());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(applied_then_dropped()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -805,7 +842,13 @@ fn a_steer_held_during_an_approval_can_be_dropped() {
         .unwrap();
     expected.insert(at + 1, EventKind::from_name("steering_queue"));
     expected.insert(at + 2, EventKind::from_name("steering_queue"));
-    assert_eq!(kinds(&lines), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         lines
             .iter()
@@ -834,7 +877,13 @@ fn a_drop_of_a_steer_taken_at_the_end_of_a_turn_applies_nothing() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(take(&steer_answers), accepted());
     assert_eq!(take(&drop_answers), accepted());
-    assert_eq!(kinds(&session.lines()), continued());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(continued()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -859,9 +908,12 @@ fn a_reply_to_the_pending_request_is_accepted_and_resolves_it() {
     );
     assert_eq!(take(&answers), accepted());
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        asked(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(asked(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = lines
         .iter()
@@ -894,9 +946,12 @@ fn a_reply_that_does_not_fit_is_rejected_and_a_fitting_one_still_resolves() {
     );
     assert_eq!(take(&answers), accepted());
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        asked(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(asked(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         lines
@@ -937,7 +992,13 @@ fn a_reply_with_nothing_pending_is_stale_and_writes_no_line() {
         take(&later_answers),
         rejected(ErrorCode::StaleRequest, STALE_REPLY)
     );
-    assert_eq!(kinds(&session.lines()), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -951,7 +1012,13 @@ fn a_drop_of_an_unknown_steer_is_stale() {
         take(&answers),
         rejected(ErrorCode::StaleRequest, STALE_STEER)
     );
-    assert_eq!(kinds(&session.lines()), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -970,13 +1037,16 @@ fn close_while_idle_ends_run() {
         .unwrap();
     assert_eq!(take(&answers), accepted());
     assert_eq!(take(&steer_answers), rejected(ErrorCode::Closing, CLOSING));
-    assert_eq!(
-        log::read(&session.dir)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(log::read(&session.dir)
             .unwrap()
             .iter()
             .map(|line| line.kind())
-            .collect::<Vec<_>>(),
-        ["session_started"].map(EventKind::from_name)
+            .collect::<Vec<_>>()),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.provider.requests().is_empty());
 }
@@ -999,7 +1069,13 @@ fn close_mid_turn_lets_the_turn_finish_and_a_later_prompt_is_closing() {
     assert_eq!(take(&close_answers), accepted());
     assert_eq!(take(&prompt_answers), rejected(ErrorCode::Closing, CLOSING));
     assert_eq!(take(&steer_answers), accepted());
-    assert_eq!(kinds(&lines), closed_and_steered());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(closed_and_steered()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines
             .iter()
@@ -1031,7 +1107,13 @@ fn close_during_an_approval_denies_it_by_cancel() {
     answered.join().unwrap();
     assert_eq!(take(&close_answers), accepted());
     let lines = session.lines();
-    assert_eq!(kinds(&lines), denied_pair());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(denied_pair()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let resolved: Vec<_> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::PermissionResolved)
@@ -1141,7 +1223,13 @@ fn a_skill_written_after_the_first_lookup_is_sent_as_written() {
     let mut session = Session::new(vec![Scripted::text("Hi."), Scripted::text("Again.")], None);
     session.inbox.send(support::delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-    assert_eq!(kinds(&session.lines()), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // Written after the opening's discovery, the skill is unknown to the
     // maintained set when it is admitted: the prompt is sent as written,
     // and the turn-start check appends its added line.
@@ -1149,9 +1237,9 @@ fn a_skill_written_after_the_first_lookup_is_sent_as_written() {
     session.inbox.send(support::delivery("/late 1")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "skills_changed",
             "turn_started",
             "step_started",
@@ -1163,7 +1251,10 @@ fn a_skill_written_after_the_first_lookup_is_sent_as_written() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()

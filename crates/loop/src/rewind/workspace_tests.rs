@@ -215,8 +215,8 @@ fn rewound_from_decodes_a_moved_last_line() {
 
     use crate::rewind::rewound_from;
 
-    let old = SessionId("s_old".into());
-    let new = SessionId("s_new".into());
+    let old = SessionId::parse("s_870d37638d514d7d").expect("canonical session ID");
+    let new = SessionId::parse("s_3ec3ae9b5eb0e5ef").expect("canonical session ID");
     let line = contract::Envelope {
         kind: contract::events::EventKind::Moved,
         session_id: old.clone(),
@@ -226,7 +226,7 @@ fn rewound_from_decodes_a_moved_last_line() {
         action_id: None,
         seq: Some(Seq(9)),
         payload: serde_json::json!({
-            "new_session_id": new.0,
+            "new_session_id": new.as_str(),
             "seq": 8,
             "workspace": "/work/other",
         })
@@ -240,7 +240,7 @@ fn rewound_from_decodes_a_moved_last_line() {
     assert_eq!(point.project, None);
     assert_eq!(summary, None);
     // Another child's name, or any other last line, is not a continuation.
-    let other = SessionId("s_other".into());
+    let other = SessionId::parse("s_cc2de78704840c7a").expect("canonical session ID");
     assert!(rewound_from(Some(line.clone()), &other, &old).is_err());
     let mut turn = line;
     turn.kind = contract::events::EventKind::TurnCompleted;

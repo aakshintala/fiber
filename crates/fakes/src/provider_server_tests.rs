@@ -2,18 +2,17 @@ use crate::MUST_SUCCEED_WITHIN;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{
-    Arc, Mutex, Weak,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
     mpsc,
 };
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use super::*;
 use crate::clock::FakeClock;
 use crate::deadline::Deadline;
 use crate::http_server::{CheckGate, Pause};
-use support::clock::Wake;
 
 const READ_WITHIN: Duration = crate::MUST_SUCCEED_WITHIN;
 
@@ -87,7 +86,16 @@ fn a_dropped_connection_records_the_request_and_answers_nothing() {
         "the dropped connection ends the read without failing within {READ_WITHIN:?}"
     );
     assert!(body.is_empty(), "no response follows the request");
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "a dropped connection ends its recorded reply attempt"
+    );
     assert_eq!(server.requests().len(), 1);
+    let timeline = server.request_timeline().expect("the server state is idle");
+    assert_eq!(timeline.len(), 1);
+    let (elapsed, path) = timeline.first().expect("the request is recorded");
+    assert_eq!(path, "/v1");
+    assert!(*elapsed <= READ_WITHIN, "request recorded at {elapsed:?}");
 }
 
 #[test]
@@ -194,6 +202,10 @@ fn a_held_reply_nobody_releases_becomes_a_500_at_its_deadline() {
         clock.await_thread_parked(ack.thread, ack.until, Deadline::after(READ_WITHIN)),
         "the hold parks on the clock before it moves"
     );
+    assert!(
+        !server.await_idle(Deadline::after(Duration::ZERO)),
+        "an expired hold still has a recorded reply attempt"
+    );
     #[allow(
         clippy::disallowed_methods,
         reason = "fakes-internal advance inside the crates/fakes path exemption (ruling 6246218049)"
@@ -205,6 +217,10 @@ fn a_held_reply_nobody_releases_becomes_a_500_at_its_deadline() {
     let text = String::from_utf8_lossy(&body);
     assert!(text.contains("500"), "{text}");
     assert!(text.contains("never released"), "{text}");
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the expired hold's reply attempt has ended"
+    );
 }
 
 #[test]
@@ -393,6 +409,10 @@ fn a_stall_sends_its_head_and_prefix_then_holds_until_the_client_closes() {
     assert!(
         server.await_closed(1, Deadline::after(READ_WITHIN)),
         "the client close ends the stall"
+    );
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the closed stalled reply ends its recorded work"
     );
 }
 
@@ -1024,45 +1044,16 @@ fn a_pipelined_discard_pins_every_side() {
 // bound once per fill rather than once per byte by counting the clock
 // reads one request costs. Every clock delegation keeps the fake's
 // semantics; only `now` adds the count.
-struct CountingClock {
-    inner: Arc<FakeClock>,
-    reads: AtomicU64,
-}
-
-impl CountingClock {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            inner: FakeClock::new(),
-            reads: AtomicU64::new(0),
-        })
-    }
-
-    fn reads(&self) -> u64 {
-        self.reads.load(Ordering::SeqCst)
-    }
-}
-
-impl Clock for CountingClock {
-    fn now(&self) -> Instant {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn counting_clock() -> (Arc<crate::Overridden>, Arc<AtomicU64>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(crate::Overridden::wrap(&inner));
+    let reads = Arc::new(AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 /// The first offset where `recorded` and `sent` differ, or `None` when
@@ -1136,7 +1127,7 @@ fn a_large_fixed_body_costs_one_bound_check_per_fill_not_per_byte() {
     // One check per 8 KiB fill plus the head's bytes is far below this;
     // one check per body byte exceeds it twentyfold.
     const NOW_BOUND: u64 = 4_096;
-    let clock = CountingClock::new();
+    let (clock, reads) = counting_clock();
     let server =
         ProviderServer::start_on(clock.clone(), vec![Response::status(200, "ok")]).unwrap();
     let addr = server.addr;
@@ -1184,7 +1175,7 @@ fn a_large_fixed_body_costs_one_bound_check_per_fill_not_per_byte() {
     );
     // The requests lock synchronises with the serving thread, so every
     // clock read the request cost is counted here.
-    let reads = clock.reads();
+    let reads = reads.load(Ordering::SeqCst);
     assert!(
         reads <= NOW_BOUND,
         "one request costs {reads} injected-clock reads, at most {NOW_BOUND}: the bound is checked per fill, not per byte"
@@ -1894,6 +1885,276 @@ fn blocked_responder_server(
         .unwrap(),
     );
     (started_rx, release_tx, server)
+}
+
+#[test]
+fn request_marks_are_exclusive_ordered_and_cursor_after_the_first_match() {
+    let server = Arc::new(ProviderServer::start([]).unwrap());
+    post_path(server.addr, "/before", b"");
+    let mark = server.mark();
+    for path in ["/noise", "/match/first", "/match/second", "/after"] {
+        post_path(server.addr, path, b"");
+    }
+
+    // Request arrival order is part of the fake's contract (`docs/testing/fakes.md`, "Fakes").
+    let after_mark: Vec<_> = server
+        .requests_since(&mark)
+        .into_iter()
+        .map(|request| request.path)
+        .collect();
+    assert_eq!(
+        after_mark,
+        ["/noise", "/match/first", "/match/second", "/after"]
+    );
+
+    let searching = Arc::clone(&server);
+    let (found_tx, found_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let found = searching.await_request(
+            &mark,
+            |request| {
+                let visible = searching.requests_since(&mark);
+                !visible.is_empty() && request.path.starts_with("/match/")
+            },
+            Deadline::after(MUST_SUCCEED_WITHIN),
+        );
+        ignore_result(found_tx.send(found));
+    });
+    let (first_match, cursor) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&found_rx, "the first matching request after the mark")
+        .expect("a matching request was recorded");
+    assert_eq!(first_match.path, "/match/first");
+    let after_match: Vec<_> = server
+        .requests_since(&cursor)
+        .into_iter()
+        .map(|request| request.path)
+        .collect();
+    assert_eq!(after_match, ["/match/second", "/after"]);
+}
+
+#[test]
+fn await_request_skips_a_background_request_until_the_target_arrives() {
+    let server = Arc::new(ProviderServer::start([]).unwrap());
+    let mark = server.mark();
+    post_path(server.addr, "/background", b"");
+
+    let searching = Arc::clone(&server);
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (found_tx, found_rx) = mpsc::channel();
+    thread::spawn(move || {
+        ignore_result(ready_tx.send(()));
+        let found = searching.await_request(
+            &mark,
+            |request| request.path == "/target",
+            Deadline::after(MUST_SUCCEED_WITHIN),
+        );
+        ignore_result(found_tx.send(found));
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&ready_rx, "the predicate waiter to start");
+    post_path(server.addr, "/target", b"");
+
+    let (matched, cursor) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&found_rx, "the target request after background traffic")
+        .expect("the target request was recorded");
+    assert_eq!(matched.path, "/target");
+    assert!(server.requests_since(&cursor).is_empty());
+}
+
+#[test]
+fn await_request_returns_none_at_an_expired_deadline() {
+    let server = ProviderServer::start([]).unwrap();
+    let mark = server.mark();
+
+    assert!(
+        server
+            .await_request(&mark, |_| true, Deadline::after(Duration::ZERO))
+            .is_none(),
+        "an absent request is not found after its deadline"
+    );
+}
+
+#[test]
+fn request_wait_end_predicate_requires_timeout_and_checks_the_cursor_boundary() {
+    let cursor = 2;
+    assert!(
+        request_wait_should_end(true, cursor - 1, cursor),
+        "a timeout below the cursor is ended"
+    );
+    assert!(
+        request_wait_should_end(true, cursor, cursor),
+        "a timeout at the cursor boundary is ended"
+    );
+    assert!(
+        !request_wait_should_end(true, cursor + 1, cursor),
+        "a request just beyond the cursor keeps the wait live"
+    );
+    assert!(
+        !request_wait_should_end(false, cursor, cursor),
+        "a non-timeout wake with no request keeps waiting"
+    );
+}
+
+#[test]
+#[should_panic(expected = "request mark belongs to a different ProviderServer")]
+fn requests_since_rejects_a_mark_from_another_server() {
+    let marked = ProviderServer::start([]).unwrap();
+    let other = ProviderServer::start([]).unwrap();
+
+    other.requests_since(&marked.mark());
+}
+
+#[test]
+#[should_panic(expected = "request mark belongs to a different ProviderServer")]
+fn await_request_rejects_a_mark_from_another_server() {
+    let marked = ProviderServer::start([]).unwrap();
+    let other = ProviderServer::start([]).unwrap();
+
+    other.await_request(
+        &marked.mark(),
+        |_| true,
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+}
+
+#[test]
+#[should_panic(expected = "predicate panics propagate")]
+fn await_request_propagates_a_predicate_panic() {
+    let server = ProviderServer::start([]).unwrap();
+    let mark = server.mark();
+    post_path(server.addr, "/panic", b"");
+
+    server.await_request(
+        &mark,
+        |_| panic!("predicate panics propagate"),
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+}
+
+#[test]
+fn pending_reply_predicate_excludes_zero_and_includes_nonzero() {
+    assert!(!has_pending_replies(0), "no pending replies is idle");
+    assert!(has_pending_replies(1), "one pending reply is not idle");
+}
+
+#[test]
+fn await_idle_tracks_a_recorded_reply_until_a_test_gate_releases_it() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let server = ProviderServer::start_responding(move |_: &Request| {
+        ignore_result(started_tx.send(()));
+        ignore_result(Deadline::after(MUST_SUCCEED_WITHIN).recv(&release_rx.lock().unwrap()));
+        Response::status(200, "released")
+    })
+    .unwrap();
+    let mark = server.mark();
+    assert!(
+        server.await_idle(Deadline::after(Duration::ZERO)),
+        "idle admits at once"
+    );
+    let (reply_tx, reply_rx) = mpsc::channel();
+    let addr = server.addr;
+    thread::spawn(move || {
+        ignore_result(reply_tx.send(post(addr, b"held")));
+    });
+
+    assert!(
+        server
+            .await_request(&mark, |_| true, Deadline::after(MUST_SUCCEED_WITHIN))
+            .is_some(),
+        "the recorded request is the wait signal"
+    );
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&started_rx, "the responder to wait on the test gate");
+    assert!(
+        !server.await_idle(Deadline::after(Duration::ZERO)),
+        "a held recorded reply is unfinished"
+    );
+
+    release_tx.send(()).unwrap();
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "idle follows the end of the reply attempt"
+    );
+    let response =
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&reply_rx, "the released response");
+    assert!(response.ends_with(b"released"), "{response:?}");
+}
+
+#[test]
+fn await_idle_finishes_when_a_responder_turn_is_cancelled() {
+    let server =
+        ProviderServer::start_responding(|_: &Request| Response::status(200, "unused")).unwrap();
+    server.turns.stall();
+    let (reply_tx, reply_rx) = mpsc::channel();
+    let addr = server.addr;
+    thread::spawn(move || {
+        ignore_result(reply_tx.send(post(addr, b"cancelled")));
+    });
+
+    assert!(server.await_requests(1, Deadline::after(MUST_SUCCEED_WITHIN)));
+    let response = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&reply_rx, "the cancelled responder connection to end");
+    assert!(response.is_empty(), "a cancelled responder has no reply");
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "a cancelled responder turn leaves no unfinished reply"
+    );
+}
+
+#[test]
+fn await_idle_finishes_when_stall_send_fails_after_a_peer_reset() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let server = ProviderServer::start_responding(move |_: &Request| {
+        ignore_result(started_tx.send(()));
+        ignore_result(Deadline::after(MUST_SUCCEED_WITHIN).recv(&release_rx.lock().unwrap()));
+        Response::stall(200, b"prefix".to_vec(), 100)
+    })
+    .unwrap();
+    let mut stream = TcpStream::connect(server.addr).unwrap();
+    stream.set_read_timeout(Some(MUST_SUCCEED_WITHIN)).unwrap();
+    stream
+        .write_all(b"POST /reset HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    rustix::net::sockopt::set_socket_linger(&stream, Some(Duration::ZERO)).unwrap();
+    drop(stream);
+
+    assert!(server.await_requests(1, Deadline::after(MUST_SUCCEED_WITHIN)));
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&started_rx, "the responder to wait on the test gate");
+    release_tx.send(()).unwrap();
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "a reset while sending the stalled head ends the reply attempt"
+    );
+    assert!(
+        !server.await_partial(1, Deadline::after(Duration::ZERO)),
+        "a failed stalled send never records a partial response"
+    );
+}
+
+#[test]
+fn await_idle_finishes_after_a_stalled_client_closes() {
+    let server = ProviderServer::start([Response::stall(200, b"prefix".to_vec(), 100)]).unwrap();
+    let mut stream = TcpStream::connect(server.addr).unwrap();
+    stream.set_read_timeout(Some(MUST_SUCCEED_WITHIN)).unwrap();
+    stream
+        .write_all(b"GET /stall HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    assert!(server.await_partial(1, Deadline::after(MUST_SUCCEED_WITHIN)));
+    assert!(
+        !server.await_idle(Deadline::after(Duration::ZERO)),
+        "the open stalled reply is unfinished"
+    );
+
+    drop(stream);
+    assert!(server.await_closed(1, Deadline::after(MUST_SUCCEED_WITHIN)));
+    assert!(
+        server.await_idle(Deadline::after(MUST_SUCCEED_WITHIN)),
+        "a closed stalled reply ends pending work"
+    );
 }
 
 #[test]

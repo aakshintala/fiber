@@ -49,6 +49,10 @@ impl Tree {
         self.root.join("home")
     }
 
+    fn person(&self) -> PathBuf {
+        self.root.join("person")
+    }
+
     fn inputs(&self) -> PromptInputs {
         let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
         let mut inputs = PromptInputs::new(
@@ -58,7 +62,8 @@ impl Tree {
             clock,
             fakes::CONTEXT_WINDOW,
         );
-        inputs.agents_home = Some(self.root.join("person"));
+        inputs.fiber_home_skills = Some(self.home().join("skills"));
+        inputs.agents_home = Some(self.person());
         inputs
     }
 
@@ -209,7 +214,7 @@ fn set_disabled_hides_one_name_and_leaves_another() {
 fn a_shared_name_returns_the_winners_file() {
     let tree = Tree::new();
     let won = skill(&tree.top().join(".agents/skills"), "a", "same", "d");
-    skill(&tree.home().join("skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     let set = tree.set();
     assert_eq!(set.command("same"), Some(won.clone()));
     assert_eq!(set.listed_file("same"), Some(won));
@@ -231,7 +236,7 @@ fn an_opening_reports_when_its_snapshot_differs_from_the_commands_answer() {
     let set = tree.set();
     set.sync_commands(&BTreeMap::new());
     skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "review",
         "review",
         "Reviews.",
@@ -302,7 +307,7 @@ fn shared_reader(disabled: Arc<Mutex<Vec<String>>>) -> DisabledReader {
 fn line(kind: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -359,6 +364,60 @@ fn removed_names(changed: &Option<contract::events::SkillsChanged>) -> Vec<&str>
         .as_ref()
         .map(|changed| changed.removed.iter().map(String::as_str).collect())
         .unwrap_or_default()
+}
+
+#[test]
+fn opening_notice_is_not_repeated_at_turn_start_while_the_legacy_directory_remains() {
+    // One notice per session and code: `docs/system-prompt.md`, "Skills";
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let legacy = skill(&tree.home().join("skills"), "old", "old", "d");
+    let set = tree.set();
+    let opening = crate::opening::collect(&tree.inputs(), &tree.top());
+
+    assert_eq!(opening.notices.len(), 1);
+    assert_eq!(opening.notices[0].code, ErrorCode::SkillDirIgnored);
+    assert_eq!(
+        opening.notices[0].message,
+        format!(
+            "Skill directory {} is no longer read; move it to {}.",
+            legacy.parent().unwrap().display(),
+            tree.person().join(".agents/skills/old").display()
+        )
+    );
+    set.opened(
+        opening.found,
+        tree.inputs().skills_disabled,
+        &opening.message.skills,
+        &opening.notices,
+    );
+
+    assert!(set.check().notices.is_empty());
+    assert!(set.check().notices.is_empty());
+}
+
+#[test]
+fn a_fresh_session_notices_the_legacy_directory_again() {
+    // One notice per session and code: `docs/system-prompt.md`, "Skills";
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    skill(&tree.top().join(".fiber/skills"), "old", "old", "d");
+    let first = tree.set();
+    open(&first, &tree);
+    assert!(first.check().notices.is_empty());
+
+    let second = tree.set();
+    let opening = crate::opening::collect(&tree.inputs(), &tree.top());
+
+    assert_eq!(opening.notices.len(), 1);
+    assert_eq!(opening.notices[0].code, ErrorCode::SkillDirIgnored);
+    second.opened(
+        opening.found,
+        tree.inputs().skills_disabled,
+        &opening.message.skills,
+        &opening.notices,
+    );
+    assert!(second.check().notices.is_empty());
 }
 
 #[test]
@@ -538,7 +597,12 @@ fn an_invalid_skill_added_is_left_out_with_one_notice_until_it_is_fixed() {
 #[test]
 fn an_outranking_skill_raises_shadowed_once_with_no_line_and_loads_the_winner() {
     let tree = Tree::new();
-    skill(&tree.home().join("skills"), "p", "same", "personal");
+    skill(
+        &tree.person().join(".agents/skills"),
+        "p",
+        "same",
+        "personal",
+    );
     let set = tree.set();
     open(&set, &tree);
     let won = skill(&tree.top().join(".agents/skills"), "r", "same", "repo");
@@ -560,7 +624,12 @@ fn a_deleted_winner_with_a_shadowed_skill_left_adds_nothing_and_loads_the_remain
     let tree = Tree::new();
     let place = tree.top().join(".agents/skills");
     skill(&place, "r", "same", "repo");
-    let kept = skill(&tree.home().join("skills"), "p", "same", "personal");
+    let kept = skill(
+        &tree.person().join(".agents/skills"),
+        "p",
+        "same",
+        "personal",
+    );
     let set = tree.set();
     open(&set, &tree);
     std::fs::remove_dir_all(place.join("r")).unwrap();
@@ -620,7 +689,12 @@ fn an_unreadable_place_keeps_its_skill_while_a_readable_ones_is_removed() {
     let tree = Tree::new();
     let place = tree.top().join(".agents/skills");
     let kept = skill(&place, "kept", "kept", "d");
-    skill(&tree.home().join("skills"), "doomed", "doomed", "d");
+    skill(
+        &tree.person().join(".agents/skills"),
+        "doomed",
+        "doomed",
+        "d",
+    );
     let target = tree.root.join("secret");
     skill(&target, "real", "linked", "d");
     std::os::unix::fs::symlink(target.join("real"), place.join("link")).unwrap();
@@ -633,7 +707,7 @@ fn an_unreadable_place_keeps_its_skill_while_a_readable_ones_is_removed() {
     // readable and loses its skill.
     deny(&place);
     deny(&target);
-    std::fs::remove_dir_all(tree.home().join("skills/doomed")).unwrap();
+    std::fs::remove_dir_all(tree.person().join(".agents/skills/doomed")).unwrap();
     let checked = set.check();
     allow(&place);
     allow(&target);

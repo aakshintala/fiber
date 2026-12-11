@@ -101,7 +101,7 @@ fn run(
             .map_err(|source| CliError::ApproveFailed {
                 kind: extensions::kind_name(p.item.kind),
                 name: p.item.name.clone(),
-                source,
+                source: Box::new(source),
             })?;
         say(
             err,

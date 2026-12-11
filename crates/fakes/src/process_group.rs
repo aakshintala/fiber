@@ -22,12 +22,8 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
 use crate::MUST_SUCCEED_WITHIN;
 use crate::deadline::Deadline;
 
-/// The shell script of a watchdog: `sh -c WATCHDOG_SCRIPT watchdog <group>`.
-/// Reading a line from stdin means the run finished; EOF means the test
-/// process died, so the script kills `<group>`. An argument of 1 or less
-/// exits with status 2 before `kill` can run.
-pub const WATCHDOG_SCRIPT: &str =
-    r#"[ "$1" -gt 1 ] || exit 2; read -r line || kill -s KILL -- "-$1""#;
+pub use support::group::WATCHDOG_SCRIPT;
+pub(crate) use support::group::{MATCHING_PATTERN_VAR, MATCHING_WATCHDOG_SCRIPT};
 
 /// Sends `signal` (`CONT`, `HUP`, `INT`, `KILL`, `TERM`, `WINCH`, or `0` to probe) to
 /// process group `group` through kill(-group, signal), starting no process,
@@ -127,13 +123,17 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
     }
 }
 
+// debt: ceiling two group-emptiness helpers, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// Waits up to what remains of `deadline` on the wall clock for process group `group` to
 /// empty, and returns whether it did. One probe right after the group's
 /// leader exits is a race: a transient child, such as a `cat` in a command
 /// substitution, can outlive it for a moment under load. The probes run on
-/// a thread, so the deadline holds even when a probe is slow. Only `ESRCH`
-/// (no such group) counts as empty: `Ok` and every other errno read the
-/// group as still holding a process, since a killed child not yet reaped
+/// a thread, so the deadline holds even when a probe is slow. `ESRCH` (no
+/// such group) counts as empty. A readable leader identity different from
+/// the one recorded at entry also counts as empty: the group number was
+/// reused. When either identity is unreadable, `Ok` and every non-`ESRCH`
+/// errno keep the legacy live verdict, since a killed child not yet reaped
 /// probes `EPERM` on macOS and `Ok` on Linux.
 ///
 /// # Panics
@@ -142,10 +142,16 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
 /// wait then returns `false`.
 #[must_use]
 pub fn group_empties(group: u32, deadline: Deadline) -> bool {
+    let original_identity = support::group::start_time(group);
     let (emptied, empty) = mpsc::channel();
     let (stop, stopped) = mpsc::channel::<()>();
     thread::spawn(move || {
-        while group_lives(group) {
+        loop {
+            let answer = group_answer(group);
+            let observed_identity = support::group::start_time(group);
+            if !group_probe_lives(original_identity, observed_identity, answer) {
+                break;
+            }
             if stop_closed(&stopped) {
                 return;
             }
@@ -163,6 +169,19 @@ pub fn group_empties(group: u32, deadline: Deadline) -> bool {
 /// `ESRCH` reads live, the same predicate as `support::group::alive`.
 fn lives(answer: rustix::io::Result<()>) -> bool {
     !matches!(answer, Err(rustix::io::Errno::SRCH))
+}
+
+/// A different readable leader means the group number was reused. If either
+/// identity is unreadable, keep the conservative verdict from the kernel probe.
+fn group_probe_lives(
+    original_identity: Option<u64>,
+    observed_identity: Option<u64>,
+    answer: rustix::io::Result<()>,
+) -> bool {
+    match (original_identity, observed_identity) {
+        (Some(original), Some(observed)) if original != observed => false,
+        _ => lives(answer),
+    }
 }
 
 /// Sends `signal` (`CONT`, `HUP`, `INT`, `KILL`, `TERM`, `WINCH`, or `0` to probe) to
@@ -200,25 +219,6 @@ pub fn kill_pid(pid: u32, signal: &str) -> io::Result<bool> {
 pub fn pid_alive(pid: u32) -> bool {
     kill_pid(pid, "0").expect("a pid past the pid range is never alive")
 }
-
-/// The variable naming a matching watchdog's pattern: the environment, not
-/// the command line, so the watchdog never matches itself.
-pub(crate) const MATCHING_PATTERN_VAR: &str = "FIBER_WATCHDOG_PATTERN";
-
-/// The shell script of a matching watchdog, `sh -c MATCHING_WATCHDOG_SCRIPT
-/// watchdog` with [`MATCHING_PATTERN_VAR`] set to a [`pattern`]. Reading a
-/// line from stdin means the run finished; EOF means the test process died,
-/// so the script kills every process whose command line matches, and its
-/// process group. An empty pattern, which matches every process, exits with
-/// status 2 before `pgrep` can run. The `pgrep` runs in the background
-/// against a scratch file under `${TMPDIR:-/tmp}`, bounded by
-/// [`WATCHDOG_LOOKUP_WITHIN`]: a hung lookup is killed and whatever it
-/// listed is still killed, so the script always exits. The bound waits in
-/// the background beside the lookup, so a fast lookup returns at once
-/// without waiting out the sleep. All of `&`, `wait`, `sleep`, `kill`,
-/// `$$`, redirection and `:-` are POSIX shell, so the script runs on macOS
-/// too, where `timeout(1)` is unavailable.
-pub(crate) const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-watchdog-$$"; pgrep -f -- "$FIBER_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (sleep 3; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -9 "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; } # lookup bound: WATCHDOG_LOOKUP_WITHIN"#;
 
 /// `text` as an extended regular expression matching itself, for `pgrep -f`.
 /// A leading plain character becomes a bracket expression (`/tmp/x` is
@@ -443,6 +443,7 @@ fn group_answer(group: u32) -> rustix::io::Result<()> {
 /// Whether process group `group` has a member: the [`group_answer`] probe
 /// read through [`lives`], so only `ESRCH` reads empty. Panics when `group`
 /// is 1 or less.
+#[cfg(test)]
 fn group_lives(group: u32) -> bool {
     lives(group_answer(group))
 }

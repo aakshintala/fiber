@@ -26,7 +26,7 @@ use contract::shapes::Failure;
 use contract::{ErrorCode, ThinkingLevel};
 use extensions::{LuaProvider, Providers, SessionExtensions};
 
-pub(crate) use self::read::{CancelOnDrop, Reads};
+pub(crate) use self::read::{COMMAND_BOUND, CancelOnDrop, Reads};
 use crate::delegates::Delegates;
 use crate::lua_providers::{Access, KeyAndSigner};
 

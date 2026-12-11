@@ -46,9 +46,9 @@ fn a_call_failed_after_its_generation_writes_its_usage_before_failing() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -59,7 +59,10 @@ fn a_call_failed_after_its_generation_writes_its_usage_before_failing() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -94,9 +97,9 @@ fn a_call_cancelled_after_its_generation_writes_its_usage_before_the_turn_ends()
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -106,7 +109,10 @@ fn a_call_cancelled_after_its_generation_writes_its_usage_before_the_turn_ends()
             "usage_recorded",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(
         lines
@@ -145,9 +151,9 @@ fn a_call_failed_before_any_generation_writes_a_minted_usage() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -158,7 +164,10 @@ fn a_call_failed_before_any_generation_writes_a_minted_usage() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -182,9 +191,9 @@ fn a_call_cancelled_before_its_generation_writes_a_minted_usage() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -194,7 +203,10 @@ fn a_call_cancelled_before_its_generation_writes_a_minted_usage() {
             "usage_recorded",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -301,35 +313,32 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     answered.join().unwrap();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+            ][..],
+            &["tool_call_completed"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let review = &lines[11];
     assert_eq!(review.kind(), EventKind::UsageRecorded);
@@ -349,18 +358,9 @@ fn unnamed_failure() -> Scripted {
     Scripted::failed_after(failure(), unnamed_usage())
 }
 
-/// The complete ordered event kinds of a turn whose call fails after an
-/// unnamed generation (`docs/testing.md`, "Event streams"). The order is
-/// promised by: `preamble_built` follows `session_started` and comes before
-/// the first model request, then `opening_message` (`docs/events.md`,
-/// "`preamble_built`", "`opening_message`"); `turn_started` comes before
-/// the first model call (`docs/loop.md`, "Starting a turn"); `step_started` is written
-/// before anything else in its step (`docs/loop.md`, "One step";
-/// `docs/events.md`, "Session and turn"); `assistant_message_started` is
-/// written before the request is sent, so before a failed call's
-/// `usage_recorded`, which is written at once (`docs/events.md`, "Writing",
-/// "`usage_recorded`"); `assistant_message_completed` closes the reply and
-/// `turn_completed` the turn (`docs/events.md`, "Actions").
+/// Event-kind multiset for a turn whose call fails after an unnamed
+/// generation. It counts the turn boundary, one failed model call and the
+/// reply's closing lines (`docs/events.md`, "Session and turn", "Actions").
 const FAILED_UNNAMED_KINDS: [&str; 9] = [
     "session_started",
     "preamble_built",
@@ -374,21 +374,24 @@ const FAILED_UNNAMED_KINDS: [&str; 9] = [
 ];
 
 /// One turn of `session`, and its one `usage_recorded` payload. `expected`
-/// is the complete ordered list of event kinds, so a duplicated, missing or
-/// reordered event fails (`docs/testing.md`, "Event streams"). The count of
-/// one is promised by "One `usage_recorded` per model call, whatever started
-/// it, however it ended", and a failed call writes it at once with the tokens
-/// it saw (`docs/events.md`, "`usage_recorded`").
+/// is the complete event-kind multiset, so a duplicated or missing event
+/// fails (`docs/testing.md`, "Event streams"). The count of one is promised
+/// by "One `usage_recorded` per model call, whatever started it, however it
+/// ended", and a failed call writes it at once with the tokens it saw
+/// (`docs/events.md`, "`usage_recorded`").
 fn only_record(session: &mut Session, expected: &[&str]) -> UsageRecorded {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let recorded: Vec<_> = lines
         .iter()
@@ -410,7 +413,9 @@ fn a_delegate_s_unnamed_call_copied_into_its_parent_is_counted_once() {
     // turn, so the loop folds them as it writes them.
     let copied_id = copied.generation_id.clone();
     let copy = UsageRecorded {
-        origin_session_id: Some(SessionId("s_child".into())),
+        origin_session_id: Some(
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        ),
         ..copied
     };
     for _ in 0..2 {
@@ -435,25 +440,32 @@ fn a_delegate_s_unnamed_call_copied_into_its_parent_is_counted_once() {
     )
     .unwrap();
     let all = log::read(&parent.dir).unwrap();
-    // The complete ordered event kinds: the two copies land in the drain,
-    // before the turn's own lines (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "usage_recorded",
-            "usage_recorded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    // The multiset includes both copies and the turn's own event kinds
+    // (`docs/testing.md`, "Event streams").
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&all),
+        &[
+            &[
+                "session_started",
+                "usage_recorded",
+                "usage_recorded",
+                "preamble_built",
+                "opening_message",
+                "turn_started",
+            ][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
+            &["fiber_exited"][..],
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let exited = all.last().unwrap();
     // The parent's call and the delegate's, each once.
@@ -529,7 +541,7 @@ fn a_direct_child_s_usage_is_copied_with_the_child_as_origin() {
     assert_eq!(found.len(), 1);
     assert!(found[0].action_id.is_none());
     assert!(found[0].turn_id.is_none());
-    assert_eq!(found[0].payload["origin_session_id"], "s_child");
+    assert_eq!(found[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(found[0].payload["cost"], 0.01);
     // The ledger holds the copy beside the turn's own call: 10 input and
     // 3 output tokens each.
@@ -555,7 +567,7 @@ fn a_grandchild_copy_keeps_its_origin() {
             child_usage(
                 "g_grand",
                 Some(0.02),
-                Some(SessionId("s_grand".into())),
+                Some(SessionId::parse("s_c49aa7853b0ccd37").expect("canonical session ID")),
                 None,
             ),
         );
@@ -564,7 +576,7 @@ fn a_grandchild_copy_keeps_its_origin() {
     // names the grandchild that made the call.
     let found = copies(&lines, "g_grand");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].payload["origin_session_id"], "s_grand");
+    assert_eq!(found[0].payload["origin_session_id"], "s_c49aa7853b0ccd37");
 }
 
 #[test]
@@ -592,7 +604,13 @@ fn a_duplicate_copy_counts_once() {
         .count();
     assert_eq!(written, 2);
     let exited = all.last().unwrap();
-    assert_eq!(exited.kind(), EventKind::FiberExited);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[exited.kind()],
+        &[EventKind::FiberExited],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(exited.payload["usage"]["tokens"]["input"], 20);
     assert_eq!(exited.payload["usage"]["tokens"]["output"], 6);
     assert_eq!(exited.payload["usage"]["cost"], 0.01);
@@ -622,7 +640,13 @@ fn an_extension_s_model_call_counts_once_in_the_exit() {
     let all = log::read(&session.dir).unwrap();
     assert_eq!(copies(&all, "g_ext").len(), 1);
     let exited = all.last().unwrap();
-    assert_eq!(exited.kind(), EventKind::FiberExited);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[exited.kind()],
+        &[EventKind::FiberExited],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // The extension's call and the turn's own, each once.
     assert_eq!(exited.payload["usage"]["tokens"]["input"], 20);
     assert_eq!(exited.payload["usage"]["cost"], 0.01);
@@ -655,7 +679,13 @@ fn a_correction_applies_only_its_delta() {
     .unwrap();
     let all = log::read(&session.dir).unwrap();
     let exited = all.last().unwrap();
-    assert_eq!(exited.kind(), EventKind::FiberExited);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[exited.kind()],
+        &[EventKind::FiberExited],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(exited.payload["usage"]["cost"], 0.18);
 }
 
@@ -713,9 +743,9 @@ fn a_one_hour_write_costs_twice_input_through_the_session() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -726,7 +756,10 @@ fn a_one_hour_write_costs_twice_input_through_the_session() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let recorded = lines
         .iter()

@@ -85,9 +85,17 @@ fn model_lists_with_fetch(
     clock: &dyn contract::clock::Clock,
     fetch: &extensions::models_dev::Fetch,
 ) -> Result<(Providers, Config, Vec<Notice>), ModelListsError> {
-    let (mut providers, config, mut notices, lookup) =
-        lists_before_fill_with_fetch(home, workspace, read, load, run, clock, fetch)?;
-    notices.extend(providers.fill_placeholders(&config, &lookup)?);
+    let (mut providers, config, mut notices, fill_notices, _) = lists_with_composition(
+        home,
+        workspace,
+        read,
+        load,
+        run,
+        clock,
+        fetch,
+        extensions::models_dev::PlaceholderFill::Individual,
+    )?;
+    notices.extend(fill_notices);
     providers.forget_lua();
     Ok((providers, config, notices))
 }
@@ -114,11 +122,18 @@ pub(crate) fn model_lists_apart(
     run: config::Runner<'_>,
     clock: &dyn contract::clock::Clock,
 ) -> Result<(Providers, Config, Vec<Notice>, Vec<Notice>), ModelListsError> {
-    let (mut providers, config, notices, lookup) =
-        lists_before_fill(home, workspace, read, load, run, clock)?;
-    let unconfigured = providers.fill_placeholders(&config, &lookup)?;
+    let (mut providers, config, notices, fill_notices, _) = lists_with_composition(
+        home,
+        workspace,
+        read,
+        load,
+        run,
+        clock,
+        &default_models_dev_fetch(),
+        extensions::models_dev::PlaceholderFill::Individual,
+    )?;
     providers.forget_lua();
-    Ok((providers, config, notices, unconfigured))
+    Ok((providers, config, notices, fill_notices))
 }
 
 /// [`model_lists`] with the placeholder fill's two outcomes apart: the
@@ -148,53 +163,38 @@ pub fn model_lists_grouped(
     ),
     ModelListsError,
 > {
-    let (mut providers, config, notices, lookup) =
-        lists_before_fill(home, workspace, read, load, run, clock)?;
-    let (not_host, groups) = providers.fill_placeholders_grouped(&config, &lookup)?;
+    let (mut providers, config, notices, not_host, groups) = lists_with_composition(
+        home,
+        workspace,
+        read,
+        load,
+        run,
+        clock,
+        &default_models_dev_fetch(),
+        extensions::models_dev::PlaceholderFill::Grouped,
+    )?;
     providers.forget_lua();
     Ok((providers, config, notices, not_host, groups))
 }
 
-/// The installed providers, the configuration for `home` and
-/// `workspace`, and the [`Notice`]s loading the providers gave, with
-/// every installed model's list read at `read`: the cached lists at
-/// once, refreshed with or without the age check for
-/// [`ModelLists::Refresh`]. `load` starts the Lua providers; a
-/// [`ModelLists::Cached`] read never calls it. Only switched-on
-/// providers return: the presence gate drops the rest after admission,
-/// before either placeholder fill, so no per-model group leaks through
-/// for them. The fourth value reads each placeholder value the way the
-/// hub would: from the hub's captured environment, else the process
-/// environment.
-#[allow(
-    clippy::type_complexity,
-    reason = "the shared read prefix: four values both the apart and grouped reads map in one step"
-)]
-fn lists_before_fill(
-    home: &Path,
-    workspace: &Path,
-    read: ModelLists,
-    load: &dyn Fn(&Config) -> SessionExtensions,
-    run: config::Runner<'_>,
-    clock: &dyn contract::clock::Clock,
-) -> Result<
-    (
-        Providers,
-        Config,
-        Vec<Notice>,
-        impl Fn(&str) -> Option<String> + use<>,
-    ),
-    ModelListsError,
-> {
-    let fetch = default_models_dev_fetch();
-    lists_before_fill_with_fetch(home, workspace, read, load, run, clock, &fetch)
-}
+type ComposedLists = (
+    Providers,
+    Config,
+    Vec<Notice>,
+    Vec<Notice>,
+    Vec<Unconfigured>,
+);
 
+/// The installed providers and their model list composed in one shared
+/// order. `load` starts the Lua providers; a [`ModelLists::Cached`] read
+/// never calls it. Only switched-on providers return: credential filtering
+/// runs between catalog application and placeholder fill, so no per-model
+/// group leaks through for providers without credentials.
 #[allow(
-    clippy::type_complexity,
-    reason = "the shared read prefix: four values both the apart and grouped reads map in one step"
+    clippy::too_many_arguments,
+    reason = "one shared read path: home, workspace, refresh, loader, runner, clock, fetch and fill policy"
 )]
-fn lists_before_fill_with_fetch(
+fn lists_with_composition(
     home: &Path,
     workspace: &Path,
     read: ModelLists,
@@ -202,72 +202,75 @@ fn lists_before_fill_with_fetch(
     run: config::Runner<'_>,
     clock: &dyn contract::clock::Clock,
     fetch: &extensions::models_dev::Fetch,
-) -> Result<
-    (
-        Providers,
-        Config,
-        Vec<Notice>,
-        impl Fn(&str) -> Option<String> + use<>,
-    ),
-    ModelListsError,
-> {
+    fill: extensions::models_dev::PlaceholderFill,
+) -> Result<ComposedLists, ModelListsError> {
     let (mut providers, config, mut notices) =
         crate::models::providers_and_config(home, workspace).map_err(ModelListsError::Load)?;
-    // The cached lists serve every cached copy an installed extension
-    // declares. A refresh works from the Lua providers alone, so a
-    // removed one's cache file shows no longer once it answers.
     // Each placeholder value from the hub's captured environment, so the
     // list agrees with the session the hub would start; no hub answers
     // and the process environment serves, as before.
     let lookup = crate::hub_env::placeholder_lookup(home, &providers, clock);
-    match read {
+    let refreshed = match read {
         ModelLists::Cached => {
             cached_lists(home, &mut providers, &mut notices)?;
+            Vec::new()
         }
         ModelLists::Refresh { check_age } => {
             let max_age = check_age.then(|| config::refresh_after(&config));
             refreshed(
-                RefreshContext {
-                    home,
-                    config: &config,
-                },
+                &config,
                 load,
                 &mut providers,
                 &mut notices,
                 max_age,
                 run,
                 &lookup,
+            )
+        }
+    };
+    if let ModelLists::Refresh { check_age } = read {
+        let max_age = check_age.then(|| config::refresh_after(&config));
+        if check_age {
+            extensions::models_dev::refresh_if_due(
+                home,
+                config::models_dev_enabled(&config),
+                max_age,
+                clock.wall(),
+                fetch,
             );
-            if check_age {
-                extensions::models_dev::refresh_if_due(
-                    home,
-                    config::models_dev_enabled(&config),
-                    max_age,
-                    clock.wall(),
-                    fetch,
-                );
-            } else {
-                extensions::models_dev::refresh_forced(
-                    home,
-                    config::models_dev_enabled(&config),
-                    clock.wall(),
-                    fetch,
-                );
-            }
+        } else {
+            extensions::models_dev::refresh_forced(
+                home,
+                config::models_dev_enabled(&config),
+                clock.wall(),
+                fetch,
+            );
         }
     }
-    let catalog = extensions::models_dev::apply(
-        home,
-        config::models_dev_enabled(&config),
-        Some(config::refresh_after(&config)),
-        clock.wall(),
-        &mut providers,
-    );
-    let filter_notices = catalog.retain_listed(&mut providers);
-    notices.extend(catalog.notices);
-    notices.extend(filter_notices);
-    providers.retain_credentialed(&config);
-    Ok((providers, config, notices, lookup))
+    let composition = extensions::models_dev::compose(
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now: clock.wall(),
+            lookup: &lookup,
+            fill,
+        },
+        refreshed,
+        |providers, catalog| {
+            let notices = catalog.retain_listed(providers);
+            providers.retain_credentialed(&config);
+            notices
+        },
+    )?;
+    notices.extend(composition.refresh_notices);
+    notices.extend(composition.applied.notices);
+    notices.extend(composition.before_fill_notices);
+    let providers = composition.providers;
+    let fill_notices = composition.placeholder_notices;
+    let unconfigured = composition.unconfigured;
+    Ok((providers, config, notices, fill_notices, unconfigured))
 }
 
 /// Adds every cached-only provider's list: each cached name no provider
@@ -292,28 +295,32 @@ fn cached_lists(
     Ok(())
 }
 
-/// The home and its merged settings used by one joined list refresh.
-struct RefreshContext<'a> {
-    home: &'a Path,
-    config: &'a Config,
-}
-
-/// Loads the Lua providers, refreshes them with `max_age`, joins every
-/// refresh, and drops the extensions before returning, so no VM stays
-/// resident. A joined list replaces its provider's; a failed refresh is
-/// one [`Notice`] with code `extension_failed` naming the extension, and
-/// the cached list stays.
+/// Loads the Lua providers and joins every due refresh before composition.
+/// A successful joined list is returned for the shared compositor to admit
+/// and fill; a failed refresh keeps the previous list and gives one notice.
 fn refreshed(
-    context: RefreshContext<'_>,
+    config: &Config,
     load: &dyn Fn(&Config) -> SessionExtensions,
     providers: &mut Providers,
     notices: &mut Vec<Notice>,
     max_age: Option<std::time::Duration>,
     run: config::Runner<'_>,
     lookup: &dyn Fn(&str) -> Option<String>,
-) {
-    let loaded = load(context.config);
-    notices.extend(providers.add_session(&loaded, context.config, run, lookup));
+) -> Vec<extensions::models_dev::RefreshedModels> {
+    let previous: std::collections::BTreeMap<String, Vec<config::ModelData>> = providers
+        .names()
+        .map(|name| {
+            (
+                name.to_owned(),
+                providers
+                    .get(name)
+                    .map(|data| data.models.clone())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    let loaded = load(config);
+    notices.extend(providers.add_session(&loaded, config, run, lookup));
     // A `StartedRefresh` names the provider; the notice names the
     // extension that registered it (`docs/model-routing.md`, "Model
     // discovery": an `extension_failed` notice names the extension).
@@ -327,8 +334,9 @@ fn refreshed(
         .iter()
         .map(|(_, provider)| Arc::clone(provider))
         .collect();
+    let mut updates = Vec::new();
     for (name, handle) in
-        extensions::refresh_lists(&wanted, providers, context.config, max_age, run, lookup)
+        extensions::refresh_lists(&wanted, providers, config, max_age, run, lookup)
     {
         let extension = extension_of
             .get(name.as_str())
@@ -336,14 +344,11 @@ fn refreshed(
             .unwrap_or(name.as_str())
             .to_owned();
         match handle.join() {
-            Ok(Ok(models)) => {
-                notices.extend(providers.set_models_with_catalog(
-                    context.home,
-                    config::models_dev_enabled(context.config),
-                    &name,
-                    models,
-                ));
-            }
+            Ok(Ok(models)) => updates.push(extensions::models_dev::RefreshedModels {
+                provider: name.clone(),
+                models,
+                previous: previous.get(&name).cloned().unwrap_or_default(),
+            }),
             Ok(Err(error)) => {
                 notices.push(Notice {
                     code: ErrorCode::ExtensionFailed,
@@ -362,11 +367,12 @@ fn refreshed(
             }
         }
     }
+    updates
 }
 
 /// The role names marking `reference`: a role marks its model when its
 /// value, a string or an object's `model`, is `fiber:<reference>` exactly,
-/// or names it before a `:<level>` suffix. A role of another harness marks
+/// or names it before a `:<level>` suffix. Any other reference marks
 /// nothing. Role names sorted.
 pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
     let wanted = format!("fiber:{reference}");

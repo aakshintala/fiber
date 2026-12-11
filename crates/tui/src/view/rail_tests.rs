@@ -4,7 +4,7 @@
 use super::{cannot_attach, draw, elapsed, groups, has_x, tone, word};
 use crate::app::App;
 use crate::app::rail::Spot;
-use crate::home::{Launch, Left, Row, State};
+use crate::home::{Left, Row, State};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
 use crate::stroke::{Code, Mods, Stroke};
@@ -54,16 +54,23 @@ fn row(key: u64, project: &str, workspace: &str, spend: f64, left: Option<Left>)
 /// a 200x40 screen, with the wall time set.
 fn app(share: f64) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: share,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = share;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(200, 40);
@@ -85,15 +92,16 @@ fn status(session: &str, fields: Value) -> Line {
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -606,7 +614,10 @@ fn a_long_project_name_keeps_its_plus() {
     let text = header.line.to_string();
     assert!(text.contains('+'), "{text:?}");
     assert!(text.ends_with("$0.00 · 0 ✓"), "{text:?}");
-    let plus = u16::try_from(text.find('+').unwrap_or_default()).unwrap_or(u16::MAX);
+    let plus = u16::try_from(crate::format::width(
+        &text[..text.find('+').unwrap_or_default()],
+    ))
+    .unwrap_or(u16::MAX);
     assert_eq!(
         header.spots,
         vec![
@@ -696,8 +707,7 @@ fn the_header_counts_one_exited_session_beside_the_spend() {
     );
 }
 
-// debt: kept as the multi-exit header edge case; the one-count test does not
-// pin the two-count rendering.
+// debt: the header's exited-count rendering changes; add a two-exit assertion then.
 /// Two exits read "2 ✓": the count has no singular form.
 #[test]
 fn the_header_counts_two_exited_sessions() {
@@ -791,7 +801,10 @@ fn a_narrow_header_cuts_the_name_but_keeps_plus_and_count_whole() {
     assert!(text.contains('+'), "{text:?}");
     assert!(text.ends_with("$0.00 · 0 ✓"), "{text:?}");
     assert!(!text.contains("fiber"), "{text:?}");
-    let plus = u16::try_from(text.find('+').unwrap_or_default()).unwrap_or(u16::MAX);
+    let plus = u16::try_from(crate::format::width(
+        &text[..text.find('+').unwrap_or_default()],
+    ))
+    .unwrap_or(u16::MAX);
     assert_eq!(
         header.spots,
         vec![
@@ -1358,16 +1371,23 @@ fn rail_scrolled() {
 #[test]
 fn on_home_no_rail_is_drawn() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.set_size(200, 40);
     for session in [A, B, C] {
@@ -1429,16 +1449,23 @@ fn session_card_with_n_waiting() {
     // At 160 columns a 48-column rail does not fit beside the 34-column
     // panel and the conversation's 84.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 30.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 30.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(160, 40);
@@ -2054,4 +2081,82 @@ fn an_unboxed_row_keeps_a_trailing_bar() {
     let _ = report(MouseKind::Drag(Button::Left), col + 4, row);
     let effect = report(MouseKind::Release, col + 4, row);
     assert_eq!(effect, Effect::Copy("tail│".to_owned()));
+}
+
+#[test]
+fn rail_at_120_columns_keeps_long_card_text_at_a_word_boundary() {
+    let mut app = app(22.0);
+    app.set_size(120, 40);
+    app.on_line(status(
+        A,
+        json!({"name": "long session title should stop at a word"}),
+    ));
+    let mut buf = Buffer::empty(Rect::new(0, 0, 22, 40));
+    draw(
+        &app,
+        Rect::new(0, 0, 22, 40),
+        &mut buf,
+        None,
+        &mut Vec::new(),
+    );
+    let frame = text(&buf);
+    assert!(frame.contains("long session…"), "{frame}");
+}
+
+#[test]
+fn rail_at_120_columns_disambiguates_headers_and_cuts_waiting_prose() {
+    let mut app = app(22.0);
+    app.set_size(120, 40);
+    app.on_line(status(
+        A,
+        json!({
+            "project": "-a",
+            "workspace": "/work/a/fiber",
+            "name": "fix the flaky lock",
+            "state": "waiting",
+            "waiting": {"request_id": "r_a", "kind": "approval", "summary": "shell cargo publish --dry-run"}
+        }),
+    ));
+    app.on_line(status(
+        B,
+        json!({"project": "-b", "workspace": "/work/b/fiber", "name": "other work"}),
+    ));
+    app.on_line(status(
+        C,
+        json!({"project": "-shared-a", "workspace": "/work/shared/fiber", "name": "shared one"}),
+    ));
+    app.on_line(status(
+        D,
+        json!({"project": "-shared-b", "workspace": "/work/shared/fiber", "name": "shared two"}),
+    ));
+
+    let cards = app.rail_cards().map(|(cards, _)| cards).unwrap_or_default();
+    let headers = groups(&cards, None, &[]);
+    assert_eq!(headers[0].name, "fiber · a");
+    assert_eq!(headers[1].name, "fiber · b");
+    assert_eq!(headers[2].name, "/work/shared/fiber");
+    assert_eq!(headers[3].name, "/work/shared/fiber");
+    assert!(headers[2].dim_name);
+    assert!(headers[3].dim_name);
+
+    let area = Rect::new(0, 0, 22, 40);
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, None, &mut Vec::new());
+    let frame = text(&buf);
+    assert!(frame.contains("approval: shell…"), "{frame}");
+    assert!(
+        buf[(2, 0)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+    assert!(
+        buf[(2, 14)]
+            .modifier
+            .contains(ratatui::style::Modifier::DIM)
+    );
+    assert!(
+        buf[(2, 21)]
+            .modifier
+            .contains(ratatui::style::Modifier::DIM)
+    );
 }

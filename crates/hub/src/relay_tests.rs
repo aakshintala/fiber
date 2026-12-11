@@ -31,7 +31,11 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
     let workspace = dir.join("w");
     std::fs::create_dir_all(&workspace).unwrap();
     crate::testkit::write_log(&dir, &sid, &workspace.to_string_lossy(), None, &[]);
-    let session_dir = log::session_dir(&dir, "-w", &contract::SessionId(sid.clone()));
+    let session_dir = log::session_dir(
+        &dir,
+        "-w",
+        &contract::SessionId::parse((sid.clone()).as_str()).expect("canonical session ID"),
+    );
     let _lock = log::try_hold(&session_dir).unwrap();
     std::fs::write(session_dir.join("session.lock"), "keeper 4242\n").unwrap();
     let listener = UnixListener::bind(dir.join("run").join(&sid)).unwrap();
@@ -83,44 +87,30 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
     drop(held);
 }
 
-struct TargetRead;
+fn target_read() -> fakes::process_read::ProcessReadScript {
+    use fakes::process_read::{ProcessReadScript, ScriptedReads};
 
-impl support::peer::ProcessRead for TargetRead {
-    fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        Ok(support::peer::EffectiveUid(1000))
-    }
-
-    fn euid(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        match pid {
-            support::peer::Pid(30) => Ok(support::peer::EffectiveUid(1000)),
-            support::peer::Pid(1) => Ok(support::peer::EffectiveUid(0)),
-            _ => Err(support::peer::ReadError::Unreadable { pid, what: "euid" }),
-        }
-    }
-
-    fn parent(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::Pid, support::peer::ReadError> {
-        match pid {
-            support::peer::Pid(41) | support::peer::Pid(42) => Ok(support::peer::Pid(30)),
-            support::peer::Pid(30) => Ok(support::peer::Pid(1)),
-            support::peer::Pid(1) => Ok(support::peer::Pid(0)),
-            _ => Err(support::peer::ReadError::Unreadable {
-                pid,
-                what: "parent",
-            }),
-        }
-    }
-
-    fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-        (pid == support::peer::Pid(30))
-            .then(|| vec![b"sh".to_vec()])
-            .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-    }
+    ProcessReadScript::scripted(ScriptedReads {
+        current: support::peer::EffectiveUid(1000),
+        euids: [
+            (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+            (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        parents: [
+            (support::peer::Pid(41), support::peer::Pid(30)),
+            (support::peer::Pid(42), support::peer::Pid(30)),
+            (support::peer::Pid(30), support::peer::Pid(1)),
+            (support::peer::Pid(1), support::peer::Pid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        argvs: [(support::peer::Pid(30), vec![b"sh".to_vec()])]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    })
 }
 
 #[test]
@@ -128,7 +118,7 @@ fn a_reroute_uses_a_live_relay_with_a_strictly_newer_epoch() {
     const SID: &str = "s_0123456789abcdef";
     let held = fakes::TempDir::new("epoch");
     let hub = Arc::new(hub(&held));
-    *crate::connection::lock(&hub.test_read) = Some(Arc::new(TargetRead));
+    *crate::connection::lock(&hub.test_read) = Some(Arc::new(target_read()));
     let attribution = crate::connection::Attribution::Local {
         peer_pid: support::peer::Pid(10),
         session_process_pids: vec![support::peer::Pid(41)],
@@ -213,7 +203,7 @@ fn authorization_uses_the_target_session_relay_not_another_session() {
     const B: &str = "s_fedcba9876543210";
     let held = fakes::TempDir::new("relay-session-selection");
     let hub = Arc::new(hub(&held));
-    *crate::connection::lock(&hub.test_read) = Some(Arc::new(TargetRead));
+    *crate::connection::lock(&hub.test_read) = Some(Arc::new(target_read()));
     let attribution = crate::connection::Attribution::Local {
         peer_pid: support::peer::Pid(10),
         session_process_pids: vec![support::peer::Pid(41)],
@@ -665,29 +655,44 @@ fn only_an_acknowledgement_of_the_replayed_id_is_dropped() {
         bytes
     };
     assert!(
-        acknowledgement(&line("command_accepted", "c_hub")).is_some_and(|ack| ack.id == "c_hub")
+        super::ack::acknowledgement_and_seq(&line("command_accepted", "c_hub"))
+            .0
+            .is_some_and(|ack| ack.id == "c_hub")
     );
     assert!(
-        acknowledgement(&line("command_rejected", "c_hub")).is_some_and(|ack| ack.id == "c_hub")
+        super::ack::acknowledgement_and_seq(&line("command_rejected", "c_hub"))
+            .0
+            .is_some_and(|ack| ack.id == "c_hub")
     );
     assert!(
-        !acknowledgement(&line("command_accepted", "c_1")).is_some_and(|ack| ack.id == "c_hub")
+        !super::ack::acknowledgement_and_seq(&line("command_accepted", "c_1"))
+            .0
+            .is_some_and(|ack| ack.id == "c_hub")
     );
     assert!(
-        !acknowledgement(&line("session_status", "c_hub")).is_some_and(|ack| ack.id == "c_hub")
+        !super::ack::acknowledgement_and_seq(&line("session_status", "c_hub"))
+            .0
+            .is_some_and(|ack| ack.id == "c_hub")
     );
-    assert!(!acknowledgement(b"not json\n").is_some_and(|ack| ack.id == "c_hub"));
     assert!(
-        !acknowledgement(
+        !super::ack::acknowledgement_and_seq(b"not json\n")
+            .0
+            .is_some_and(|ack| ack.id == "c_hub")
+    );
+    assert!(
+        !super::ack::acknowledgement_and_seq(
             &serde_json::to_vec(&json!({"kind": "command_accepted", "payload": {}})).unwrap()
         )
+        .0
         .is_some_and(|ack| ack.id == "c_hub")
     );
 }
 
 /// Extracts the acknowledged command's id and verdict for assertions.
 fn verdict(line: &[u8]) -> Option<(String, Verdict)> {
-    acknowledgement(line).map(|ack| (ack.id, ack.verdict))
+    super::ack::acknowledgement_and_seq(line)
+        .0
+        .map(|ack| (ack.id, ack.verdict))
 }
 
 #[test]
@@ -700,8 +705,12 @@ fn an_acknowledgement_reads_the_opening_boundary_only_when_accepted() {
         ("command_accepted", json!({}), None),
         ("command_rejected", json!({"last_seq": 41}), None),
     ] {
-        let ack =
-            acknowledgement(&line(kind, json!({"command_id": "c", "result": result}))).unwrap();
+        let ack = super::ack::acknowledgement_and_seq(&line(
+            kind,
+            json!({"command_id": "c", "result": result}),
+        ))
+        .0
+        .unwrap();
         assert_eq!(ack.last_seq, expected);
     }
 }
@@ -743,23 +752,27 @@ fn an_acknowledgement_names_its_command_and_whether_it_is_closing() {
     );
     // `rewound` names the session an accepted `rewind` starts.
     let rewound = |next: Value| {
-        acknowledgement(&line(
+        super::ack::acknowledgement_and_seq(&line(
             "command_accepted",
             json!({"command_id": "c_rw", "result": {"new_session_id": next}}),
         ))
+        .0
         .and_then(|ack| ack.rewound)
     };
     assert_eq!(
         rewound(json!("s_bbbbbbbbbbbbbbbb")),
-        Some(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned())),
+        Some(
+            contract::SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str())
+                .expect("canonical session ID")
+        ),
         "an accepted acknowledgement naming a minted session"
     );
     // A rejection starts nothing, whatever it names.
     assert_eq!(
-        acknowledgement(&line(
+        super::ack::acknowledgement_and_seq(&line(
             "command_rejected",
             json!({"command_id": "c_rw", "code": "busy", "message": "m", "result": {"new_session_id": "s_bbbbbbbbbbbbbbbb"}}),
-        ))
+        )).0
         .and_then(|ack| ack.rewound),
         None,
     );
@@ -779,8 +792,12 @@ fn an_acknowledgement_names_its_command_and_whether_it_is_closing() {
         );
     }
     assert_eq!(
-        acknowledgement(&line("command_accepted", json!({"command_id": "c_rw"})))
-            .and_then(|ack| ack.rewound),
+        super::ack::acknowledgement_and_seq(&line(
+            "command_accepted",
+            json!({"command_id": "c_rw"})
+        ))
+        .0
+        .and_then(|ack| ack.rewound),
         None,
         "an accepted acknowledgement with no result starts nothing"
     );
@@ -1368,7 +1385,7 @@ fn an_accepted_prompt_ack_settles_to_nothing() {
     )]));
     assert!(
         settle(
-            acknowledgement(&ack("c_1")).as_ref(),
+            super::ack::acknowledgement_and_seq(&ack("c_1")).0.as_ref(),
             &kept,
             &hub,
             sid,
@@ -1389,7 +1406,7 @@ fn an_accepted_prompt_ack_settles_to_nothing() {
         CommandState::Written,
     )]));
     match settle(
-        acknowledgement(&ack("c_2")).as_ref(),
+        super::ack::acknowledgement_and_seq(&ack("c_2")).0.as_ref(),
         &kept,
         &hub,
         sid,
@@ -1425,7 +1442,9 @@ fn a_rejected_subscribe_settles_to_nothing() {
     )]));
     assert!(
         settle(
-            acknowledgement(&rejected("c_1", "invalid_arguments")).as_ref(),
+            super::ack::acknowledgement_and_seq(&rejected("c_1", "invalid_arguments"))
+                .0
+                .as_ref(),
             &kept,
             &hub,
             sid,
@@ -1443,7 +1462,9 @@ fn a_rejected_subscribe_settles_to_nothing() {
     )]));
     assert!(
         settle(
-            acknowledgement(&rejected("c_2", "closing")).as_ref(),
+            super::ack::acknowledgement_and_seq(&rejected("c_2", "closing"))
+                .0
+                .as_ref(),
             &kept,
             &hub,
             sid,
@@ -1748,8 +1769,14 @@ fn an_accepted_rewind_settles_to_the_session_it_names() {
         "payload": {"command_id": "c_rw1", "result": {"new_session_id": next}},
     }))
     .unwrap();
-    match settle(acknowledgement(&ack).as_ref(), &kept, &hub, sid, false) {
-        Some(Settled::Rewound(started)) => assert_eq!(started.0, next),
+    match settle(
+        super::ack::acknowledgement_and_seq(&ack).0.as_ref(),
+        &kept,
+        &hub,
+        sid,
+        false,
+    ) {
+        Some(Settled::Rewound(started)) => assert_eq!(started.as_str(), next),
         settled => panic!("an accepted rewind starts, got {}", settled.is_some()),
     }
     assert!(kept.lock().unwrap().is_empty(), "the ack is consumed");
@@ -1776,7 +1803,7 @@ fn a_rewind_without_a_minted_session_settles_to_nothing() {
     .unwrap();
     assert!(
         settle(
-            acknowledgement(&rejected).as_ref(),
+            super::ack::acknowledgement_and_seq(&rejected).0.as_ref(),
             &kept_for(rewind.clone()),
             &hub,
             sid,
@@ -1794,7 +1821,7 @@ fn a_rewind_without_a_minted_session_settles_to_nothing() {
         .unwrap();
         assert!(
             settle(
-                acknowledgement(&ack).as_ref(),
+                super::ack::acknowledgement_and_seq(&ack).0.as_ref(),
                 &kept_for(rewind.clone()),
                 &hub,
                 sid,
@@ -1812,7 +1839,7 @@ fn a_rewind_without_a_minted_session_settles_to_nothing() {
     .unwrap();
     assert!(
         settle(
-            acknowledgement(&bare).as_ref(),
+            super::ack::acknowledgement_and_seq(&bare).0.as_ref(),
             &kept_for(rewind),
             &hub,
             sid,
@@ -1844,7 +1871,14 @@ fn an_accepted_prompt_naming_a_minted_session_starts_nothing() {
     }))
     .unwrap();
     assert!(
-        settle(acknowledgement(&ack).as_ref(), &kept, &hub, sid, false).is_none(),
+        settle(
+            super::ack::acknowledgement_and_seq(&ack).0.as_ref(),
+            &kept,
+            &hub,
+            sid,
+            false
+        )
+        .is_none(),
         "an accepted prompt starts nothing, even with a minted-shape session"
     );
     assert!(kept.lock().unwrap().is_empty(), "the ack is consumed");
@@ -1861,21 +1895,39 @@ fn muted_drops_each_replay_once() {
     };
     let replayed: Replayed = Replayed::default();
     replayed.lock().unwrap().push("c_hub".to_owned());
-    assert!(muted(acknowledgement(&ack("c_hub")).as_ref(), &replayed));
+    assert!(muted(
+        super::ack::acknowledgement_and_seq(&ack("c_hub"))
+            .0
+            .as_ref(),
+        &replayed
+    ));
     assert!(
         replayed.lock().unwrap().is_empty(),
         "a replayed acknowledgement is consumed"
     );
     assert!(
-        !muted(acknowledgement(&ack("c_hub")).as_ref(), &replayed),
+        !muted(
+            super::ack::acknowledgement_and_seq(&ack("c_hub"))
+                .0
+                .as_ref(),
+            &replayed
+        ),
         "only once"
     );
     assert!(
-        !muted(acknowledgement(&ack("c_1")).as_ref(), &replayed),
+        !muted(
+            super::ack::acknowledgement_and_seq(&ack("c_1")).0.as_ref(),
+            &replayed
+        ),
         "other ids pass through"
     );
     assert!(
-        !muted(acknowledgement(b"not json\n").as_ref(), &replayed),
+        !muted(
+            super::ack::acknowledgement_and_seq(b"not json\n")
+                .0
+                .as_ref(),
+            &replayed
+        ),
         "not an acknowledgement"
     );
 }
@@ -2344,7 +2396,7 @@ fn a_transfer_registers_before_the_session_can_answer() {
     let (release_filter_tx, release_filter_rx) = mpsc::channel();
     *crate::connection::lock(&hub.after_replay_filter) = Some(Box::new(move |line, muted| {
         filter_tx
-            .send((acknowledgement(line).is_some(), muted))
+            .send((super::ack::acknowledgement_and_seq(line).0.is_some(), muted))
             .unwrap_or(());
         Deadline::start().recv_or_fail(&release_filter_rx, "the test releases the relay pause");
     }));
@@ -4000,7 +4052,14 @@ fn a_written_ack_before_partial_report_finishes_answered() {
     }))
     .unwrap();
     assert!(
-        settle(acknowledgement(&ack).as_ref(), &kept, &hub, sid, false).is_none(),
+        settle(
+            super::ack::acknowledgement_and_seq(&ack).0.as_ref(),
+            &kept,
+            &hub,
+            sid,
+            false
+        )
+        .is_none(),
         "an accepted answer to a still-written attempt settles to nothing to forward"
     );
     assert!(kept.lock().unwrap().is_empty(), "the ack is consumed");
@@ -4376,7 +4435,8 @@ fn in_flight_closing_delivers_once(tag: &str, queued: bool) {
         .expect("the resumed relay is still published");
     assert!(
         harness.starter.stop(
-            &contract::SessionId(END_SID.to_owned()),
+            &contract::SessionId::parse((END_SID.to_owned()).as_str())
+                .expect("canonical session ID"),
             MUST_SUCCEED_WITHIN
         ),
         "the resumed fake session ended"
@@ -4572,7 +4632,7 @@ fn a_rejected_answer_consumes_an_in_flight_write() {
     let client_writer = Arc::new(Mutex::new(client_write));
     let mut buf = serde_json::to_vec(&rejection("c_1", "invalid_arguments")).unwrap();
     buf.push(b'\n');
-    let ack = acknowledgement(&buf);
+    let ack = super::ack::acknowledgement_and_seq(&buf).0;
     assert!(ack.is_some(), "the bytes parse as an acknowledgement");
     assert!(
         settle(ack.as_ref(), &kept, &hub, END_SID, false).is_none(),
@@ -5060,25 +5120,24 @@ fn an_exiting_hub_sends_no_hello_before_the_connection_ends() {
     );
 }
 
-/// The typed `parse_typed` seam reads `line` exactly as the full-parse
-/// `acknowledgement` does: the setup asserts the line acknowledges
-/// through the old path, then the parity assert compares the two.
-fn typed_parity(line: &[u8]) {
-    let old = acknowledgement(line);
-    assert!(old.is_some(), "setup: the line acknowledges");
-    assert_eq!(super::ack::parse_typed(line), old);
+/// The production parser reads a valid acknowledgement and returns its typed value.
+fn acknowledgement_present(line: &[u8]) {
+    let acknowledgement = super::ack::acknowledgement_and_seq(line).0;
+    assert!(acknowledgement.is_some(), "setup: the line acknowledges");
 }
 
-/// Both paths read `line` as `None`: the line acknowledges nothing.
-fn typed_none(line: &[u8]) {
-    assert_eq!(acknowledgement(line), None, "setup: the line stays unread");
-    assert_eq!(super::ack::parse_typed(line), None);
+/// The production parser returns no acknowledgement for an invalid line.
+fn acknowledgement_absent(line: &[u8]) {
+    assert_eq!(
+        super::ack::acknowledgement_and_seq(line).0,
+        None,
+        "setup: the line stays unread"
+    );
 }
 
-/// Parity proves the two paths agree; these pin the values the old full
-/// parse produced, so a mutant that shifts both paths still fails.
+/// Pin the acknowledgement values the production parser exposes.
 #[test]
-fn parse_typed_names_the_ack_absolute_values() {
+fn acknowledgement_parser_names_the_ack_absolute_values() {
     let line = |kind: &str, payload: Value| {
         serde_json::to_vec(&json!({"kind": kind, "ts": 1, "payload": payload})).unwrap()
     };
@@ -5086,7 +5145,9 @@ fn parse_typed_names_the_ack_absolute_values() {
         "command_accepted",
         json!({"command_id": "c", "result": {"last_seq": 41}}),
     );
-    let ack = super::ack::parse_typed(&accepted).expect("the accepted line acknowledges");
+    let ack = super::ack::acknowledgement_and_seq(&accepted)
+        .0
+        .expect("the accepted line acknowledges");
     assert_eq!(ack.id, "c");
     assert!(matches!(ack.verdict, Verdict::Accepted));
     assert_eq!(ack.last_seq, Some(41));
@@ -5095,22 +5156,28 @@ fn parse_typed_names_the_ack_absolute_values() {
         "command_rejected",
         json!({"command_id": "c_1", "code": "closing", "message": "m"}),
     );
-    let ack = super::ack::parse_typed(&closing).expect("the closing line acknowledges");
+    let ack = super::ack::acknowledgement_and_seq(&closing)
+        .0
+        .expect("the closing line acknowledges");
     assert_eq!(ack.id, "c_1");
     assert!(matches!(ack.verdict, Verdict::Closing));
     assert_eq!(ack.last_seq, None);
     // An escaped `closing` takes the owned-string path and still closes.
     let escaped = b"{\"kind\": \"command_rejected\", \"payload\": {\"command_id\": \"c_1\", \"code\": \"clos\\u0069ng\", \"message\": \"m\"}}\n";
-    let ack = super::ack::parse_typed(escaped).expect("the escaped closing line acknowledges");
+    let ack = super::ack::acknowledgement_and_seq(escaped)
+        .0
+        .expect("the escaped closing line acknowledges");
     assert!(matches!(ack.verdict, Verdict::Closing));
     let rewind = line(
         "command_accepted",
         json!({"command_id": "c_rw", "result": {"new_session_id": "s_bbbbbbbbbbbbbbbb"}}),
     );
-    let ack = super::ack::parse_typed(&rewind).expect("the rewind acknowledges");
+    let ack = super::ack::acknowledgement_and_seq(&rewind)
+        .0
+        .expect("the rewind acknowledges");
     assert_eq!(ack.id, "c_rw");
     assert_eq!(
-        ack.rewound.map(|next| next.0),
+        ack.rewound.map(|next| next.as_str().to_owned()),
         Some("s_bbbbbbbbbbbbbbbb".to_owned())
     );
     assert_eq!(ack.last_seq, None);
@@ -5127,7 +5194,9 @@ fn parse_typed_names_the_ack_absolute_values() {
             "command_accepted",
             json!({"command_id": "c", "result": fragment}),
         );
-        let ack = super::ack::parse_typed(&bytes).expect("a wrong-typed last_seq keeps the ack");
+        let ack = super::ack::acknowledgement_and_seq(&bytes)
+            .0
+            .expect("a wrong-typed last_seq keeps the ack");
         assert_eq!(ack.id, "c");
         assert!(matches!(ack.verdict, Verdict::Accepted));
         assert_eq!(ack.last_seq, None, "{fragment}");
@@ -5138,7 +5207,9 @@ fn parse_typed_names_the_ack_absolute_values() {
             "command_rejected",
             json!({"command_id": "c_1", "code": fragment, "message": "m"}),
         );
-        let ack = super::ack::parse_typed(&bytes).expect("a wrong-typed code keeps the ack");
+        let ack = super::ack::acknowledgement_and_seq(&bytes)
+            .0
+            .expect("a wrong-typed code keeps the ack");
         assert_eq!(ack.id, "c_1");
         assert!(matches!(ack.verdict, Verdict::Rejected));
     }
@@ -5152,7 +5223,9 @@ fn parse_typed_names_the_ack_absolute_values() {
             "command_accepted",
             json!({"command_id": "c", "result": fragment}),
         );
-        let ack = super::ack::parse_typed(&bytes).expect("a non-object result keeps the ack");
+        let ack = super::ack::acknowledgement_and_seq(&bytes)
+            .0
+            .expect("a non-object result keeps the ack");
         assert_eq!(ack.id, "c");
         assert_eq!(ack.last_seq, None, "{fragment}");
         assert_eq!(ack.rewound, None, "{fragment}");
@@ -5160,7 +5233,7 @@ fn parse_typed_names_the_ack_absolute_values() {
 }
 
 #[test]
-fn parse_typed_matches_acknowledgement_for_verdicts() {
+fn acknowledgement_parser_matches_acknowledgement_for_verdicts() {
     let line = |kind: &str, payload: Value| {
         serde_json::to_vec(&json!({"kind": kind, "ts": 1, "payload": payload})).unwrap()
     };
@@ -5170,56 +5243,67 @@ fn parse_typed_matches_acknowledgement_for_verdicts() {
         json!({"command_id": "c", "result": {"last_seq": 41}}),
     );
     assert_eq!(
-        acknowledgement(&accepted)
+        super::ack::acknowledgement_and_seq(&accepted)
+            .0
             .as_ref()
             .and_then(|ack| ack.last_seq),
         Some(41)
     );
-    typed_parity(&accepted);
-    typed_parity(&line("command_accepted", json!({"command_id": "c"})));
-    typed_parity(&line(
+    acknowledgement_present(&accepted);
+    acknowledgement_present(&line("command_accepted", json!({"command_id": "c"})));
+    acknowledgement_present(&line(
         "command_rejected",
         json!({"command_id": "c_1", "code": "closing", "message": "m"}),
     ));
-    typed_parity(&line(
+    acknowledgement_present(&line(
         "command_rejected",
         json!({"command_id": "c_1", "code": "busy", "message": "m"}),
     ));
     // A rewind carries the session it starts.
-    typed_parity(&line(
+    acknowledgement_present(&line(
         "command_accepted",
         json!({"command_id": "c_rw", "result": {"new_session_id": "s_bbbbbbbbbbbbbbbb"}}),
     ));
     // Missing and non-object `payload` acknowledge nothing.
-    typed_none(&line("command_rejected", Value::Null));
-    typed_none(&serde_json::to_vec(&json!({"kind": "command_accepted", "ts": 1})).unwrap());
-    typed_none(b"not json\n");
+    acknowledgement_absent(&line("command_rejected", Value::Null));
+    acknowledgement_absent(
+        &serde_json::to_vec(&json!({"kind": "command_accepted", "ts": 1})).unwrap(),
+    );
+    acknowledgement_absent(b"not json\n");
 }
 
 #[test]
-fn parse_typed_takes_the_last_duplicate_key() {
-    // A top-level array is no acknowledgement: there is no map to read.
-    typed_none(b"[{\"kind\": \"command_accepted\"}]\n");
+fn acknowledgement_parser_takes_the_last_duplicate_key() {
+    // Struct-shaped values must be objects, not positional arrays.
+    acknowledgement_absent(b"[\"command_accepted\", {\"command_id\":\"c\"}, 5]\n");
+    acknowledgement_absent(
+        b"{\"kind\":\"command_accepted\",\"payload\":[\"c\",\"closing\"],\"seq\":5}\n",
+    );
+    let array_result = b"{\"kind\":\"command_accepted\",\"payload\":{\"command_id\":\"c\",\"result\":[41,\"s_bbbbbbbbbbbbbbbb\"]}}\n";
+    let ack = super::ack::acknowledgement_and_seq(array_result).0.unwrap();
+    assert_eq!(ack.last_seq, None);
+    assert_eq!(ack.rewound, None);
+    acknowledgement_absent(b"[{\"kind\": \"command_accepted\"}]\n");
     // Duplicate keys resolve last-wins, at the top level and inside the
     // nested `payload` and `result`: the replayed kind loses.
-    typed_parity(b"{\"kind\": \"session_status\", \"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\"}}\n");
-    typed_parity(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c_old\"}, \"payload\": {\"command_id\": \"c\"}}\n");
-    typed_parity(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c_old\", \"command_id\": \"c\"}}\n");
-    typed_parity(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\", \"result\": {\"last_seq\": 7}, \"result\": {\"last_seq\": 41}}}\n");
-    typed_parity(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\", \"result\": {\"last_seq\": 7, \"last_seq\": 41}}}\n");
+    acknowledgement_present(b"{\"kind\": \"session_status\", \"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\"}}\n");
+    acknowledgement_present(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c_old\"}, \"payload\": {\"command_id\": \"c\"}}\n");
+    acknowledgement_present(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c_old\", \"command_id\": \"c\"}}\n");
+    acknowledgement_present(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\", \"result\": {\"last_seq\": 7}, \"result\": {\"last_seq\": 41}}}\n");
+    acknowledgement_present(b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\", \"result\": {\"last_seq\": 7, \"last_seq\": 41}}}\n");
     assert_eq!(
-        super::ack::parse_typed(
+        super::ack::acknowledgement_and_seq(
             b"{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\", \"result\": {\"last_seq\": 7, \"last_seq\": 41}}}\n"
-        )
+        ).0
         .and_then(|ack| ack.last_seq),
         Some(41),
         "the last duplicate wins"
     );
-    typed_none(b"{\"kind\": \"command_accepted\", \"kind\": \"session_status\", \"payload\": {\"command_id\": \"c\"}}\n");
+    acknowledgement_absent(b"{\"kind\": \"command_accepted\", \"kind\": \"session_status\", \"payload\": {\"command_id\": \"c\"}}\n");
 }
 
 #[test]
-fn parse_typed_keeps_the_ack_on_wrong_typed_optionals() {
+fn acknowledgement_parser_keeps_the_ack_on_wrong_typed_optionals() {
     let line = |payload: Value| {
         serde_json::to_vec(&json!({"kind": "command_accepted", "payload": payload})).unwrap()
     };
@@ -5233,31 +5317,32 @@ fn parse_typed_keeps_the_ack_on_wrong_typed_optionals() {
     ] {
         let bytes = line(json!({"command_id": "c", "result": {"last_seq": last_seq}}));
         assert_eq!(
-            acknowledgement(&bytes)
+            super::ack::acknowledgement_and_seq(&bytes)
+                .0
                 .as_ref()
                 .and_then(|ack| ack.last_seq),
             None,
             "setup: {last_seq} reads no sequence"
         );
-        typed_parity(&bytes);
+        acknowledgement_present(&bytes);
     }
     // A string or null `result` reads no sequence and starts nothing.
     for result in [json!("x"), Value::Null] {
-        typed_parity(&line(json!({"command_id": "c", "result": result})));
+        acknowledgement_present(&line(json!({"command_id": "c", "result": result})));
     }
     // Wrong-typed `new_session_id` and `code` read no session and no
     // closing verdict, but the ack still names its command.
-    typed_parity(&line(
+    acknowledgement_present(&line(
         json!({"command_id": "c_rw", "result": {"new_session_id": 7}}),
     ));
-    typed_parity(
+    acknowledgement_present(
         &serde_json::to_vec(&json!({"kind": "command_rejected", "payload": {"command_id": "c_1", "code": 7, "message": "m"}})).unwrap(),
     );
     // A malformed unknown value rejects the line exactly where the full
     // parse rejects it: an invalid escaped surrogate and an out-of-range
     // number acknowledge nothing.
-    typed_none("{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\"}, \"x\": \"\\ud800\"}\n".as_bytes());
-    typed_none(
+    acknowledgement_absent("{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\"}, \"x\": \"\\ud800\"}\n".as_bytes());
+    acknowledgement_absent(
         "{\"kind\": \"command_accepted\", \"payload\": {\"command_id\": \"c\"}, \"x\": 1e999}\n"
             .as_bytes(),
     );
@@ -5476,7 +5561,7 @@ fn an_attach_write_failure_is_queued_when_nothing_landed_and_partial_once_bytes_
 }
 
 #[test]
-fn parse_typed_matches_last_wrong_typed_duplicates_and_escaped_optional_objects() {
+fn acknowledgement_parser_matches_last_wrong_typed_duplicates_and_escaped_optional_objects() {
     use super::ack::Ack;
 
     let accepted = |id: &str, last_seq: Option<u64>| {
@@ -5497,7 +5582,7 @@ fn parse_typed_matches_last_wrong_typed_duplicates_and_escaped_optional_objects(
     };
     let parity = |line: &[u8], expected: Option<Ack>| {
         assert_eq!(
-            super::ack::parse_typed(line),
+            super::ack::acknowledgement_and_seq(line).0,
             expected,
             "{}",
             String::from_utf8_lossy(line)
@@ -5630,7 +5715,7 @@ fn a_closing_answer_for_a_partly_written_command_is_suppressed_for_indeterminate
         CommandState::Partial,
     )]));
     assert!(
-        matches!(settle(acknowledgement(&closing).as_ref(), &kept, &hub, sid, true),
+        matches!(settle(super::ack::acknowledgement_and_seq(&closing).0.as_ref(), &kept, &hub, sid, true),
             Some(Settled::Indeterminate(ref id)) if id == "c_1"),
         "a partly written command settles one indeterminate answer",
     );
@@ -5638,14 +5723,16 @@ fn a_closing_answer_for_a_partly_written_command_is_suppressed_for_indeterminate
 }
 
 #[test]
-fn parse_typed_rejects_wrong_typed_payload_values_like_the_full_parse() {
+fn acknowledgement_parser_rejects_wrong_typed_payload_values_like_the_full_parse() {
     for payload in [
         "null", "true", "false", "7", "4.5", "\"text\"", "[]", "[1e999]",
     ] {
         let line = format!("{{\"kind\":\"command_accepted\",\"payload\":{payload}}}");
-        typed_none(line.as_bytes());
+        acknowledgement_absent(line.as_bytes());
     }
-    typed_none(br#"{"kind":"command_accepted","payload":[1e999],"payload":{"command_id":"c"}}"#);
+    acknowledgement_absent(
+        br#"{"kind":"command_accepted","payload":[1e999],"payload":{"command_id":"c"}}"#,
+    );
 }
 
 /// A failed `change_workspace` start keeps the old session's kept level:
@@ -6249,9 +6336,10 @@ fn history_direct(
     let writer = Arc::new(Mutex::new(writer));
     let relays = Arc::new(Mutex::new(Relays::default()));
     let stripped = crate::testkit::args(json!({"id": id, "command": "history", "args": args}));
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     replay_history(
         &contract::CommandId(id.to_owned()),
-        sid,
+        &sid,
         &stripped,
         hub,
         &writer,
@@ -6683,4 +6771,242 @@ fn a_history_window_ignores_lines_past_to() {
     assert!(starter.resumed().is_empty(), "no process starts");
     drop(relays);
     drop(held);
+}
+
+#[cfg(test)]
+mod shell_parent_refusal_tests {
+    use serde_json::json;
+
+    const TARGET: support::peer::Pid = support::peer::Pid(50);
+    const KEEPER: support::peer::Pid = support::peer::Pid(40);
+    const SHELL: support::peer::Pid = support::peer::Pid(30);
+    const PEER: support::peer::Pid = support::peer::Pid(20);
+    const HOST: support::peer::Pid = support::peer::Pid(10);
+    const INIT: support::peer::Pid = support::peer::Pid(1);
+    const OWNED: &str = "s_0123456789abcdef";
+
+    type Script = fakes::process_read::ScriptedReads;
+
+    fn empty_script() -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        })
+    }
+
+    fn session_argv() -> Vec<Vec<u8>> {
+        ["/path/fiber", "session", "--id=s_0123456789abcdef"]
+            .iter()
+            .map(|part| part.as_bytes().to_vec())
+            .collect()
+    }
+
+    fn build(
+        parents: &[(support::peer::Pid, support::peer::Pid)],
+        keeper: Option<support::peer::Pid>,
+        shell: Option<support::peer::Pid>,
+    ) -> fakes::process_read::ProcessReadScript {
+        let mut script = Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        };
+        for (child, parent) in parents {
+            script.parents.insert(*child, *parent);
+            script
+                .euids
+                .insert(*child, support::peer::EffectiveUid(1000));
+            script
+                .euids
+                .insert(*parent, support::peer::EffectiveUid(1000));
+            script.argvs.insert(*parent, vec![b"/bin/sh".to_vec()]);
+        }
+        script.parents.insert(INIT, support::peer::Pid(0));
+        script.euids.insert(INIT, support::peer::EffectiveUid(0));
+        script.argvs.insert(INIT, vec![b"/sbin/init".to_vec()]);
+        script.argvs.insert(HOST, session_argv());
+        script.argvs.insert(PEER, session_argv());
+        if let Some(pid) = keeper {
+            script
+                .argvs
+                .insert(pid, vec![b"/path/fiber-keeper".to_vec()]);
+        }
+        if let Some(pid) = shell {
+            script.argvs.insert(pid, vec![b"/bin/sh".to_vec()]);
+        }
+        fakes::process_read::ProcessReadScript::scripted(script)
+    }
+
+    fn local(peer: support::peer::Pid) -> crate::connection::Attribution {
+        crate::connection::Attribution::Local {
+            peer_pid: peer,
+            session_process_pids: vec![peer, PEER, HOST],
+        }
+    }
+
+    fn refusal(
+        attribution: &crate::connection::Attribution,
+        script: &fakes::process_read::ProcessReadScript,
+    ) -> Option<crate::connection::Refused> {
+        crate::relay::session_command_refusal(
+            attribution,
+            json!({"id":"c_1", "command":"steer", "args":{}})
+                .as_object()
+                .unwrap(),
+            &contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID"),
+            crate::relay::RelayTarget::Live { pid: TARGET },
+            script,
+            support::clock::Manual::new().as_ref(),
+        )
+    }
+
+    #[test]
+    fn shell_direct_parent_is_refused() {
+        let script = build(
+            &[(TARGET, SHELL), (SHELL, PEER), (PEER, HOST), (HOST, INIT)],
+            None,
+            Some(SHELL),
+        );
+        let denied = refusal(&local(SHELL), &script).expect("a shell parent is not exempt");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_process_cannot_forge_the_keeper_parent_exemption_for_itself() {
+        let script = build(
+            &[
+                (TARGET, KEEPER),
+                (KEEPER, SHELL),
+                (SHELL, PEER),
+                (PEER, HOST),
+                (HOST, INIT),
+            ],
+            Some(KEEPER),
+            Some(SHELL),
+        );
+        let denied = refusal(&local(KEEPER), &script)
+            .expect("a keeper argv match alone is not an exemption");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_keeper_below_a_shell_does_not_exempt_the_session_grandparent() {
+        let script = build(
+            &[
+                (TARGET, KEEPER),
+                (KEEPER, SHELL),
+                (SHELL, PEER),
+                (PEER, HOST),
+                (HOST, INIT),
+            ],
+            Some(KEEPER),
+            Some(SHELL),
+        );
+        let denied =
+            refusal(&local(PEER), &script).expect("the keeper parent is the shell, not the peer");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn the_session_parent_reaches_a_keeper_child() {
+        let script = build(
+            &[(TARGET, KEEPER), (KEEPER, PEER), (PEER, HOST), (HOST, INIT)],
+            Some(KEEPER),
+            None,
+        );
+        assert!(
+            refusal(&local(PEER), &script).is_none(),
+            "the live owner reaches its delegate"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_target_walk_is_refused() {
+        let script = empty_script();
+        let denied = refusal(&local(PEER), &script).expect("an unreadable target walk is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn incomplete_caller_may_use_only_the_keeper_grandparent_exception() {
+        let script = build(
+            &[(TARGET, KEEPER), (KEEPER, PEER), (PEER, HOST), (HOST, INIT)],
+            Some(KEEPER),
+            None,
+        );
+        let valid = crate::connection::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(SHELL),
+            peer_error: None,
+            walk: None,
+        };
+        assert!(
+            refusal(&valid, &script).is_none(),
+            "the fully read keeper chain admits the known peer"
+        );
+        let bare = build(&[(TARGET, PEER), (PEER, HOST), (HOST, INIT)], None, None);
+        let invalid = crate::connection::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(SHELL),
+            peer_error: None,
+            walk: None,
+        };
+        let denied = refusal(&invalid, &bare).expect("an incomplete bare parent is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
+        use fakes::process_read::{ProcessReadScript, ScriptedReads};
+
+        const FOREIGN_HOST: support::peer::Pid = support::peer::Pid(440);
+        const TARGET_PID: support::peer::Pid = support::peer::Pid(777);
+        let read = ProcessReadScript::scripted(ScriptedReads {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, support::peer::Pid(1)),
+                (support::peer::Pid(1), FOREIGN_HOST),
+                (FOREIGN_HOST, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET_PID, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (FOREIGN_HOST, support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (
+                    FOREIGN_HOST,
+                    ["/path/to/fiber", "session"]
+                        .iter()
+                        .map(|word| word.as_bytes().to_vec())
+                        .collect(),
+                ),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let attribution = crate::connection::Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![FOREIGN_HOST],
+        };
+        let target = contract::SessionId::parse("s_0123456789abcdef").expect("session ID");
+        let command = json!({"command": "prompt"});
+
+        let refusal = crate::relay::session_command_refusal(
+            &attribution,
+            command.as_object().expect("command object"),
+            &target,
+            crate::relay::RelayTarget::Live { pid: TARGET_PID },
+            &read,
+            support::clock::Manual::new().as_ref(),
+        );
+        if let Some(refusal) = refusal {
+            panic!("unexpected from_session refusal: {}", refusal.message);
+        }
+    }
 }

@@ -135,6 +135,18 @@ pub(super) fn rows(app: &App, text: usize) -> Vec<Row> {
     out
 }
 
+/// The bar role follows the remaining-share tiers, not the notice threshold.
+pub(crate) fn bar_role(share: f64) -> Role {
+    let share = share.clamp(0.0, 100.0);
+    if share < 10.0 {
+        Role::Error
+    } else if share < 25.0 {
+        Role::Warning
+    } else {
+        Role::Accent
+    }
+}
+
 /// Filled cells round to nearest, with one visible cell for any positive
 /// share. The share is clamped before this conversion, and the result is
 /// bounded by the track width.
@@ -144,7 +156,8 @@ pub(super) fn rows(app: &App, text: usize) -> Vec<Row> {
     reason = "share is clamped to 0..=100 and fill is bounded by cells"
 )]
 /// Shared with the `/quota` view, whose bars match the card's.
-pub(crate) fn bar(share: f64, cells: usize, low: bool) -> Vec<Span<'static>> {
+pub(crate) fn bar(share: f64, cells: usize, _low: bool) -> Vec<Span<'static>> {
+    let share = share.clamp(0.0, 100.0);
     let fill = if share > 0.0 {
         ((share / 100.0 * cells as f64).round() as usize)
             .max(1)
@@ -152,11 +165,9 @@ pub(crate) fn bar(share: f64, cells: usize, low: bool) -> Vec<Span<'static>> {
     } else {
         0
     };
+    let role = bar_role(share);
     vec![
-        Span::styled(
-            "▆".repeat(fill),
-            style(if low { Role::Error } else { Role::Accent }),
-        ),
+        Span::styled("▆".repeat(fill), style(role)),
         Span::styled("▆".repeat(cells.saturating_sub(fill)), style(Role::Rule)),
     ]
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the release profile for the target that ships,
-# x86_64-unknown-linux-musl, strips it, prints its size, and fails when the
-# stripped head binary is 30 MiB or more (`docs/ci.md`, "On every pull request
-# that changes code"; docs/dependencies.md). The checkout's HEAD is the head.
+# x86_64-unknown-linux-musl, strips both binaries, prints their sizes, and
+# fails when either exceeds its cap. `fiber` must stay below 30 MiB;
+# `fiber-keeper` must stay below twice its measured stripped size
+# (`docs/performance.md`). The checkout's HEAD is the head.
 #
 # Usage: scripts/release-size [BASE_COMMIT]
 # With a base commit (a pull request), the base binary is also stripped and
@@ -20,10 +21,10 @@
 # its checksum are also written to $RUNNER_TEMP/release/cache for the
 # workflow to store under the commit.
 #
-# Outputs: $RUNNER_TEMP/release/head/fiber, and $RUNNER_TEMP/release/base/fiber
-# with a base commit whose comparison is not skipped; both stripped and
-# executable. base/commit then holds the full hash of the commit the base
-# binary is from: the base, or the ancestor that stands in for it. Runs on Linux (sha256sum, strip).
+# Outputs: $RUNNER_TEMP/release/head/{fiber,fiber-keeper}, and, when present,
+# $RUNNER_TEMP/release/base/{fiber,fiber-keeper}; all stripped and executable.
+# base/commit holds the full hash of the commit the base binary is from: the
+# base, or the ancestor that stands in for it. Runs on Linux (sha256sum, strip).
 set -euo pipefail
 shopt -s inherit_errexit 2> /dev/null || true # bash 4.4; macOS ships 3.2
 # Shared release mechanics, sibling to this script: the checkout this
@@ -33,19 +34,28 @@ shopt -s inherit_errexit 2> /dev/null || true # bash 4.4; macOS ships 3.2
 . "$(dirname "${BASH_SOURCE[0]}")/lib/release.sh"
 cd "$(git rev-parse --show-toplevel)"
 
-readonly limit=31457280 # 30 * 1024 * 1024
+readonly fiber_limit=31457280 # 30 * 1024 * 1024
+readonly keeper_limit=3622720 # twice the measured 1,811,360 bytes, without rounding to MiB
 base_commit=${1:-}
 out="${RUNNER_TEMP:?}/release"
 top=$PWD
 
 # Builds the checkout in the current directory into the selected target
-# directory and writes the stripped binary to $1. Each step is chained, so a
-# failed build fails the function even where errexit does not apply.
+# directory and writes stripped binaries beside $1. Older base commits have
+# no keeper target or file; the head must provide both. Each step is chained,
+# so a failed build fails the function even where errexit does not apply.
 build_fiber() {
-  local target_dir=$2
-  build "$target_dir" --bin fiber &&
-    mkdir -p "${1%/*}" &&
-    strip -o "$1" "$target_dir/$target/release/fiber"
+  local destination=$1 target_dir=$2
+  local -a bins=(--bin fiber)
+  if grep -Fq 'name = "fiber-keeper"' crates/main/Cargo.toml; then
+    bins+=(--bin fiber-keeper)
+  fi
+  build "$target_dir" "${bins[@]}" &&
+    mkdir -p "${destination%/*}" &&
+    strip -o "$destination" "$target_dir/$target/release/fiber" || return
+  if [ "${#bins[@]}" -gt 1 ]; then
+    strip -o "${destination%/*}/fiber-keeper" "$target_dir/$target/release/fiber-keeper"
+  fi
 }
 
 # Prints $* and adds it to the job summary.
@@ -56,8 +66,8 @@ note() {
   fi
 }
 
-# Copies the stored binary in $out/cache to $out/base/fiber after checking its
-# checksum.
+# Copies the stored base binaries after checking their checksums. A cache
+# from before this change contains only fiber; a newer cache holds the pair.
 use_stored() {
   if [ ! -f "$out/cache/fiber" ] || [ ! -f "$out/cache/fiber.sha256" ] ||
     ! (cd "$out/cache" && sha256sum --check --strict fiber.sha256); then
@@ -65,6 +75,14 @@ use_stored() {
     exit 1
   fi
   cp "$out/cache/fiber" "$out/base/fiber"
+  if [ -e "$out/cache/fiber-keeper" ] || [ -e "$out/cache/fiber-keeper.sha256" ]; then
+    if [ ! -f "$out/cache/fiber-keeper" ] || [ ! -f "$out/cache/fiber-keeper.sha256" ] ||
+      ! (cd "$out/cache" && sha256sum --check --strict fiber-keeper.sha256); then
+      echo "release-size: the stored base fiber-keeper is missing or fails its checksum"
+      exit 1
+    fi
+    cp "$out/cache/fiber-keeper" "$out/base/fiber-keeper"
+  fi
 }
 
 # Prints "<bytes> <MiB to 2 decimals>" for the file $1.
@@ -76,16 +94,24 @@ size() {
 }
 
 head_sha=$(git rev-parse --short HEAD)
-# The head is copied out of its target directory before the base build.
+# The head pair is copied out of its target directory before the base build.
 build_fiber "$out/head/fiber" "$top/target"
+if [ ! -x "$out/head/fiber-keeper" ]; then
+  echo "release-size: the head did not build the required fiber-keeper binary"
+  exit 1
+fi
 head_size=$(size "$out/head/fiber")
 read -r head_bytes head_mib <<<"$head_size"
-echo "release-size: head $head_sha fiber is $head_bytes bytes ($head_mib MiB); the limit is $limit bytes"
+head_keeper_size=$(size "$out/head/fiber-keeper")
+read -r head_keeper_bytes head_keeper_mib <<<"$head_keeper_size"
+echo "release-size: head $head_sha fiber is $head_bytes bytes ($head_mib MiB); the limit is $fiber_limit bytes"
+echo "release-size: head $head_sha fiber-keeper is $head_keeper_bytes bytes ($head_keeper_mib MiB); the limit is $keeper_limit bytes"
 
 if [ -z "$base_commit" ]; then
   mkdir -p "$out/cache"
   cp "$out/head/fiber" "$out/cache/fiber"
-  (cd "$out/cache" && sha256sum fiber > fiber.sha256)
+  cp "$out/head/fiber-keeper" "$out/cache/fiber-keeper"
+  (cd "$out/cache" && sha256sum fiber > fiber.sha256 && sha256sum fiber-keeper > fiber-keeper.sha256)
 else
   base_sha=$(git rev-parse --short "$base_commit")
   mkdir -p "$out/base"
@@ -107,7 +133,7 @@ else
           rustup target add "$target" &&
           build_fiber "$out/base/fiber" "$top/target/base"
       ); }; then
-      rm -f "$out/base/fiber"
+      rm -f "$out/base/fiber" "$out/base/fiber-keeper"
       ancestor=${BASE_MATCHED_KEY:-}
       ancestor=${ancestor#release-musl-}
       if [ -n "$ancestor" ]; then
@@ -131,11 +157,25 @@ else
     if [ "$delta" -ge 0 ]; then
       delta="+$delta"
     fi
-    echo "release-size: head - base = $delta bytes"
+    echo "release-size: head - base fiber = $delta bytes"
+    if [ -f "$out/base/fiber-keeper" ]; then
+      base_keeper_size=$(size "$out/base/fiber-keeper")
+      read -r base_keeper_bytes base_keeper_mib <<<"$base_keeper_size"
+      echo "release-size: base $(git rev-parse --short "$compared") fiber-keeper is $base_keeper_bytes bytes ($base_keeper_mib MiB), $how"
+      keeper_delta=$((head_keeper_bytes - base_keeper_bytes))
+      if [ "$keeper_delta" -ge 0 ]; then
+        keeper_delta="+$keeper_delta"
+      fi
+      echo "release-size: head - base fiber-keeper = $keeper_delta bytes"
+    fi
   fi
 fi
 
-if [ "$head_bytes" -ge "$limit" ]; then
-  echo "release-size: the stripped head binary is $head_bytes bytes, at or over the 30 MiB limit (docs/dependencies.md)"
+if [ "$head_bytes" -ge "$fiber_limit" ]; then
+  echo "release-size: the stripped head fiber is $head_bytes bytes, at or over the 30 MiB limit (docs/dependencies.md)"
+  exit 1
+fi
+if [ "$head_keeper_bytes" -ge "$keeper_limit" ]; then
+  echo "release-size: the stripped head fiber-keeper is $head_keeper_bytes bytes, at or over the $keeper_limit byte limit (docs/dependencies.md)"
   exit 1
 fi

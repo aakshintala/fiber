@@ -8,8 +8,9 @@ use ratatui::style::Modifier;
 use std::path::PathBuf;
 
 use super::{cut_left, match_in, range_text};
-use crate::app::{App, Effect};
-use crate::keys::Key;
+use crate::app::testkit::row_text;
+use crate::app::{App, Effect, Surface};
+use crate::keys::{Key, Mouse, MouseKind};
 use crate::theme::Role;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
@@ -39,15 +40,16 @@ fn type_text(app: &mut App, text: &str) {
 
 /// One session envelope.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -98,13 +100,6 @@ fn barred(buf: &Buffer) -> Vec<u16> {
         .collect()
 }
 
-/// The row's text, trailing spaces kept.
-fn row_text(buf: &Buffer, y: u16) -> String {
-    (0..buf.area.width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// The fixture session skills behind `slash_list_with_skills()`: one row
 /// each after the built-ins.
 const FIXTURE_SKILLS: usize = 17;
@@ -151,6 +146,88 @@ fn slash_eight_of_long_list() {
     // The first match is focused (`docs/tui.md`, "Rules").
     assert_eq!(bars.len(), 1, "{shown}");
     assert!(row_text(&buf, bars[0]).contains("home"), "{shown}");
+}
+
+#[test]
+fn page_keys_move_the_focused_completion_by_the_displayed_body_page() {
+    let mut app = slash_list_with_skills();
+    type_text(&mut app, "/");
+    app.set_size(100, 24);
+    let top = screen(&app, 100, 24);
+    assert!(!top.contains("skill16"), "{top}");
+
+    let slab = app.frames().slab_of(Surface::Completion).unwrap();
+    let page = usize::from(slab.height.saturating_sub(4)).saturating_sub(1);
+    assert_eq!(page, 8);
+    assert_eq!(
+        app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    let selected = app.completions().and_then(|rows| {
+        rows.selected
+            .map(|selected| rows.start.saturating_add(selected))
+    });
+    assert_eq!(selected, Some(page));
+    for _ in 0..12 {
+        assert_eq!(
+            app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+            Effect::None
+        );
+    }
+    let bottom = screen(&app, 100, 24);
+    assert!(bottom.contains("skill16"), "{bottom}");
+    assert_eq!(barred(&buffer(&app, 100, 24)).len(), 1, "{bottom}");
+}
+
+#[test]
+fn page_down_reaches_the_ninth_match_past_the_range_row() {
+    let mut app = attached(100, 24);
+    let names: Vec<String> = (0..9).map(|n| format!("unique{n:02}")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    answer_commands(&mut app, &refs);
+    type_text(&mut app, "/unique");
+    let _ = screen(&app, 100, 24);
+
+    let before = app.completions().expect("completion panel");
+    assert_eq!(before.total, 9);
+    assert_eq!(
+        before.selected.map(|selected| before.start + selected),
+        Some(0)
+    );
+    let slab = app.frames().slab_of(Surface::Completion).unwrap();
+    assert_eq!(usize::from(slab.height.saturating_sub(4)), 9);
+
+    assert_eq!(
+        app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    let after = app.completions().expect("completion panel");
+    assert_eq!(
+        after.selected.map(|selected| after.start + selected),
+        Some(8)
+    );
+}
+
+#[test]
+fn wheel_over_the_completion_frame_moves_three_rows_and_not_the_conversation() {
+    let mut app = slash_list_with_skills();
+    type_text(&mut app, "/");
+    app.set_size(100, 24);
+    let _ = screen(&app, 100, 24);
+    let slab = app.frames().slab_of(Surface::Completion).unwrap();
+    let before = app
+        .completions()
+        .and_then(|rows| rows.selected)
+        .unwrap_or(0);
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    assert_eq!(
+        app.completions().and_then(|rows| rows.selected),
+        Some(before + 3)
+    );
 }
 
 #[test]
@@ -616,19 +693,18 @@ fn cut_left_keeps_the_file_name() {
     // A fitting path keeps every cell and its start.
     assert_eq!(cut_left("a/b.rs", 24), ("a/b.rs".to_owned(), 0));
     assert_eq!(cut_left("ab/cd", 5), ("ab/cd".to_owned(), 0));
-    // Past the width, the cut starts at the first `/` whose remainder
-    // fits, with the ellipsis drawn in front of it.
+    // Past the width, the shared path rule keeps the last component and
+    // adds the ellipsis before it when the separator fits.
     assert_eq!(
         cut_left("crates/doors/tests/serve_attach.rs", 24),
         ("/tests/serve_attach.rs".to_owned(), 12)
     );
-    // With no fitting remainder, the last cells stay, two cells wide
-    // or one.
+    // An oversized basename is cut at its end; a fitting basename stays whole.
     assert_eq!(cut_left("ab/cdef", 5), ("cdef".to_owned(), 3));
-    assert_eq!(cut_left("abcdef", 5), ("cdef".to_owned(), 2));
+    assert_eq!(cut_left("abcdef", 5), ("abcd…".to_owned(), 0));
     assert_eq!(
         cut_left("\u{65e5}\u{672c}\u{8a9e}/notes.rs", 8),
-        ("otes.rs".to_owned(), 11)
+        ("notes.rs".to_owned(), 10)
     );
 }
 

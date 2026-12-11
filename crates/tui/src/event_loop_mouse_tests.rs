@@ -49,15 +49,16 @@ fn long_session(turns: usize) -> Vec<Input> {
     let mut inputs = Vec::new();
     let mut seq = 0u64;
     let mut push = |kind: &str, action: Option<String>, payload: serde_json::Value| {
-        inputs.push(Input::Hub(Line::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(contract::ActionId),
-            seq: Some(contract::Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        inputs.push(Input::Hub(Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                action.map(contract::ActionId),
+                Some(contract::Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         })));
         seq += 1;
     };
@@ -174,25 +175,26 @@ fn wheeling_up_pages_history_like_page_up() {
 /// A `session_status` hub line for `session` named `name`: what feeds
 /// the rail's live rows (`docs/tui.md`, "The rail").
 fn status(session: &str, name: &str) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
-            "name": name, "workspace": "/w", "project": "-w", "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "name": name, "workspace": "/w", "project": "-w", "state": "idle",
+                "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }))
 }
 
@@ -206,18 +208,25 @@ fn wide() -> super::Loop<TestBackend> {
     lp.screen
         .resize(160, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     lp.app
         .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
@@ -227,19 +236,20 @@ fn wide() -> super::Loop<TestBackend> {
         vec![
             status("s_aaaaaaaaaaaaaaaa", "one"),
             status("s_bbbbbbbbbbbbbbbb", "two"),
-            Input::Hub(Line::Session(contract::Envelope {
-                kind: EventKind::ExtensionUi,
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: Some(contract::ActionId("a_1".to_owned())),
-                seq: None,
-                payload: serde_json::json!({"extension": "plan",
-                    "widget": "tasks", "lines": lines})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+            Input::Hub(Line::Session({
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::ExtensionUi,
+                    contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                    0,
+                    None,
+                    Some(contract::ActionId("a_1".to_owned())),
+                    None,
+                    serde_json::json!({"extension": "plan",
+                                        "widget": "tasks", "lines": lines})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                )
             })),
         ],
     );
@@ -382,13 +392,20 @@ fn home_list(width: u16, height: u16, names: &[&str]) -> super::Loop<TestBackend
     lp.screen
         .resize(width, height)
         .unwrap_or_else(|error| panic!("resize: {error}"));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     assert!(lp.app.on_home());
     feed(
@@ -617,20 +634,21 @@ fn the_wheel_under_the_offer_leaves_the_conversation() {
     let (mut lp, top) = scrolled_up();
     feed(
         &mut lp,
-        vec![Input::Hub(Line::Session(contract::Envelope {
-            kind: EventKind::RepositoryCodeOffered,
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: serde_json::json!({"request_id": "r_1", "items": [
-                {"kind": "mcp_server", "name": "a", "hash": "h",
-                    "required": false, "summary": "MCP server: a"}]})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+        vec![Input::Hub(Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::RepositoryCodeOffered,
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({"request_id": "r_1", "items": [
+                                {"kind": "mcp_server", "name": "a", "hash": "h",
+                                    "required": false, "summary": "MCP server: a"}]})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            )
         }))],
     );
     assert!(lp.app.offer_open());
@@ -681,15 +699,16 @@ fn a_press_and_release_split_across_reads_still_click() {
 
 /// One envelope of session `s_aaaaaaaaaaaaaaaa`.
 fn session(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }))
 }
 
@@ -1069,13 +1088,20 @@ fn a_click_on_more_lists_every_notice() {
 fn live(inputs: Vec<Input>) -> super::Loop<TestBackend> {
     use std::path::PathBuf;
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     lp.app
         .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
@@ -1189,26 +1215,43 @@ fn the_open_notice_overlay_hides_the_conversation_targets() {
 
 #[test]
 fn a_click_on_a_failed_logins_line_opens_the_login_view() {
+    use crate::Configure;
     use crate::app::Target;
+    use crate::configure_fake::Fake;
     use crate::mouse::TargetId;
     use serde_json::json;
+    use std::sync::Arc;
     let started = json!({"input": [{"type": "message", "source": "driver",
         "content": [{"type": "text", "text": "go"}]}]});
     let failed = json!({"outcome": "failed", "error": {"code": "authentication_failed",
         "message": "The key was refused."}});
-    let mut lp = attached(vec![
-        session("turn_started", started, None),
-        session("turn_completed", failed, None),
-    ]);
+    // The settled login footer needs an 80-column row to draw on one
+    // line: at the default 60x12 the overlay drops it for its chrome.
+    let (mut lp, _) = new_loop(TestBackend::new(80, 24), None);
+    lp.app.set_size(80, 24);
+    lp.screen
+        .resize(80, 24)
+        .unwrap_or_else(|err| panic!("resize: {err}"));
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    feed(
+        &mut lp,
+        vec![
+            session("turn_started", started, None),
+            session("turn_completed", failed, None),
+        ],
+    );
+    lp.app
+        .set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     let line = row_of(&lp, "✗ The key was refused.");
     assert_eq!(hit_at(&lp, 2, line), Some(TargetId::Line(Target::Login)));
-    // The seam is always installed, so the click opens the real Login
-    // view: its footer names what Enter does.
+    // The seam is injected above, so the click opens the real Login view,
+    // whose footer names what Enter does.
     feed(&mut lp, vec![click(2, line)]);
     let shown = shown(&lp);
     assert!(shown.contains("Log in"), "{shown}");
     assert!(
-        shown.contains("↑↓ move · Enter log in · Esc close"),
+        shown.contains("↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close"),
         "{shown}"
     );
 }
@@ -1356,32 +1399,34 @@ fn hover_never_tints_a_turn() {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    }));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::AssistantMessageDelta,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("m_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({"text": "hello"})
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"input": [{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": "go"}]}]})
             .as_object()
             .cloned()
             .unwrap_or_default(),
+        )
+    }));
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::AssistantMessageDelta,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("m_1".to_owned())),
+            None,
+            serde_json::json!({"text": "hello"})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }));
     let area = Rect::new(0, 0, 60, 12);
     let mut plain = Buffer::empty(area);
@@ -1599,15 +1644,16 @@ fn reads(turns: usize) -> Vec<Input> {
     let mut inputs = Vec::new();
     let mut seq = 0u64;
     let mut push = |kind: &str, action: Option<String>, payload: serde_json::Value| {
-        inputs.push(Input::Hub(Line::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(contract::ActionId),
-            seq: Some(contract::Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        inputs.push(Input::Hub(Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                action.map(contract::ActionId),
+                Some(contract::Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         })));
         seq += 1;
     };
@@ -1767,15 +1813,16 @@ fn wheel_over_a_call_view_with_a_missing_page_sends_through_on_mouse() {
     // the app and the screen here, and the sends come back through the
     // calls' own returns.
     fn hub_line(kind: &str, action: Option<&str>, payload: serde_json::Value) -> Line {
-        Line::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|action| contract::ActionId(action.to_owned())),
-            seq: None,
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                action.map(|action| contract::ActionId(action.to_owned())),
+                None,
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         })
     }
     let envelope = hub_line;

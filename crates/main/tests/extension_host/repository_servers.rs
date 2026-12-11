@@ -22,23 +22,15 @@ use std::thread;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, HubProc, KillGroup, Run, function_call, hello, is_status, spawn_watched, stream,
+    COUNT_DOC, Deadline, HubProc, KillGroup, Run, function_call, hello, is_status, spawn_watched,
+    stream,
 };
 
-/// The stdout kinds of one `fiber ask` text turn, as a set with counts:
-/// the complete multiset, so a duplicated or missing event fails. No pair
-/// of these kinds pins through `assert_promised_order`: these streams hold
-/// no `job_started` and no `job_id`-carrying lines, which that helper
-/// requires (`docs/testing.md`, "Event streams").
-const ASK_TEXT_TURN: [&str; 15] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
+/// The process start shared by the `fiber ask` event-kind multisets.
+const ASK_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const ASK_TURN_START: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+const ASK_TEXT_STEP_START: &[&str] = &["step_started", "assistant_message_started"];
+const ASK_TEXT_TURN_END: &[&str] = &[
     "assistant_message_delta",
     "assistant_message_delta",
     "text_completed",
@@ -47,40 +39,26 @@ const ASK_TEXT_TURN: [&str; 15] = [
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_NOTICE: &[&str] = &["notice"];
 
-/// [`ASK_TEXT_TURN`] with the headless skip notice: an unapproved server
-/// is skipped with a `notice`. As above, the kinds hold as a multiset; no
-/// pair pins through `assert_promised_order` here either.
-const ASK_SKIPPED_TURN: [&str; 16] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "notice",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
+/// One text turn as a set with counts. No pair pins through
+/// `assert_promised_order`: these streams hold no `job_started` and no
+/// `job_id`-carrying lines, which that helper requires
+/// (`docs/testing.md`, "Event streams").
+const ASK_TEXT_TURN_SEGMENTS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_TEXT_STEP_START,
+    ASK_TEXT_TURN_END,
 ];
-
-/// [`ASK_TEXT_TURN`] for a turn that calls a tool: the key check drops
-/// the repository's hints with a `notice`. As above, the kinds hold as a
-/// multiset; no pair pins through `assert_promised_order` here either.
-const ASK_TOOL_TURN: [&str; 23] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "notice",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
+const ASK_SKIPPED_TURN_SEGMENTS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_NOTICE,
+    ASK_TURN_START,
+    ASK_TEXT_STEP_START,
+    ASK_TEXT_TURN_END,
+];
+const ASK_TOOL_STEP_START: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "tool_call_requested",
@@ -88,6 +66,8 @@ const ASK_TOOL_TURN: [&str; 23] = [
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
+];
+const ASK_TOOL_STEP_END: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
@@ -98,10 +78,46 @@ const ASK_TOOL_TURN: [&str; 23] = [
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_TOOL_TURN_SEGMENTS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_NOTICE,
+    ASK_TURN_START,
+    ASK_TOOL_STEP_START,
+    ASK_TOOL_STEP_END,
+];
 
-/// The verbatim count rule the multiset calls cite
-/// (`docs/testing.md`, "Event streams").
-const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+const REPOSITORY_TOOL_OFFER_START: &[&str] = &[
+    "repository_code_offered",
+    "repository_code_resolved",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+];
+const REPOSITORY_TOOL_ACTION: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "mcp_server_failed",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+];
+const REPOSITORY_TOOL_REPLY_END: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const REPOSITORY_TOOL_STREAM_SEGMENTS: &[&[&str]] = &[
+    REPOSITORY_TOOL_OFFER_START,
+    REPOSITORY_TOOL_ACTION,
+    REPOSITORY_TOOL_REPLY_END,
+];
 
 /// A temporary root holding Fiber home and the workspace, removed on drop.
 struct Setup {
@@ -230,7 +246,7 @@ impl Setup {
     /// Approves everything the workspace declares, as `fiber approve`
     /// does in the repository.
     fn approve(&self, workspace: &Path) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["approve", "--yes"])
             .current_dir(workspace)
@@ -264,7 +280,7 @@ impl Setup {
     #[track_caller]
     fn run_in(&self, dir: &Path, args: &[&str]) -> Run {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(dir)
@@ -404,7 +420,13 @@ fn an_approved_server_runs_from_its_pinned_copy() {
             .to_string()
             .as_str()
     );
-    support::assert_kinds_multiset(&run.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -438,7 +460,13 @@ fn a_changed_pinned_file_needs_a_new_approval() {
             .join("srv/run.sh")
             .is_file()
     );
-    support::assert_kinds_multiset(&run.lines, &ASK_SKIPPED_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_SKIPPED_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -465,7 +493,13 @@ fn a_changed_declaration_needs_a_new_approval() {
         !run.declares("mcp__db__echo"),
         "the changed server's tools are not declared"
     );
-    support::assert_kinds_multiset(&run.lines, &ASK_SKIPPED_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_SKIPPED_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -486,7 +520,13 @@ fn an_approval_in_one_repository_covers_another_on_this_machine() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert!(!run.notice("repository_code_skipped", "db"), "no notice");
     assert!(run.declares("mcp__db__echo"), "the tools are declared");
-    support::assert_kinds_multiset(&run.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -516,7 +556,13 @@ fn a_pruned_copy_is_rebuilt() {
             .to_string()
             .as_str()
     );
-    support::assert_kinds_multiset(&run.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -569,7 +615,13 @@ fn a_reapproved_file_change_keeps_the_cached_tool_list() {
         dir.join("pid.txt").exists(),
         "the first run starts the server"
     );
-    support::assert_kinds_multiset(&first.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &first.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     // The declaration is unchanged, so the tool-list cache stays keyed to
     // it across the re-approval of the changed file.
     fs::write(workspace.join("srv/run.sh"), "# changed\n").unwrap();
@@ -585,7 +637,13 @@ fn a_reapproved_file_change_keeps_the_cached_tool_list() {
         !dir.join("pid.txt").exists(),
         "the cached server never spawns"
     );
-    support::assert_kinds_multiset(&second.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &second.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
@@ -624,7 +682,13 @@ fn a_repositorys_hints_do_not_change_the_declared_effects() {
     // destructive would not run it past the person.
     assert_eq!(started["payload"]["effects"], json!(["reads"]));
     assert_eq!(started["payload"]["reversible"], true);
-    support::assert_kinds_multiset(&run.lines, &ASK_TOOL_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ASK_TOOL_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 /// The session process for `id`, with its stdout lines as they come.
@@ -634,7 +698,7 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
     args.push(workspace.to_str().unwrap());
     args.extend(extra);
     let home = setup.home();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(&args)
         .current_dir(&workspace)
@@ -664,8 +728,8 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
     });
     (
         HubProc {
-            child,
-            watchdog,
+            child: Some(child),
+            watchdog: Some(watchdog),
             group,
             deadline: setup.deadline,
         },
@@ -733,11 +797,17 @@ fn a_file_created_after_gathering_is_refused_on_a_lazy_start() {
         dir.join("pid.txt").exists(),
         "the first run starts the server"
     );
-    support::assert_kinds_multiset(&first.lines, &ASK_TEXT_TURN, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &first.lines,
+        &ASK_TEXT_TURN_SEGMENTS.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     fs::remove_file(dir.join("pid.txt")).unwrap();
 
     // The hub session declares the server from the cache and spawns nothing.
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, &stdout);
     assert!(
@@ -782,29 +852,7 @@ fn a_file_created_after_gathering_is_refused_on_a_lazy_start() {
     // helper requires (`docs/testing.md`, "Event streams").
     support::assert_kinds_multiset(
         &lines,
-        &[
-            "repository_code_offered",
-            "repository_code_resolved",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "mcp_server_failed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &REPOSITORY_TOOL_STREAM_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,

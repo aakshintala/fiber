@@ -10,7 +10,6 @@ use ratatui::text::Line;
 use super::draw;
 use super::status_left;
 use crate::app::App;
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::stroke::{Code, Mods, Stroke};
 use crate::theme::Role;
@@ -79,21 +78,33 @@ fn every_cell_of_the_box_rows_is_surface() {
 }
 
 #[test]
-fn the_prompt_is_info_and_the_cursor_is_a_text_coloured_block() {
+fn the_prompt_is_info_and_the_cursor_is_a_reversed_space() {
     let app = typed(80, 12, "hi");
     let area = Rect::new(0, 0, 80, 12);
     let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
     crate::view::render(&app, area, &mut buf, None);
-    // The prompt in `info`, the draft after it, and the cursor as a block
-    // in the text colour at the caret, all above the rule and the row
+    // The prompt in `info`, the draft after it, and a reversed blank
+    // after the text on the slab, all above the rule and the row
     // (`docs/tui.md`, "The input box").
     for x in [3, 4] {
         assert_eq!(buf[(x, 8)].style().fg, Some(Role::Info.color()), "cell {x}");
     }
     assert_eq!(buf[(3, 8)].symbol(), "›");
-    assert_eq!(buf[(7, 8)].symbol(), "█");
+    assert_eq!(buf[(7, 8)].symbol(), " ");
     assert_eq!(buf[(7, 8)].style().fg, Some(Role::Text.color()));
     assert_eq!(buf[(7, 8)].bg, Role::Surface.color());
+    assert!(
+        buf[(7, 8)]
+            .style()
+            .add_modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!(
         !buf[(7, 8)]
             .style()
@@ -192,6 +203,12 @@ fn the_box_fill_covers_empty_and_wrapped_drafts() {
         let app = typed(80, 12, draft);
         let area = Rect::new(0, 0, 80, 12);
         let mut buf = Buffer::empty(area);
+        buf.set_style(
+            area,
+            ratatui::style::Style::new()
+                .fg(Role::Text.color())
+                .bg(crate::theme::Role::Background.color()),
+        );
         crate::view::render(&app, area, &mut buf, None);
         let edge = Role::Surface.color();
         // The box's text rows sit between its edge rows at the bottom.
@@ -211,21 +228,28 @@ fn the_box_fill_covers_empty_and_wrapped_drafts() {
             assert_eq!(buf[(x, bottom)].fg, edge, "bottom edge at {x}");
         }
         // The cursor marks the caret on the draft's last row, above the
-        // rule and the status row: past the end it is a block in the
-        // text colour on the slab.
+        // rule and the status row: past the end it is a reversed space
+        // with the text and slab roles.
         let inner = crate::surface::inset(79);
         let shown = app.input().rows(inner);
         let (cursor_row, cursor_col) = app.input().cursor(inner);
         assert_eq!(cursor_row, shown.len() - 1);
         let y = bottom - 3;
         let x = 3 + cursor_col;
-        assert_eq!(buf[(x, y)].symbol(), "█", "draft {draft:?}");
+        assert_eq!(buf[(x, y)].symbol(), " ", "draft {draft:?}");
         assert_eq!(
             buf[(x, y)].style().fg,
             Some(Role::Text.color()),
             "draft {draft:?}"
         );
         assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "draft {draft:?}");
+        assert!(
+            buf[(x, y)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED),
+            "draft {draft:?}"
+        );
     }
 }
 
@@ -239,30 +263,45 @@ fn the_cursor_hides_with_search_open() {
     assert!(app.find_bar().is_some());
     let area = Rect::new(0, 0, 80, 12);
     let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
     crate::view::render(&app, area, &mut buf, None);
     // Typing goes to the search box: the draft shows without a cursor,
-    // and the bar's block draws in the text colour with no dim
+    // and the bar's cursor is a reversed blank with no dim
     // (`docs/tui.md`, "The input box").
-    for cell in buf.content.iter() {
-        if cell.symbol() == "█" {
-            assert_eq!(cell.fg, Role::Text.color(), "only the bar's block shows");
-            assert!(
-                !cell.modifier.contains(ratatui::style::Modifier::DIM),
-                "only the bar's block shows"
-            );
-        }
-    }
+    let cursors: Vec<_> = buf
+        .content
+        .iter()
+        .filter(|cell| cell.modifier.contains(ratatui::style::Modifier::REVERSED))
+        .collect();
+    assert_eq!(cursors.len(), 1, "only the bar cursor shows");
+    let cursor = cursors[0];
+    assert_eq!(cursor.symbol(), " ");
+    assert_eq!(cursor.fg, Role::Text.color());
+    assert_eq!(cursor.bg, Role::Surface.color());
+    assert!(!cursor.modifier.contains(ratatui::style::Modifier::DIM));
 }
 
 /// The launch description: `/w`, outside git, default cards.
 fn launch() -> crate::home::Launch {
-    crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     }
 }
 
@@ -332,15 +371,16 @@ fn rule_row(screen: &str) -> usize {
 
 /// One session envelope for the box's keyboard tests.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -353,13 +393,20 @@ fn the_cursor_hides_where_the_box_loses_the_keyboard() {
     // Below the floor the box never draws through the screen: drawn
     // directly, no cursor shows.
     let mut floored = App::new(PathBuf::from("/w"));
-    floored.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    floored.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     floored.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     floored.set_size(30, 8);
@@ -368,7 +415,11 @@ fn the_cursor_hides_where_the_box_loses_the_keyboard() {
     let mut buf = Buffer::empty(area);
     let mut bottom = 8;
     draw(&floored, area, &mut bottom, &mut buf, &mut Vec::new());
-    assert!(buf.content.iter().all(|cell| cell.symbol() != "█"));
+    assert!(
+        buf.content
+            .iter()
+            .all(|cell| !cell.modifier.contains(ratatui::style::Modifier::REVERSED))
+    );
     // An open approval panel takes the keys: drawn directly, the box
     // keeps its draft but shows no cursor.
     let mut panel = typed(60, 12, "hi");
@@ -384,7 +435,11 @@ fn the_cursor_hides_where_the_box_loses_the_keyboard() {
     let mut buf = Buffer::empty(area);
     let mut bottom = 12;
     draw(&panel, area, &mut bottom, &mut buf, &mut Vec::new());
-    assert!(buf.content.iter().all(|cell| cell.symbol() != "█"));
+    assert!(
+        buf.content
+            .iter()
+            .all(|cell| !cell.modifier.contains(ratatui::style::Modifier::REVERSED))
+    );
     // The model picker, the key map screen, the usage view, the
     // repository offer and a focused stop each take the keyboard.
     let mut picker = typed(60, 12, "hi");
@@ -779,7 +834,7 @@ fn no_color_clips_the_editing_hint_before_the_side() {
     // Past the prompt: the caret keeps its cell, the hint takes the
     // free cells after it, and the side keeps its column.
     let row: String = (0..8).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    assert_eq!(row, "│› █ing│");
+    assert_eq!(row, "│›  ing│");
     assert_eq!(buf[(7, y)].symbol(), "│");
     assert_eq!(buf[(0, y)].symbol(), "│");
 }
@@ -829,7 +884,12 @@ fn no_color_boxes_the_input_box_around_the_draft() {
     assert_eq!(buf[(4, 2)].symbol(), "i");
     // The drawn cursor sits on the interior's last draft cell, never on
     // a border.
-    assert_eq!(buf[(5, 2)].symbol(), "█");
+    assert_eq!(buf[(5, 2)].symbol(), " ");
+    assert!(
+        buf[(5, 2)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     for y in 1..=5 {
         for x in 0..40 {
             assert_eq!(
@@ -871,7 +931,12 @@ fn no_color_wraps_a_full_width_draft_inside_the_sides() {
         .map(String::from)
         .unwrap_or_default();
     assert_eq!(buf[(right - 2, row)].symbol(), last.as_str());
-    assert_eq!(buf[(right - 1, row)].symbol(), "█");
+    assert_eq!(buf[(right - 1, row)].symbol(), " ");
+    assert!(
+        buf[(right - 1, row)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     // A draft past the interior wraps at the boxed width: the overflow
     // row draws above, between the same sides.
     let long = typed(40, 12, &digits(inner - 2));
@@ -883,7 +948,7 @@ fn no_color_wraps_a_full_width_draft_inside_the_sides() {
         .map(|x| wide[(x, top + 2)].symbol())
         .collect();
     assert_eq!(first, format!("│› {}│", digits(inner - 2)));
-    assert_eq!(second, format!("│  █{}│", " ".repeat(inner - 3)));
+    assert_eq!(second, format!("│   {}│", " ".repeat(inner - 3)));
 }
 
 #[test]
@@ -943,30 +1008,26 @@ fn an_open_search_panel_reserves_no_rows() {
 /// so the rail lays out, and `draft` typed.
 fn with_card(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.set_size(width, height);
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "session_status",
-        serde_json::json!({
-            "name": "fix the parser", "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        }),
-    ));
+    app.on_line(crate::app::testkit::status("s_aaaaaaaaaaaaaaaa"));
     app
 }
 
@@ -1088,18 +1149,25 @@ const ITEM_DELEGATE: &str = "s_dddddddddddddddd";
 /// An app on home at 80x24, drawing the default cards.
 fn item_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -1187,15 +1255,16 @@ fn item_opened(app: &mut App) {
         "command_id".to_owned(),
         serde_json::Value::String(id.clone()),
     );
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: SessionId(ITEM_SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.clone(),
+    app.on_line(crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            SessionId(ITEM_SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.clone(),
+        )
     }));
     let line = app.take_raise().unwrap_or_else(|| panic!("a raise"));
     let raise: serde_json::Value =
@@ -1205,15 +1274,16 @@ fn item_opened(app: &mut App) {
         .unwrap_or_else(|| panic!("a raise id"))
         .to_owned();
     payload.insert("command_id".to_owned(), serde_json::Value::String(raise_id));
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: SessionId(ITEM_SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    app.on_line(crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            SessionId(ITEM_SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 
@@ -1280,8 +1350,13 @@ fn hint_row(buf: &Buffer, needle: &str) -> u16 {
 fn assert_hint(buf: &Buffer, y: u16, hint: &str) {
     let start = 80u16.saturating_sub(u16::try_from(crate::format::width(hint)).unwrap_or(u16::MAX));
     let caret = (0..80)
-        .find(|x| buf[(*x, y)].symbol() == "█")
+        .find(|x| {
+            buf[(*x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
         .unwrap_or_else(|| panic!("the caret"));
+    assert_eq!(buf[(caret, y)].symbol(), " ");
     assert!(caret < start, "the hint never covers the caret");
     let mut x = start;
     for ch in hint.chars() {
@@ -1531,11 +1606,10 @@ fn row_cells(buf: &Buffer, app: &App, y: u16) -> String {
         .collect()
 }
 
-/// The working directory is cut from the left first: at the exact fit
-/// the whole directory shows with two columns to spare, one column
-/// narrower keeps the tail behind an ellipsis, and two narrower keeps
-/// a shorter tail, while the right side stays whole
-/// (`docs/tui.md`, "The input box").
+/// The working directory is cut from the left at a `/`, keeping its last
+/// component whole when it fits (`docs/tui.md`, "The input box"). The exact
+/// fit shows the full directory; longer paths keep the last component behind
+/// an ellipsis, while the right side stays whole.
 #[test]
 fn the_working_directory_is_cut_from_the_left_first() {
     // At 100x30 the rail and the panel hide, leaving a one-column grip:
@@ -1548,23 +1622,17 @@ fn the_working_directory_is_cut_from_the_left_first() {
         .expect("a column");
     assert_eq!((column.x, column.width), (1, 99));
     let avail = usize::from(column.width) - 2;
-    // The left side takes the workspace plus `  │  auto`; the right
-    // side takes 45 cells. The exact fit leaves a two-column gap; one
-    // and two columns past it keep shorter tails behind an ellipsis.
+    // The exact fit shows the full directory. Longer paths keep the
+    // final component whole behind an ellipsis.
     let head = "w".repeat(avail - 62);
     let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%";
     assert_eq!(crate::format::width(right), 45);
-    // The exact fit shows the whole directory; longer ones shed from
-    // the left to the same room, keeping their tails.
     for (ws, left) in [
         (format!("{head}/fiber"), format!("{head}/fiber  │  auto")),
-        (
-            format!("w{head}/fiber"),
-            format!("…{}/fiber  │  auto", &head[1..]),
-        ),
+        (format!("w{head}/fiber"), "…/fiber  │  auto".to_owned()),
         (
             format!("{head}/longer/repos/fiber"),
-            format!("…{}/longer/repos/fiber  │  auto", &head[14..]),
+            "…/longer/repos/fiber  │  auto".to_owned(),
         ),
     ] {
         let app = row_app(100, 30, &ws, "test/model", "high", 268_000);
@@ -2231,7 +2299,7 @@ fn backspacing_the_bang_clears_the_marker_step_by_step() {
     let (edge, draft) = marker_rows(&screen(&app, 80, 12));
     assert!(!edge.contains("shell"), "no label past '!', got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt past '!', got {draft:?}"
     );
 }
@@ -2262,7 +2330,7 @@ fn an_image_draft_shows_no_shell_marker() {
         "no label with an image, got {edge:?}"
     );
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt with an image, got {draft:?}"
     );
 }

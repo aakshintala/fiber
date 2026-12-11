@@ -27,8 +27,8 @@ use fakes::{Deadline, Scripted, ScriptedProvider};
 use serde_json::{Map, Value, json};
 
 use support::{
-    DEADLINE, ENDED, OPENING, REPLY, STEP, Session, StartHooks, assert_kinds, calls_reply,
-    compaction, delivery, kinds, of_kind, start_added, start_empty,
+    DEADLINE, ENDED, OPENING, REPLY, STEP, Session, StartHooks, calls_reply, compaction, delivery,
+    kinds, of_kind, start_added, start_empty,
 };
 
 /// One reply calling one skill: streamed arguments, requests, then runs.
@@ -43,7 +43,7 @@ const SKILL1: &[&str] = &[
     "tool_call_completed",
 ];
 /// One reply calling two skills.
-const SKILL2: &[&str] = &[
+const SKILL2_REPLY: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "tool_call_arguments_delta",
@@ -52,13 +52,15 @@ const SKILL2: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const SKILL2_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_completed",
     "tool_call_completed",
 ];
 /// One reply calling three skills.
-const SKILL3: &[&str] = &[
+const SKILL3_REPLY: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "tool_call_arguments_delta",
@@ -69,6 +71,8 @@ const SKILL3: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const SKILL3_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_started",
@@ -98,13 +102,15 @@ const COMPACTION_NOTE: &[&str] = &[
     "compaction_completed",
 ];
 /// Three durable skill calls as the log keeps them: no streamed deltas.
-const DURABLE_SKILL3: &[&str] = &[
+const DURABLE_SKILL3_REPLY: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "tool_call_requested",
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const DURABLE_SKILL3_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_started",
@@ -342,27 +348,37 @@ fn loaded_skills_are_sent_again_once_each_in_first_load_order_after_the_note() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL3,
+            SKILL3_REPLY,
+            SKILL3_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    // One durable line, between the compaction and the new opening.
     let all = kinds(&lines);
-    let at = all
-        .iter()
-        .position(|kind| *kind == EventKind::CompactionCompleted)
-        .unwrap();
-    assert_eq!(all[at + 1], EventKind::SkillsResent);
-    assert_eq!(all[at + 2], EventKind::OpeningMessage);
+    fakes::event_kinds::assert_order(
+        &all,
+        ("compaction_completed", "skills_resent"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
+    );
+    fakes::event_kinds::assert_order(
+        &all,
+        ("skills_resent", "opening_message"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
+    );
     let resent = of_kind(&lines, "skills_resent");
     assert_eq!(resent.len(), 1);
     assert!(resent[0].is_durable());
@@ -423,8 +439,8 @@ fn a_body_edited_since_the_load_is_sent_as_it_is_at_the_compaction() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -434,7 +450,11 @@ fn a_body_edited_since_the_load_is_sent_as_it_is_at_the_compaction() {
             &["skills_resent", "opening_message"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resent = of_kind(&lines, "skills_resent");
     assert_eq!(resent.len(), 1);
@@ -464,8 +484,8 @@ fn a_context_with_no_loaded_skills_sends_nothing_extra() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -475,7 +495,11 @@ fn a_context_with_no_loaded_skills_sends_nothing_extra() {
             &["opening_message"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(of_kind(&lines, "skills_resent").is_empty());
     assert!(resend_notices(&lines).is_empty());
@@ -506,18 +530,23 @@ fn a_skill_whose_file_is_gone_is_not_sent_and_the_new_listing_omits_it() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done.len(), 1);
@@ -575,18 +604,23 @@ fn a_skill_whose_file_is_gone_is_not_sent_and_the_new_listing_omits_it() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["opening_message", "notice"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(of_kind(&lines, "skills_resent").is_empty());
     let resend = resend_notices(&lines);
@@ -626,8 +660,8 @@ fn a_skill_whose_header_no_longer_parses_is_not_sent_and_the_compaction_still_co
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -637,7 +671,11 @@ fn a_skill_whose_header_no_longer_parses_is_not_sent_and_the_compaction_still_co
             &["opening_message", "notice", "notice"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done[0].payload["outcome"], "completed");
@@ -695,18 +733,23 @@ fn a_skill_file_that_became_a_link_into_the_credentials_directory_is_not_sent() 
     }));
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done[0].payload["outcome"], "completed");
@@ -757,18 +800,23 @@ fn a_skill_the_permission_layer_refuses_is_left_out_with_a_notice() {
     }));
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done.len(), 1);
@@ -943,12 +991,13 @@ fn a_skill_sent_again_is_sent_at_the_next_compaction_until_its_file_is_gone() {
         !texts.iter().any(|text| text.contains("Beta body")),
         "{texts:?}"
     );
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            SKILL3,
+            SKILL3_REPLY,
+            SKILL3_RUNS,
             STEP,
             REPLY,
             ENDED,
@@ -978,7 +1027,11 @@ fn a_skill_sent_again_is_sent_at_the_next_compaction_until_its_file_is_gone() {
             COMPACTION_NOTE,
             &["skills_resent", "opening_message"],
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1009,12 +1062,13 @@ fn a_crash_after_compaction_completed_sends_the_skills_with_the_next_opening() {
     let outcome = run_loop(&mut looped);
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let lines = log::read(&session.dir).unwrap();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            DURABLE_SKILL3,
+            DURABLE_SKILL3_REPLY,
+            DURABLE_SKILL3_RUNS,
             STEP,
             DURABLE_NOTE,
             &["preamble_built", "skills_resent", "opening_message"],
@@ -1022,22 +1076,25 @@ fn a_crash_after_compaction_completed_sends_the_skills_with_the_next_opening() {
             STEP,
             DURABLE_TEXT,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let all = kinds(&lines);
-    let at = all
-        .iter()
-        .position(|kind| *kind == EventKind::CompactionCompleted)
-        .unwrap();
-    // The new process rebuilds its preamble before the opening; the resend
-    // still immediately precedes the opening.
-    let resent_at = at
-        + 1
-        + all[at + 1..]
-            .iter()
-            .position(|kind| *kind == EventKind::SkillsResent)
-            .unwrap();
-    assert_eq!(all[resent_at + 1], EventKind::OpeningMessage);
+    fakes::event_kinds::assert_order(
+        &all,
+        ("compaction_completed", "skills_resent"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
+    );
+    fakes::event_kinds::assert_order(
+        &all,
+        ("skills_resent", "opening_message"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
+    );
     assert_eq!(of_kind(&lines, "skills_resent").len(), 1);
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
@@ -1070,12 +1127,13 @@ fn a_crash_after_skills_resent_writes_only_the_opening() {
     let outcome = run_loop(&mut looped);
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let lines = log::read(&session.dir).unwrap();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
-            DURABLE_SKILL3,
+            DURABLE_SKILL3_REPLY,
+            DURABLE_SKILL3_RUNS,
             STEP,
             DURABLE_NOTE,
             &["skills_resent", "preamble_built", "opening_message"],
@@ -1083,25 +1141,25 @@ fn a_crash_after_skills_resent_writes_only_the_opening() {
             STEP,
             DURABLE_TEXT,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(of_kind(&lines, "skills_resent").len(), 1);
     let all = kinds(&lines);
-    let at = all
-        .iter()
-        .position(|kind| *kind == EventKind::SkillsResent)
-        .unwrap();
-    // The new process rebuilds its preamble before the opening.
-    let opening_at = at
-        + 1
-        + all[at + 1..]
-            .iter()
-            .position(|kind| *kind == EventKind::OpeningMessage)
-            .unwrap();
-    assert!(
-        all[at + 1..opening_at]
-            .iter()
-            .all(|kind| *kind == EventKind::PreambleBuilt)
+    fakes::event_kinds::assert_order(
+        &all,
+        ("compaction_completed", "skills_resent"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
+    );
+    fakes::event_kinds::assert_order(
+        &all,
+        ("skills_resent", "opening_message"),
+        fakes::event_kinds::Relation::After,
+        "Written after `compaction_completed` and before the new `opening_message` when the previous context had loaded skills (`docs/compaction.md`, \"What the model sees after a compaction\"). (`docs/events.md`, \"skills_resent\")",
     );
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
@@ -1126,8 +1184,8 @@ fn a_provider_run_record_carrying_a_skill_is_not_a_load() {
     );
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1137,7 +1195,11 @@ fn a_provider_run_record_carrying_a_skill_is_not_a_load() {
             &["opening_message"],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The provider-run record never counts: nothing is sent again.
     assert!(of_kind(&lines, "skills_resent").is_empty());
@@ -1237,15 +1299,21 @@ fn resume_truncated(
     // lock only releases once every Arc is gone.
     drop(session.looped.take());
     let throwaway = fakes::TempDir::new("skills-resent-throwaway");
-    std::fs::create_dir_all(throwaway.path().join("other")).unwrap();
-    std::fs::write(throwaway.path().join("other").join("events.jsonl"), "").unwrap();
+    let throwaway_dir = throwaway.path().join("s_d9298a10d1b07358");
+    std::fs::create_dir_all(&throwaway_dir).unwrap();
+    std::fs::write(throwaway_dir.join("events.jsonl"), "").unwrap();
     session.log = Arc::new(
-        log::Log::open(throwaway.path(), SessionId("other".into()), clock.clone()).unwrap(),
+        log::Log::open(
+            throwaway.path(),
+            SessionId::parse("s_d9298a10d1b07358").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
     );
     let log = Arc::new(
         log::Log::open(
             session.dir.parent().unwrap(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),

@@ -35,7 +35,7 @@ impl Target {
 /// Loads the workspace's configuration layers and resolves its selected hub.
 pub fn load_target(home: &Path, workspace: &Path, named: Option<&str>) -> Result<Target, Error> {
     let identity = worktree::project(workspace);
-    let project = config::ProjectKey::new(log::project_key(&identity))?;
+    let project = config::ProjectKey::for_project(&identity);
     let config = config::Config::load(config::Sources {
         home: home.to_path_buf(),
         workspace: workspace.to_path_buf(),
@@ -194,6 +194,7 @@ pub(crate) fn authenticate(
     stream.set_write_timeout(Some(idle)).map_err(hello_error)?;
     let command = serde_json::to_vec(&contract::commands::hub::HubCommandLine {
         id: contract::CommandId("c_authenticate".into()),
+        session_id: None,
         command: contract::commands::hub::HubCommand::Authenticate(
             contract::commands::hub::Authenticate {
                 token: token.clone(),

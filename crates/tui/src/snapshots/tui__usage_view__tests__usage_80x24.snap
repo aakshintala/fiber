@@ -1,13 +1,29 @@
 ---
 source: crates/tui/src/usage_view_tests.rs
-assertion_line: 367
-expression: screen
+assertion_line: 882
+expression: "screen_text(&buffer, area)"
 ---
- Usage  /usage                                                       Esc returns
-By turn
-turn 1 · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 billed · $0.00
-By model
-anthropic/claude-x · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 bi
-By delegate
-this session · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 billed ·
-budget left $4.88 of $5.00
+ Usage  /usage
+
+    session total         1k     1k         6k         100  $0.12
+    By turn · nothing on subscription
+                       input output cache read cache write   cost
+    turn 1                1k     1k         6k         100  $0.12
+
+    By model · nothing on subscription
+                       input output cache read cache write   cost
+    anthropic/claude-x    1k     1k         6k         100  $0.12
+    budget left $4.88 of $5.00
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn move · Enter go to turn · Esc close

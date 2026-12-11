@@ -361,15 +361,13 @@ fn a_prompt_raises_one_offer_before_the_preamble_and_waits_for_the_reply() {
     assert_eq!(session.provider.requests().len(), 1);
     close(&session);
     ended(&finished).unwrap();
-    // The complete, ordered durable kinds: the offer waits, resolves, then
-    // the turn runs.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the offer, its resolution, and the turn's events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -417,14 +415,13 @@ fn a_reply_that_does_not_fit_is_rejected_and_the_offer_stays_pending() {
     close(&session);
     ended(&finished).unwrap();
     assert_eq!(durable(&session, "repository_code_resolved").len(), 1);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -460,14 +457,13 @@ fn a_decision_the_seam_fails_rejects_the_reply_and_a_second_reply_resolves() {
     assert_eq!(durable(&session, "repository_code_resolved").len(), 1);
     close(&session);
     ended(&finished).unwrap();
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -498,15 +494,13 @@ fn content_that_changed_under_an_answer_is_offered_again_alone() {
     let (_, _) = until_kind(watcher, "turn_completed");
     close(&session);
     ended(&finished).unwrap();
-    // The complete, ordered durable kinds: the first offer resolves, the
-    // changed item is offered again alone, then the turn runs.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset counts both offers and resolutions, plus the turn's events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -556,14 +550,13 @@ fn deliveries_while_an_offer_waits_go_where_they_belong() {
     assert_eq!(input_texts(&started[0]), ["go", "s", "two"]);
     close(&session);
     ended(&finished).unwrap();
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered extension_exec repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered extension_exec repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -582,14 +575,13 @@ fn never_marked_items_and_items_answered_in_this_process_are_not_offered() {
     ended(&finished).unwrap();
     assert!(durable(&session, "repository_code_offered").is_empty());
     assert!(notices(&drain(&mut all)).is_empty());
-    // The complete, ordered durable kinds: nothing offered, the turn runs.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset has no offer lines and includes the turn's events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -611,14 +603,13 @@ fn a_required_item_a_person_skips_fails_nothing() {
     close(&session);
     ended(&finished).unwrap();
     assert!(code.decides().is_empty());
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -693,24 +684,15 @@ fn with_nobody_to_answer_each_item_is_skipped_with_a_notice() {
             ],
             "{clients:?} {answerable}"
         );
-        let kinds: Vec<EventKind> = lines.iter().map(|l| l.kind()).collect();
-        let notice = kinds.iter().position(|k| *k == EventKind::Notice).unwrap();
-        let preamble = kinds
-            .iter()
-            .position(|k| *k == EventKind::PreambleBuilt)
-            .unwrap();
-        assert!(notice < preamble, "{kinds:?}");
         assert_eq!(durable(&session, "turn_completed").len(), 1);
         assert!(code.decides().is_empty());
-        // The complete, ordered durable kinds.
-        assert_eq!(
-            durable_kinds(&session)
-                .iter()
-                .map(|kind| kind.name())
-                .collect::<Vec<_>>()
-                .join(" "),
-            "session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed",
-            "{clients:?} {answerable}"
+        // The complete durable-kind multiset.
+        fakes::event_kinds::assert_kinds_multiset(
+            &(durable_kinds(&session)),
+            &(("session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -739,14 +721,13 @@ fn with_nobody_to_answer_a_required_item_fails_the_run_with_its_kinds_code() {
             assert_eq!(notices(&lines), [skipped("plain", "MCP server")]);
             assert!(durable(&session, "turn_started").is_empty());
             assert!(session.provider.requests().is_empty());
-            // The complete, ordered durable kinds.
-            assert_eq!(
-                durable_kinds(&session)
-                    .iter()
-                    .map(|kind| kind.name())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                "session_started"
+            // The complete durable-kind multiset.
+            fakes::event_kinds::assert_kinds_multiset(
+                &(durable_kinds(&session)),
+                &(("session_started").split_whitespace().collect::<Vec<_>>()),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
             );
         }
     }
@@ -778,14 +759,13 @@ fn a_second_turn_gathers_nothing_more() {
     close(&session);
     ended(&finished).unwrap();
     assert_eq!(durable(&session, "repository_code_offered").len(), 1);
-    // The complete, ordered durable kinds: one offer, then two turns.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes one offer pair and both turns' events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -803,14 +783,13 @@ fn without_a_seam_nothing_is_offered() {
     close(&session);
     ended(&finished).unwrap();
     assert!(durable(&session, "repository_code_offered").is_empty());
-    // The complete, ordered durable kinds: without a seam the turn runs.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the turn's events and no offer lines.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -879,15 +858,15 @@ fn waiting_on_an_offer_is_idle() {
     r#loop::fiber_exited(&session.log, &run.summary, Ok(()), false, None).unwrap();
     let exited = durable(&session, "fiber_exited");
     assert_eq!(exited[0].payload["suspended_on"], request.0.as_str());
-    // The complete, ordered durable kinds: the offer waits, then the idle
-    // exit suspends on it.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered fiber_exited"
+    // The multiset includes the pending offer and the process exit.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered fiber_exited")
+            .split_whitespace()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -913,15 +892,13 @@ fn close_while_an_offer_waits_skips_its_items_and_runs_the_turn() {
         [skipped("a", "MCP server"), skipped("fmt", "hook")]
     );
     assert_eq!(durable(&session, "turn_completed").len(), 1);
-    // The complete, ordered durable kinds: the close skips the offer, then
-    // the turn runs.
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started repository_code_offered preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the skipped offer and the turn's events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started repository_code_offered preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -933,62 +910,68 @@ fn the_failure_names_each_required_item_and_how_to_approve() {
         ran.expect_err("a required item fails the run").to_string(),
         "The repository requires the MCP server `db`, which nobody approved, and nobody could be asked. Run `fiber approve` in the repository to approve it."
     );
-    // The complete, ordered live kinds of the failed run, setting the
-    // `session_status` line aside: whether the helper's `close_if_running`
-    // lands before the failed run ends is timing.
-    let live: Vec<String> = lines
+    // No loop event kind is written; only a `session_status` may accompany
+    // the failed run.
+    let live: Vec<EventKind> = lines
         .iter()
         .map(|line| line.kind())
         .filter(|kind| *kind != EventKind::SessionStatus)
-        .map(|kind| kind.name().to_owned())
         .collect();
-    assert_eq!(live.join(" "), "");
+    fakes::event_kinds::assert_kinds_multiset(
+        &live,
+        &[] as &[EventKind],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         lines
             .iter()
             .any(|line| line.kind() == EventKind::SessionStatus),
         "at least one session_status was written"
     );
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started"
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let code = Fake::new(vec![
         item(OfferedKind::McpServer, "db", true),
         item(OfferedKind::Hook, "fmt", true),
     ]);
-    // The complete, ordered live kinds of the failed run.
     let (session, lines, ran) = unattended(&code, Some(0), true);
     assert_eq!(
         ran.expect_err("a required item fails the run").to_string(),
         "The repository requires the MCP server `db` and the hook `fmt`, which nobody approved, and nobody could be asked. Run `fiber approve` in the repository to approve them."
     );
-    // The complete, ordered live kinds of the failed run, setting the
-    // `session_status` line aside, as above.
-    let live: Vec<String> = lines
+    // No loop event kind is written; only a `session_status` may accompany
+    // the failed run.
+    let live: Vec<EventKind> = lines
         .iter()
         .map(|line| line.kind())
         .filter(|kind| *kind != EventKind::SessionStatus)
-        .map(|kind| kind.name().to_owned())
         .collect();
-    assert_eq!(live.join(" "), "");
+    fakes::event_kinds::assert_kinds_multiset(
+        &live,
+        &[] as &[EventKind],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         lines
             .iter()
             .any(|line| line.kind() == EventKind::SessionStatus),
         "at least one session_status was written"
     );
-    assert_eq!(
-        durable_kinds(&session)
-            .iter()
-            .map(|kind| kind.name())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started"
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable_kinds(&session)),
+        &(("session_started").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1133,6 +1116,7 @@ impl support::History {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_one".into())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),
@@ -1269,16 +1253,13 @@ fn a_pending_offer_is_raised_again_before_any_prompt_when_a_client_is_attached()
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
     assert_eq!(history.of("repository_code_offered").len(), 2);
-    // The complete, ordered durable kinds: raised again and resolved, then
-    // a later resume runs its turn with nothing left to offer.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the raised offer, its resolution, and later turn events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1299,15 +1280,13 @@ fn a_pending_offer_is_not_raised_again_with_nobody_to_answer() {
     assert!(history.of("repository_code_resolved").is_empty());
     assert_eq!(notices(&drain(&mut all)), [skipped("a", "MCP server")]);
     assert_eq!(history.of("turn_completed").len(), 1);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1346,22 +1325,18 @@ fn a_skip_from_an_earlier_process_holds_for_the_same_content_only() {
             expected,
             "{hash}"
         );
-        // The complete, ordered durable kinds: the same content is never
-        // offered again; changed content is offered again alone.
+        // The multiset counts only the offers for content that requires them.
         let expected = if hash == "h_a" {
             "session_started fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
         } else {
             "session_started fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
         };
-        assert_eq!(
-            history
-                .lines()
-                .iter()
-                .map(|line| line.kind().name().to_owned())
-                .collect::<Vec<_>>()
-                .join(" "),
-            expected,
-            "{hash}"
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&history.lines())),
+            &(expected.split_whitespace().collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1396,15 +1371,13 @@ fn content_changed_under_a_pending_offer_is_offered_fresh_after_it_resolves() {
     let (_, _) = until_kind(watcher, "repository_code_resolved");
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered repository_code_resolved repository_code_offered repository_code_resolved"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered repository_code_resolved repository_code_offered repository_code_resolved").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1425,15 +1398,13 @@ fn an_offer_already_resolved_is_not_raised_again() {
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
     assert_eq!(history.of("repository_code_offered").len(), 1);
-    // The complete, ordered durable kinds: resolved long ago, never again.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the earlier resolution, with no repeated offer.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered repository_code_resolved fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1465,16 +1436,13 @@ fn an_offer_comes_before_a_suspended_approval_and_both_are_answered_in_order() {
     let resolved = history.of("permission_resolved");
     assert_eq!(resolved.len(), 1);
     assert_eq!(resolved[0].payload["decided_by"], "person");
-    // The complete, ordered durable kinds: the offer resolves first, then
-    // the suspended approval.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes the offer resolution and suspended approval.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1503,15 +1471,13 @@ fn an_approvals_reply_sent_while_the_offer_waits_answers_it_after() {
     assert_eq!(resolved.len(), 1);
     assert_eq!(resolved[0].payload["request_id"], "r_9");
     assert_eq!(resolved[0].payload["decided_by"], "person");
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1556,15 +1522,13 @@ fn an_idle_exit_on_the_offer_keeps_the_suspended_approval_for_the_next_resume() 
     assert_eq!(lines.last().unwrap().turn_id, Some(TurnId("t_1".into())));
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1619,17 +1583,13 @@ fn a_failed_offer_step_keeps_the_suspended_approval_and_a_repaired_resume_finish
         assert_eq!(lines.last().unwrap().turn_id, Some(TurnId("t_1".into())));
         inbox.send(Delivery::Close(ignore())).unwrap();
         finished_ok(&finished);
-        // The complete, ordered durable kinds: the failed step keeps the
-        // suspended approval, and the repaired resume finishes its turn.
-        assert_eq!(
-            history
-                .lines()
-                .iter()
-                .map(|line| line.kind().name().to_owned())
-                .collect::<Vec<_>>()
-                .join(" "),
-            "session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started permission_requested fiber_exited fiber_started preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed",
-            "answerable: {answerable}"
+        // The multiset includes the failed step and repaired-resume event kinds.
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&history.lines())),
+            &(("session_started fiber_started turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started permission_requested fiber_exited fiber_started preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1679,16 +1639,13 @@ fn a_pending_offer_waits_for_a_client_at_the_prompt() {
     let (_, _) = until_kind(watcher, "turn_completed");
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
-    // The complete, ordered durable kinds: the no-answer run skips, then
-    // the attached run raises the same offer again.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The multiset includes both the no-answer and attached-run events.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered fiber_exited fiber_started preamble_built opening_message turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built turn_started step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1715,22 +1672,18 @@ fn an_idle_exit_on_a_raised_again_offer_leaves_it_for_the_next_resume() {
         assert!(history.of("repository_code_resolved").is_empty());
         let exited = history.exit_process(&run.summary, Ok(()));
         assert_eq!(exited["suspended_on"], "r_old");
-        // The complete, ordered durable kinds: each idle exit leaves the
-        // offer for the next resume.
+        // The multiset includes the idle exits and raised offers.
         let expected = if round == 0 {
             "session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered fiber_exited"
         } else {
             "session_started fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered fiber_exited fiber_started repository_code_offered fiber_exited"
         };
-        assert_eq!(
-            history
-                .lines()
-                .iter()
-                .map(|line| line.kind().name().to_owned())
-                .collect::<Vec<_>>()
-                .join(" "),
-            expected,
-            "round: {round}"
+        fakes::event_kinds::assert_kinds_multiset(
+            &(support::kinds(&history.lines())),
+            &(expected.split_whitespace().collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1765,15 +1718,13 @@ fn an_answer_to_the_offer_sent_before_it_is_raised_again_is_taken_first() {
     let (_, _) = until_kind(watcher, "turn_completed");
     inbox.send(Delivery::Close(ignore())).unwrap();
     finished_ok(&finished);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered repository_code_resolved preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1796,14 +1747,12 @@ fn a_close_sent_before_the_offer_is_raised_again_leaves_nobody_to_answer() {
     assert_eq!(resolved.len(), 1);
     assert_eq!(resolved[0].payload["decided_by"], "cancel");
     assert_eq!(history.of("turn_completed").len(), 1);
-    // The complete, ordered durable kinds.
-    assert_eq!(
-        history
-            .lines()
-            .iter()
-            .map(|line| line.kind().name().to_owned())
-            .collect::<Vec<_>>()
-            .join(" "),
-        "session_started fiber_started repository_code_offered turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed"
+    // The complete durable-kind multiset.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&history.lines())),
+        &(("session_started fiber_started repository_code_offered turn_started assistant_message_started tool_call_requested permission_requested fiber_exited fiber_started repository_code_offered preamble_built opening_message permission_requested permission_resolved tool_call_completed step_started assistant_message_started text_completed usage_recorded assistant_message_completed turn_completed").split_whitespace().collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }

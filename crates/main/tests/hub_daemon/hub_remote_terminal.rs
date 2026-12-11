@@ -200,7 +200,12 @@ fn report(setup: &Setup, status: Option<ExitStatus>) -> String {
 /// Stops waiting on `process`: snapshots its status, reaps it (killing a
 /// hub still running), and panics with `why` and the report.
 fn give_up(setup: &Setup, mut process: HubProc, why: &str) -> ! {
-    let status = process.child.try_wait().unwrap();
+    let status = process
+        .child
+        .as_mut()
+        .expect("the hub child is still owned")
+        .try_wait()
+        .unwrap();
     match status {
         Some(_) => drop(process.wait()),
         None => drop(process.kill_and_wait()),
@@ -231,7 +236,14 @@ fn await_hello(
             Ok(hub) => return Ok((hub, process)),
             Err(error) => error,
         };
-        if process.child.try_wait().unwrap().is_some() {
+        if process
+            .child
+            .as_mut()
+            .expect("the hub child is still owned")
+            .try_wait()
+            .unwrap()
+            .is_some()
+        {
             return Err(process.wait());
         }
         // Only a slice's own end loops; any other error would repeat at once.
@@ -887,7 +899,7 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     for needle in [
         format!("127.0.0.1:{taken}"),
         "exited".to_owned(),
-        "Address already in use".to_owned(),
+        "hub.log tail".to_owned(),
         format!("attempt {PORT_ATTEMPTS} of {PORT_ATTEMPTS}"),
     ] {
         assert!(message.contains(&needle), "{needle:?} missing: {message}");

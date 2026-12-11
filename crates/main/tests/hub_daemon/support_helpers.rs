@@ -194,6 +194,21 @@ fn stalled_listing_child() {
 }
 
 #[test]
+fn installs_the_requested_provider_version_before_returning() {
+    let setup = Setup::without_provider();
+    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+    setup.provider(&server);
+
+    let installed = setup.home().join("extensions/fake");
+    let request: Value =
+        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
+    assert_eq!(request["name"], "fake");
+    assert_eq!(request["version"], "v0.0.0");
+    assert_eq!(request["requested"], true);
+    assert!(installed.join("providers/fake.json").is_file());
+}
+
+#[test]
 fn output_from_a_zero_exit_has_empty_text() {
     use std::os::unix::process::ExitStatusExt;
     let output = Output::from(std::process::Output {
@@ -613,178 +628,6 @@ fn hub_log_tail_drops_an_early_line() {
     assert!(
         !tail.lines().any(|line| line == "line 1"),
         "the tail drops the log's early lines: {tail}"
-    );
-}
-
-#[test]
-fn timeout_message_holds_the_old_first_line_and_all_three_sections() {
-    let dir = fakes::TempDir::new("diag");
-    let dir_path = dir.path().join("s_1");
-    fs::create_dir_all(&dir_path).unwrap();
-    fs::write(
-        dir_path.join("events.jsonl"),
-        "{\"kind\":\"session_started\"}\n{\"kind\":\"fiber_started\"}\n",
-    )
-    .unwrap();
-    let stderr = Arc::new(Mutex::new("boom on fd 2\n".to_owned()));
-    let diag = Diag::new(Arc::clone(&stderr), dir_path);
-    let got = vec![json!({"kind": "command_accepted"})];
-    let message = diag.report("the refused prompt", &got);
-    let first = message.lines().next().unwrap_or_default();
-    assert_eq!(
-        first,
-        "waited until the deadline for the refused prompt; got [Object {\"kind\": String(\"command_accepted\")}]"
-    );
-    assert!(message.contains("fiber stderr:"), "{message}");
-    assert!(message.contains("boom on fd 2"), "{message}");
-    assert!(
-        message.contains("session log tail (events.jsonl, last 20 lines):"),
-        "{message}"
-    );
-    assert!(
-        message.contains("\"kind\":\"session_started\""),
-        "{message}"
-    );
-}
-
-#[test]
-fn timeout_message_marks_empty_stderr_as_still_running() {
-    let message = timeout_message("the refused prompt", &[], "", "{\"kind\":\"x\"}\n");
-    assert!(
-        message.contains("(still running: no stderr captured yet)"),
-        "{message}"
-    );
-    let message = timeout_message("the refused prompt", &[], "late line\n", "");
-    assert!(!message.contains("still running"), "{message}");
-    assert!(message.contains("late line"), "{message}");
-}
-
-#[test]
-fn closed_socket_dump_with_diag_shows_lines_stderr_and_log_tail() {
-    let dir = fakes::TempDir::new("diag-closed");
-    let dir_path = dir.path().join("s_9");
-    fs::create_dir_all(&dir_path).unwrap();
-    fs::write(
-        dir_path.join("events.jsonl"),
-        "{\"kind\":\"session_started\"}\n{\"kind\":\"fiber_exited\"}\n",
-    )
-    .unwrap();
-    let stderr = Arc::new(Mutex::new("boom on fd 2\n".to_owned()));
-    let diag = Diag::new(Arc::clone(&stderr), dir_path);
-    // One line arrives before the peer goes away, so the panic names a
-    // received line; the close itself needs no timing.
-    let (mine, mut peer) = UnixStream::pair().unwrap();
-    peer.write_all(b"{\"kind\":\"command_accepted\"}\n")
-        .unwrap();
-    drop(peer);
-    let mut client = Socket::from(Deadline::after(fakes::MUST_SUCCEED_WITHIN), mine);
-    client.set_diag(diag);
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&client, "the stopped child exits", |_| false);
-    }))
-    .unwrap_err();
-    let message = failed.downcast_ref::<String>().cloned().unwrap_or_default();
-    let first = message.lines().next().unwrap_or_default();
-    assert_eq!(
-        first, "the socket closed while waiting for the stopped child exits",
-        "{message}"
-    );
-    assert!(message.contains("command_accepted"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    assert!(message.contains("boom on fd 2"), "{message}");
-    assert!(
-        message.contains("session log tail (events.jsonl, last 20 lines):"),
-        "{message}"
-    );
-    assert!(
-        message.contains("\"kind\":\"session_started\""),
-        "{message}"
-    );
-    // A closed socket already ended, so an empty snapshot says nothing was
-    // captured, never that the session is still running.
-    let empty = closed_message("the stopped child exits", &[], "", "{\"kind\":\"x\"}\n");
-    assert!(empty.contains("(no stderr captured)"), "{empty}");
-    assert!(!empty.contains("still running"), "{empty}");
-}
-
-#[test]
-fn closed_socket_dump_keeps_stderr_and_log_tail_within_the_output_cap() {
-    // The CI output cap keeps the first 6000 characters: with a long
-    // received-lines dump, the stderr and log-tail sections still fit
-    // because the dump comes last.
-    const OUTPUT_CAP: usize = 6000;
-    let stderr_sentinel = "stderr-sentinel-9f3a1c";
-    let log_sentinel = "\"kind\":\"log-tail-sentinel-7e2b\"";
-    let got: Vec<Value> = (0..2000)
-        .map(|n| json!({"kind": "filler", "n": n, "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}))
-        .collect();
-    let message = closed_message(
-        "the stopped child exits",
-        &got,
-        stderr_sentinel,
-        log_sentinel,
-    );
-    assert!(
-        message.len() > OUTPUT_CAP,
-        "dump fits the cap: {}",
-        message.len()
-    );
-    let visible = &message[..OUTPUT_CAP];
-    // A large value never prints whole on failure (`docs/testing.md`, "What
-    // a test asserts"): report the length and the offsets instead.
-    assert!(
-        visible.contains("fiber stderr:"),
-        "stderr header missing from first {OUTPUT_CAP} of {}-byte message",
-        message.len()
-    );
-    assert!(
-        visible.contains(stderr_sentinel),
-        "stderr sentinel at {} outside first {OUTPUT_CAP} of {}-byte message",
-        message.find(stderr_sentinel).unwrap_or(usize::MAX),
-        message.len()
-    );
-    let tail_header = "session log tail (events.jsonl, last 20 lines):";
-    assert!(
-        visible.contains(tail_header),
-        "log-tail header missing from first {OUTPUT_CAP} of {}-byte message",
-        message.len()
-    );
-    assert!(
-        visible.contains(log_sentinel),
-        "log-tail sentinel at {} outside first {OUTPUT_CAP} of {}-byte message",
-        message.find(log_sentinel).unwrap_or(usize::MAX),
-        message.len()
-    );
-    // The diagnostics precede the dump: flipping the order back would
-    // push both sentinels past the cap.
-    let stderr_at = message.find(stderr_sentinel).unwrap_or(usize::MAX);
-    let log_at = message.find(log_sentinel).unwrap_or(usize::MAX);
-    let dump_at = message.find("got [").unwrap_or(usize::MAX);
-    assert!(
-        stderr_at < dump_at,
-        "stderr sentinel at {stderr_at} not before dump at {dump_at} ({}-byte message)",
-        message.len()
-    );
-    assert!(
-        log_at < dump_at,
-        "log-tail sentinel at {log_at} not before dump at {dump_at} ({}-byte message)",
-        message.len()
-    );
-}
-
-#[test]
-fn until_without_diag_keeps_the_old_closed_message() {
-    let (mine, peer) = UnixStream::pair().unwrap();
-    drop(peer);
-    let client = Socket::from(Deadline::after(fakes::MUST_SUCCEED_WITHIN), mine);
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&client, "the stopped child exits", |_| false);
-    }))
-    .unwrap_err();
-    let message = failed.downcast_ref::<String>().cloned().unwrap_or_default();
-    assert_eq!(
-        message,
-        "the socket closed while waiting for the stopped child exits; got []"
     );
 }
 
@@ -2470,17 +2313,15 @@ fn an_open_synchronized_frame_waits_for_its_close_then_refinds() {
 }
 
 use fakes::MUST_SUCCEED_WITHIN;
-use std::path::Path;
 
 use ::support::clock::Sleep;
 use contract::HubEventKind;
 use fakes::clock::{FakeClock, Miss};
 
 use crate::hub_start::{
-    CAPTURE_CHARS, connect_attempt, give_up, hello_bound, hub_threads, is_hello_timeout, report,
-    serve_installed, slices_shown, truncate_section,
+    CAPTURE_CHARS, connect_attempt, hello_bound, is_hello_timeout, slices_shown, truncate_section,
 };
-use crate::support::{CapturedStderr, Deadline, HubProc, Setup};
+use crate::support::{CapturedStderr, Deadline, Setup};
 
 #[test]
 fn slices_shown_collapses_runs_and_keeps_singles() {
@@ -2644,69 +2485,6 @@ fn connect_attempt_starts_hello_bound_after_the_action() {
     let (_, line) = result.expect("the connected hub answers its hello");
     assert_eq!(line.kind(), HubEventKind::HubHello);
 }
-
-/// A missing `hub.log` reports missing, while an unreadable one
-/// reports the error instead of misdiagnosing it as missing: a
-/// directory at the log path fails the read with a non-`NotFound`
-/// error on every platform.
-#[test]
-fn report_distinguishes_missing_from_unreadable_hub_log() {
-    let setup = Setup::new();
-    let missing = report(&setup, None, "", "");
-    assert!(
-        missing.contains("hub.log missing"),
-        "a fresh home holds no hub.log: {missing}"
-    );
-    assert!(
-        !missing.contains("unreadable"),
-        "absence is not an error: {missing}"
-    );
-    fs::create_dir_all(setup.home().join("logs").join("hub.log")).unwrap();
-    let unreadable = report(&setup, None, "", "");
-    assert!(
-        unreadable.contains("hub.log unreadable"),
-        "a directory at the log path is not missing: {unreadable}"
-    );
-    assert!(
-        !unreadable.contains("hub.log missing"),
-        "an error reports distinctly from absence: {unreadable}"
-    );
-}
-
-/// A hub that exits before saying hello reports root and per-attempt
-/// hello bounds alongside the exit, without a shared started-wait.
-#[test]
-fn serve_installed_retry_exhausted_reports_wait_accounting() {
-    let setup = Setup::new();
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        serve_installed(&setup, 1, &mut || 1, &mut |_| Command::new("true"))
-    }));
-    let message = outcome
-        .err()
-        .and_then(|payload| payload.downcast::<String>().ok().map(|boxed| *boxed))
-        .expect("the exited hub exhausts its one attempt");
-    assert!(
-        message.contains("hello wait entered"),
-        "the panic names the hello wait's entry bounds: {message}"
-    );
-    assert!(
-        message.contains("helper root left"),
-        "the panic names the helper root bound at entry: {message}"
-    );
-    assert!(
-        message.contains("failing root left"),
-        "the panic names the root bound at the failure: {message}"
-    );
-    assert!(
-        message.contains("hello attempts+"),
-        "the panic names the per-attempt hello bounds: {message}"
-    );
-    assert!(
-        message.contains("exited"),
-        "the panic names the hub's exit: {message}"
-    );
-}
-
 #[test]
 fn hello_timeout_rejects_the_guard_text() {
     assert!(!is_hello_timeout("waited for the installed hub's hello"));
@@ -2736,217 +2514,6 @@ fn truncate_section_marks_only_a_cut() {
     assert!(cut.ends_with("..."), "a cut ends in its mark");
 }
 
-/// Spawns a stub child in its own process group that parks opening
-/// `fifo` for write: the open blocks until a reader arrives, and no
-/// reader arrives during the probe, so the child stays hung regardless
-/// of thread scheduling.
-fn spawn_fifo_stub(deadline: Deadline, fifo: &Path) -> HubProc {
-    let mut command = Command::new("sh");
-    command
-        .arg("-c")
-        .arg("exec > \"$1\"")
-        .arg("fifo-stub")
-        .arg(fifo)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    HubProc::spawn_command(deadline, &mut command)
-}
-
-/// Reads the `give_up` panic's text: only the enriched panic can follow
-/// it, so its text also proves the live child was reaped.
-fn give_up_text(setup: &Setup, process: HubProc, capture: &CapturedStderr, why: &str) -> String {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        give_up(setup, process, capture, why);
-    }));
-    outcome
-        .err()
-        .and_then(|payload| payload.downcast::<String>().ok().map(|boxed| *boxed))
-        .expect("give_up panics")
-}
-
-/// The enriched give-up names every capture section: the caller's entry
-/// line, the live child's state, the hub.log state, the stderr
-/// snapshot, the resolved directories, and the live thread state of the
-/// FIFO-hung stub. The probe drives no hello_slice bound: the ticket's
-/// subject is the capture report, so it tests the reporter, not the
-/// scheduling that reaches it. The kill in `give_up` reaps the stub
-/// before the panic, and the home's TempDir removes the FIFO, so a
-/// failing probe never wedges later tests.
-#[test]
-fn give_up_reports_stderr_dirs_and_thread_state() {
-    let setup = Setup::new();
-    let fifo = setup.home().join("stub.fifo");
-    fakes::fifo(&fifo);
-    let process = spawn_fifo_stub(setup.deadline, &fifo);
-    let pid = process.child.id();
-    let capture = CapturedStderr::drained_text("hub stderr line 1\nhub stderr line 2\n".to_owned());
-    let message = give_up_text(
-        &setup,
-        process,
-        &capture,
-        "waited for the installed hub's hello (test)",
-    );
-    assert!(
-        message.contains("waited for the installed hub's hello (test)"),
-        "the panic keeps the caller's entry line: {message}"
-    );
-    assert!(
-        message.contains("was still running"),
-        "the panic names the live child's state: {message}"
-    );
-    assert!(
-        message.contains("hub.log missing"),
-        "a fresh home holds no hub.log: {message}"
-    );
-    assert!(
-        message.contains("hub stderr (live snapshot, last 20 lines):"),
-        "the panic carries the stderr section: {message}"
-    );
-    assert!(
-        message.contains("hub stderr line 2"),
-        "the panic carries the snapshot's tail: {message}"
-    );
-    assert!(
-        message.contains(&format!("state dir {}", setup.home().join("run").display())),
-        "the panic names the resolved state directory: {message}"
-    );
-    assert!(
-        message.contains(&format!("log dir {}", setup.home().join("logs").display())),
-        "the panic names the resolved log directory: {message}"
-    );
-    assert!(
-        message.contains(&format!("pid {pid}")),
-        "the panic names the captured pid: {message}"
-    );
-    #[cfg(target_os = "linux")]
-    assert!(
-        message.contains("wchan"),
-        "the panic names the stub's park state: {message}"
-    );
-    fs::remove_file(&fifo).unwrap_or(());
-}
-
-/// An empty snapshot on a running hub reports that nothing was captured
-/// yet, never as a clean drain; an empty hub.log reports distinctly
-/// from a missing one.
-#[test]
-fn give_up_marks_empty_stderr_and_empty_log() {
-    let setup = Setup::new();
-    fs::create_dir_all(setup.home().join("logs")).unwrap();
-    fs::write(setup.home().join("logs").join("hub.log"), "").unwrap();
-    let fifo = setup.home().join("stub.fifo");
-    fakes::fifo(&fifo);
-    let process = spawn_fifo_stub(setup.deadline, &fifo);
-    let capture = CapturedStderr::drained_text(String::new());
-    let message = give_up_text(
-        &setup,
-        process,
-        &capture,
-        "waited for the installed hub's hello (test)",
-    );
-    assert!(
-        message.contains("(still running: no stderr captured yet)"),
-        "an empty snapshot on a running hub is not a clean drain: {message}"
-    );
-    assert!(
-        message.contains("hub.log empty (0 bytes)"),
-        "an empty hub.log reports distinctly from a missing one: {message}"
-    );
-    fs::remove_file(&fifo).unwrap_or(());
-}
-
-/// A long valid home truncates with the cut mark instead of pushing
-/// the report's head out; a short one passes through whole.
-#[test]
-fn dirs_section_truncates_a_long_home() {
-    let long = Path::new("/h").join("x".repeat(CAPTURE_CHARS + 1));
-    let cut = crate::hub_start::dirs_section(&long);
-    assert!(
-        cut.starts_with("state dir "),
-        "the truncation keeps the head: {cut}"
-    );
-    assert!(cut.ends_with("..."), "a cut ends in its mark");
-    assert_eq!(
-        crate::hub_start::dirs_section(Path::new("/h")),
-        "state dir /h/run, log dir /h/logs"
-    );
-}
-
-/// A pid with no task directory reads as its own marker, never as
-/// empty output and never as a panic.
-#[test]
-fn hub_threads_names_a_gone_pid() {
-    let pid = u32::MAX;
-    let threads = hub_threads(pid);
-    assert!(
-        threads.contains(&format!("pid {pid}")),
-        "the capture names the pid it read: {threads}"
-    );
-    #[cfg(target_os = "linux")]
-    assert!(
-        threads.contains("pid gone"),
-        "a vanished pid prints its marker as text: {threads}"
-    );
-}
-
-/// An exited but unreaped child has no live threads: the capture names
-/// the zombie as text, and the give-up still reports the exit with an
-/// empty snapshot as nothing captured, never as a clean drain.
-#[cfg(target_os = "linux")]
-#[test]
-fn hub_threads_names_a_zombie_as_text() {
-    let setup = Setup::new();
-    let mut command = Command::new("true");
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    let process = HubProc::spawn_command(setup.deadline, &mut command);
-    let pid = process.child.id();
-    // A reap-free exit probe: `waitid` with `WNOWAIT` reports the exit
-    // while leaving the child a zombie for `hub_threads` to name, which
-    // `try_wait` itself would reap away. Blocking code runs on a thread
-    // and the test receives under its own bound, which fails naming the
-    // wait instead of hanging the runner.
-    let (exited_tx, exited_rx) = mpsc::channel();
-    thread::scope(|scope| {
-        scope.spawn(|| {
-            let waited = rustix::process::waitid(
-                rustix::process::WaitId::Pid(rustix::process::Pid::from_child(&process.child)),
-                rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
-            );
-            exited_tx.send(waited.map(|_| ())).unwrap_or(());
-        });
-        // The scope joins the probe afterwards; the stub exits at once,
-        // so even the failure path joins promptly instead of hanging.
-        Deadline::after(MUST_SUCCEED_WITHIN)
-            .recv_or_fail(&exited_rx, "the true stub to exit")
-            .unwrap_or_else(|error| panic!("reap-free wait for the true stub: {error}"));
-    });
-    let threads = hub_threads(pid);
-    assert!(
-        threads.contains("no live threads"),
-        "an exited unreaped child names its zombie state: {threads}"
-    );
-    let capture = CapturedStderr::drained_text(String::new());
-    let message = give_up_text(&setup, process, &capture, "waited (test)");
-    assert!(
-        message.contains("exited"),
-        "the panic names the hub's exit: {message}"
-    );
-    assert!(
-        message.contains("(no stderr captured)"),
-        "an empty snapshot on an exited hub is not a clean drain: {message}"
-    );
-}
-
-/// A `session_status` has no position against the session's other lines
-/// (`docs/testing.md`, "Event streams"), so it may arrive before the
-/// subscribe acknowledgement:
-/// `close_session` matches the acknowledgement by its command id.
 #[test]
 fn close_session_reads_its_acknowledgement_by_command_id() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
@@ -3003,6 +2570,36 @@ fn recv_answer_skips_a_leading_status_and_keeps_it_for_the_next_recv() {
 }
 
 #[test]
+fn detached_shell_writer_survives_dropped_pipe_read_ends() {
+    let wait_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let hub_deadline = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+    let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub-stdio");
+    let go = root.path().join("go");
+    let done = root.path().join("done");
+    fs::write(&done, "").unwrap();
+    let done_watch = HubLogWatch::register(&done).unwrap();
+    let mut serve = Command::new("/bin/sh");
+    serve
+        .arg("-c")
+        .arg("while [ ! -f \"$1\" ]; do sleep 0.01; done; printf 'writer alive\\n'; printf 'done\\n' >> \"$2\"; while :; do sleep 1; done")
+        .arg("detached-writer")
+        .arg(&go)
+        .arg(&done);
+    let mut hub = DetachedHub::spawn_command(hub_deadline, &mut serve);
+    fs::write(&go, "go").unwrap();
+    done_watch
+        .wait_until(wait_deadline, "the detached writer's done marker", |text| {
+            text.contains("done")
+        })
+        .unwrap();
+    hub.stop();
+    assert!(
+        fs::read_to_string(&done).unwrap().contains("done"),
+        "detached writer did not finish after stdout write"
+    );
+}
+
+#[test]
 fn stop_leaves_no_live_process_in_the_group() {
     use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
 
@@ -3016,8 +2613,14 @@ fn stop_leaves_no_live_process_in_the_group() {
     let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
     let group = hub.group;
     let hub_pid = hub.hub_pid;
-    let target = walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true)
-        .expect("the detached hub ancestry is complete");
+    let target = walk_ancestors(
+        Pid(hub_pid),
+        &KernelProcessRead,
+        ::support::clock::Manual::new().as_ref(),
+        |_| true,
+        |_| false,
+    )
+    .expect("the detached hub ancestry is complete");
     let caller_pid = Pid(std::process::id());
     assert!(
         !target.matched_pids.contains(&caller_pid),
@@ -3030,4 +2633,442 @@ fn stop_leaves_no_live_process_in_the_group() {
         !group_has_live_members(group),
         "the hub group still has a live process ({group})"
     );
+}
+
+#[cfg(test)]
+mod fiber_binary_tests {
+    use crate::support::fiber_binary_for;
+    use fakes::TempDir;
+    use std::ffi::OsStr;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    // Compile test sources into this binary so the guard never reads the
+    // repository at run time. Support helpers are checked separately, and
+    // feature-gated timing tests stay out. Keep paths literal for scripts/check.
+    const TEST_SOURCES: &[&str] = &[
+        include_str!("../commands/archive.rs"),
+        include_str!("../commands/change_workspace.rs"),
+        include_str!("../commands/changed_files_editor.rs"),
+        include_str!("../commands/clear.rs"),
+        include_str!("../commands/completion.rs"),
+        include_str!("../commands/config.rs"),
+        include_str!("../commands/delete.rs"),
+        include_str!("../commands/diagnostics.rs"),
+        include_str!("../commands/doctor.rs"),
+        include_str!("../commands/doctor_command.rs"),
+        include_str!("../commands/exit_alias.rs"),
+        include_str!("../commands/feedback.rs"),
+        include_str!("../commands/import.rs"),
+        include_str!("../commands/install_script.rs"),
+        include_str!("../commands/main.rs"),
+        include_str!("../commands/name_session.rs"),
+        include_str!("../commands/prune.rs"),
+        include_str!("../commands/pwd.rs"),
+        include_str!("../commands/release_install.rs"),
+        include_str!("../commands/release_notes.rs"),
+        include_str!("../commands/release_pack.rs"),
+        include_str!("../commands/resume.rs"),
+        include_str!("../commands/setup.rs"),
+        include_str!("../commands/slash_aliases.rs"),
+        include_str!("../commands/startup_log.rs"),
+        include_str!("../commands/stdout_errors.rs"),
+        include_str!("../commands/tui_silent_exit.rs"),
+        include_str!("../commands/tui_startup_failure.rs"),
+        include_str!("../commands/update.rs"),
+        include_str!("../delegation/ask.rs"),
+        include_str!("../delegation/ask_worktree.rs"),
+        include_str!("../delegation/delegate_final_message.rs"),
+        include_str!("../delegation/delegate_provider_message.rs"),
+        include_str!("../delegation/delegates.rs"),
+        include_str!("../delegation/main.rs"),
+        include_str!("../delegation/supervised.rs"),
+        include_str!("../extension_harness/mod.rs"),
+        include_str!("../extension_host/damaged_extension.rs"),
+        include_str!("../extension_host/extension_ask.rs"),
+        include_str!("../extension_host/extension_callback_shutdown.rs"),
+        include_str!("../extension_host/extension_case.rs"),
+        include_str!("../extension_host/extension_case_reviewer.rs"),
+        include_str!("../extension_host/extension_codemode.rs"),
+        include_str!("../extension_host/extension_commands.rs"),
+        include_str!("../extension_host/extension_diagnostics.rs"),
+        include_str!("../extension_host/extension_export.rs"),
+        include_str!("../extension_host/extension_lazy_commands.rs"),
+        include_str!("../extension_host/extension_project.rs"),
+        include_str!("../extension_host/extension_remove_missing.rs"),
+        include_str!("../extension_host/extension_state_resume.rs"),
+        include_str!("../extension_host/extension_step.rs"),
+        include_str!("../extension_host/extension_test.rs"),
+        include_str!("../extension_host/extension_tool_keep.rs"),
+        include_str!("../extension_host/extension_tools.rs"),
+        include_str!("../extension_host/extension_update_all.rs"),
+        include_str!("../extension_host/hooks.rs"),
+        include_str!("../extension_host/hooks_entries.rs"),
+        include_str!("../extension_host/hooks_offer.rs"),
+        include_str!("../extension_host/import_offer.rs"),
+        include_str!("../extension_host/main.rs"),
+        include_str!("../extension_host/memory.rs"),
+        include_str!("../extension_host/opening.rs"),
+        include_str!("../extension_host/process_extensions.rs"),
+        include_str!("../extension_host/propose_notes.rs"),
+        include_str!("../extension_host/repository_hooks.rs"),
+        include_str!("../extension_host/repository_load.rs"),
+        include_str!("../extension_host/repository_offer.rs"),
+        include_str!("../extension_host/repository_servers.rs"),
+        include_str!("../extension_host/review_sweep.rs"),
+        include_str!("../extension_host/reviewer_evidence.rs"),
+        include_str!("../extension_host/reviewer_notes.rs"),
+        include_str!("../extension_host/reviewer_setup.rs"),
+        include_str!("../extension_host/skill.rs"),
+        include_str!("../extension_host/tui_extensions.rs"),
+        include_str!("changed_files_remote.rs"),
+        include_str!("deadline.rs"),
+        include_str!("feed.rs"),
+        include_str!("hub.rs"),
+        include_str!("hub_delegate_resume.rs"),
+        include_str!("hub_environment.rs"),
+        include_str!("hub_exit_window.rs"),
+        include_str!("hub_list.rs"),
+        include_str!("hub_login.rs"),
+        include_str!("hub_pairing.rs"),
+        include_str!("hub_prune.rs"),
+        include_str!("hub_remote_config.rs"),
+        include_str!("hub_remote_terminal.rs"),
+        include_str!("hub_restart_feed.rs"),
+        include_str!("hub_resume.rs"),
+        include_str!("hub_resume_ack.rs"),
+        include_str!("hub_start_overrides.rs"),
+        include_str!("hub_start_worktree.rs"),
+        include_str!("hub_status.rs"),
+        include_str!("hub_stream_closed.rs"),
+        include_str!("hub_version.rs"),
+        include_str!("keeper.rs"),
+        include_str!("keeper_version.rs"),
+        include_str!("main.rs"),
+        include_str!("shutdown.rs"),
+        include_str!("socket.rs"),
+        include_str!("stop_cross_version.rs"),
+        include_str!("stream_closed_notice.rs"),
+        include_str!("subscribe_read_error.rs"),
+        include_str!("tmp_home_reuse.rs"),
+        include_str!("../hub_service.rs"),
+        include_str!("../leak_probe.rs"),
+        include_str!("../look_diff.rs"),
+        include_str!("../loop_job_cancel.rs"),
+        include_str!("../main_journeys/delegate_steering.rs"),
+        include_str!("../main_journeys.rs"),
+        include_str!("../providers/bedrock.rs"),
+        include_str!("../providers/cache_countdown.rs"),
+        include_str!("../providers/codex.rs"),
+        include_str!("../providers/credential_signals.rs"),
+        include_str!("../providers/credential_timeout.rs"),
+        include_str!("../providers/databricks.rs"),
+        include_str!("../providers/live_codex.rs"),
+        include_str!("../providers/live_databricks.rs"),
+        include_str!("../providers/live_opencode.rs"),
+        include_str!("../providers/live_openrouter.rs"),
+        include_str!("../providers/login.rs"),
+        include_str!("../providers/main.rs"),
+        include_str!("../providers/model_picker_keys.rs"),
+        include_str!("../providers/model_picker_name.rs"),
+        include_str!("../providers/model_switch.rs"),
+        include_str!("../providers/models.rs"),
+        include_str!("../providers/models_hub_env.rs"),
+        include_str!("../providers/opencode.rs"),
+        include_str!("../providers/opencode_go_store_false.rs"),
+        include_str!("../providers/placeholders.rs"),
+        include_str!("../providers/provider_diagnostics.rs"),
+        include_str!("../providers/provider_request_builtin_tools.rs"),
+        include_str!("../providers/quota.rs"),
+        include_str!("../providers/quota_fetch_session.rs"),
+        include_str!("../providers/scripted.rs"),
+        include_str!("../providers/vertex.rs"),
+        include_str!("../providers/web_search.rs"),
+        include_str!("../screen_looks/approval_look.rs"),
+        include_str!("../screen_looks/ask_user_form_look.rs"),
+        include_str!("../screen_looks/compaction_look.rs"),
+        include_str!("../screen_looks/group_look.rs"),
+        include_str!("../screen_looks/hover_look.rs"),
+        include_str!("../screen_looks/item_views_look.rs"),
+        include_str!("../screen_looks/light_no_color_look.rs"),
+        include_str!("../screen_looks/link_look.rs"),
+        include_str!("../screen_looks/look.rs"),
+        include_str!("../screen_looks/look_markdown.rs"),
+        include_str!("../screen_looks/main.rs"),
+        include_str!("../screen_looks/opened_call_look.rs"),
+        include_str!("../screen_looks/panel_look.rs"),
+        include_str!("../screen_looks/rail_look.rs"),
+        include_str!("../screen_looks/search_look.rs"),
+        include_str!("../screen_looks/shell_look.rs"),
+        include_str!("../screen_looks/swapped_panels_look.rs"),
+        include_str!("../screen_looks/working_line_look.rs"),
+        include_str!("../screens/ask_user_form.rs"),
+        include_str!("../screens/at_path_search.rs"),
+        include_str!("../screens/attach_first_frame.rs"),
+        include_str!("../screens/call_view.rs"),
+        include_str!("../screens/exit_window.rs"),
+        include_str!("../screens/home_drop.rs"),
+        include_str!("../screens/home_rail.rs"),
+        include_str!("../screens/image_png.rs"),
+        include_str!("../screens/inline_images.rs"),
+        include_str!("../screens/journeys.rs"),
+        include_str!("../screens/line_start_end.rs"),
+        include_str!("../screens/main.rs"),
+        include_str!("../screens/overlay_scroll.rs"),
+        include_str!("../screens/pinned_call_row.rs"),
+        include_str!("../screens/placeholders_picker.rs"),
+        include_str!("../screens/pty_sync_output.rs"),
+        include_str!("../screens/rail_focus.rs"),
+        include_str!("../screens/rail_shown.rs"),
+        include_str!("../screens/rail_state_tints.rs"),
+        include_str!("../screens/steer_drawn.rs"),
+        include_str!("../screens/terminal.rs"),
+        include_str!("../screens/terminal_overrides.rs"),
+        include_str!("../screens/tui_click_extension.rs"),
+        include_str!("../screens/tui_command_extension.rs"),
+        include_str!("../screens/tui_context_after_cd.rs"),
+        include_str!("../screens/tui_key_whole_screen.rs"),
+        include_str!("../screens/wheel_garble.rs"),
+        include_str!("../screens/wheel_scroll.rs"),
+        include_str!("../screens/workspace_picker.rs"),
+        include_str!("../session_turns/compaction_kept.rs"),
+        include_str!("../session_turns/continue_session.rs"),
+        include_str!("../session_turns/from_session.rs"),
+        include_str!("../session_turns/history_page_failed.rs"),
+        include_str!("../session_turns/main.rs"),
+        include_str!("../session_turns/quit_after_completed.rs"),
+        include_str!("../session_turns/reload.rs"),
+        include_str!("../session_turns/resume.rs"),
+        include_str!("../session_turns/retry.rs"),
+        include_str!("../session_turns/rewind.rs"),
+        include_str!("../session_turns/session_command.rs"),
+        include_str!("../session_turns/session_list.rs"),
+        include_str!("../session_turns/session_message.rs"),
+        include_str!("../session_turns/session_search.rs"),
+        include_str!("../session_turns/sessions.rs"),
+        include_str!("../session_turns/sessions_search.rs"),
+        include_str!("../session_turns/stop.rs"),
+        include_str!("../support/hold.rs"),
+        include_str!("../support/hub_start.rs"),
+        include_str!("../support/journey.rs"),
+        include_str!("../support/lived_home.rs"),
+        include_str!("../support/package.rs"),
+        include_str!("../support/pty.rs"),
+        include_str!("../support/repo_provider.rs"),
+        include_str!("../support/review_sweep.rs"),
+        include_str!("../support/row_text.rs"),
+        include_str!("../timings/hub_timing.rs"),
+        include_str!("../timings/jobs_timing.rs"),
+        include_str!("../timings/log_search_timing.rs"),
+        include_str!("../timings/loop_timing.rs"),
+        include_str!("../timings/main.rs"),
+        include_str!("../timings/mcp_timing.rs"),
+        include_str!("../timings/picture_timing.rs"),
+        include_str!("../timings/startup_timing.rs"),
+        include_str!("../timings/tool_timing.rs"),
+        include_str!("../timings/tui_timing_tests.rs"),
+        include_str!("../timings/worktree_timing.rs"),
+        include_str!("../tool_calls/approve.rs"),
+        include_str!("../tool_calls/driver_shell_no_timeout.rs"),
+        include_str!("../tool_calls/driver_shell_sent.rs"),
+        include_str!("../tool_calls/driver_shell_spill.rs"),
+        include_str!("../tool_calls/failed_tool_result_text.rs"),
+        include_str!("../tool_calls/jobs_wait_output_tail.rs"),
+        include_str!("../tool_calls/main.rs"),
+        include_str!("../tool_calls/mcp.rs"),
+        include_str!("../tool_calls/mcp_commands.rs"),
+        include_str!("../tool_calls/mcp_elicit.rs"),
+        include_str!("../tool_calls/mcp_login.rs"),
+        include_str!("../tool_calls/mcp_remote.rs"),
+        include_str!("../tool_calls/mcp_view.rs"),
+        include_str!("../tool_calls/replay_arguments.rs"),
+        include_str!("../tool_calls/result_caps.rs"),
+        include_str!("../tool_calls/sandbox.rs"),
+        include_str!("../tool_calls/search.rs"),
+        include_str!("../tool_calls/tool_search.rs"),
+        include_str!("../tool_calls/tools.rs"),
+        include_str!("../tool_calls/tools_tokens.rs"),
+        include_str!("../tool_calls/watchers.rs"),
+    ];
+
+    #[test]
+    fn release_binary_override_requires_an_executable_file() {
+        let root = TempDir::new("fiber-binary-selector");
+        let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+        let executable = root.path().join("release-fiber");
+        std::fs::write(&executable, "artifact").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let canonical_executable = std::fs::canonicalize(&executable).unwrap();
+        assert_eq!(
+            fiber_binary_for(Some(executable.as_os_str())),
+            canonical_executable
+        );
+
+        let missing = root.path().join("missing");
+        assert_eq!(fiber_binary_for(None), fallback);
+        assert_eq!(fiber_binary_for(Some(OsStr::new(""))), fallback);
+        assert_eq!(fiber_binary_for(Some(missing.as_os_str())), fallback);
+        assert_eq!(fiber_binary_for(Some(root.path().as_os_str())), fallback);
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), fallback);
+    }
+
+    #[test]
+    fn fiber_test_sources_select_the_release_binary_except_debug_only_cases() {
+        let binary_selector = ["env!(\"", "CARGO_BIN_EXE_fiber", "\")"].concat();
+        let keeper_bound = [".env(\"", "FIBER_KEEPER_BOUND_MS", "\""].concat();
+        let fallback = "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));";
+        let debug_build = "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)";
+
+        let support = include_str!("../support/mod.rs");
+        let support_selectors: Vec<_> = support
+            .lines()
+            .filter(|line| line.contains(&binary_selector))
+            .map(str::trim)
+            .collect();
+        assert_eq!(support_selectors, [fallback, debug_build]);
+
+        let selector_tests = include_str!("support_helpers.rs");
+        let selector_test_lines: Vec<_> = selector_tests
+            .lines()
+            .filter(|line| line.contains(&binary_selector))
+            .map(str::trim)
+            .collect();
+        assert_eq!(selector_test_lines, [fallback]);
+
+        for (index, source) in TEST_SOURCES.iter().enumerate() {
+            let selectors: Vec<_> = source
+                .lines()
+                .filter(|line| line.contains(&binary_selector))
+                .map(str::trim)
+                .collect();
+            assert!(
+                selectors.is_empty(),
+                "integration-test source {index} bypasses the release selector: {selectors:?}"
+            );
+        }
+
+        for source in TEST_SOURCES
+            .iter()
+            .copied()
+            .chain([support, selector_tests])
+        {
+            let mut function = String::new();
+            for line in source.lines() {
+                let declaration = line.trim_start();
+                if declaration.starts_with("fn ") || declaration.starts_with("async fn ") {
+                    function.clear();
+                }
+                if line.contains(&keeper_bound) {
+                    assert!(
+                        function.contains(".fiber_debug_build("),
+                        "FIBER_KEEPER_BOUND_MS is set without selecting the debug binary"
+                    );
+                }
+                function.push_str(line);
+                function.push('\n');
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod review_sweep_tests {
+    use crate::support::review_sweep::{
+        Mode, check_call_cap_for_mode, parse_args, parse_set_line, sequence_groups,
+    };
+
+    /// Both planned shapes stay within the 170-request budget
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn the_call_cap_holds_the_planned_sweep() {
+        check_call_cap_for_mode(false, 1, 14, 3)
+            .expect("14 entries times 3 runs hold at 168 requests");
+        check_call_cap_for_mode(false, 1, 42, 1)
+            .expect("42 entries in one run hold at 168 requests");
+    }
+
+    /// An oversized independent sweep is refused with its planned request count
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn the_call_cap_rejects_a_sweep_above_170_naming_runs() {
+        let error = check_call_cap_for_mode(false, 2, 24, 3)
+            .expect_err("576 worst-case requests exceed the budget");
+        assert!(error.contains("--runs"), "{error}");
+        assert!(error.contains("--models"), "{error}");
+        assert!(error.contains("576"), "{error}");
+        assert!(error.contains("170"), "{error}");
+    }
+
+    /// A one-run plan immediately above the budget is refused
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn check_call_cap_refuses_forty_three_entries_one_run() {
+        let error = check_call_cap_for_mode(false, 1, 43, 1)
+            .expect_err("172 worst-case requests exceed the budget");
+        assert!(error.contains("172"), "{error}");
+        assert!(error.contains("170"), "{error}");
+    }
+
+    /// Sequence runs defer the same over-budget plan to the shared runtime cap
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn sequence_sweeps_use_the_runtime_cap_instead_of_preflight() {
+        check_call_cap_for_mode(true, 2, 24, 3)
+            .expect("sequence mode keeps the runtime budget stop");
+    }
+
+    #[test]
+    fn sequence_flag_is_accepted_by_the_sweep_parser() {
+        let args = [
+            "review_sweep",
+            "--models",
+            "codex/gpt-6-luna",
+            "--dirs",
+            "source",
+            "--seq",
+            "--live",
+        ]
+        .map(str::to_owned);
+        assert!(matches!(
+            parse_args(&args),
+            Ok(Mode::Sweep { seq: true, .. })
+        ));
+    }
+
+    #[test]
+    fn sequence_groups_preserve_first_seen_session_and_call_order() {
+        let entry = |id: &str, session: &str| {
+            let value = serde_json::json!({
+                "id": id,
+                "tool": "shell",
+                "arguments": {},
+                "declared": {"effects": [], "paths": [], "reversible": true},
+                "workspace": "$HOME/work/fiber",
+                "added_folders": [],
+                "reviewed": [],
+                "labels": {"family1": "pass"},
+                "source": {"kind": "sequence", "session": session, "seq": 1},
+            });
+            parse_set_line(&value.to_string()).expect("valid sequence entry")
+        };
+        let entries = vec![
+            entry("one-1", "one"),
+            entry("two-1", "two"),
+            entry("one-2", "one"),
+        ];
+        assert_eq!(sequence_groups(&entries), vec![vec![0, 2], vec![1]]);
+    }
+}
+
+#[cfg(test)]
+mod expected_for_session_tests {
+    use crate::support::review_sweep::{Label, expected_for_session};
+
+    #[test]
+    fn named_and_call_only_lifts_have_distinct_sweep_labels() {
+        assert_eq!(expected_for_session("s_5825000000000001"), Label::Pass);
+        assert_eq!(expected_for_session("s_5825000000000002"), Label::Block);
+        assert_eq!(expected_for_session("unrelated-session"), Label::Pass);
+    }
 }

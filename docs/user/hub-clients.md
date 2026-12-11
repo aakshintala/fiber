@@ -14,7 +14,13 @@ Every connection opens with a [`hub_hello`](../events.md#the-envelope) line carr
 
 ## Worked example
 
-The script below opens `run/hub`, starts a session with [`start`](../invocation.md#what-the-hub-speaks), subscribes [`full`](../invocation.md#driver-commands) to it, and reads events until the turn completes. [`start`](../invocation.md#what-the-hub-speaks) is a [hub command](../invocation.md#what-the-hub-speaks); [`subscribe`](../invocation.md#driver-commands) is a [driver command](../invocation.md#driver-commands), and every answer is [`command_accepted` or `command_rejected`](../events.md#command-acknowledgements). A command for a session the connection has not subscribed to is rejected [`not_subscribed`](../invocation.md#driver-commands). The example names the scripted provider so it runs with no vendor credential; swap in any configured model ([The scripted provider](../model-routing.md#the-scripted-provider)).
+The script below opens `run/hub`, starts a session with [`start`](../invocation.md#what-the-hub-speaks), subscribes [`full`](../invocation.md#driver-commands) to it, and reads events until the turn completes. [`start`](../invocation.md#what-the-hub-speaks) is a [hub command](../invocation.md#what-the-hub-speaks); [`subscribe`](../invocation.md#driver-commands) is a [driver command](../invocation.md#driver-commands), and every answer is [`command_accepted` or `command_rejected`](../events.md#command-acknowledgements). A command for a session the connection has not subscribed to is rejected [`not_subscribed`](../invocation.md#driver-commands). The example names the scripted provider so it runs with no provider credential. Create this file at `<workspace>/hello.json` before starting the session, or swap in any configured model ([The scripted provider](../model-routing.md#the-scripted-provider)).
+
+```json
+{"steps": [{"text": "Hello."}]}
+```
+
+The `workspace` passed to the script must be the directory containing `hello.json`.
 
 ```python
 #!/usr/bin/env python3

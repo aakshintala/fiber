@@ -31,6 +31,15 @@ use support::*;
 const COLS: u16 = 160;
 const ROWS: u16 = 48;
 
+#[test]
+fn pty_readiness_marker_is_found_after_startup_output() {
+    let output = b"fiber: startup diagnostic\n\x1b[?1049h";
+    assert!(support::pty::has_raw_mode_ready(output));
+    assert!(!support::pty::has_raw_mode_ready(
+        b"fiber: startup diagnostic"
+    ));
+}
+
 /// Fiber home with the fake provider answering `replies` in order, and
 /// the hub idling out 200 ms after its last client leaves, so no hub
 /// lingers past the test. The server is returned: dropping it stops
@@ -429,8 +438,8 @@ fn archive_refuses_a_running_session_without_appending() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
     run.write(b"run it\r");
+    run.ready();
     run.wait_screen_leading(
         "the running shell job",
         |grid| {

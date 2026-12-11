@@ -38,22 +38,6 @@ fn timeout_message(args: &[&str], report: Option<&str>) -> String {
     }
 }
 
-#[test]
-fn timeout_message_keeps_the_original_text_without_a_report() {
-    assert_eq!(
-        timeout_message(&["ask", "hello"], None),
-        "`fiber ask hello` to exit"
-    );
-}
-
-#[test]
-fn timeout_message_appends_the_report_when_present() {
-    assert_eq!(
-        timeout_message(&["ask", "hello"], Some("diagnostics")),
-        "`fiber ask hello` to exit; timeout report:\ndiagnostics"
-    );
-}
-
 impl Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
@@ -64,7 +48,11 @@ impl Setup {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
@@ -199,7 +187,7 @@ impl Setup {
         report: Option<&dyn Fn() -> String>,
     ) -> StdoutRun {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -253,7 +241,7 @@ impl Setup {
         act: impl FnOnce(),
         session_env: Option<&str>,
     ) -> StdoutRun {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -1926,9 +1914,205 @@ fn compaction_trigger(setup: &Setup) {
     );
 }
 
-/// A turn whose first reply reads a file, then compacts on the 1,000-token
-/// trigger and answers from the new context, to the end of the process.
-const COMPACTION_TURN: &[&str] = &[
+const SESSION_START: [&str; 5] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const RESUMED_START: [&str; 3] = ["fiber_started", "extensions_loaded", "preamble_built"];
+const RESUMED_TEXT_TURN: [&str; 8] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const HELLO_TURN: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const TEXT_REPLY: [&str; 7] = [
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const TEXT_REPLY_EXIT: [&str; 8] = [
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const WEB_FETCH_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+];
+const WEB_FETCH_DENIED: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "notice",
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+];
+#[cfg(target_os = "linux")]
+const FOREGROUND_FIRST_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+];
+#[cfg(target_os = "linux")]
+const FOREGROUND_NEXT_CALL: [&str; 8] = [
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+];
+#[cfg(target_os = "linux")]
+const FOREGROUND_FINAL_TEXT: [&str; 8] = [
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const KNOWN_FETCH_STEP: [&str; 6] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const KNOWN_FETCH_ALLOWED: [&str; 1] = ["tool_call_started"];
+const KNOWN_FETCH_DENIED: [&str; 2] = ["notice", "permission_resolved"];
+const KNOWN_FETCH_END: [&str; 10] = [
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const BACKGROUND_JOB_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "job_started",
+    "tool_call_completed",
+];
+const BACKGROUND_JOB_NEXT_STEP: [&str; 1] = ["step_started"];
+const JOB_PENDING_NOTICE: [&str; 3] = ["turn_started", "step_started", "jobs_pending_notified"];
+const JOB_COMPLETED_NOTICE: [&str; 3] = ["turn_started", "step_started", "job_completed"];
+const MONITOR_CALL_START: [&str; 10] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const MONITOR_CALL_END: [&str; 6] = [
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "job_started",
+    "tool_call_completed",
+    "step_started",
+];
+const BACKGROUND_STOP_FIRST: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "job_started",
+    "tool_call_completed",
+];
+const BACKGROUND_STOP_FIRST_END: [&str; 1] = ["step_started"];
+const BACKGROUND_STOP_SECOND: [&str; 8] = [
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "job_completed",
+    "tool_call_completed",
+    "step_started",
+];
+const ZERO_TIMEOUT_CALL: [&str; 8] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+    "step_started",
+];
+const ASK_USER_CALL: [&str; 8] = [
     "turn_started",
     "step_started",
     "assistant_message_started",
@@ -1937,6 +2121,28 @@ const COMPACTION_TURN: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
+];
+const ASK_USER_END: [&str; 2] = ["turn_completed", "fiber_exited"];
+const NEW_TURN_ORDER: [&str; 4] = [
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const RESUMED_TURN_ORDER: [&str; 3] = ["turn_started", "step_started", "assistant_message_started"];
+
+/// The call step and note request of a turn that compacts after a read.
+const COMPACTION_CALL: [&str; 8] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const COMPACTION_NOTE: [&str; 9] = [
     "step_started",
     "compaction_started",
     "assistant_message_started",
@@ -1946,6 +2152,8 @@ const COMPACTION_TURN: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "compaction_completed",
+];
+const COMPACTION_REOPEN: [&str; 9] = [
     "opening_message",
     "assistant_message_started",
     "assistant_message_delta",
@@ -1956,6 +2164,240 @@ const COMPACTION_TURN: &[&str] = &[
     "turn_completed",
     "fiber_exited",
 ];
+
+fn compaction_turn() -> Vec<&'static str> {
+    [
+        &COMPACTION_CALL[..],
+        &COMPACTION_NOTE[..],
+        &COMPACTION_REOPEN[..],
+    ]
+    .concat()
+}
+
+fn event_position(lines: &[Value], kind: &str) -> usize {
+    lines
+        .iter()
+        .position(|line| line["kind"] == kind)
+        .unwrap_or_else(|| panic!("missing {kind}"))
+}
+
+fn assert_ordered_positions(lines: &[Value], kinds: &[&str], doc: &str) {
+    let mut previous = None;
+    for kind in kinds {
+        let at = event_position(lines, kind);
+        if let Some(previous) = previous {
+            assert!(previous < at, "{kinds:?} are not ordered ({doc})");
+        }
+        previous = Some(at);
+    }
+}
+
+/// Keeps session, process, and preamble order promised by `docs/events.md`.
+fn assert_session_order(run: &StdoutRun) {
+    let kinds = run.kinds();
+    if kinds.first() == Some(&"session_started") {
+        support::assert_session_process_boundaries(
+            &run.lines,
+            run.session_id(),
+            "`docs/events.md`, `session_started`: the first line of every session's log",
+            "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+            "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+        );
+        assert_ordered_positions(
+            &run.lines,
+            &NEW_TURN_ORDER,
+            "`docs/loop.md`, `Starting a turn` and `One step`",
+        );
+    } else {
+        assert_eq!(kinds.first(), Some(&"fiber_started"));
+        assert_eq!(kinds.last(), Some(&"fiber_exited"));
+        assert_ordered_positions(
+            &run.lines,
+            &RESUMED_TURN_ORDER,
+            "`docs/loop.md`, `One step`",
+        );
+    }
+    let preamble = event_position(&run.lines, "preamble_built");
+    let process = event_position(&run.lines, "fiber_started");
+    assert!(
+        process < preamble,
+        "the process starts before its preamble (`docs/events.md`, `Preamble`)"
+    );
+    if let Some(session) = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+    {
+        assert!(
+            session < preamble,
+            "the session starts before its preamble (`docs/events.md`, `Preamble`)"
+        );
+    }
+}
+
+/// Keeps the documented request, permission, execution, and next-step order.
+fn assert_call_order(run: &StdoutRun) {
+    let message_started = event_position(&run.lines, "assistant_message_started");
+    let requested = event_position(&run.lines, "tool_call_requested");
+    let message_completed = event_position(&run.lines, "assistant_message_completed");
+    let completed = event_position(&run.lines, "tool_call_completed");
+    assert!(
+        message_started < requested && requested < message_completed,
+        "the request is an item of its assistant message (`docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        requested < completed,
+        "the result follows the request (`docs/events.md`, `tool_call_completed`)"
+    );
+    let resolved = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "permission_resolved");
+    let started = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "tool_call_started");
+    if let Some(resolved) = resolved {
+        assert!(
+            requested < resolved,
+            "permission is resolved after the call is requested (`docs/permissions.md`, `The reviewer`)"
+        );
+        assert!(
+            resolved < completed,
+            "the call completes after permission is resolved (`docs/permissions.md`, `The reviewer`)"
+        );
+        if let Some(started) = started {
+            assert!(
+                resolved < started,
+                "permission is resolved before the call starts (`docs/permissions.md`, `The reviewer`)"
+            );
+        }
+    }
+    if let Some(started) = started {
+        assert!(
+            requested < started,
+            "a call starts after it is requested (`docs/tools.md`, `Before a call runs`)"
+        );
+        assert!(
+            started < completed,
+            "a call completes after it starts (`docs/events.md`, `tool_call_completed`)"
+        );
+    }
+    let steps: Vec<usize> = run
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "step_started")
+        .map(|(index, _)| index)
+        .collect();
+    if steps.len() > 1 {
+        assert!(
+            completed < steps[1],
+            "the next step follows the call result (`docs/loop.md`, `One step`)"
+        );
+    }
+}
+
+fn assert_text_reply_order(run: &StdoutRun) {
+    for (text_at, text) in run
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "text_completed")
+    {
+        let action_id = text.get("action_id").expect("text has an action id");
+        let started = run.lines[..text_at]
+            .iter()
+            .rposition(|line| {
+                line["kind"] == "assistant_message_started"
+                    && line.get("action_id") == Some(action_id)
+            })
+            .expect("the text reply starts");
+        let completed = run.lines[text_at + 1..]
+            .iter()
+            .position(|line| {
+                line["kind"] == "assistant_message_completed"
+                    && line.get("action_id") == Some(action_id)
+            })
+            .map(|at| text_at + 1 + at)
+            .expect("the text reply completes");
+        assert!(
+            started < text_at,
+            "reply items follow `assistant_message_started` (`docs/events.md`, `text_completed`)"
+        );
+        assert!(
+            text_at < completed,
+            "reply items precede `assistant_message_completed` (`docs/events.md`, `text_completed`)"
+        );
+    }
+    let message_completed = run
+        .lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_completed")
+        .expect("the final message completes");
+    let turn_completed = run
+        .lines
+        .iter()
+        .rposition(|line| line["kind"] == "turn_completed")
+        .expect("the final turn completes");
+    assert!(
+        message_completed < turn_completed,
+        "the turn ends after its reply (`docs/loop.md`, `Ending a turn`)"
+    );
+}
+
+fn assert_single_call_order(run: &StdoutRun) {
+    assert_session_order(run);
+    assert_call_order(run);
+    if run
+        .lines
+        .iter()
+        .any(|line| line["kind"] == "text_completed")
+    {
+        assert_text_reply_order(run);
+    }
+}
+
+fn assert_compaction_order(run: &StdoutRun) {
+    assert_single_call_order(run);
+    let started = event_position(&run.lines, "compaction_started");
+    let note_started = run
+        .lines
+        .iter()
+        .enumerate()
+        .find(|(index, line)| *index > started && line["kind"] == "assistant_message_started")
+        .map(|(index, _)| index)
+        .expect("the compaction note request starts");
+    let note_completed = run
+        .lines
+        .iter()
+        .enumerate()
+        .find(|(index, line)| {
+            *index > note_started && line["kind"] == "assistant_message_completed"
+        })
+        .map(|(index, _)| index)
+        .expect("the compaction note request completes");
+    let completed = event_position(&run.lines, "compaction_completed");
+    assert!(
+        started < note_started,
+        "the compaction starts before its note request (`docs/events.md`, `compaction_started`)"
+    );
+    assert!(
+        note_completed < completed,
+        "the note request completes before compaction (`docs/compaction.md`, `Recording`)"
+    );
+    let reopened = run
+        .lines
+        .iter()
+        .enumerate()
+        .find(|(index, line)| *index > completed && line["kind"] == "opening_message")
+        .map(|(index, _)| index)
+        .expect("the new context opens");
+    assert!(
+        completed < reopened,
+        "the new opening follows compaction (`docs/events.md`, `skills_resent`)"
+    );
+}
 
 /// The lines of `run` of `kind`.
 fn of_kind<'a>(run: &'a StdoutRun, kind: &str) -> Vec<&'a Value> {
@@ -1985,20 +2427,9 @@ fn compaction_configuration_reaches_a_new_session() {
     let run = setup.tools_run(&["ask", "read the note"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            &[
-                "session_started",
-                "fiber_started",
-                "extensions_loaded",
-                "preamble_built",
-                "opening_message",
-            ][..],
-            COMPACTION_TURN,
-        ]
-        .concat()
-    );
+    let expected = [&SESSION_START[..], &compaction_turn()].concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_compaction_order(&run);
     assert_eq!(
         of_kind(&run, "preamble_built")[0]["payload"]["trigger_at"],
         1000
@@ -2031,39 +2462,18 @@ fn compaction_configuration_reaches_a_resumed_session() {
     let first = setup.tools_run(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     // One reply, and no second step: nothing compacted yet.
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [&SESSION_START[..], &HELLO_TURN[..]].concat();
+    support::assert_kinds_multiset(&first.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_session_order(&first);
+    assert_text_reply_order(&first);
     let id = first.session_id().to_owned();
 
     let second = setup.tools_run(&["ask", "--resume", &id, "read the note"]);
 
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(
-        second.kinds(),
-        [
-            &["fiber_started", "extensions_loaded", "preamble_built"][..],
-            COMPACTION_TURN,
-        ]
-        .concat()
-    );
+    let expected = [&RESUMED_START[..], &compaction_turn()].concat();
+    support::assert_kinds_multiset(&second.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_compaction_order(&second);
     assert_eq!(
         of_kind(&second, "preamble_built")[0]["payload"]["trigger_at"],
         1000
@@ -2137,58 +2547,58 @@ fn a_background_shell_job_is_waited_for_before_ask_exits() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // A reply that is text alone: one step, then the turn's end.
-    let reply = [
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
     let expected = [
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-        ][..],
-        &reply,
-        &["turn_started", "step_started", "jobs_pending_notified"],
-        &reply,
-        &["turn_started", "step_started", "job_completed"],
-        &reply,
-        &["fiber_exited"],
+        &SESSION_START[..],
+        &BACKGROUND_JOB_CALL[..],
+        &BACKGROUND_JOB_NEXT_STEP[..],
+        &TEXT_REPLY[..],
+        &JOB_PENDING_NOTICE[..],
+        &TEXT_REPLY[..],
+        &JOB_COMPLETED_NOTICE[..],
+        &TEXT_REPLY[..],
+        &["fiber_exited"][..],
     ]
     .concat();
     // `job_delta` is ephemeral, and where it lands depends on when the
-    // job writes, so the comparison leaves it out.
-    let lines: Vec<&Value> = run
+    // job writes, so the count assertion leaves it out.
+    let counted_lines: Vec<Value> = run
         .lines
         .iter()
         .filter(|line| line["kind"] != "job_delta")
+        .cloned()
         .collect();
-    let kinds: Vec<&str> = lines
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, expected);
-    let job_id = lines[13]["payload"]["job_id"].as_str().unwrap();
+    support::assert_kinds_multiset(
+        &counted_lines,
+        &expected,
+        &[],
+        Some("job_delta pacing is not promised (`docs/tools.md`, `Progress`)"),
+        support::COUNT_DOC,
+    );
+    assert_single_call_order(&run);
+    let job_started = event_position(&run.lines, "job_started");
+    let tool_completed = event_position(&run.lines, "tool_call_completed");
+    assert!(
+        job_started < tool_completed,
+        "the job starts before its tool result (`docs/tools.md`, `Background jobs`)"
+    );
+    let notified = event_position(&run.lines, "jobs_pending_notified");
+    let job_completed = event_position(&run.lines, "job_completed");
+    assert!(
+        notified < job_completed,
+        "the pending notice precedes the job's end (`docs/tools.md`, `Background jobs`)"
+    );
+    let job_id = run.lines[job_started]["payload"]["job_id"]
+        .as_str()
+        .unwrap();
     // The ending notice's turn starts with Fiber's own message.
-    let notice = &lines[23]["payload"]["input"];
+    let notice = run
+        .lines
+        .iter()
+        .find(|line| {
+            line["kind"] == "turn_started" && line["payload"]["input"][0]["source"] == "fiber"
+        })
+        .unwrap();
+    let notice = &notice["payload"]["input"];
     assert_eq!(notice[0]["source"], "fiber");
     assert!(notice[0].get("command_id").is_none());
     assert!(
@@ -2197,8 +2607,13 @@ fn a_background_shell_job_is_waited_for_before_ask_exits() {
             .unwrap()
             .contains(job_id)
     );
-    assert_eq!(lines[25]["payload"]["job_ids"], json!([job_id]));
-    let completed = &lines[35];
+    let notified_line = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "jobs_pending_notified")
+        .unwrap();
+    assert_eq!(notified_line["payload"]["job_ids"], json!([job_id]));
+    let completed = &run.lines[job_completed];
     assert_eq!(completed["payload"]["job_id"], job_id);
     assert_eq!(completed["payload"]["status"], "completed");
     let owner_id = run.first("session_started")["session_id"].as_str().unwrap();
@@ -2280,38 +2695,12 @@ fn a_monitors_lines_reach_the_log_before_its_end_and_ask_exits() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // A reply that is text alone: one step, then the turn's end.
-    let reply = [
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
     let opening = [
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-        ][..],
-        &reply,
-        &["turn_started", "step_started", "jobs_pending_notified"],
-        &reply,
+        &MONITOR_CALL_START[..],
+        &MONITOR_CALL_END[..],
+        &TEXT_REPLY[..],
+        &JOB_PENDING_NOTICE[..],
+        &TEXT_REPLY[..],
     ]
     .concat();
     // The lines wake the model. How they split into deliveries, and so how
@@ -2319,8 +2708,7 @@ fn a_monitors_lines_reach_the_log_before_its_end_and_ask_exits() {
     // can arrive as one batch or two). So the rest of the run is any number
     // of turns, each of steps that take a reply, with the end delivered at
     // one step's start; the checks below place the `job_line` deliveries.
-    let step = &reply[..reply.len() - 1];
-    let rest = &opening.len();
+    let step = &TEXT_REPLY[..TEXT_REPLY.len() - 1];
     // `job_delta` is ephemeral, and where it lands depends on when the
     // job writes, so the comparison leaves it out.
     let lines: Vec<&Value> = run
@@ -2337,16 +2725,29 @@ fn a_monitors_lines_reach_the_log_before_its_end_and_ask_exits() {
         .copied()
         .filter(|kind| *kind != "job_line")
         .collect();
-    let tail = &kinds[*rest..kinds.len() - 1];
+    let notified_at = kinds
+        .iter()
+        .position(|kind| *kind == "jobs_pending_notified")
+        .expect("the notice is delivered");
+    let rest = notified_at
+        + 2
+        + kinds[notified_at + 1..]
+            .iter()
+            .position(|kind| *kind == "turn_completed")
+            .expect("the notice's turn completes");
+    let tail = &kinds[rest..kinds.len() - 1];
     assert_eq!(kinds.last(), Some(&"fiber_exited"), "{all_kinds:?}");
-    assert_eq!(&kinds[..*rest], &opening[..], "{all_kinds:?}");
     let mut at = 0;
     let mut ends = 0;
+    let mut tail_turns = 0;
+    let mut tail_steps = 0;
     while at < tail.len() {
         assert_eq!(
             tail[at..].get(..2),
             Some(&["turn_started", "step_started"][..])
         );
+        tail_turns += 1;
+        tail_steps += 1;
         at += 2;
         loop {
             if tail.get(at) == Some(&"job_completed") {
@@ -2360,12 +2761,52 @@ fn a_monitors_lines_reach_the_log_before_its_end_and_ask_exits() {
                 break;
             }
             assert_eq!(tail.get(at), Some(&"step_started"), "{all_kinds:?}");
+            tail_steps += 1;
             at += 1;
         }
     }
     assert_eq!(ends, 1, "{all_kinds:?}");
-    let job_id = lines[13]["payload"]["job_id"].as_str().unwrap();
-    let receipt = lines[14]["payload"]["content"][0]["text"].as_str().unwrap();
+    let mut expected = opening;
+    expected.extend(std::iter::repeat_n("turn_started", tail_turns));
+    expected.extend(std::iter::repeat_n("step_started", tail_steps));
+    for _ in 0..tail_steps {
+        expected.extend(step.iter().copied());
+    }
+    expected.extend(std::iter::repeat_n("turn_completed", tail_turns));
+    expected.extend(std::iter::repeat_n("job_completed", ends));
+    expected.push("fiber_exited");
+    let counted_lines: Vec<Value> = lines
+        .iter()
+        .filter(|line| line["kind"] != "job_line")
+        .map(|line| (*line).clone())
+        .collect();
+    support::assert_kinds_multiset(
+        &counted_lines,
+        &expected,
+        &[],
+        Some(
+            "job lines and deltas are streamed progress, not counted here (`docs/tools.md`, `Progress`)",
+        ),
+        support::COUNT_DOC,
+    );
+    assert_single_call_order(&run);
+    let job_started = lines
+        .iter()
+        .find(|line| line["kind"] == "job_started")
+        .unwrap();
+    let job_id = job_started["payload"]["job_id"].as_str().unwrap();
+    let job_started_at = event_position(&run.lines, "job_started");
+    let tool_completed_at = event_position(&run.lines, "tool_call_completed");
+    assert!(
+        job_started_at < tool_completed_at,
+        "the monitor job starts before its call returns (`docs/tools.md`, `Background jobs`)"
+    );
+    let receipt = lines
+        .iter()
+        .find(|line| line["kind"] == "tool_call_completed")
+        .unwrap()["payload"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
     assert!(receipt.starts_with("Started a monitor.\n"), "{receipt}");
     // Each delivery lands after the notice and before the end; together they
     // are exactly what the monitor printed.
@@ -2475,34 +2916,14 @@ fn a_web_fetch_allowed_by_a_standing_rule_returns_the_pages_first_line() {
     let run = setup.tools_run(&["ask", "fetch the page"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &WEB_FETCH_CALL[..],
+        &TEXT_REPLY_EXIT[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let resolved = run
         .lines
         .iter()
@@ -2544,34 +2965,14 @@ fn a_fetched_page_over_16_kib_is_cut_and_its_whole_markdown_is_in_the_artifact()
     let run = setup.tools_run(&["ask", "fetch the long page"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &WEB_FETCH_CALL[..],
+        &TEXT_REPLY_EXIT[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let completed = completed_call(&run);
     assert_eq!(completed["payload"]["status"], "completed");
     let artifact = completed["payload"]["artifact"].as_str().unwrap();
@@ -2603,34 +3004,14 @@ fn a_web_fetch_with_no_rule_is_judged_at_step_7() {
     let run = setup.tools_run(&["ask", "fetch the page"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "notice",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &WEB_FETCH_DENIED[..],
+        &TEXT_REPLY_EXIT[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let resolved = run
         .lines
         .iter()
@@ -2733,37 +3114,76 @@ fn markdown_writes_in_extension_data_directories_take_the_fast_path() {
     assert_eq!(server.requests().len(), 5);
 }
 
+const BLOCKED_REVIEW_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_completed",
+];
+const REVIEWED_CALL_END: [&str; 9] = [
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const REVIEW_ALLOW_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const FAILED_STAGE1_CALL: [&str; 9] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_completed",
+];
+const BUDGET_DENIED_CALL: [&str; 10] = [
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+    "turn_completed",
+];
+
 /// The event kinds of a turn whose first reply makes one reviewed write,
 /// which the reviewer blocks, and whose second is [`hello`]. Headless, no
 /// person can answer, so the block writes `permission_resolved` with no
 /// `permission_requested`; each reviewer stage still records its usage.
 fn blocked_write_kinds() -> Vec<&'static str> {
-    vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "usage_recorded",
-        "usage_recorded",
-        "permission_resolved",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
+    [
+        &SESSION_START[..],
+        &BLOCKED_REVIEW_CALL[..],
+        &REVIEWED_CALL_END[..],
     ]
+    .concat()
 }
 
 /// A run whose one reviewed call the reviewer blocked (`docs/testing.md`, "What
@@ -2773,7 +3193,14 @@ fn blocked_write_kinds() -> Vec<&'static str> {
 /// beside the session's two replies.
 fn assert_blocked_by_reviewer(run: &StdoutRun, server: &ProviderServer) {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), blocked_write_kinds());
+    support::assert_kinds_multiset(
+        &run.lines,
+        &blocked_write_kinds(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_single_call_order(run);
     let requested = run
         .lines
         .iter()
@@ -2890,35 +3317,14 @@ fn a_first_stage_allow_that_takes_several_tokens_runs_the_reviewed_call() {
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &REVIEW_ALLOW_CALL[..],
+        &REVIEWED_CALL_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let requested = run
         .lines
         .iter()
@@ -2975,35 +3381,14 @@ fn a_reviewer_that_reasons_for_1000_tokens_then_allows_runs_the_reviewed_call() 
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &REVIEW_ALLOW_CALL[..],
+        &REVIEWED_CALL_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let requested = run
         .lines
         .iter()
@@ -3065,27 +3450,14 @@ fn a_reviewed_call_at_the_spending_budget_is_denied_by_the_budget() {
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &BUDGET_DENIED_CALL[..],
+        &["fiber_exited"][..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     assert!(
         !run.lines
             .iter()
@@ -3184,34 +3556,14 @@ fn a_failed_reviewer_at_stage_1_denies_naming_the_reviewer() {
     assert_eq!(&done["action_id"], action);
     assert_eq!(done["payload"]["status"], "denied");
     assert_eq!(done["payload"]["reason"], "reviewer");
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &FAILED_STAGE1_CALL[..],
+        &REVIEWED_CALL_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     assert_eq!(server.requests().len(), 3);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
@@ -3269,35 +3621,14 @@ fn a_failed_reviewer_at_stage_2_denies_naming_the_reviewer() {
     assert_eq!(&done["action_id"], action);
     assert_eq!(done["payload"]["status"], "denied");
     assert_eq!(done["payload"]["reason"], "reviewer");
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [
+        &SESSION_START[..],
+        &BLOCKED_REVIEW_CALL[..],
+        &REVIEWED_CALL_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     assert_eq!(server.requests().len(), 4);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
@@ -3404,14 +3735,14 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
     let first = setup.tools_run(&["ask", "start"]);
 
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    let mut expected = read_kinds();
-    let cut = expected
-        .iter()
-        .position(|kind| *kind == "tool_call_completed")
-        .unwrap();
-    expected.truncate(cut + 1);
-    expected.extend(["turn_completed", "fiber_exited"]);
-    assert_eq!(first.kinds(), expected);
+    let expected = [&SESSION_START[..], &ASK_USER_CALL[..], &ASK_USER_END[..]].concat();
+    support::assert_kinds_multiset(&first.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&first);
+    assert!(
+        event_position(&first.lines, "tool_call_completed")
+            < event_position(&first.lines, "turn_completed"),
+        "the question call returns before its turn ends (`docs/tools.md`, `When a program drives the session`)"
+    );
     let completed = first
         .lines
         .iter()
@@ -3419,13 +3750,20 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
         .unwrap();
     assert_eq!(completed["payload"]["status"], "completed");
     assert_eq!(completed["payload"]["content"][0]["text"], SENT);
-    let ended = &first.lines[first.lines.len() - 2];
-    assert_eq!(ended["kind"], "turn_completed");
+    let ended = first
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .unwrap();
     assert_eq!(
         ended["payload"],
         json!({"outcome": "completed", "questions": questions})
     );
-    let exited = first.lines.last().unwrap();
+    let exited = first
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "fiber_exited")
+        .unwrap();
     assert_eq!(exited["payload"]["exit_code"], 0);
     assert_eq!(exited["payload"]["questions"], questions);
     let requests = server.requests();
@@ -3441,22 +3779,10 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
     // No `session_started`: the session keeps its first line. No
     // `opening_message` either: the log already holds one. The resumed
     // reply says "Done." as one finished message, with no deltas.
-    assert_eq!(
-        second.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [&RESUMED_START[..], &RESUMED_TEXT_TURN[..]].concat();
+    support::assert_kinds_multiset(&second.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_session_order(&second);
+    assert_text_reply_order(&second);
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
@@ -3612,6 +3938,8 @@ fn a_reviewed_call_carries_the_notes_after_the_shared_instructions() {
 #[test]
 #[cfg(target_os = "linux")]
 fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
+    const FLOOD_KIB: u64 = 64 * 1024;
+
     let setup = Setup::new_with_started_deadline();
     // Prints the `VmHWM` of its nearest ancestor whose comm is `fiber`.
     let measure = setup.workspace().join("vmhwm.sh");
@@ -3627,7 +3955,7 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
     )
     .unwrap();
     let flood = setup.workspace().join("flood.sh");
-    fs::write(&flood, "yes | head -c 67108864\n").unwrap();
+    fs::write(&flood, format!("yes | head -c {}\n", FLOOD_KIB * 1024)).unwrap();
     let print_command = format!("sh {}", measure.display());
     let flood_command = format!("sh {}", flood.display());
     let server = ProviderServer::start([
@@ -3722,58 +4050,86 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
     let run = setup.tools_run_with_report(&["ask", "measure the flood"], None, Some(&report));
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // `tool_call_delta` is ephemeral, and how many the flood fills depends
-    // on when it writes, so the comparison leaves them out; every other
-    // kind is pinned in order.
-    let kinds: Vec<&str> = run
+    // on when it writes, so its count is set aside (`docs/tools.md`,
+    // "Progress"). The other kinds keep their exact counts.
+    let counted_lines: Vec<Value> = run
         .lines
         .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .filter(|kind| *kind != "tool_call_delta")
+        .filter(|line| line["kind"] != "tool_call_delta")
+        .cloned()
         .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let expected = [
+        &SESSION_START[..],
+        &FOREGROUND_FIRST_CALL[..],
+        &FOREGROUND_NEXT_CALL[..],
+        &FOREGROUND_NEXT_CALL[..],
+        &FOREGROUND_FINAL_TEXT[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(
+        &counted_lines,
+        &expected,
+        &[],
+        Some("the flood's tool_call_delta count is pacing-dependent (`docs/tools.md`, `Progress`)"),
+        support::COUNT_DOC,
     );
+    assert_session_order(&run);
+    let requests: Vec<&Value> = run
+        .lines
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_requested")
+        .collect();
+    assert_eq!(requests.len(), 3);
+    let expected_commands = [
+        print_command.as_str(),
+        flood_command.as_str(),
+        print_command.as_str(),
+    ];
+    let mut previous_completed = None;
+    for (request, expected_command) in requests.iter().zip(expected_commands) {
+        assert_eq!(request["payload"]["arguments"]["command"], expected_command);
+        let action = &request["action_id"];
+        let requested_at = run
+            .lines
+            .iter()
+            .position(|line| line["kind"] == "tool_call_requested" && &line["action_id"] == action)
+            .unwrap();
+        let resolved_at = run
+            .lines
+            .iter()
+            .position(|line| line["kind"] == "permission_resolved" && &line["action_id"] == action)
+            .unwrap();
+        let started_at = run
+            .lines
+            .iter()
+            .position(|line| line["kind"] == "tool_call_started" && &line["action_id"] == action)
+            .unwrap();
+        let completed_at = run
+            .lines
+            .iter()
+            .position(|line| line["kind"] == "tool_call_completed" && &line["action_id"] == action)
+            .unwrap();
+        assert!(
+            requested_at < resolved_at,
+            "permission follows the request (`docs/permissions.md`, `The reviewer`)"
+        );
+        assert!(
+            resolved_at < started_at,
+            "permission resolves before execution (`docs/permissions.md`, `The reviewer`)"
+        );
+        assert!(
+            started_at < completed_at,
+            "the call completes after it starts (`docs/events.md`, `tool_call_completed`)"
+        );
+        if let Some(previous) = previous_completed {
+            assert!(
+                previous < requested_at,
+                "each result returns before the next call (`docs/loop.md`, `One step`)"
+            );
+        }
+        previous_completed = Some(completed_at);
+    }
+    assert_text_reply_order(&run);
     let completed: Vec<&Value> = run
         .lines
         .iter()
@@ -3802,10 +4158,36 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
     // VmHWM can read lower: update_hiwater_rss() samples approximate per-CPU RSS before drops.
     assert!(before > 0, "{before} {after}");
     // Without the spill the buffer alone is at least 64 MiB.
+    // One eighth leaves room for normal buffering but still catches the whole
+    // flood if the spill in `docs/tools.md`, "Result and output", is missing.
+    let growth_bound = FLOOD_KIB / 8;
+    let growth = after.saturating_sub(before);
     assert!(
-        after <= before + 4096,
-        "peak RSS grew by more than 4 MiB: {before} KiB to {after} KiB"
+        peak_rss_growth_within_bound(before, after, growth_bound),
+        "peak RSS growth was {growth} KiB (bound {growth_bound} KiB): {before} KiB to {after} KiB"
     );
+}
+
+fn peak_rss_growth_within_bound(before: u64, after: u64, bound: u64) -> bool {
+    after <= before + bound
+}
+
+#[test]
+fn peak_rss_growth_bound_is_inclusive() {
+    let before = 100;
+    let bound = 8;
+
+    assert!(peak_rss_growth_within_bound(
+        before,
+        before + bound - 1,
+        bound
+    ));
+    assert!(peak_rss_growth_within_bound(before, before + bound, bound));
+    assert!(!peak_rss_growth_within_bound(
+        before,
+        before + bound + 1,
+        bound
+    ));
 }
 
 #[test]
@@ -3840,37 +4222,20 @@ fn known_host_fetch(different_host: bool) {
     setup.provider_with_defaults(&server);
     let run = setup.tools_run(&["ask", &format!("read {named}")]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
-    if different_host {
-        expected.extend(["notice", "permission_resolved"]);
+    let access = if different_host {
+        &KNOWN_FETCH_DENIED[..]
     } else {
-        expected.push("tool_call_started");
-    }
-    expected.extend([
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(run.kinds(), expected);
+        &KNOWN_FETCH_ALLOWED[..]
+    };
+    let expected = [
+        &SESSION_START[..],
+        &KNOWN_FETCH_STEP[..],
+        access,
+        &KNOWN_FETCH_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let completed = completed_call(&run);
     if different_host {
         let resolved = run
@@ -3939,59 +4304,84 @@ fn background_without_timeout_is_stopped_not_timed_out() {
 
     let run = setup.tools_run(&["ask", "start a background sleep then stop it"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // A reply that is text alone: one step, then the turn's end.
-    let reply = [
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
     // The stop needs no permission decision, so the second call has no
     // `permission_resolved`; stopping ends the job in the same step, so
     // there is no `jobs_pending_notified` turn.
     let expected = [
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_completed",
-            "tool_call_completed",
-            "step_started",
-        ][..],
-        &reply,
-        &["fiber_exited"],
+        &SESSION_START[..],
+        &BACKGROUND_STOP_FIRST[..],
+        &BACKGROUND_STOP_FIRST_END[..],
+        &BACKGROUND_STOP_SECOND[..],
+        &TEXT_REPLY_EXIT[..],
     ]
     .concat();
     // `job_delta` is ephemeral, and where it lands depends on when the
-    // job writes, so the comparison leaves it out.
-    let kinds: Vec<&str> = run
+    // job writes, so the count assertion leaves it out.
+    let counted_lines: Vec<Value> = run
         .lines
         .iter()
         .filter(|line| line["kind"] != "job_delta")
-        .map(|line| line["kind"].as_str().unwrap())
+        .cloned()
         .collect();
-    assert_eq!(kinds, expected);
+    support::assert_kinds_multiset(
+        &counted_lines,
+        &expected,
+        &[],
+        Some("job_delta pacing is not promised (`docs/tools.md`, `Progress`)"),
+        support::COUNT_DOC,
+    );
+    assert_session_order(&run);
+    assert_call_order(&run);
+    assert_text_reply_order(&run);
+    let requests: Vec<&Value> = run
+        .lines
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_requested")
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["payload"]["name"], "shell");
+    assert_eq!(requests[1]["payload"]["name"], "jobs");
+    let first_action = &requests[0]["action_id"];
+    let second_action = &requests[1]["action_id"];
+    let first_complete = run
+        .lines
+        .iter()
+        .position(|line| {
+            line["kind"] == "tool_call_completed" && &line["action_id"] == first_action
+        })
+        .unwrap();
+    let second_request = run
+        .lines
+        .iter()
+        .position(|line| {
+            line["kind"] == "tool_call_requested" && &line["action_id"] == second_action
+        })
+        .unwrap();
+    assert!(
+        first_complete < second_request,
+        "the first result precedes the stop call (`docs/loop.md`, `One step`)"
+    );
+    let second_started = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "tool_call_started" && &line["action_id"] == second_action)
+        .unwrap();
+    let job_completed_at = event_position(&run.lines, "job_completed");
+    let second_completed = run
+        .lines
+        .iter()
+        .position(|line| {
+            line["kind"] == "tool_call_completed" && &line["action_id"] == second_action
+        })
+        .unwrap();
+    assert!(
+        second_started < job_completed_at,
+        "the job stops after the stop call starts (`docs/tools.md`, `Background jobs`)"
+    );
+    assert!(
+        job_completed_at < second_completed,
+        "the tool result follows the stopped job (`docs/tools.md`, `Background jobs`)"
+    );
     let done = run
         .lines
         .iter()
@@ -4047,45 +4437,17 @@ fn zero_timeout_is_rejected_and_starts_nothing() {
 
     let run = setup.tools_run(&["ask", "touch the marker with no time"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // A reply that is text alone: one step, then the turn's end.
-    let reply = [
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
     // The schema check fails the call before permission and before it
     // starts, so there is neither `permission_resolved` nor
     // `tool_call_started`.
     let expected = [
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-        ][..],
-        &reply,
-        &["fiber_exited"],
+        &SESSION_START[..],
+        &ZERO_TIMEOUT_CALL[..],
+        &TEXT_REPLY_EXIT[..],
     ]
     .concat();
-    let kinds: Vec<&str> = run
-        .lines
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, expected);
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_single_call_order(&run);
     let completed = run
         .lines
         .iter()

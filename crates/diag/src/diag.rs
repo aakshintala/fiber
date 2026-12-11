@@ -19,6 +19,8 @@ use std::time::{Duration, Instant, SystemTime};
 use contract::clock::{Clock, wall_ms};
 use contract::diag::{DebugLog, HttpRequest, Op, Timing, TimingName};
 use contract::{JobId, SessionId};
+#[cfg(test)]
+pub(crate) use support::duration::duration_ms;
 use support::lock;
 
 pub use memory::{ResourcesSample, resources_sample};
@@ -255,7 +257,7 @@ impl Diag {
         let mut state = lock(&self.state);
         state.file = self
             .logs
-            .join(format!("{}-{}.log", self.process.name(), session.0));
+            .join(format!("{}-{}.log", self.process.name(), session.as_str()));
         state.session = Some(session.clone());
     }
 
@@ -291,7 +293,7 @@ impl Diag {
             state: Arc::new(Mutex::new(State {
                 file: self
                     .logs
-                    .join(format!("{}-{}.log", self.process.name(), session.0)),
+                    .join(format!("{}-{}.log", self.process.name(), session.as_str())),
                 session: Some(session.clone()),
             })),
         }
@@ -388,7 +390,7 @@ impl Diag {
             ts: wall_ms(self.clock.wall()),
             level,
             process: self.process.name(),
-            session_id: session.map(|session| session.0.as_str()),
+            session_id: session.map(SessionId::as_str),
             code,
             message,
             data,
@@ -610,11 +612,6 @@ impl Timer {
     }
 }
 
-/// Whole milliseconds in `elapsed`: truncated, saturating to `u64::MAX`.
-fn duration_ms(elapsed: Duration) -> u64 {
-    elapsed.as_millis().try_into().unwrap_or(u64::MAX)
-}
-
 /// A frame past this budget writes `tui.frame`; one within it writes no
 /// line, so scrolling leaves the log small.
 const FRAME_BUDGET: Duration = Duration::from_millis(16);
@@ -652,14 +649,14 @@ impl Drop for Timer {
         if self.op == Op::TuiFrame && elapsed <= FRAME_BUDGET {
             return;
         }
-        let ms = duration_ms(elapsed);
+        let ms = support::duration::duration_ms(elapsed);
         let _files = lock(&FILES);
         let state = lock(&self.state);
         let line = Line {
             ts: wall_ms(self.clock.wall()),
             level: "debug",
             process: self.process.name(),
-            session_id: state.session.as_ref().map(|session| session.0.as_str()),
+            session_id: state.session.as_ref().map(SessionId::as_str),
             code: "op_timing",
             message: "An operation ended.",
             data: Some(TimingData {

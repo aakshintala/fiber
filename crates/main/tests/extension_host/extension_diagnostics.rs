@@ -206,6 +206,52 @@ fn diagnostic_file(setup: &Setup, name: &str) -> Vec<Value> {
         .collect()
 }
 
+const SWITCH_INITIAL_SUBSCRIPTION: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "clients",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "command_accepted",
+    "context_added",
+    "step_started",
+];
+const SWITCH_FIRST_TURN: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "command_accepted",
+];
+const SWITCH_MODEL_CHANGE: &[&str] = &[
+    "model_changed",
+    "preamble_built",
+    "turn_started",
+    "command_accepted",
+];
+const SWITCH_SECOND_TURN: &[&str] = &[
+    "context_added",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SWITCH_KINDS_SEGMENTS: &[&[&str]] = &[
+    SWITCH_INITIAL_SUBSCRIPTION,
+    SWITCH_FIRST_TURN,
+    SWITCH_MODEL_CHANGE,
+    SWITCH_SECOND_TURN,
+];
+
 /// The turn a hook context joins: HELLO_KINDS with the hook's `context_added`.
 fn hook_kinds() -> Vec<&'static str> {
     let mut kinds: Vec<&str> = HELLO_KINDS.into();
@@ -585,7 +631,7 @@ fn late_switch_starts_fresh_with_the_sink() {
     install_test_provider(&setup, &url);
     install_late_provider(&setup, &url);
     configure(&setup, "test/m1", true);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -608,47 +654,14 @@ fn late_switch_starts_fresh_with_the_sink() {
     for line in &stream {
         assert!(line.get("kind").is_some(), "no diagnostic line: {line}");
     }
-    let kinds: Vec<&str> = stream
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .filter(|kind| *kind != "session_status")
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "clients",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
+    support::assert_kinds_multiset(
+        &stream,
+        &SWITCH_KINDS_SEGMENTS.concat(),
+        &["clients"],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&stream);
     let changed = stream
         .iter()
         .find(|line| line["kind"] == "model_changed")
@@ -725,15 +738,50 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
     install_test_provider(&setup, &url);
     install_hook_http(&setup, &url);
     configure(&setup, "test/m1", true);
+    let requests_before = server.mark();
     let run = ask(&setup);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let kinds = run.kinds();
     for kind in hook_kinds() {
         assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
     }
-    assert!(
-        server.await_requests(5, setup.deadline),
-        "the hook fetch joins the provider fetches and the model call"
+    for (method, path) in [
+        ("GET", "/lua-models"),
+        ("POST", "/lua-token"),
+        ("GET", "/lua-quota"),
+        ("GET", "/lua-quota"),
+        ("POST", "/v1/responses"),
+    ] {
+        server
+            .await_request(
+                &requests_before,
+                |request| request.method == method && request.path == path,
+                setup.deadline,
+            )
+            .unwrap_or_else(|| {
+                let observed: Vec<String> = server
+                    .requests_since(&requests_before)
+                    .iter()
+                    .map(|request| format!("{} {}", request.method, request.path))
+                    .collect();
+                panic!("waited for {method} {path}; observed requests: {observed:?}");
+            });
+    }
+    let mut paths: Vec<String> = server
+        .requests_since(&requests_before)
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.path))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "GET /lua-models",
+            "GET /lua-quota",
+            "GET /lua-quota",
+            "POST /lua-token",
+            "POST /v1/responses",
+        ]
     );
     let id = run.session_id().to_owned();
     let lines = diagnostic_file(&setup, &format!("ask-{id}.log"));

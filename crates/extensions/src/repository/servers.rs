@@ -113,7 +113,10 @@ pub struct SpawnGuard {
     open: Vec<String>,
     // Never read: dropping it releases the copy's shared lock, which is
     // the whole point of keeping it for the spec's life.
-    #[allow(dead_code, reason = "the lock releases when the guard drops")]
+    #[allow(
+        dead_code,
+        reason = "the guard keeps the approved server copy alive until it drops"
+    )]
     hold: Arc<CopyHold>,
 }
 

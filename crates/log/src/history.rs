@@ -54,6 +54,10 @@ pub fn history(dir: &Path) -> Result<Vec<Segment>, Error> {
                 path: at.join(EVENTS),
                 reason: "the session directory has no name".to_owned(),
             })?;
+        let session_id = SessionId::parse(&id).map_err(|_| Error::Pointer {
+            path: at.join(EVENTS),
+            reason: "the session directory name is not a session id".to_owned(),
+        })?;
         // The walk stops on a repeat: a pointer cycle never resolves.
         if !seen.insert(id.clone()) {
             return Err(Error::Pointer {
@@ -63,7 +67,7 @@ pub fn history(dir: &Path) -> Result<Vec<Segment>, Error> {
         }
         let forked = first_fork(&at)?;
         segments.push(Segment {
-            session_id: SessionId(id),
+            session_id,
             dir: at.clone(),
             to,
         });
@@ -73,7 +77,7 @@ pub fn history(dir: &Path) -> Result<Vec<Segment>, Error> {
         // A recorded link is one component naming the parent session, and
         // one naming its project: anything else cannot name a session
         // directory, so the walk fails closed before touching the disk.
-        if !single_component(&parent.0) {
+        if !single_component(parent.as_str()) {
             return Err(Error::Pointer {
                 path: at.join(EVENTS),
                 reason: "the recorded parent session is not one path component".to_owned(),
@@ -90,7 +94,7 @@ pub fn history(dir: &Path) -> Result<Vec<Segment>, Error> {
                         reason: "the session directory has no parent".to_owned(),
                     });
                 };
-                sessions.join(&parent.0)
+                sessions.join(parent.as_str())
             }
             // The parent lives in its recorded project: the reader opens
             // `projects/<project>/sessions/<session_id>/` directly, never
@@ -144,19 +148,22 @@ pub fn history(dir: &Path) -> Result<Vec<Segment>, Error> {
                     .parent()
                     .ok_or_else(|| Error::NotFound(at.clone()))?;
                 if points_to_hashed_key {
-                    let hashed_parent = projects.join(key).join("sessions").join(&parent.0);
+                    let hashed_parent = projects.join(key).join("sessions").join(parent.as_str());
                     if hashed_parent.is_dir() {
                         hashed_parent
                     } else {
                         return Err(Error::NotFound(home.to_path_buf()));
                     }
                 } else {
-                    let legacy_parent = projects.join(&legacy).join("sessions").join(&parent.0);
+                    let legacy_parent = projects
+                        .join(&legacy)
+                        .join("sessions")
+                        .join(parent.as_str());
                     if legacy_parent.is_dir() {
                         legacy_parent
                     } else {
                         let hashed_project = projects.join(&hashed_key);
-                        let hashed_parent = hashed_project.join("sessions").join(&parent.0);
+                        let hashed_parent = hashed_project.join("sessions").join(parent.as_str());
                         if crate::legacy_marker_matches(&hashed_project, &legacy)
                             && hashed_parent.is_dir()
                         {
@@ -262,7 +269,11 @@ impl Segment {
         {
             return Err(Error::Pointer {
                 path: self.dir.join(EVENTS),
-                reason: format!("session {} ends before seq {}", self.session_id.0, to.0),
+                reason: format!(
+                    "session {} ends before seq {}",
+                    self.session_id.as_str(),
+                    to.0
+                ),
             });
         }
         // The scan stopped at `to`, so the table holds nothing past it.

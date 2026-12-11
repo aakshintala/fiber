@@ -46,23 +46,30 @@ fn app() -> App {
 /// An app on home at 80x24, launched to open `open_at`.
 fn home_at(open_at: crate::OpenAt) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at,
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = open_at;
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -70,15 +77,16 @@ fn home_at(open_at: crate::OpenAt) -> App {
 
 /// One durable session line numbered `seq`.
 fn line(kind: &str, seq: u64, action: Option<&str>, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: id(SESSION),
-        ts: seq,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|action| ActionId(action.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            id(SESSION),
+            seq,
+            None,
+            action.map(|action| ActionId(action.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -138,36 +146,38 @@ fn call_turn(seq: &mut u64, message: &str, call: &str) -> Vec<Line> {
 
 /// A session `command_accepted` for `id`, without a result.
 fn session_accepted(session: &str, command: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(command.to_owned()))]
-            .into_iter()
-            .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(session),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), Value::String(command.to_owned()))]
+                .into_iter()
+                .collect(),
+        )
     })
 }
 
 /// The raise's acceptance for `id`: the pass ends at `last`.
 fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), Value::String(command.to_owned())),
-            ("result".to_owned(), json!({"last_seq": last})),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(session),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(command.to_owned())),
+                ("result".to_owned(), json!({"last_seq": last})),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -518,9 +528,16 @@ fn reload_during_fold_recounts_before_land_and_landed_cache_can_reload_again() {
     fold.page_text_open(0);
     let before = fold.recounts;
     let loader = crate::ext::tests::TestLoad::new("RELOAD-IN-FOLD");
-    app.set_home(crate::home::Launch {
-        extensions: Some(loader.clone()),
-        ..Default::default()
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.extensions = Some(loader.clone());
+        test_value
     });
     crate::app::commands::run_reload(&mut app, "");
     let Overlay::Folding { fold, .. } = &app.overlay else {
@@ -1584,23 +1601,24 @@ fn replayed_shell_lines_fold_into_the_second_pages() {
     app.outbox
         .pending
         .insert(shell_id.to_owned(), (Kind::Shell, draft));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: id(SESSION),
-        ts: 11,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(11)),
-        payload: [
-            ("command_id".to_owned(), Value::String(shell_id.to_owned())),
-            (
-                "result".to_owned(),
-                json!({"output": "hi", "process": {"exit_code": 0, "timed_out": false}}),
-            ),
-        ]
-        .into_iter()
-        .collect(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(SESSION),
+            11,
+            None,
+            None,
+            Some(contract::Seq(11)),
+            [
+                ("command_id".to_owned(), Value::String(shell_id.to_owned())),
+                (
+                    "result".to_owned(),
+                    json!({"output": "hi", "process": {"exit_code": 0, "timed_out": false}}),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        )
     }));
     assert_eq!(total_of(&app), held, "the screen's Pages sit out the pass");
     app.on_line(line(
@@ -1709,25 +1727,26 @@ fn no_thumb_while_the_screen_is_frozen() {
 
 /// A turn whose prompt carried an image at `path`.
 fn started_with_image(app: &mut App, path: &str) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: id(SESSION),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            id(SESSION),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
 }
 
@@ -1797,25 +1816,26 @@ fn a_refusal_recorded_at_one_id_holds_after_the_swap() {
 
 /// Folds a prompt carrying an image at `path` into `pages`.
 fn fold_image(pages: &mut crate::window::Pages, path: &str) {
-    pages.apply(&contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: id(SESSION),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    pages.apply(&{
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            id(SESSION),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     });
 }
 
@@ -3741,15 +3761,16 @@ fn segment_lines_in(
         }
         started = json!({"forked_from": forked});
     }
-    lines.push(contract::Envelope {
-        kind: EventKind::SessionStarted,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: started.as_object().cloned().unwrap_or_default(),
+    lines.push({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStarted,
+            id(session),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            started.as_object().cloned().unwrap_or_default(),
+        )
     });
     for seq in 1..count {
         let seq = u64::try_from(seq).expect("a session line");
@@ -4077,15 +4098,16 @@ fn chain_segment(
     if let Some((parent_session, point)) = parent {
         started = json!({"forked_from": {"session_id": parent_session, "seq": point}});
     }
-    lines.push(contract::Envelope {
-        kind: EventKind::SessionStarted,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: started.as_object().cloned().unwrap_or_default(),
+    lines.push({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStarted,
+            id(session),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            started.as_object().cloned().unwrap_or_default(),
+        )
     });
     let mut seq = 1u64;
     for turn_at in 0..turns {
@@ -4509,7 +4531,8 @@ mod stacked {
     }
 
     #[test]
-    fn a_character_reaches_the_draft_only_through_the_notice_overlay_and_completions() {
+    fn a_character_reaches_the_draft_through_the_notice_overlay_completions_and_extension_surfaces()
+    {
         for (set, make) in [
             (&ON_SESSION[..], session_app as fn() -> App),
             (&ON_HOME[..], home_app as fn() -> App),
@@ -4518,8 +4541,21 @@ mod stacked {
                 let head = app.top_surface();
                 let before = app.draft();
                 press(&mut app, "x");
-                // A completion panel leaves the character to a tty job below it.
-                let types = matches!(head, Surface::Notice | Surface::Completion)
+                // A completion panel leaves the character to a tty job below
+                // it. A declining extension surface falls through to the
+                // stack below, so the character types only where that stack
+                // would type: through the `/keys` screen, completions, the
+                // feedback result and the notice overlay.
+                let below = if first == head { second } else { first };
+                let types = (matches!(head, Surface::Notice | Surface::Completion)
+                    || (matches!(head, Surface::ExtensionOverlay | Surface::ExtensionView)
+                        && matches!(
+                            below,
+                            Surface::KeysScreen
+                                | Surface::Completion
+                                | Surface::Feedback
+                                | Surface::Notice
+                        )))
                     && !app.top_surfaces().contains(&Surface::Job);
                 assert_eq!(app.draft() != before, types, "{first:?} then {second:?}");
             }
@@ -4978,16 +5014,23 @@ mod stacked {
     /// have somewhere to go.
     fn panel_session() -> App {
         let mut app = App::new(std::path::PathBuf::from("/w"));
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Local {
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = crate::LaunchLocation::Local {
                 workspace: std::path::PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
-            },
-            rail_share: 15.0,
-            panel_share: 21.0,
-            panel_cards: vec!["delegates".to_owned()],
-            ..Default::default()
+            };
+            test_value.rail_share = 15.0;
+            test_value.panel_share = 21.0;
+            test_value.panel_cards = vec!["delegates".to_owned()];
+            test_value
         });
         app.attach(contract::SessionId(SESSION.to_owned()));
         app.set_size(160, 40);

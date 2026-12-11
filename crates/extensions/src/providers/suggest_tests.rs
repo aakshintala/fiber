@@ -19,6 +19,7 @@ fn model(id: &str) -> ModelData {
     ModelData {
         is_new: false,
         id: id.to_owned(),
+        wire_model: None,
         name: None,
         protocol: Protocol::OpenaiResponses,
         base_url: "http://127.0.0.1:9/v1".to_owned(),

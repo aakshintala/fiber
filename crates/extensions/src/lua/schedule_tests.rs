@@ -10,7 +10,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use super::super::CredentialFor;
 use super::super::host_calls::{Pause, pause_settle, unpause_settle};
@@ -432,7 +433,7 @@ fn a_command_that_parks_after_its_caller_answered_ends_at_its_own_deadline() {
     // The clock is already at the deadline, so the parked entry fails at
     // its own deadline.
     match next("ext", &hub, &mut parked) {
-        Some(Work::Collect) => {}
+        Some(Work::Collect(_)) => {}
         _ => panic!("the parked command ends at its own deadline"),
     }
     assert!(
@@ -1753,18 +1754,100 @@ fn a_finished_command_records_no_timer_done() {
     );
 }
 
+static HUB_LOCK_TRACE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone)]
+struct HubLockTrace {
+    events: Arc<std::sync::Mutex<Vec<HubLockTraceEvent>>>,
+}
+
+struct HubLockTraceEvent {
+    sequence: usize,
+    thread: String,
+    step: String,
+}
+
+impl HubLockTrace {
+    fn new() -> Self {
+        Self {
+            events: Arc::default(),
+        }
+    }
+
+    fn record(&self, step: impl std::fmt::Display) {
+        let thread = std::thread::current();
+        let event = HubLockTraceEvent {
+            sequence: HUB_LOCK_TRACE_SEQUENCE.fetch_add(1, Ordering::SeqCst),
+            thread: thread.name().unwrap_or("<unnamed>").to_owned(),
+            step: step.to_string(),
+        };
+        self.events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(event);
+    }
+
+    fn format(&self) -> String {
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        events.sort_by_key(|event| event.sequence);
+        events
+            .iter()
+            .map(|event| format!("#{} {}: {}", event.sequence, event.thread, event.step))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 /// A `HostDelegate` for the abandon tests: `start` reports its call and
 /// waits for the test's answer, `cancel` records the ids and whether the
-/// hub lock was free when it ran. A cancel under the hub lock would find
-/// the lock held; every abandon path drops its `Unsent` after it releases
-/// the lock, so the cancel always finds it free.
+/// abandoning thread still held the hub lock when it ran. The abandoning
+/// thread sets `holder` while it holds the lock and clears it as the
+/// guard drops, so a cancel under that lock would find its own thread
+/// marked; every abandon path drops its `Unsent` after it releases the
+/// lock, so the cancel always finds the marker cleared. A foreign thread
+/// holding the hub lock at cancel time leaves the marker alone, and the
+/// cancel still counts as free.
 struct AbandonDelegate {
-    hub: std::sync::Mutex<Option<std::sync::Weak<Hub>>>,
     arrived: std::sync::mpsc::Sender<(String, serde_json::Map<String, serde_json::Value>)>,
     answer: std::sync::Mutex<std::sync::mpsc::Receiver<DelegateAnswer>>,
     cancels: std::sync::Mutex<Vec<Vec<contract::JobId>>>,
     free_at_cancel: std::sync::Mutex<Vec<bool>>,
     starts: std::sync::atomic::AtomicUsize,
+    trace: std::sync::Mutex<Option<HubLockTrace>>,
+    holder: std::sync::Mutex<Option<std::thread::ThreadId>>,
+}
+
+/// Marks the abandoning thread while it holds the hub lock: set on
+/// creation, cleared on drop. Declared inside the abandon block before
+/// `hub.lock()`, so it drops after the guard and before the `Unsent`:
+/// a cancel running under the lock sees its own thread marked, while
+/// the real cancel after the release sees no marker.
+struct HoldMarker<'a> {
+    holder: &'a std::sync::Mutex<Option<std::thread::ThreadId>>,
+}
+
+impl<'a> HoldMarker<'a> {
+    fn new(fake: &'a AbandonDelegate) -> Self {
+        *fake
+            .holder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::thread::current().id());
+        Self {
+            holder: &fake.holder,
+        }
+    }
+}
+
+impl Drop for HoldMarker<'_> {
+    fn drop(&mut self) {
+        *self
+            .holder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// What a held `start` answers once the test releases it: the started id,
@@ -1805,13 +1888,25 @@ impl contract::extension::HostDelegate for AbandonDelegate {
     }
 
     fn cancel(&self, ids: &[contract::JobId]) -> usize {
+        // The abandoning thread holds its marker exactly while it holds
+        // the hub lock, so a cancel under that lock sees its own thread
+        // marked. Any other thread, and no marker at all, counts as free:
+        // a foreign holder says nothing about the abandon path.
+        let current = std::thread::current().id();
         let free = self
-            .hub
+            .holder
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(|hub| hub.upgrade())
-            .is_some_and(|hub| hub.try_lock().is_some());
+            .map(|holding| holding != current)
+            .unwrap_or(true);
+        if let Some(trace) = self
+            .trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            trace.record(format!("cancel probe: hub lock free={free}"));
+        }
         self.free_at_cancel
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1868,12 +1963,13 @@ fn watch_delegates(
     let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
     let (answer_tx, answer_rx) = std::sync::mpsc::channel();
     let fake = Arc::new(AbandonDelegate {
-        hub: std::sync::Mutex::new(Some(Arc::downgrade(hub))),
         arrived: arrived_tx,
         answer: std::sync::Mutex::new(answer_rx),
         cancels: std::sync::Mutex::new(Vec::new()),
         free_at_cancel: std::sync::Mutex::new(Vec::new()),
         starts: std::sync::atomic::AtomicUsize::new(0),
+        trace: std::sync::Mutex::new(None),
+        holder: std::sync::Mutex::new(None),
     });
     hub.set_delegate(fake.clone());
     {
@@ -1921,7 +2017,13 @@ fn assert_cancelled_free(fake: &AbandonDelegate, bound: &[&str]) {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .all(|free| *free),
-        "the cancel runs after the hub lock is released"
+        "the cancel runs after the hub lock is released\nhub-lock trace:\n{}",
+        fake.trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(HubLockTrace::format)
+            .unwrap_or_default()
     );
 }
 
@@ -1931,22 +2033,132 @@ fn assert_cancelled_free(fake: &AbandonDelegate, bound: &[&str]) {
 fn an_abandoned_watch_cancels_its_bound_delegates() {
     use super::super::hub::Next;
 
+    let trace = HubLockTrace::new();
     let (hub, _watched, target, _timeout, deadline) = armed_hook();
     let fake = watch_delegates(&hub).0;
+    *fake
+        .trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trace.clone());
     let at = deadline
         .checked_add(GRACE)
         .and_then(|at| at.checked_add(Duration::from_millis(1)))
         .unwrap();
     let unsent = {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
+        trace.record("acquired hub lock: judge the watched hook past grace");
         let probe = shared.push(target.clone(), serde_json::Value::Null, at);
         match shared.judge("ext", probe, &target, at, at) {
             (Next::Return(Err(Error::Abandoned { .. })), unsent) => unsent,
             _ => panic!("the armed watch past its grace abandons the VM"),
         }
     };
+    trace.record("released hub lock: judge the watched hook past grace");
     drop(unsent);
     assert_cancelled_free(&fake, &["j_1", "j_2"]);
+}
+
+/// A foreign thread holding the hub lock while the abandoning thread
+/// drops its `Unsent` does not fail the probe: the probe measures the
+/// abandoning thread, which already released the lock, not the world.
+/// With the `try_lock` probe the drop records `free=false`; with the
+/// marker the cancel still records free.
+#[test]
+fn a_foreign_hub_lock_holder_does_not_fail_the_abandon_probe() {
+    use super::super::hub::Next;
+
+    let trace = HubLockTrace::new();
+    let (hub, _watched, target, _timeout, deadline) = armed_hook();
+    let fake = watch_delegates(&hub).0;
+    *fake
+        .trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trace.clone());
+    let at = deadline
+        .checked_add(GRACE)
+        .and_then(|at| at.checked_add(Duration::from_millis(1)))
+        .unwrap();
+    let unsent = {
+        let _marker = HoldMarker::new(&fake);
+        let mut shared = hub.lock();
+        trace.record("acquired hub lock: judge the watched hook past grace");
+        let probe = shared.push(target.clone(), serde_json::Value::Null, at);
+        match shared.judge("ext", probe, &target, at, at) {
+            (Next::Return(Err(Error::Abandoned { .. })), unsent) => unsent,
+            _ => panic!("the armed watch past its grace abandons the VM"),
+        }
+    };
+    trace.record("released hub lock: judge the watched hook past grace");
+    // A foreign thread takes the hub lock and holds it across the drop,
+    // so the cancel runs while the lock is held by someone else. The
+    // test thread holds no lock across either wait, and joins the holder.
+    let (go_tx, go_rx) = std::sync::mpsc::channel();
+    let (holding_tx, holding_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::Builder::new()
+        .name("foreign-hub-holder".to_owned())
+        .spawn({
+            let hub = Arc::clone(&hub);
+            move || {
+                go_rx.recv().expect("the test starts the hold");
+                let guard = hub.lock();
+                holding_tx.send(()).expect("the test waits for the hold");
+                release_rx.recv().expect("the test releases the hold");
+                drop(guard);
+            }
+        })
+        .expect("the holder thread spawns");
+    go_tx.send(()).expect("the holder waits for the start");
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&holding_rx)
+        .expect("the holder takes the hub lock");
+    drop(unsent);
+    release_tx
+        .send(())
+        .expect("the holder waits for the release");
+    assert_cancelled_free(&fake, &["j_1", "j_2"]);
+    holder.join().expect("the holder ends");
+}
+
+/// The probe measures the abandoning thread: a cancel under its own
+/// marker records held, while another thread's cancel under that same
+/// marker, and any cancel with the marker cleared, records free. With
+/// the comparison flipped, the held cancel wrongly records free.
+#[test]
+fn the_cancel_probe_measures_the_abandoning_thread() {
+    use contract::extension::HostDelegate;
+
+    let hub = Hub::new(fakes::clock::FakeClock::new());
+    let (fake, _arrived_rx, _answer_tx) = watch_delegates(&hub);
+    hub.lock().delegates.clear();
+    let id = contract::JobId("j_probe".to_owned());
+    fake.cancel(std::slice::from_ref(&id));
+    let marker = HoldMarker::new(&fake);
+    fake.cancel(std::slice::from_ref(&id));
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let other = {
+        let fake = Arc::clone(&fake);
+        let id = id.clone();
+        std::thread::spawn(move || {
+            fake.cancel(std::slice::from_ref(&id));
+            done_tx.send(()).expect("the test waits for the cancel");
+        })
+    };
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&done_rx)
+        .expect("the other thread cancels under the marker");
+    other.join().expect("the other thread ends");
+    drop(marker);
+    fake.cancel(std::slice::from_ref(&id));
+    assert_eq!(
+        fake.free_at_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+        vec![true, false, true, true],
+        "only the abandoning thread's own cancel under its marker records held"
+    );
 }
 
 /// A hook still on the thread past its grace abandons the VM and cancels
@@ -1964,6 +2176,7 @@ fn a_hook_running_past_its_grace_cancels_its_bound_delegates() {
     let deadline = asked.checked_add(timeout).unwrap();
     let fake = watch_delegates(&hub).0;
     let unsent = {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
         shared.phase = Phase::Ready(Default::default());
         if let Phase::Ready(timeouts) = &mut shared.phase {
@@ -2014,6 +2227,7 @@ fn a_search_running_past_its_grace_cancels_its_bound_delegates() {
     let deadline = asked.checked_add(timeout).unwrap();
     let fake = watch_delegates(&hub).0;
     let unsent = {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
         shared.phase = Phase::Ready(Default::default());
         if let Phase::Ready(timeouts) = &mut shared.phase {
@@ -2054,6 +2268,7 @@ fn a_provider_load_past_its_abandonment_cancels_its_bound_delegates() {
     let now = hub.clock().now();
     let asked = now.checked_sub(Duration::from_millis(50)).unwrap();
     let unsent = {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
         shared.phase = Phase::Ready(Default::default());
         shared.loads.insert(
@@ -2254,6 +2469,7 @@ fn an_abandon_between_bind_and_record_cancels_the_started_job() {
         "the worker starts for its extension"
     );
     {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
         let unsent = shared.abandon(StopReason::Abandoned {
             extension: "ext".to_owned(),
@@ -2640,6 +2856,7 @@ fn bind_delegate_records_its_id_for_a_later_abandon() {
         "bind records its id"
     );
     let unsent = {
+        let _marker = HoldMarker::new(&fake);
         let mut shared = hub.lock();
         shared.abandon(StopReason::Abandoned {
             extension: "ext".to_owned(),

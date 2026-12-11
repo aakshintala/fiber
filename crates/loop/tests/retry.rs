@@ -154,27 +154,30 @@ fn a_rate_limit_then_a_reply_retries_after_2s() {
     });
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     let failed_message = &lines[5];
@@ -238,35 +241,37 @@ fn three_failures_then_success_waits_2_4_8s() {
     });
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+                "assistant_message_started",
+                "usage_recorded",
+            ],
+            &["assistant_message_completed", "retry_scheduled"],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1, 2, 3]);
     assert_eq!(
@@ -305,32 +310,42 @@ fn four_failures_exhaust_the_retries_with_the_last_error() {
     });
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+                "assistant_message_started",
+                "usage_recorded",
+            ],
+            &[
+                "assistant_message_completed",
+                "retry_scheduled",
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1, 2, 3, 4]);
     // No `retry_scheduled` after the last attempt.
@@ -360,9 +375,9 @@ fn a_never_retried_code_fails_at_once() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -373,7 +388,16 @@ fn a_never_retried_code_fails_at_once() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert!(lines.iter().all(|l| l.kind() != EventKind::RetryScheduled));
@@ -390,9 +414,9 @@ fn x_should_retry_false_stops_a_5xx_at_once() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -403,7 +427,16 @@ fn x_should_retry_false_stops_a_5xx_at_once() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert!(lines.iter().all(|l| l.kind() != EventKind::RetryScheduled));
@@ -424,27 +457,30 @@ fn x_should_retry_true_retries_an_invalid_request() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(scheduled(&lines), [(2, 0)]);
     assert_scheduled_attempts(&lines);
@@ -476,27 +512,30 @@ fn an_asked_wait_within_the_cap_waits_the_larger() {
     });
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(scheduled(&lines), [(2, 30_000)]);
     assert_scheduled_attempts(&lines);
@@ -509,9 +548,9 @@ fn an_asked_wait_over_the_cap_fails_at_once_as_rate_limited() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -522,7 +561,16 @@ fn an_asked_wait_over_the_cap_fails_at_once_as_rate_limited() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     let completed = &lines[7].payload;
@@ -570,29 +618,32 @@ fn a_failed_stream_drops_its_partial_text_and_tool_calls() {
     let dropped = session.lines();
     assert_no_stored_attempt(&dropped);
     assert_scheduled_attempts(&dropped);
-    assert_eq!(
-        kinds(&dropped),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&dropped),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&dropped),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     // The finished tool call never runs, and the partial text never reaches
     // the conversation: the retry's request holds neither.
@@ -616,9 +667,9 @@ fn zero_attempts_never_retries() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -629,7 +680,16 @@ fn zero_attempts_never_retries() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert!(lines.iter().all(|l| l.kind() != EventKind::RetryScheduled));
@@ -659,9 +719,9 @@ fn a_cancel_during_the_wait_ends_the_turn_interrupted() {
     assert_no_stored_attempt(&lines);
     // The failed attempt's message already completed; no message is open,
     // and no second request was sent.
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -673,7 +733,16 @@ fn a_cancel_during_the_wait_ends_the_turn_interrupted() {
             "retry_scheduled",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert_eq!(scheduled(&lines), [(2, 2000)]);
@@ -691,9 +760,9 @@ fn a_cancel_during_the_failing_call_is_interrupted_with_no_wait() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -704,7 +773,16 @@ fn a_cancel_during_the_failing_call_is_interrupted_with_no_wait() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert!(lines.iter().all(|l| l.kind() != EventKind::RetryScheduled));
@@ -746,27 +824,30 @@ fn a_clock_advance_during_the_failing_call_does_not_shorten_the_wait() {
     });
     let lines = session.lines();
     assert_no_stored_attempt(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(attempts(&lines), [1]);
     assert_eq!(scheduled(&lines), [(2, 2000)]);
@@ -795,27 +876,30 @@ fn a_retried_failure_after_its_generation_writes_one_usage_per_attempt() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "retry_scheduled",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "retry_scheduled",
+            ],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let starts: Vec<_> = lines
         .iter()

@@ -16,10 +16,10 @@ use rustix::process::{Pid, Signal};
 
 use super::{
     GONE_ARGS, MATCHING_PATTERN_VAR, MATCHING_WATCHDOG_SCRIPT, PS_TIMEOUT, WATCHDOG_SCRIPT, alive,
-    bounded, group_alive, group_answer, group_empties, group_lives, kill_group, kill_matching,
-    kill_pid, listed_exit, lives, matching, matching_exits, pattern, pid_alive, pids_exit,
-    read_lookup, signal_group, signal_named, signal_pid, spawn_lookup, try_matching_exits,
-    wait_exits,
+    bounded, group_alive, group_answer, group_empties, group_lives, group_probe_lives, kill_group,
+    kill_matching, kill_pid, listed_exit, lives, matching, matching_exits, pattern, pid_alive,
+    pids_exit, read_lookup, signal_group, signal_named, signal_pid, spawn_lookup,
+    try_matching_exits, wait_exits,
 };
 use crate::deadline::Deadline;
 
@@ -875,9 +875,7 @@ fn the_matching_watchdog_script_bounds_its_lookup() {
     // environment keeps the real `pgrep`.
     let fake = dir.path().join("pgrep");
     std::fs::write(&fake, format!("#!/bin/sh\necho {group}\nexec sleep 30\n")).unwrap();
-    let mut permissions = std::fs::metadata(&fake).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-    std::fs::set_permissions(&fake, permissions).unwrap();
+    crate::set_mode(&fake, 0o755);
     let path = format!(
         "{}:{}",
         dir.path().to_string_lossy(),
@@ -1024,6 +1022,34 @@ fn group_probe_reads_empty_only_on_esrch() {
     assert!(
         !lives(Err(rustix::io::Errno::SRCH)),
         "an ESRCH probe must read as empty"
+    );
+}
+
+#[test]
+fn group_empties_ignores_a_reused_group_number() {
+    assert!(
+        !group_probe_lives(Some(10), Some(9), Ok(())),
+        "a lower different leader identity must not keep the recorded group live"
+    );
+    assert!(
+        group_probe_lives(Some(10), Some(10), Ok(())),
+        "the recorded leader identity keeps the legacy probe verdict"
+    );
+    assert!(
+        !group_probe_lives(Some(10), Some(11), Ok(())),
+        "a higher different leader identity must not keep the recorded group live"
+    );
+    assert!(
+        group_probe_lives(Some(10), None, Ok(())),
+        "an unreadable current identity keeps the legacy live verdict"
+    );
+    assert!(
+        group_probe_lives(None, Some(11), Ok(())),
+        "an unreadable recorded identity keeps the legacy live verdict"
+    );
+    assert!(
+        !group_probe_lives(Some(10), Some(10), Err(rustix::io::Errno::SRCH)),
+        "ESRCH remains empty for the recorded group"
     );
 }
 

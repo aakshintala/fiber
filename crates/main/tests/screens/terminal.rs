@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::{Value, json};
@@ -30,6 +31,39 @@ use support::pty::{
     FINISHED_TITLE, KITTY_PUSH, TITLE, WAITING_TITLE, focus_notice, notice_step, reversed_cells,
 };
 use support::{Deadline, PIXEL, hello, text_reply, write_json};
+
+const QUEUED_CREDENTIAL_SESSION_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const QUEUED_CREDENTIAL_APPROVAL_TURN_KINDS: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const QUEUED_CREDENTIAL_FIRST_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const QUEUED_CREDENTIAL_SWITCH_KINDS: &[&str] = &[
+    "turn_completed",
+    "model_changed",
+    "model_changed",
+    "preamble_built",
+];
 
 /// Installs a provider `fake` with model `m` on `openai-responses` at the
 /// fake server, makes `fake/m` the configured model, and idles the hub
@@ -166,7 +200,11 @@ fn setup_within(deadline: Deadline) -> support::Setup {
     let root = fakes::TempDir::new("ft");
     fs::create_dir_all(root.path().join("h")).unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
-    support::Setup { root, deadline }
+    support::Setup {
+        root,
+        deadline,
+        hub_slots: std::sync::Mutex::new(Vec::new()),
+    }
 }
 
 /// Whether the grid shows a working line with its elapsed count:
@@ -634,9 +672,7 @@ fn resize_redraws_the_grid_at_the_new_size() {
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     // The footer's first words prove the last row drew before the resize.
-    run.wait_screen("the footer", |grid| {
-        grid.contents.contains("Enter opens the focused session")
-    });
+    run.wait_screen("the footer", |grid| grid.contents.contains("Enter open"));
     run.resize(40, 10);
     // The redrawn home at 40 by 10: the box moves to the bottom, with
     // the input line on row 5 and the footer hint on row 9. Only a redraw
@@ -646,11 +682,11 @@ fn resize_redraws_the_grid_at_the_new_size() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
             && grid
                 .rows
                 .get(9)
-                .is_some_and(|row| row.contains("Enter opens the focused session"))
+                .is_some_and(|row| row.contains("Enter open"))
     });
     assert_eq!(grid.cursor, (5, 4));
     // The hub `fiber` started is up before the quit, so `wait` sees it
@@ -981,21 +1017,61 @@ fn assert_names_ask(deadline: Deadline, stdin: Stdio, missing: &str, args: &[&st
     );
 }
 
+#[test]
+fn directory_listing_errors_fail_with_the_path_and_source() {
+    let path = Path::new("sessions");
+    let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "not created yet");
+    assert!(support::read_dir_entries(path, Err::<fs::ReadDir, _>(missing), true).is_none());
+
+    let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "not created yet");
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Err::<fs::ReadDir, _>(missing), false)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("not created yet"), "{message}");
+
+    let failure = std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "injected listing failure",
+    );
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Err::<fs::ReadDir, _>(failure), true)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("injected listing failure"), "{message}");
+
+    let failure = std::io::Error::new(std::io::ErrorKind::InvalidData, "injected iterator failure");
+    let entries = std::iter::once(Err::<fs::DirEntry, _>(failure));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Ok(entries), true)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("injected iterator failure"), "{message}");
+}
+
 /// Waits under the setup's deadline for exactly one `artifacts/i_*.png`
 /// under the session directory, equal byte for byte to [`PIXEL`].
 fn stored_pixel(setup: &support::Setup) {
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     loop {
         let mut found = Vec::new();
-        if let Ok(entries) = fs::read_dir(&sessions) {
-            for entry in entries.flatten() {
-                if let Ok(files) = fs::read_dir(entry.path().join("artifacts")) {
-                    found.extend(files.flatten().map(|file| file.path()).filter(|path| {
-                        path.file_name()
-                            .and_then(OsStr::to_str)
-                            .is_some_and(|name| name.starts_with("i_") && name.ends_with(".png"))
-                    }));
-                }
+        let entries =
+            support::read_dir_entries(&sessions, fs::read_dir(&sessions), true).unwrap_or_default();
+        for entry in entries {
+            let artifacts = entry.path().join("artifacts");
+            let files = support::read_dir_entries(&artifacts, fs::read_dir(&artifacts), true);
+            if let Some(files) = files {
+                found.extend(files.into_iter().map(|file| file.path()).filter(|path| {
+                    path.file_name()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(|name| name.starts_with("i_") && name.ends_with(".png"))
+                }));
             }
         }
         if found.len() == 1 && fs::read(&found[0]).unwrap_or_default() == PIXEL {
@@ -1723,6 +1799,32 @@ fn wait_session_events(setup: &support::Setup, id: &str, expected: &[&str]) -> V
     }
 }
 
+fn same_kind_multiset(actual: &[&str], expected: &[&str]) -> bool {
+    let mut actual = actual.to_vec();
+    let mut expected = expected.to_vec();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    actual == expected
+}
+
+/// Waits for the complete session log's expected kind multiset. The caller
+/// asserts any documented order separately, through `assert_order`.
+fn wait_session_events_multiset(setup: &support::Setup, id: &str, expected: &[&str]) -> Vec<Value> {
+    loop {
+        let bytes = events_bytes(setup, id);
+        let text = String::from_utf8(bytes).unwrap();
+        let events: Vec<Value> = support::complete_lines(&text);
+        let actual = support::kinds(&events);
+        if same_kind_multiset(&actual, expected) {
+            return events;
+        }
+        if setup.deadline.left().is_zero() {
+            return events;
+        }
+        thread::yield_now();
+    }
+}
+
 /// The raw bytes of the session's `events.jsonl`.
 fn events_bytes(setup: &support::Setup, id: &str) -> Vec<u8> {
     fs::read(sessions(setup).join(id).join("events.jsonl")).unwrap()
@@ -1774,26 +1876,45 @@ fn log_kind_projection_keeps_complete_lines_and_unparsed_diagnostics() {
     );
 }
 
+/// The seed session's start through its first turn's streamed open.
+const OPENED_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The seed turn's completion.
+const OPENED_END_KINDS: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+/// An exited seed's resume startup: the new process's start through the
+/// switched preamble.
+const RESUMED_SWITCH_STARTUP_KINDS: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+];
+
+/// A live session's queued switch ahead of the next turn.
+const RESUMED_QUEUED_SWITCH_KINDS: &[&str] = &["model_changed", "preamble_built"];
+
 /// The kinds of the session every credential-resume test starts from:
 /// one open and one finished turn. An exited seed appends the ask
 /// process's `fiber_exited`; a live terminal's session has none yet.
 /// A resumed session never repeats `session_started` or
 /// `opening_message`.
 fn opened_kinds(exited: bool) -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
+    let mut kinds = [OPENED_START_KINDS, OPENED_END_KINDS].concat();
     if exited {
         kinds.push("fiber_exited");
     }
@@ -1849,6 +1970,23 @@ fn quit_clean(mut run: support::pty::Run) {
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// Failure-only evidence for the credential-resume finish wait. The
+/// provider request count shows how far an accepted attach got, and a bounded
+/// process lookup distinguishes a live resumed process from one that exited.
+/// Both logs are tailed; the failed wait keeps its own output or last grid.
+fn resume_wait_report(setup: &support::Setup, id: &str, server: &ProviderServer) -> String {
+    let workspace = format!("--workspace={}", setup.workspace().display());
+    let process_count =
+        fakes::matching(&workspace, setup.deadline.left() / 2).map(|pids| pids.len());
+    let session_log = support::session_log_tail(&sessions(setup).join(id));
+    format!(
+        "subscribe result evidence: fake server saw {} request(s) total, including the resumed request; resumed process matches (0 means exited; non-zero means alive): {process_count:?}; hub.log tail (last 20 lines):\n{}\nsession events.jsonl tail (last 20 lines):\n{}",
+        server.requests().len(),
+        support::hub_log_tail(&setup.hub_log()),
+        session_log,
+    )
 }
 
 /// Quits a terminal attached to a live session: the primary screen
@@ -1907,25 +2045,53 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    run.turn_finished(from);
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run.turn_finished(from);
+    }));
+    if let Err(payload) = finished {
+        let failure = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|message| (*message).to_owned())
+            })
+            .unwrap_or_else(|| "the resumed turn did not finish".to_owned());
+        panic!("{failure}; {}", resume_wait_report(&setup, &id, &server));
+    }
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer work-key");
     // One driver-source change, home before and work after, ahead of
     // the resumed startup's preamble on the new label.
-    // The complete ordered log: the seeded ask, the resume's startup
-    // with the asked label switched ahead of its preamble, then the
-    // typed turn. A duplicated, missing or reordered event fails here.
+    // The complete log as a set with counts: the seeded ask, the
+    // resume's startup with the asked label switched ahead of its
+    // preamble, then the typed turn. A duplicated or missing event
+    // fails here; each promised order below carries its doc line.
     let mut expected = opened_kinds(true);
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "model_changed",
-        "preamble_built",
-    ]);
+    expected.extend_from_slice(RESUMED_SWITCH_STARTUP_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -1934,7 +2100,6 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
     assert_eq!(changed[0]["payload"]["source"], "driver");
     assert_eq!(changed[0]["payload"]["before"]["credential"], "home");
     assert_eq!(changed[0]["payload"]["after"]["credential"], "work");
-    let kinds = support::kinds(&events);
     let changed_at = kinds
         .iter()
         .position(|kind| *kind == "model_changed")
@@ -1974,11 +2139,10 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // waits for the turn boundary.
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
+    let attached = second.ready();
     // The open attaches before the held turn finishes: the attached
     // session's title proves the open, while the turn is still running
     // and its prompt has not reached history yet.
-    let attached = second.output().len();
     second.wait_bytes(attached, TITLE, "the attached session's title");
     // The held turn finishes on the old key; the switch is queued ahead
     // of any later prompt on the opening connection.
@@ -2014,15 +2178,33 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     assert_fingerprint(&requests[1], "Bearer work-key");
     // Exactly one driver-source change, home before and work after; the
     // running open started no new session process.
-    // The complete ordered log: the live session's first turn, the
-    // switch with the cache rebuilt ahead of the next turn, then that
-    // turn. A duplicated, missing or reordered event fails here.
+    // The complete log as a set with counts: the live session's first
+    // turn, the switch with the cache rebuilt ahead of the next turn,
+    // then that turn. A duplicated or missing event fails here; each
+    // promised order below carries its doc line.
     let mut expected = opened_kinds(false);
-    expected.extend(["model_changed", "preamble_built"]);
+    expected.extend_from_slice(RESUMED_QUEUED_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
     let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -2085,8 +2267,7 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let id = only_session(&setup);
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
-    let attached = second.output().len();
+    let attached = second.ready();
     second.wait_bytes(attached, TITLE, "the attached session's title");
     // Taken while turn 1 is still held, so before any completion
     // marker reaches this terminal: it matches turn 1's paint and
@@ -2110,13 +2291,33 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[0], "Bearer home-key");
     assert_fingerprint(&requests[1], "Bearer work-key");
-    // The complete ordered log, read under the deadline: `turn_finished`
-    // returning above never proves turn 2's durable events landed.
+    // The complete log as a set with counts, read under the deadline:
+    // `turn_finished` returning above never proves turn 2's durable
+    // events landed. A duplicated or missing event fails here; each
+    // promised order below carries its doc line.
     let mut expected = opened_kinds(false);
-    expected.extend(["model_changed", "preamble_built"]);
+    expected.extend_from_slice(RESUMED_QUEUED_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     assert_config_unchanged(&setup, &before_config);
     quit_keys(&mut second);
     quit_keys(&mut first);
@@ -2154,20 +2355,34 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer work-key");
-    // The complete ordered log, as for an exited switch onto the asked
-    // label: the asked label wins before the recorded one is read, so
-    // the log matches a switch, not a late refusal. A duplicated,
-    // missing or reordered event fails here.
+    // The complete log as a set with counts, as for an exited switch
+    // onto the asked label: the asked label wins before the recorded
+    // one is read, so the log matches a switch, not a late refusal. A
+    // duplicated or missing event fails here; each promised order below
+    // carries its doc line.
     let mut expected = opened_kinds(true);
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "model_changed",
-        "preamble_built",
-    ]);
+    expected.extend_from_slice(RESUMED_SWITCH_STARTUP_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -2177,6 +2392,78 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     assert_eq!(changed[0]["payload"]["after"]["credential"], "work");
     assert_config_unchanged(&setup, &before_resume);
     quit_live(run);
+}
+
+fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> String {
+    provider(setup, server);
+    let asked = ask(setup, &["ask", "say hi"]);
+    assert_eq!(asked.status.code(), Some(0));
+    let id = only_session(setup);
+    let events = events_bytes(setup, &id);
+    assert!(
+        kinds_of_bytes(&events).contains(&"fiber_exited".to_owned()),
+        "the seeded session exited before the socket refusal"
+    );
+    assert_eq!(
+        ask(setup, &["stop"]).status.code(),
+        Some(0),
+        "stop the seeding hub before placing the socket-path directory"
+    );
+    let socket = setup.home().join("run").join(&id);
+    fs::create_dir_all(&socket).unwrap();
+    assert!(socket.is_dir(), "the session socket path is a directory");
+    id
+}
+
+// RULING-5175-8: helper extraction reached 27 grid reads, over the ratchet
+// maximum of 24, so keep this predicate duplicated rather than add the helper.
+#[test]
+fn resume_refusal_is_shown_on_screen() {
+    // No product change is needed for this Bind::Exited refusal shape: it
+    // already renders. The red-before-fix bind-timeout route is #5235; the
+    // deleted-workspace selector failure is #5228.
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
+}
+
+#[test]
+fn home_row_resume_refusal_is_shown_on_screen() {
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
+    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    run.wait_screen("the seeded session row", |grid| {
+        grid.contents.contains("say hi")
+    });
+    run.write(b"\r");
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
 }
 
 #[test]
@@ -2309,7 +2596,17 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
     second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    second.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // Nothing ran on its own: no new request, no turn, no change event.
     assert_eq!(
         server.requests().len(),
@@ -3204,35 +3501,79 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
         serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
     assert_eq!(config["providers"]["fake"]["credential"], "home");
     assert_eq!(config["providers"]["other"]["credential"], "night");
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_requested",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "model_changed",
-        "model_changed",
-        "preamble_built",
-    ];
+    let mut expected = Vec::new();
+    expected.extend_from_slice(QUEUED_CREDENTIAL_SESSION_START_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_APPROVAL_TURN_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_FIRST_REPLY_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    assert!(same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["turn_started", "session_started"],
+    ));
+    assert!(!same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["session_started"],
+    ));
+    assert!(!same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["session_started", "session_started"],
+    ));
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#,
+    );
+    for start in events
+        .iter()
+        .filter(|line| line["kind"] == "assistant_message_started")
+    {
+        let action_id = start["action_id"]
+            .as_str()
+            .expect("assistant_message_started carries an action id");
+        let action: Vec<Value> = events
+            .iter()
+            .filter(|line| line["action_id"] == action_id)
+            .cloned()
+            .collect();
+        for item_kind in ["text_completed", "tool_call_requested"] {
+            if action.iter().any(|line| line["kind"] == item_kind) {
+                fakes::event_kinds::assert_order(
+                    &action,
+                    ("assistant_message_started", item_kind),
+                    fakes::event_kinds::Relation::After,
+                    r#"`docs/events.md`, "`text_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#,
+                );
+                fakes::event_kinds::assert_order(
+                    &action,
+                    (item_kind, "assistant_message_completed"),
+                    fakes::event_kinds::Relation::After,
+                    r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#,
+                );
+            }
+        }
+    }
     let changed: Vec<_> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -3247,6 +3588,22 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
     for change in changed {
         assert_eq!(change["payload"]["source"], "driver");
     }
+    let last_change = events
+        .iter()
+        .rposition(|line| line["kind"] == "model_changed")
+        .expect("the queued model changes are present");
+    fakes::event_kinds::assert_order(
+        &events[last_change..],
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
+    fakes::event_kinds::assert_order(
+        &events[last_change..],
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#,
+    );
     quit_live(run);
 }
 
@@ -3555,8 +3912,8 @@ fn hooks_lists_registered_rows_and_names_its_empty_state() {
 
 #[test]
 fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
-    // Two home skills, each shadowed by the same name in the person's
-    // `~/.agents/skills`: the first session stacks one grouped row, and
+    // Two Repository skills, each shadowed by the same name in the
+    // person's `~/.agents/skills`: the first session stacks one grouped row, and
     // a second session in the same terminal run stacks none (`#3679`,
     // "The rule"; `docs/tui.md`, "Notices": one pass stacks one grouped
     // row, and a notice shown once does not show again in the same run).
@@ -3566,10 +3923,10 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     for name in ["dup00", "dup01"] {
         let body =
             format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} does things.\n");
-        let winner = setup.home().join("skills").join(name);
+        let winner = setup.workspace().join(".agents/skills").join(name);
         fs::create_dir_all(&winner).unwrap();
         fs::write(winner.join("SKILL.md"), &body).unwrap();
-        let loser = setup.root.path().join(".agents").join("skills").join(name);
+        let loser = setup.root.path().join(".agents/skills").join(name);
         fs::create_dir_all(&loser).unwrap();
         fs::write(loser.join("SKILL.md"), &body).unwrap();
     }
@@ -3641,7 +3998,17 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         !grid.contents.contains("skills are shadowed")
     });
     run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    run.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // `/new` goes home with the cursor in the input box; the next prompt
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it
@@ -3653,7 +4020,8 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     run.write(b"say hi\r");
     let dir = sessions(&setup);
     fakes::wait_until("the second session", setup.deadline, move || {
-        fs::read_dir(&dir).is_ok_and(|entries| entries.count() == 2)
+        support::read_dir_entries(&dir, fs::read_dir(&dir), true)
+            .is_some_and(|entries| entries.len() == 2)
     });
     run.wait_screen("the second session's reply", |grid| {
         grid.contents.contains("Hel")

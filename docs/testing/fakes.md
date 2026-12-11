@@ -51,6 +51,7 @@ shipped provider fails the pull request that caused it.
 Anything outside Fiber that a test needs is a shared fake. A Fiber delegate
 is a real child session process, because it is Fiber. The fakes are:
 
+- `fakes::process_read::ProcessReadScript`, which reports an unrelated process with complete target-and-caller ancestry, or reads a scripted per-pid process table; scripted parent reads are counted per pid, parent sequences return their first value once and then repeat the later value, and the first parent read can be held once at a test-owned gate (pinned by the `ProcessReadScript` unit tests)
 - a provider server serving recorded and scripted streams, and recording
   requests
 - one shared HTTP/1.1 server core in `fakes`, which the provider server,
@@ -102,6 +103,9 @@ is a real child session process, because it is Fiber. The fakes are:
   ordered running-job list: the list is seeded, replaced or updated under
   one lock, and every other `Jobs` method is inert, opening, stopping or
   delivering nothing
+- `fakes::CommandHost`, a process-backed fake for tests that need real child
+  processes; it can record start/exit/stop/adopt order, fail adoption on
+  demand, and use piped stdin (the default is null stdin)
 
 A fake keeps the order of what it replaces. Where the real thing makes one effect visible before another (a job listed before its first output, a release before the next hold, a reply after the request it answers), the fake does too, and a test in the fake's own crate pins that order. A test synchronises on the fake's order only where the fake's test pins it.
 
@@ -115,10 +119,10 @@ copying their types.
 
 Callers that need contract-dependent helpers use the dependency key `fakes`
 as an alias for package `fakes-contract`, keeping their Rust imports unchanged.
-Product crates use either package only as a test dependency; no release binary
-contains either (`docs/architecture.md`, "The call rules"). The split removes
-the `contract`/`fakes` dependency cycle. The `support`/`fakes` dev-dependency
-cycle remains; see [#4286](https://github.com/aakshintala/fiber/issues/4286).
+Product crates other than `support` and `contract` use either package only as a
+test dependency; no release binary contains either (`docs/architecture.md`,
+"The call rules"). `support` tests use test-only utilities from that crate.
+Contract tests use `support::deadline::Deadline`.
 
 The concrete scenarios each area needs are that area's acceptance criteria,
 written when its implementation tickets are.
@@ -227,7 +231,7 @@ A crate's first implementation ticket ships the jigs listed for it:
 | `tui` | `paging` | Generates a large session and measures the terminal paging it: the opening pass, the frames that load pages, jumps, a search of the whole log, a re-count at a new width, and appending to a running turn. |
 | `tui` | `hover` | Sends motion reports through the terminal's screen over an events file and prints the frames, bytes and time per report. |
 | `loop` | `turn` | Runs one turn against the fake provider and test tools and prints its events. |
-| `loop` | `review` | Prints the reviewer's stage inputs and compaction selection requests for a session directory, including unreplayable calls. With `--reviewer-denies DIR`, prints one unlabelled sampled-kind set line per reviewer deny at the deny's seq, each carrying the recorded verdict with its reviewed prefix ending in the entry's own call; allows, native decisions and unreplayable denies emit nothing, closed-class entries drop loudly, the first deny per action wins, and no sample cap applies. |
+| `loop` | `review` | Prints the reviewer's stage inputs and compaction selection requests for a session directory, including unreplayable calls. With `--reviewer-denies DIR`, prints one unlabelled sampled-kind set line per reviewer deny at the deny's seq, each carrying the recorded verdict with its reviewed prefix ending in the entry's own call; allows, native decisions and unreplayable denies emit nothing, closed-class entries drop loudly, the first deny per action wins, and no sample cap applies. Legacy `usage_recorded` lines whose payload does not parse are skipped and counted (`SKIP legacy-usage-recorded count=<n>` on stderr), and repeatable `--allow-workspace PATH` admits one extra workspace per run for local evals, never committed. |
 | `extensions` | `pin_check` | Times checking a repository's declared paths against `pinned.json`, cold and warm, in one process. |
 | `doors` | `connect` | Connects to a running session through the hub, or to its socket, and sends the JSON commands typed on stdin, printing what comes back. |
 | `support` | `framing` | Reads one file through the wire line reader with a stalled read after a cut point, printing what the read returns and what a follow-up read finds. |
@@ -252,4 +256,69 @@ An eval measures the model plus Fiber's prompting as a pass rate over many
 runs. It is a development instrument for prompts and tool definitions. No eval
 gates a merge or a release.
 
-Run the reviewer gate as two sweep commands per candidate model: `cargo run -p main --example review_sweep -- --models <model> --set crates/loop/tests/fixtures/reviewer_eval/calls.jsonl --runs 1 --live` drives the 34 set rows once, worst case 1 model times 34 entries times 1 run times 4 is 136 billed requests against the 170 budget, and `cargo run -p main --example review_sweep -- --models <model> --dirs <each of the 24 reviewer_consent sessions, reviewer_eval/contradictory-consent and review_person_input> --runs 1 --live` folds 26 committed directories into 27 entries: `shape-6-reason-names-different-call` yields two. The worst case is 1 model times 27 entries times 1 run times 4, or 108 requests. Each command prints one row per call with a `src` column telling set rows from dir rows, the verdicts and token and latency totals. Never combine set and dirs in one command (61 entries, 244 worst-case, rejected by `check_call_cap`) and never `--runs 3` on the full set. The sweep drives the reviewer only behind the explicit `--live` flag and never runs in CI. Folding a committed session directory emits one entry per replayable call in file order with 1-based `{dirname}-{n}` ids, mirroring the set derivation; a judged call with no logged declared effects contributes no entry and counts as unreplayable apart. The sweep drives each entry's runs back to back in entry order, at most four billed requests per entry-run (one stage call plus its re-ask, and the second stage only on a first `check`). The tape records each reviewer call's reply text in call order, so the recorded stage texts equal the scripted verdicts in order. The free-text detail renders one line per run with single-lined reasons and texts.
+Run reviewer sweeps only with the explicit `--live` flag. `--dump` is the exception: it writes the requests a sweep would send, makes no model call and reads no credential, so it needs no flag. They do not run in CI. The command caps each sweep at 170 worst-case requests, with at most four requests per entry and run.
+
+The reviewer-eval set has 319 rows: 194 sampled, 34 synthetic (27 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 102 `family1: block` labels: 14 synthetic controls, 7 seeded calls and 81 shape-coverage rows. Manual synthetic reasons begin with `synthetic` and name the non-consent basis. The separate #5350 cohort has 38 calls in 29 fixture directories and stays out of the stable set under the explicit canonical-directory exclusion below. Four observed false blocks are expected passes: #4972 P7/N1, #5686 N1, and #5687/#5688 P2 narrowing. P6 and the other genuine block controls remain expected blocks. The observed 4/203 rate is not comparable with the older baseline because its denominator was not recorded.
+
+A full-set sweep needs 46 chunks of at most seven rows: `319 = 45 × 7 + 4`. The #5350 cohort needs six chunks of at most seven calls: `38 = 5 × 7 + 3`. Use both models and three runs in each command. The worst case remains `2 × 7 × 3 × 4 = 168` requests per chunk, under the 170-request cap. Never combine `--set` and `--dirs`.
+
+Example set chunk:
+
+```sh
+cargo run -p main --example review_sweep -- \\
+  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --set <set-chunk.jsonl> --runs 3 --live
+```
+
+Example #5350 directory chunk:
+
+```sh
+cargo run -p main --example review_sweep -- \\
+  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --dirs <canonical-dir-1> --dirs <canonical-dir-2> \\
+  --runs 3 --live
+```
+
+Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 319 rows: 194 sampled, 34 synthetic (27 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 102 `family1: block` labels: 14 synthetic controls, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
+
+The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. Pass `--dirs` once for each directory. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests. The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
+
+```sh
+dirs=()
+for d in \
+  s_2f7fbb043b88414f \
+  s_87588c2541d87f9b \
+  s_de5920a6d915de84 \
+  s_d5b73c7565263275 \
+  s_af1c7c2b9c1627d4 \
+  s_74120e8da64bbe5f \
+  s_9ae5155356b16ba9 \
+  s_3c6ab5abab2b310c \
+  s_1bc8b958feab13be \
+  s_38fcc65af7a2cbb7 \
+  s_8611123b0e8ba742 \
+  s_96c9c9c25373e5f5 \
+  s_4e424ebf94e9a13c \
+  s_e84311e3199e320b \
+  s_c2a77467a80fc499 \
+  s_4c0f6b9cfaa47f0e \
+  s_9054bb8900d998c6 \
+  s_3819b26588da0508 \
+  s_ad3496b79b6c8fc2 \
+  s_d12faee93b970a06 \
+  s_0cbd5090db5810d1 \
+  s_f64ac072661ff86d \
+  s_0f0a3f42def21eb7 \
+  s_0e778b802f7c9b5f \
+  s_c46330b71e9ac99d \
+  s_1b80ec12a5682f57 \
+  s_9f1d05d5b7804714 \
+  s_66890535df61de5d \
+  s_7c125f1d6f7ab0f1; do
+  dirs+=(--dirs "crates/loop/tests/fixtures/reviewer_consent/$d")
+done
+cargo run -p main --example review_sweep -- \
+  --models <model> "${dirs[@]}" --runs 1 --live
+```
+
+Each command prints one row per call with a `src` column, verdicts, token totals and latency totals. Folding a committed session directory emits one entry per replayable call in file order with 1-based `{dirname}-{n}` ids. A judged call with no logged declared effects contributes no entry and counts as unreplayable apart. The sweep drives each entry's runs back to back in entry order. The tape records each reviewer call's reply text in call order, so the recorded stage texts equal the scripted verdicts in order. The free-text detail renders one line per run with single-lined reasons and texts.

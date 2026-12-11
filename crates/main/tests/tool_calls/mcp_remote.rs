@@ -28,25 +28,105 @@ use support::{
     Deadline, KillGroup, Run, function_call, hello, is_status, read_kinds, spawn_watched, stream,
 };
 
+/// The shared startup events after the session and process boundaries.
+const HELLO_TURN_START: [&str; 4] = [
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+];
+
+/// The events of a one-step text reply.
+const HELLO_TEXT_REPLY: [&str; 8] = [
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const HELLO_TURN_ORDER: [&str; 4] = [
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const HELLO_REPLY_ORDER: [&str; 4] = [
+    "assistant_message_started",
+    "text_completed",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+fn assert_event_positions(lines: &[Value], kinds: &[&str], doc: &str) {
+    let mut previous = None;
+    for kind in kinds {
+        let at = lines
+            .iter()
+            .position(|line| line["kind"] == *kind)
+            .unwrap_or_else(|| panic!("missing {kind}"));
+        if let Some(previous) = previous {
+            assert!(previous < at, "{kinds:?} are not ordered ({doc})");
+        }
+        previous = Some(at);
+    }
+}
+
 /// The event kinds of a turn whose only reply is [`hello`].
 fn hello_kinds(extra: &[&'static str]) -> Vec<&'static str> {
     let mut kinds = vec!["session_started", "fiber_started", "extensions_loaded"];
     kinds.extend(extra.iter().copied());
-    kinds.extend([
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
+    kinds.extend(HELLO_TURN_START);
+    kinds.extend(HELLO_TEXT_REPLY);
     kinds
+}
+
+/// Asserts the hello stream as a multiset and keeps its documented positions.
+fn assert_hello_kinds(run: &Run, extra: &[&'static str]) {
+    let expected = hello_kinds(extra);
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    support::assert_session_process_boundaries(
+        &run.lines,
+        run.session_id(),
+        "`docs/events.md`, `session_started`: the first line of every session's log",
+        "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+        "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+    );
+    let preamble = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .expect("the hello run builds a preamble");
+    let session = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .expect("the hello run starts a session");
+    let process = run
+        .lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_started")
+        .expect("the hello run starts a process");
+    assert!(
+        session < preamble,
+        "`preamble_built` follows `session_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        process < preamble,
+        "`preamble_built` follows `fiber_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert_event_positions(
+        &run.lines,
+        &HELLO_TURN_ORDER,
+        "`docs/loop.md`, `Starting a turn` and `One step`",
+    );
+    assert_event_positions(
+        &run.lines,
+        &HELLO_REPLY_ORDER,
+        "`docs/events.md`, `text_completed`; `docs/loop.md`, `Ending a turn`",
+    );
 }
 
 /// A temporary root holding Fiber home and the workspace, removed on drop.
@@ -162,7 +242,7 @@ impl Setup {
     #[track_caller]
     fn run(&self, args: &[&str]) -> Run {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -345,7 +425,7 @@ fn a_remote_server_answering_401_fails_to_start_naming_the_login() {
             error["message"].as_str().unwrap()
         } else {
             assert_eq!(run.code, Some(0), "{}", run.stderr);
-            assert_eq!(run.kinds(), hello_kinds(&["mcp_server_failed"]));
+            assert_hello_kinds(&run, &["mcp_server_failed"]);
             let failed = &run.first("mcp_server_failed")["payload"];
             assert_eq!(failed["reason"], "not_logged_in");
             failed["error"]["message"].as_str().unwrap()
@@ -562,7 +642,7 @@ fn a_legacy_server_fails_to_start_saying_so() {
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&["mcp_server_failed"]));
+    assert_hello_kinds(&run, &["mcp_server_failed"]);
     let failed = run.first("mcp_server_failed");
     assert_eq!(failed["payload"]["server"], "remote");
     assert_eq!(failed["payload"]["reason"], "start_failed");
@@ -581,19 +661,35 @@ fn a_second_session_declares_cached_remote_tools_without_starting() {
     setup.configure(&json!({"remote": {"url": format!("{}/mcp", mcp.url())}}));
 
     // The first session populates the cache with a session start.
+    let first_session = mcp.mark();
     let first = setup.run(&["ask", "hi"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    let before = mcp.requests().len();
-    assert!(before >= 3, "the first session lists: {before}");
+    assert!(
+        mcp.await_request(
+            &first_session,
+            |request| request.method == "DELETE" && request.path == "/mcp",
+            setup.deadline,
+        )
+        .is_some(),
+        "the first session's MCP goodbye DELETE was recorded"
+    );
+    assert!(
+        mcp.await_idle(setup.deadline),
+        "the first session's MCP replies finished"
+    );
+    assert!(
+        mcp.requests_since(&first_session).len() >= 3,
+        "the first session lists tools"
+    );
+    let second_session = mcp.mark();
 
     // The second session declares from the cache: the model calls
     // nothing, and the MCP server records no request.
     let run = setup.run(&["ask", "hi"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), hello_kinds(&[]));
-    assert_eq!(
-        mcp.requests().len(),
-        before,
+    assert_hello_kinds(&run, &[]);
+    assert!(
+        mcp.requests_since(&second_session).is_empty(),
         "a cached server starts on its first call only"
     );
     let preamble = run.first("preamble_built");

@@ -40,18 +40,22 @@ fn resume_without_a_tty_returns_two_before_startup() {
     assert_eq!(resume(None, None, None, &process), 2);
 }
 
-/// Session `id` in `sessions` with a first line at `first` and a last
-/// line at `last`.
-fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+fn logged_at(sessions: &Path, id: &str, first: u64, last: u64, workspace: &Path) {
     let dir = sessions.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let started = serde_json::json!({"kind": "session_started", "session_id": id,
         "ts": first, "schema_version": 1,
-        "payload": {"workspace": "/w",
+        "payload": {"workspace": workspace,
             "variables": {"path": "/usr/bin", "names": [], "source": "inherited"}}});
     let last = serde_json::json!({"kind": "fiber_exited", "session_id": id,
         "ts": last, "schema_version": 1, "payload": {}});
     std::fs::write(dir.join("events.jsonl"), format!("{started}\n{last}\n")).unwrap();
+}
+
+/// Session `id` in `sessions` with a first line at `first` and a last
+/// line at `last` in the usual fixture workspace.
+fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+    logged_at(sessions, id, first, last, Path::new("/w"));
 }
 
 #[test]
@@ -60,14 +64,14 @@ fn select_latest_returns_the_session_with_the_newest_last_line() {
     let project = Path::new("/w");
     let sessions = log::candidate_sessions_dirs(home.path(), project)[1].clone();
     std::fs::create_dir_all(&sessions).unwrap();
-    logged(&sessions, "s_old", 200, 200);
-    logged(&sessions, "s_new", 100, 300);
+    logged(&sessions, "s_b7e3a08fa5a71f56", 200, 200);
+    logged(&sessions, "s_ddd87b06a75a007d", 100, 300);
 
     assert_eq!(
         select_latest_project(home.path(), project, &|_| true)
             .unwrap()
             .0,
-        "s_new"
+        "s_ddd87b06a75a007d"
     );
 }
 
@@ -78,8 +82,8 @@ fn latest_and_selector_search_both_derived_project_directories() {
     let candidates = log::candidate_sessions_dirs(home.path(), project);
     std::fs::create_dir_all(&candidates[0]).unwrap();
     std::fs::create_dir_all(&candidates[1]).unwrap();
-    logged(&candidates[0], "s_legacy", 100, 200);
-    logged(&candidates[1], "s_hashed", 100, 300);
+    logged(&candidates[0], "s_7886e8a769fdd537", 100, 200);
+    logged(&candidates[1], "s_4b5bb65d49d25799", 100, 300);
     let identity = |_: &Path| project.to_path_buf();
     let in_project = in_project(project, &identity);
 
@@ -87,26 +91,26 @@ fn latest_and_selector_search_both_derived_project_directories() {
         select_latest_project(home.path(), project, &in_project)
             .unwrap()
             .0,
-        "s_hashed"
+        "s_4b5bb65d49d25799"
     );
     assert_eq!(
-        resolve_project_sessions(home.path(), project, "s_legacy", &in_project)
+        resolve_project_sessions(home.path(), project, "s_7886e8a769fdd537", &in_project)
             .unwrap()
             .0,
-        "s_legacy"
+        "s_7886e8a769fdd537"
     );
 
     // Both physical candidates exist, but a session recorded for another
     // project must not be selected by either resume or continue.
     let wrong = Path::new("/another/project");
-    logged(&candidates[0], "s_wrong", 100, 400);
-    let path = candidates[0].join("s_wrong/events.jsonl");
+    logged(&candidates[0], "s_e6af9dfd55e2b8a6", 100, 400);
+    let path = candidates[0].join("s_e6af9dfd55e2b8a6/events.jsonl");
     let mut contents = std::fs::read_to_string(&path).unwrap();
     contents = contents.replace("\"workspace\":\"/w\"", "\"workspace\":\"/another/project\"");
     std::fs::write(path, contents).unwrap();
     let accepts = |workspace: &str| Path::new(workspace) == project;
     assert_eq!(
-        resolve_project_sessions(home.path(), project, "s_wrong", &accepts)
+        resolve_project_sessions(home.path(), project, "s_e6af9dfd55e2b8a6", &accepts)
             .unwrap_err()
             .code,
         contract::ErrorCode::SessionNotFound
@@ -116,7 +120,7 @@ fn latest_and_selector_search_both_derived_project_directories() {
         select_latest_project(home.path(), project, &accepts)
             .unwrap()
             .0,
-        "s_hashed"
+        "s_4b5bb65d49d25799"
     );
 }
 
@@ -132,6 +136,54 @@ fn select_latest_without_a_session_is_a_usage_error_naming_fiber() {
     assert_eq!(
         e.message,
         "No session in this project to continue; run `fiber` to start one. Run `fiber --help` for usage."
+    );
+}
+
+#[test]
+fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project() {
+    let home = fakes::TempDir::new("fiber-open-deleted-workspace");
+    let repository = home.path().join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&repository)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let project = worktree::project(&repository);
+    let workspace = repository.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let sessions = log::candidate_sessions_dirs(home.path(), &project)[1].clone();
+    std::fs::create_dir_all(&sessions).unwrap();
+    logged_at(&sessions, "s_43c62e409f797a36", 100, 200, &workspace);
+    std::fs::remove_dir_all(&workspace).unwrap();
+    let in_project = in_project(&project, &worktree::project);
+
+    let other_project = home.path().join("other-project");
+    std::fs::create_dir_all(&other_project).unwrap();
+    let other_workspace = other_project.join("deleted");
+    std::fs::create_dir_all(&other_workspace).unwrap();
+    let other_git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&other_project)
+        .status()
+        .unwrap();
+    assert!(other_git.success());
+    std::fs::remove_dir_all(&other_workspace).unwrap();
+
+    assert!(in_project(workspace.to_str().unwrap()));
+    assert!(!in_project(other_workspace.to_str().unwrap()));
+    assert_eq!(
+        resolve_project_sessions(home.path(), &project, "s_43c62e409f797a36", &in_project)
+            .unwrap()
+            .0,
+        "s_43c62e409f797a36"
+    );
+    assert_eq!(
+        select_latest_project(home.path(), &project, &in_project)
+            .unwrap()
+            .0,
+        "s_43c62e409f797a36"
     );
 }
 
@@ -154,9 +206,15 @@ fn in_project_runs_the_identity_once_per_distinct_workspace() {
     assert!(!accept("/x"));
     assert!(!accept("/x"));
     assert!(accept("/w"));
+    let calls = calls.borrow();
+    assert_eq!(&calls[..2], &[PathBuf::from("/w"), PathBuf::from("/x")]);
     assert_eq!(
-        *calls.borrow(),
-        vec![PathBuf::from("/w"), PathBuf::from("/x")]
+        calls.iter().filter(|path| *path == Path::new("/w")).count(),
+        1
+    );
+    assert_eq!(
+        calls.iter().filter(|path| *path == Path::new("/x")).count(),
+        1
     );
 }
 

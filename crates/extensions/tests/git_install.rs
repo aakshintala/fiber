@@ -12,7 +12,6 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -2186,9 +2185,7 @@ fn a_remove_treats_only_not_found_as_already_gone() {
     common::install(&home, &source, FIBER).unwrap();
     write(&data.join("x"), "x");
     let parent = home.join("data");
-    let mut perms = fs::metadata(&parent).unwrap().permissions();
-    perms.set_mode(0o000);
-    fs::set_permissions(&parent, perms).unwrap();
+    fakes::set_mode(&parent, 0o000);
     let err = match removal(&home, "acme", &*fakes::clock::FakeClock::new()) {
         Ok(_) => panic!("a metadata error was treated as absence"),
         Err(err) => err,
@@ -2200,14 +2197,10 @@ fn a_remove_treats_only_not_found_as_already_gone() {
     );
     assert!(ext.exists(), "a metadata error removes nothing");
 
-    let mut perms = fs::metadata(&parent).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&parent, perms).unwrap();
+    fakes::set_mode(&parent, 0o755);
     write(&data.join("x"), "x");
     let planned = removal(&home, "acme", &*fakes::clock::FakeClock::new()).unwrap();
-    let mut perms = fs::metadata(&parent).unwrap().permissions();
-    perms.set_mode(0o000);
-    fs::set_permissions(&parent, perms).unwrap();
+    fakes::set_mode(&parent, 0o000);
     let err = planned.commit().unwrap_err();
     assert_eq!(err.code(), ErrorCode::IoFailed, "{err}");
     assert!(
@@ -2229,9 +2222,7 @@ fn a_data_directory_that_cannot_be_removed_fails_naming_it() {
     let data = home.join("data/acme");
     let inner = data.join("inner");
     write(&inner.join("x"), "x");
-    let mut perms = fs::metadata(&inner).unwrap().permissions();
-    perms.set_mode(0o000);
-    fs::set_permissions(&inner, perms).unwrap();
+    fakes::set_mode(&inner, 0o000);
     let err = removal(&home, "acme", &*fakes::clock::FakeClock::new())
         .unwrap()
         .commit()

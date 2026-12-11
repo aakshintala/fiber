@@ -1,0 +1,7 @@
+{
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "metrics": {
+    "session_list_ms": [3.23456, 3.2, 3.0, 0.0, 3.001],
+    "sessions_list_ms": [55.123456, 56.0, 54.0004, 55.4, 55.8]
+  }
+}

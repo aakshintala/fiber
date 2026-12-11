@@ -51,6 +51,8 @@ impl App {
         if self.outbox.link == Link::Refused {
             return None;
         }
+        // The retry count changes the connection banner's row content.
+        self.chrome.invalidate_placement();
         self.reconnect.failures = self.reconnect.failures.saturating_add(1);
         let shift = self.reconnect.failures.saturating_sub(1);
         let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
@@ -101,6 +103,8 @@ impl App {
 
     /// The hub answered `hub_hello`: the count starts again.
     pub(super) fn hub_reached(&mut self) {
+        // Clearing reconnect failures removes the banner from the working line.
+        self.chrome.invalidate_placement();
         self.reconnect.failures = 0;
     }
 

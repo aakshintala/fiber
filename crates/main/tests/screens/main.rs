@@ -9,6 +9,8 @@
 
 #[path = "../support/hub_start.rs"]
 mod hub_start;
+#[path = "../support/row_text.rs"]
+mod row_text;
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -23,12 +25,14 @@ mod image_png;
 mod inline_images;
 mod journeys;
 mod line_start_end;
+mod overlay_scroll;
 mod pinned_call_row;
 mod placeholders_picker;
 mod pty_sync_output;
 mod rail_focus;
 mod rail_shown;
 mod rail_state_tints;
+mod resume_bind_timeout;
 mod steer_drawn;
 mod terminal;
 mod terminal_overrides;

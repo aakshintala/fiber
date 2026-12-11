@@ -300,6 +300,7 @@ fn exchange(
     stream.set_nonblocking(true).map_err(lost)?;
     let mut request = serde_json::to_vec(&HubCommandLine {
         id: CommandId(STATUS_ID.to_owned()),
+        session_id: None,
         command: HubCommand::Status(NoArgs {}),
     })
     .map_err(CliError::HubRequestEncode)?;

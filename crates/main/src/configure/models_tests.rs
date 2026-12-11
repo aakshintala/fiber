@@ -5,6 +5,8 @@
 #![allow(clippy::panic, reason = "test helpers; a hang is the test's failure")]
 
 use crate::test_support::set_source_mtime;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -192,6 +194,16 @@ fn date_cache(home: &Path, name: &str, age: Duration, wall: SystemTime) {
         .unwrap()
         .set_modified(wall.checked_sub(age).unwrap())
         .unwrap();
+}
+
+/// Keeps model-list tests off the live models.dev catalog, which they do
+/// not exercise.
+fn disable_models_dev(home: &Path) {
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model_lists": {"models_dev": false}}).to_string(),
+    )
+    .unwrap();
 }
 
 /// Sets every file and directory in an installed extension source tree
@@ -448,22 +460,30 @@ fn hub_models_refresh_every_runs_the_refresh() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    disable_models_dev(&rig.home);
+    let cache_path = rig.home.join("cache/models/acme.json");
+    let cache_before = cache_stamp(&cache_path);
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
     let clock = fakes::clock::FakeClock::new();
     let wall_ms = contract::clock::wall_ms(clock.wall());
-    let catalogue = fakes::within("the every refresh", Deadline::after(DEADLINE), move || {
-        let seam = Seam::new(home);
-        seam.configure(
-            "models",
-            json!({"workspace": workspace, "refresh": "every"})
-                .as_object()
-                .unwrap(),
-            clock,
-        )
-        .unwrap()
-        .unwrap()
-    });
+    let catalogue = fakes::within_with_diagnostics(
+        "the every refresh",
+        Deadline::after(DEADLINE),
+        move || {
+            let seam = Seam::new(home);
+            seam.configure(
+                "models",
+                json!({"workspace": workspace, "refresh": "every"})
+                    .as_object()
+                    .unwrap(),
+                clock,
+            )
+            .unwrap()
+            .unwrap()
+        },
+        || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
+    );
     assert_eq!(references(&catalogue), ["acme/served"]);
     assert_eq!(
         catalogue["lists"],
@@ -489,13 +509,16 @@ fn hub_models_refresh_stale_checks_the_age() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    disable_models_dev(&rig.home);
     set_source_mtime(&rig.home.join("extensions").join("acme-ext"), UNIX_EPOCH);
     let wall = fakes::clock::FakeClock::new().wall();
     // A fresh list stays: no refresh runs.
     date_cache(&rig.home, "acme", Duration::from_secs(90), wall);
+    let cache_path = rig.home.join("cache/models/acme.json");
+    let cache_before = cache_stamp(&cache_path);
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
-    let catalogue = fakes::within(
+    let catalogue = fakes::within_with_diagnostics(
         "the fresh stale refresh",
         Deadline::after(DEADLINE),
         move || {
@@ -510,6 +533,7 @@ fn hub_models_refresh_stale_checks_the_age() {
             .unwrap()
             .unwrap()
         },
+        || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
     );
     assert_eq!(references(&catalogue), ["acme/cached"]);
     assert!(
@@ -518,20 +542,27 @@ fn hub_models_refresh_stale_checks_the_age() {
     );
     // A stale list refreshes with the age check.
     date_cache(&rig.home, "acme", Duration::from_secs(25 * 60 * 60), wall);
+    let cache_path = rig.home.join("cache/models/acme.json");
+    let cache_before = cache_stamp(&cache_path);
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
-    let catalogue = fakes::within("the stale refresh", Deadline::after(DEADLINE), move || {
-        let seam = Seam::new(home);
-        seam.configure(
-            "models",
-            json!({"workspace": workspace, "refresh": "stale"})
-                .as_object()
-                .unwrap(),
-            fakes::clock::FakeClock::new(),
-        )
-        .unwrap()
-        .unwrap()
-    });
+    let catalogue = fakes::within_with_diagnostics(
+        "the stale refresh",
+        Deadline::after(DEADLINE),
+        move || {
+            let seam = Seam::new(home);
+            seam.configure(
+                "models",
+                json!({"workspace": workspace, "refresh": "stale"})
+                    .as_object()
+                    .unwrap(),
+                fakes::clock::FakeClock::new(),
+            )
+            .unwrap()
+            .unwrap()
+        },
+        || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
+    );
     assert_eq!(references(&catalogue), ["acme/m1"]);
     assert_eq!(server.requests().len(), 1);
 }
@@ -680,6 +711,148 @@ fn hub_log(home: &Path) -> Vec<Value> {
         .collect()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct CacheStamp {
+    modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+fn cache_stamp(path: &Path) -> Option<CacheStamp> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some(CacheStamp {
+        modified: metadata.modified().ok()?,
+        len: metadata.len(),
+        #[cfg(unix)]
+        device: metadata.dev(),
+        #[cfg(unix)]
+        inode: metadata.ino(),
+    })
+}
+
+fn seam_refresh_phase_info(home: &Path) -> String {
+    let Ok(text) = std::fs::read_to_string(home.join("logs").join("hub.log")) else {
+        return "unavailable (hub.log absent or unreadable)".to_owned();
+    };
+    let events: Vec<_> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|event| event.get("code").and_then(Value::as_str) == Some("http_request"))
+        .map(|event| {
+            let data = event.get("data");
+            let purpose = data
+                .and_then(|data| data.get("purpose"))
+                .and_then(Value::as_str)
+                .unwrap_or("none");
+            let provider = data
+                .and_then(|data| data.get("provider"))
+                .and_then(Value::as_str)
+                .unwrap_or("none");
+            let attempt = data
+                .and_then(|data| data.get("attempt"))
+                .map(Value::to_string)
+                .unwrap_or_else(|| "none".to_owned());
+            format!("http_request(purpose={purpose}, provider={provider}, attempt={attempt})")
+        })
+        .collect();
+    if events.is_empty() {
+        "none available (hub.log has no complete events)".to_owned()
+    } else {
+        events.join("; ")
+    }
+}
+
+fn refresh_timeout_diagnostics(
+    server: &fakes::ProviderServer,
+    cache_path: &Path,
+    cache_before: &Option<CacheStamp>,
+    home: &Path,
+) -> String {
+    let requests = match server.request_timeline() {
+        Some(timeline) => {
+            let paths_and_times: Vec<_> = timeline
+                .iter()
+                .enumerate()
+                .map(|(index, (elapsed, path))| format!("{} {path} +{elapsed:?}", index + 1))
+                .collect();
+            format!(
+                "request count={} paths/times=[{}]",
+                timeline.len(),
+                paths_and_times.join(", ")
+            )
+        }
+        None => {
+            "request count, paths and times unavailable (ProviderServer state lock busy)".to_owned()
+        }
+    };
+    let cache_after = cache_stamp(cache_path);
+    let rewritten = match (cache_before, cache_after.as_ref()) {
+        (Some(before), Some(after)) if before == after => "no",
+        (Some(_), Some(_)) | (None, Some(_)) => "yes",
+        (Some(_), None) => "unavailable (file missing at timeout)",
+        (None, None) => "unknown (file absent before and at timeout)",
+    };
+    format!(
+        "fake ProviderServer {requests}; cache=models/acme.json rewritten={rewritten}; Seam refresh-phase information={}",
+        seam_refresh_phase_info(home)
+    )
+}
+
+#[test]
+fn timeout_diagnostics_report_cache_and_refresh_snapshot() {
+    let rig = Rig::new("fiber-hub-models-timeout-diagnostics");
+    let server = fakes::ProviderServer::start([]).unwrap();
+    let cache_path = rig.home.join("cache/models/acme.json");
+    std::fs::create_dir_all(cache_path.parent().unwrap()).unwrap();
+    std::fs::write(&cache_path, b"before").unwrap();
+    let cache_before = cache_stamp(&cache_path);
+
+    let unchanged = refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home);
+    assert!(
+        unchanged.contains("request count=0 paths/times=[]"),
+        "{unchanged}"
+    );
+    assert!(
+        unchanged.contains("cache=models/acme.json rewritten=no"),
+        "{unchanged}"
+    );
+
+    std::fs::write(&cache_path, b"after refresh").unwrap();
+    std::fs::create_dir_all(rig.home.join("logs")).unwrap();
+    std::fs::write(
+        rig.home.join("logs/hub.log"),
+        format!(
+            "{}\n",
+            json!({
+                "code": "http_request",
+                "data": {
+                    "purpose": "model_list",
+                    "provider": "acme",
+                    "attempt": 1,
+                    "path": "secret-path-not-in-diagnostics",
+                },
+            })
+        ),
+    )
+    .unwrap();
+    let changed = refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home);
+    assert!(
+        changed.contains("cache=models/acme.json rewritten=yes"),
+        "{changed}"
+    );
+    assert!(
+        changed.contains("http_request(purpose=model_list, provider=acme, attempt=1)"),
+        "{changed}"
+    );
+    assert!(
+        !changed.contains("secret-path-not-in-diagnostics"),
+        "{changed}"
+    );
+}
+
 /// A debug refresh logs the fetch's `http_request` lines to the hub
 /// log: the entry script's own HTTP runs through the hub's sink.
 #[test]
@@ -694,15 +867,21 @@ fn hub_models_debug_refresh_logs_the_fetch_lines() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    let cache_path = rig.home.join("cache/models/acme.json");
+    let cache_before = cache_stamp(&cache_path);
     std::fs::write(
         rig.home.join("config.json"),
-        json!({"diagnostics": {"level": "debug"}}).to_string(),
+        json!({
+            "diagnostics": {"level": "debug"},
+            "model_lists": {"models_dev": false},
+        })
+        .to_string(),
     )
     .unwrap();
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
     let clock = fakes::clock::FakeClock::new();
-    let catalogue = fakes::within(
+    let catalogue = fakes::within_with_diagnostics(
         "the debug refresh",
         Deadline::after(Duration::from_secs(20)),
         move || {
@@ -717,8 +896,10 @@ fn hub_models_debug_refresh_logs_the_fetch_lines() {
             .unwrap()
             .unwrap()
         },
+        || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
     );
     assert_eq!(references(&catalogue), ["acme/served"]);
+    assert_eq!(server.requests().len(), 1);
     let log = hub_log(&rig.home);
     let requests: Vec<&Value> = log
         .iter()
@@ -755,10 +936,13 @@ fn hub_models_info_refresh_writes_no_request_lines() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    let cache_path = rig.home.join("cache/models/acme.json");
+    let cache_before = cache_stamp(&cache_path);
+    disable_models_dev(&rig.home);
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
     let clock = fakes::clock::FakeClock::new();
-    let catalogue = fakes::within(
+    let catalogue = fakes::within_with_diagnostics(
         "the info refresh",
         Deadline::after(Duration::from_secs(20)),
         move || {
@@ -773,8 +957,10 @@ fn hub_models_info_refresh_writes_no_request_lines() {
             .unwrap()
             .unwrap()
         },
+        || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
     );
     assert_eq!(references(&catalogue), ["acme/served"]);
+    assert_eq!(server.requests().len(), 1);
     let requests: Vec<Value> = hub_log(&rig.home)
         .into_iter()
         .filter(|line| line["code"] == "http_request")

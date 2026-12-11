@@ -13,8 +13,8 @@ driver command, session and event mean what it says there and nothing else.
 ## What Fiber does with MCP
 
 Fiber is an MCP client. The client is built into the binary, as the wire
-protocols in `docs/model-routing.md` are. Fiber serves no MCP
-for delegating to Fiber
+protocols in `docs/model-routing.md` are. Fiber serves no MCP, for
+delegating to Fiber or anything else
 ([ADR 0005](adr/0005-the-delegation-supervisor-is-external.md)).
 
 Fiber speaks two transports:
@@ -50,10 +50,6 @@ with the same code. Every door gives the advice `fiber mcp login <server>`;
 a `required` server instead fails the run `mcp_required_server_failed`.
 A call that meets HTTP 401 mid-session fails with the same login advice.
 A session `DELETE` answered HTTP 401 is ignored.
-
-Fiber is an MCP server in one place: `fiber mcp serve`, which a delegate on
-another harness uses to send session messages (`docs/delegates.md`,
-"Delegates on another harness"). Not built yet: see #600.
 
 ## Tools and their names
 
@@ -312,6 +308,7 @@ approved. The state is one of:
 - `not-started`: declared but not started this session, and no failure
   recorded. Servers start on first use ("Starting servers"), so a server
   nothing has called yet is `not-started`, cached tool list or not.
+- `starting`: this session's start attempt is in flight.
 - `ready`: running, with its tools declared.
 - `failed`: the last start failed, and the row carries the
   `mcp_server_failed` `error.message` sentence ("Starting servers").

@@ -77,15 +77,16 @@ fn envelope(
     action: Option<&str>,
     payload: serde_json::Value,
 ) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: seq.saturating_mul(1_000),
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            seq.saturating_mul(1_000),
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 

@@ -42,8 +42,7 @@ pub fn session_entries(home: &Path) -> io::Result<Vec<SessionId>> {
                 .ok()?
                 .file_name()
                 .to_str()
-                .filter(|name| valid_id(name))
-                .map(|name| SessionId(name.to_owned()))
+                .and_then(|name| SessionId::parse(name).ok())
         })
         .collect();
     names.sort();
@@ -87,7 +86,7 @@ pub fn classify_sockets(
     Ok(entries
         .into_iter()
         .map(|id| {
-            let class = probe_socket(&run.join(&id.0), &id, &clock);
+            let class = probe_socket(&run.join(id.as_str()), &id, &clock);
             (id, class)
         })
         .collect())
@@ -136,7 +135,7 @@ fn probe_socket(path: &Path, id: &SessionId, clock: &Arc<dyn Clock>) -> SocketCl
         &mut stream,
         id,
         &CommandLine {
-            id: contract::CommandId(crate::mint("c_")),
+            id: contract::CommandId(support::mint("c_")),
             command: Command::Subscribe(SubscribeArgs {
                 level: SubscribeLevel::Summary,
                 credential: None,
@@ -249,7 +248,7 @@ impl SessionSockets {
         if cancel.is_cancelled() {
             return Err(ListError::Cancelled);
         }
-        let mut names = Vec::new();
+        let mut names: Vec<SessionId> = Vec::new();
         match fs::read_dir(&self.run) {
             Ok(entries) => {
                 for entry in entries {
@@ -260,8 +259,12 @@ impl SessionSockets {
                         break;
                     }
                     let entry = entry.map_err(|e| io_error(&self.run, e))?;
-                    if let Some(name) = entry.file_name().to_str().filter(|name| valid_id(name)) {
-                        names.push(name.to_owned());
+                    if let Some(id) = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|name| SessionId::parse(name).ok())
+                    {
+                        names.push(id);
                     }
                 }
             }
@@ -280,15 +283,15 @@ impl SessionSockets {
         self.clock.subscribe(Arc::downgrade(&waker));
         cancel.subscribe(Arc::downgrade(&waker));
         let mut connections = Vec::new();
-        for name in names {
+        for id in names {
             if cancel.is_cancelled() {
                 return Err(ListError::Cancelled);
             }
             if self.clock.now() >= cutoff {
                 break;
             }
-            let dir = log::find_session(&self.home, &SessionId(name.clone())).map(|(_, dir)| dir);
-            let path = self.run.join(&name);
+            let dir = log::find_session(&self.home, &id).map(|(_, dir)| dir);
+            let path = self.run.join(id.as_str());
             let Ok(mut stream) = guarded_connect(dir.as_deref(), || {
                 let fd = crate::hub::nonblocking_socket()?;
                 let address = rustix::net::SocketAddrUnix::new(&path)?;
@@ -297,8 +300,7 @@ impl SessionSockets {
             }) else {
                 continue;
             };
-            let id = SessionId(name);
-            let command = crate::mint("c_");
+            let command = support::mint("c_");
             let sent = crate::attach::send(
                 &mut stream,
                 &id,
@@ -481,15 +483,10 @@ impl Sessions for SessionSockets {
         text: &str,
         cancel: &dyn Cancel,
     ) -> Result<(), MessageError> {
-        // The id is checked before any path is joined or socket opened;
-        // a failing id touches nothing and is unreachable.
-        if !valid_id(&to.0) {
-            return Err(MessageError::Unreachable);
-        }
         if cancel.is_cancelled() {
             return Err(MessageError::Cancelled);
         }
-        let path = self.run.join(&to.0);
+        let path = self.run.join(to.as_str());
         let dir = log::find_session(&self.home, to).map(|(_, dir)| dir);
         let stream = guarded_connect(dir.as_deref(), || {
             let fd = crate::hub::nonblocking_socket()?;
@@ -536,8 +533,8 @@ impl SessionSockets {
         W: FnMut(&mut UnixStream, &[u8]) -> io::Result<usize>,
         R: FnMut(&mut UnixStream, &mut [u8]) -> io::Result<usize>,
     {
-        let subscribe = crate::mint("c_");
-        let command = crate::mint("c_");
+        let subscribe = support::mint("c_");
+        let command = support::mint("c_");
         let mut out = Vec::new();
         out.extend_from_slice(
             &serde_json::to_vec(&CommandLine {
@@ -686,12 +683,7 @@ fn wants_write(written: usize, len: usize) -> bool {
 }
 
 pub(crate) fn valid_id(name: &str) -> bool {
-    name.strip_prefix("s_").is_some_and(|hex| {
-        hex.len() == 16
-            && hex
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+    SessionId::parse(name).is_ok()
 }
 
 fn io_error(path: &Path, error: io::Error) -> ListError {

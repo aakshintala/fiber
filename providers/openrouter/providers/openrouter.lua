@@ -196,9 +196,13 @@ fiber.provider("openrouter", {
         headers = { authorization = "Bearer " .. call.key },
       })
       if reply.status ~= 200 then
-        error("openrouter quota: unexpected status " .. tostring(reply.status), 0)
+        error("HTTP " .. tostring(reply.status) .. " from /api/v1/key", 0)
       end
-      local data = json.decode(reply.body).data
+      local ok, body = pcall(json.decode, reply.body)
+      if not ok or type(body) ~= "table" or reply.body:match("^%s*(.)") ~= "{" then
+        error("openrouter quota: the key reply is not a JSON object", 0)
+      end
+      local data = body.data
       if type(data) ~= "table" then
         error("openrouter quota: the reply holds no key", 0)
       end

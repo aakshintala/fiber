@@ -34,15 +34,16 @@ fn feed_with_seq(
     seq: Option<contract::Seq>,
     payload: Value,
 ) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            seq,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }));
 }
 
@@ -714,7 +715,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "  ↺ resumed",
             "  Orphaned jobs: lost work",
             " ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▌ › █",
+            " ▌ ›",
             " ▌─────────────────────────────────────────────────────────────────────────────",
             " ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —",
             " ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
@@ -736,10 +737,10 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ kept work                                                   Esc returns",
+            "  Job  /jobs",
             " main › ▸ kept work",
-            " job j_keep · kept work · completed 4s",
-            "",
+            " job j_keep",
+            " completed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
@@ -754,9 +755,9 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "",
             "",
             "",
-            "",
+            " Esc close",
             " ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▌ › █                                                         type into the job",
+            " ▌ ›                                                           type into the job",
             " ▌─────────────────────────────────────────────────────────────────────────────",
             " ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —",
             " ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
@@ -773,10 +774,10 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ slow work                                                   Esc returns",
+            "  Job  /jobs",
             " main › ▸ slow work",
-            " job j_slow · slow work · failed 4s",
-            "",
+            " job j_slow",
+            " failed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
@@ -791,9 +792,9 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "",
             "",
             "",
-            "",
+            " Esc close",
             " ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▌ › █                                                         type into the job",
+            " ▌ ›                                                           type into the job",
             " ▌─────────────────────────────────────────────────────────────────────────────",
             " ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —",
             " ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",

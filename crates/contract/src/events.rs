@@ -23,13 +23,13 @@ pub use action::{
     TextDelta, ToolCallArgumentsDelta, ToolCallCompleted, ToolCallRequested, ToolCallStarted,
 };
 pub use context::{
-    CacheLifetime, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged,
-    DateChanged, Environment, ExtensionSectionSent, Git, InstructionFile, InstructionFileSent,
-    InstructionReason, InstructionSent, KeptMessage, ModelChanged, ModelSettings, Note, Notice,
-    OpeningMessage, Outcome, PreambleBuilt, PreambleReason, QuotaNoticed, QuotaRearmed,
-    RetryScheduled, ReviewerKept, ReviewerUse, SentTool, SkillListed, SkillSent, SkillSource,
-    SkillsChanged, SkillsResent, SwitchSource, ToolReplaced, UsageRecorded, group_notices,
-    grouped_lead,
+    BackgroundTail, CacheLifetime, CompactionCompleted, CompactionStarted, CompactionTrigger,
+    ContextNudged, DateChanged, Environment, ExtensionSectionSent, Git, InstructionFile,
+    InstructionFileSent, InstructionReason, InstructionSent, KeptMessage, ModelChanged,
+    ModelSettings, Note, Notice, OpeningMessage, Outcome, PreambleBuilt, PreambleReason,
+    QuotaNoticed, QuotaRearmed, RetryScheduled, ReviewerKept, ReviewerUse, SentTool, SkillListed,
+    SkillSent, SkillSource, SkillsChanged, SkillsResent, SwitchSource, ToolReplaced, UsageRecorded,
+    group_notices, grouped_lead,
 };
 pub use delegate_finished::FINAL_MESSAGE;
 pub use host::{
@@ -48,9 +48,10 @@ pub use host::{ImportedNames, LeftBehindEntry};
 pub use offer::{
     OfferDecision, OfferedItem, OfferedKind, RepositoryCodeOffered, RepositoryCodeResolved,
 };
+pub use session::WorkspaceIdentified;
 pub use session::{
     Clients, ContextAdded, ContextFill, DirectoryAdded, FiberExited, FiberStarted, FinalMessage,
-    InputItem, Moved, NamedBy, Parent, QueuedMessage, Rewind, Rewound, SessionNamed,
+    InputItem, Moved, NamedBy, Parent, PersonGit, QueuedMessage, Rewind, Rewound, SessionNamed,
     SessionStarted, SessionState, SessionStatus, ShellCommand, ShellCommandDelta,
     ShellCommandStarted, SteeringApplied, SteeringQueue, TurnCompleted, TurnOutcome, TurnStarted,
     Variables, VariablesSource, Waiting, WaitingKind,
@@ -73,10 +74,223 @@ pub enum Class {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Empty {}
 
+/// The event-kind section that a site acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// Process-boundary events.
+    ProcessBoundary(ProcessBoundaryKind),
+    /// Session and turn events.
+    SessionAndTurn(SessionAndTurnKind),
+    /// Action events.
+    Actions(ActionKind),
+    /// Approval events.
+    Approval(ApprovalKind),
+    /// Interaction events.
+    Interactions(InteractionKind),
+    /// Repository-code events.
+    RepositoryCode(RepositoryCodeKind),
+    /// Usage and notice events.
+    UsageAndNotices(UsageAndNoticeKind),
+    /// Preamble events.
+    Preamble(PreambleKind),
+    /// Opening-message events.
+    OpeningMessage(OpeningMessageEventKind),
+    /// Compaction events.
+    Compaction(CompactionKind),
+    /// MCP-server events.
+    McpServers(McpServerKind),
+    /// Extension events.
+    Extensions(ExtensionKind),
+    /// Job events.
+    Jobs(section_kinds::JobKind),
+    /// Command acknowledgements.
+    CommandAcknowledgements(CommandAcknowledgement),
+    /// A kind this build does not recognize.
+    Unknown,
+}
+
+macro_rules! section_kind {
+    ($name:ident { $($variant:ident),+ $(,)? }) => {
+        #[doc = concat!("Kinds documented in the ", stringify!($name), " section.")]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum $name {
+            $(
+                #[doc = concat!("The `", stringify!($variant), "` event kind.")]
+                $variant,
+            )+
+        }
+    };
+}
+
+section_kind!(ProcessBoundaryKind {
+    FiberStarted,
+    FiberExited
+});
+section_kind!(SessionAndTurnKind {
+    SessionStarted,
+    WorkspaceIdentified,
+    Rewound,
+    Moved,
+    TurnStarted,
+    StepStarted,
+    TurnCompleted,
+    SteeringApplied,
+    SteeringQueue,
+    ShellCommand,
+    ShellCommandStarted,
+    ShellCommandDelta,
+    SessionNamed,
+    Archived,
+    DirectoryAdded,
+    Clients,
+    SessionStatus,
+    ContextAdded
+});
+section_kind!(ActionKind {
+    AssistantMessageStarted,
+    AssistantMessageDelta,
+    AssistantMessageCompleted,
+    TextCompleted,
+    ToolCallArgumentsDelta,
+    ReasoningStarted,
+    ReasoningDelta,
+    ReasoningCompleted,
+    ToolCallRequested,
+    ToolCallStarted,
+    ToolCallDelta,
+    ToolCallCompleted
+});
+section_kind!(ApprovalKind {
+    PermissionRequested,
+    PermissionResolved
+});
+section_kind!(InteractionKind {
+    InteractionRequested,
+    InteractionResolved
+});
+section_kind!(RepositoryCodeKind {
+    RepositoryCodeOffered,
+    RepositoryCodeResolved
+});
+section_kind!(UsageAndNoticeKind {
+    UsageRecorded,
+    QuotaNoticed,
+    QuotaRearmed,
+    RetryScheduled,
+    Notice
+});
+section_kind!(PreambleKind {
+    PreambleBuilt,
+    ModelChanged
+});
+section_kind!(OpeningMessageEventKind {
+    OpeningMessage,
+    InstructionFile,
+    DateChanged,
+    SkillsChanged,
+    SkillsResent
+});
+section_kind!(CompactionKind {
+    CompactionStarted,
+    CompactionCompleted,
+    ContextNudged,
+    ReviewerKept
+});
+section_kind!(McpServerKind {
+    McpServerFailed,
+    McpServerReady,
+    Reloaded
+});
+section_kind!(ExtensionKind {
+    ExtensionsLoaded,
+    ExtensionStateSet,
+    ExtensionStateUnset,
+    ExtensionUi,
+    ExtensionMessage,
+    ExtensionLog,
+    ExtensionExec,
+    ExtensionHello,
+    ExtensionRequest
+});
+/// Section-local enums whose names overlap with event payload types.
+pub mod section_kinds {
+    /// Job events documented in `docs/events.md`, “Jobs”.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum JobKind {
+        /// A job started.
+        JobStarted,
+        /// A delegate started.
+        DelegateStarted,
+        /// A job emitted progress.
+        JobDelta,
+        /// A job emitted a line.
+        JobLine,
+        /// A delegate finished.
+        DelegateFinished,
+        /// A job completed.
+        JobCompleted,
+        /// Jobs are pending.
+        JobsPendingNotified,
+        /// A keeper started.
+        KeeperStarted,
+        /// A keeper bound.
+        KeeperBound,
+    }
+}
+section_kind!(CommandAcknowledgement {
+    CommandAccepted,
+    CommandRejected
+});
+
+macro_rules! section_value {
+    (ProcessBoundary($kind:ident)) => {
+        Section::ProcessBoundary(ProcessBoundaryKind::$kind)
+    };
+    (SessionAndTurn($kind:ident)) => {
+        Section::SessionAndTurn(SessionAndTurnKind::$kind)
+    };
+    (Actions($kind:ident)) => {
+        Section::Actions(ActionKind::$kind)
+    };
+    (Approval($kind:ident)) => {
+        Section::Approval(ApprovalKind::$kind)
+    };
+    (Interactions($kind:ident)) => {
+        Section::Interactions(InteractionKind::$kind)
+    };
+    (RepositoryCode($kind:ident)) => {
+        Section::RepositoryCode(RepositoryCodeKind::$kind)
+    };
+    (UsageAndNotices($kind:ident)) => {
+        Section::UsageAndNotices(UsageAndNoticeKind::$kind)
+    };
+    (Preamble($kind:ident)) => {
+        Section::Preamble(PreambleKind::$kind)
+    };
+    (OpeningMessage($kind:ident)) => {
+        Section::OpeningMessage(OpeningMessageEventKind::$kind)
+    };
+    (Compaction($kind:ident)) => {
+        Section::Compaction(CompactionKind::$kind)
+    };
+    (McpServers($kind:ident)) => {
+        Section::McpServers(McpServerKind::$kind)
+    };
+    (Extensions($kind:ident)) => {
+        Section::Extensions(ExtensionKind::$kind)
+    };
+    (Jobs($kind:ident)) => {
+        Section::Jobs(section_kinds::JobKind::$kind)
+    };
+    (CommandAcknowledgements($kind:ident)) => {
+        Section::CommandAcknowledgements(CommandAcknowledgement::$kind)
+    };
+}
+
 /// Declares [`Event`] and [`EventKind`] from one row per kind: the variant,
-/// its payload type, the kind's name and its class.
+/// its payload type, the kind's name, class, section and section-local kind.
 macro_rules! kinds {
-    ($($variant:ident($payload:ty) = $name:literal, $class:ident;)+) => {
+    ($($variant:ident($payload:ty) = $name:literal, $class:ident, $section:ident($local:ident);)+) => {
         /// A known event kind, or an unrecognized name kept for tolerant readers.
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum EventKind {
@@ -97,6 +311,14 @@ macro_rules! kinds {
                 match name {
                     $($name => Self::$variant,)+
                     name => Self::Unknown(name.to_owned()),
+                }
+            }
+
+            /// Classifies the kind by its documented event section.
+            pub fn section(&self) -> Section {
+                match self {
+                    $(Self::$variant => section_value!($section($local)),)+
+                    Self::Unknown(_) => Section::Unknown,
                 }
             }
 
@@ -147,7 +369,7 @@ macro_rules! kinds {
         }
 
         #[cfg(test)]
-        const KINDS: &[(&str, Class)] = &[$(($name, Class::$class),)+];
+        const KINDS: &[(&str, Class, Section)] = &[$(($name, Class::$class, section_value!($section($local))),)+];
     };
 }
 
@@ -303,82 +525,83 @@ pub struct ExtensionRequest {
 }
 
 kinds! {
-    FiberStarted(FiberStarted) = "fiber_started", Durable;
-    FiberExited(FiberExited) = "fiber_exited", Durable;
-    SessionStarted(SessionStarted) = "session_started", Durable;
-    Rewound(Rewound) = "rewound", Durable;
-    Moved(Moved) = "moved", Durable;
-    TurnStarted(TurnStarted) = "turn_started", Durable;
-    StepStarted(Empty) = "step_started", Durable;
-    TurnCompleted(TurnCompleted) = "turn_completed", Durable;
-    SteeringApplied(SteeringApplied) = "steering_applied", Durable;
-    SteeringQueue(SteeringQueue) = "steering_queue", Ephemeral;
-    ShellCommand(ShellCommand) = "shell_command", Durable;
-    ShellCommandStarted(ShellCommandStarted) = "shell_command_started", Durable;
-    ShellCommandDelta(ShellCommandDelta) = "shell_command_delta", Ephemeral;
-    DirectoryAdded(DirectoryAdded) = "directory_added", Durable;
-    SessionNamed(SessionNamed) = "session_named", Durable;
-    Archived(Empty) = "archived", Durable;
-    Clients(Clients) = "clients", Ephemeral;
-    SessionStatus(SessionStatus) = "session_status", Ephemeral;
-    ContextAdded(ContextAdded) = "context_added", Durable;
-    AssistantMessageStarted(Empty) = "assistant_message_started", Durable;
-    AssistantMessageDelta(TextDelta) = "assistant_message_delta", Ephemeral;
-    AssistantMessageCompleted(AssistantMessageCompleted) = "assistant_message_completed", Durable;
-    TextCompleted(TextCompleted) = "text_completed", Durable;
-    ToolCallArgumentsDelta(ToolCallArgumentsDelta) = "tool_call_arguments_delta", Ephemeral;
-    ReasoningStarted(Empty) = "reasoning_started", Durable;
-    ReasoningDelta(TextDelta) = "reasoning_delta", Ephemeral;
-    ReasoningCompleted(ReasoningCompleted) = "reasoning_completed", Durable;
-    ToolCallRequested(ToolCallRequested) = "tool_call_requested", Durable;
-    ToolCallStarted(ToolCallStarted) = "tool_call_started", Durable;
-    ToolCallDelta(Progress) = "tool_call_delta", Ephemeral;
-    ToolCallCompleted(ToolCallCompleted) = "tool_call_completed", Durable;
-    PermissionRequested(PermissionRequested) = "permission_requested", Durable;
-    PermissionResolved(PermissionResolved) = "permission_resolved", Durable;
-    InteractionRequested(InteractionRequested) = "interaction_requested", Durable;
-    InteractionResolved(InteractionResolved) = "interaction_resolved", Durable;
-    RepositoryCodeOffered(RepositoryCodeOffered) = "repository_code_offered", Durable;
-    RepositoryCodeResolved(RepositoryCodeResolved) = "repository_code_resolved", Durable;
-    UsageRecorded(UsageRecorded) = "usage_recorded", Durable;
-    QuotaNoticed(QuotaNoticed) = "quota_noticed", Durable;
-    QuotaRearmed(QuotaRearmed) = "quota_rearmed", Durable;
-    RetryScheduled(RetryScheduled) = "retry_scheduled", Ephemeral;
-    Notice(Notice) = "notice", Ephemeral;
-    PreambleBuilt(PreambleBuilt) = "preamble_built", Durable;
-    ModelChanged(ModelChanged) = "model_changed", Durable;
-    OpeningMessage(OpeningMessage) = "opening_message", Durable;
-    InstructionFile(InstructionFile) = "instruction_file", Durable;
-    DateChanged(DateChanged) = "date_changed", Durable;
-    SkillsChanged(SkillsChanged) = "skills_changed", Durable;
-    CompactionStarted(CompactionStarted) = "compaction_started", Durable;
-    CompactionCompleted(CompactionCompleted) = "compaction_completed", Durable;
-    SkillsResent(SkillsResent) = "skills_resent", Durable;
-    ContextNudged(ContextNudged) = "context_nudged", Durable;
-    ReviewerKept(ReviewerKept) = "reviewer_kept", Durable;
-    McpServerFailed(McpServerFailed) = "mcp_server_failed", Durable;
-    McpServerReady(McpServerReady) = "mcp_server_ready", Durable;
-    Reloaded(Reloaded) = "reloaded", Durable;
-    ExtensionsLoaded(ExtensionsLoaded) = "extensions_loaded", Durable;
-    ExtensionStateSet(ExtensionStateSet) = "extension_state_set", Durable;
-    ExtensionStateUnset(ExtensionStateUnset) = "extension_state_unset", Durable;
-    ExtensionUi(ExtensionUi) = "extension_ui", Ephemeral;
-    ExtensionMessage(ExtensionMessage) = "extension_message", Ephemeral;
-    ExtensionLog(ExtensionLog) = "extension_log", Ephemeral;
-    ExtensionExec(ExtensionExec) = "extension_exec", Durable;
-    ExtensionHello(ExtensionHello) = "extension_hello", Ephemeral;
-    ExtensionRequest(ExtensionRequest) = "extension_request", Ephemeral;
-    JobStarted(JobStarted) = "job_started", Durable;
-    DelegateStarted(DelegateStarted) = "delegate_started", Durable;
-    JobDelta(JobDelta) = "job_delta", Ephemeral;
-    JobLine(JobLine) = "job_line", Durable;
-    DelegateFinished(DelegateFinished) = "delegate_finished", Durable;
-    JobCompleted(JobCompleted) = "job_completed", Durable;
-    JobsPendingNotified(JobsPendingNotified) = "jobs_pending_notified", Durable;
-    KeeperStarted(Empty) = "keeper_started", Durable;
-    KeeperBound(Empty) = "keeper_bound", Durable;
-    CommandAccepted(CommandAccepted) = "command_accepted", Ephemeral;
-    CommandRejected(CommandRejected) = "command_rejected", Ephemeral;
+    FiberStarted(FiberStarted) = "fiber_started", Durable, ProcessBoundary(FiberStarted);
+    FiberExited(FiberExited) = "fiber_exited", Durable, ProcessBoundary(FiberExited);
+    SessionStarted(SessionStarted) = "session_started", Durable, SessionAndTurn(SessionStarted);
+    WorkspaceIdentified(WorkspaceIdentified) = "workspace_identified", Durable, SessionAndTurn(WorkspaceIdentified);
+    Rewound(Rewound) = "rewound", Durable, SessionAndTurn(Rewound);
+    Moved(Moved) = "moved", Durable, SessionAndTurn(Moved);
+    TurnStarted(TurnStarted) = "turn_started", Durable, SessionAndTurn(TurnStarted);
+    StepStarted(Empty) = "step_started", Durable, SessionAndTurn(StepStarted);
+    TurnCompleted(TurnCompleted) = "turn_completed", Durable, SessionAndTurn(TurnCompleted);
+    SteeringApplied(SteeringApplied) = "steering_applied", Durable, SessionAndTurn(SteeringApplied);
+    SteeringQueue(SteeringQueue) = "steering_queue", Ephemeral, SessionAndTurn(SteeringQueue);
+    ShellCommand(ShellCommand) = "shell_command", Durable, SessionAndTurn(ShellCommand);
+    ShellCommandStarted(ShellCommandStarted) = "shell_command_started", Durable, SessionAndTurn(ShellCommandStarted);
+    ShellCommandDelta(ShellCommandDelta) = "shell_command_delta", Ephemeral, SessionAndTurn(ShellCommandDelta);
+    DirectoryAdded(DirectoryAdded) = "directory_added", Durable, SessionAndTurn(DirectoryAdded);
+    SessionNamed(SessionNamed) = "session_named", Durable, SessionAndTurn(SessionNamed);
+    Archived(Empty) = "archived", Durable, SessionAndTurn(Archived);
+    Clients(Clients) = "clients", Ephemeral, SessionAndTurn(Clients);
+    SessionStatus(SessionStatus) = "session_status", Ephemeral, SessionAndTurn(SessionStatus);
+    ContextAdded(ContextAdded) = "context_added", Durable, SessionAndTurn(ContextAdded);
+    AssistantMessageStarted(Empty) = "assistant_message_started", Durable, Actions(AssistantMessageStarted);
+    AssistantMessageDelta(TextDelta) = "assistant_message_delta", Ephemeral, Actions(AssistantMessageDelta);
+    AssistantMessageCompleted(AssistantMessageCompleted) = "assistant_message_completed", Durable, Actions(AssistantMessageCompleted);
+    TextCompleted(TextCompleted) = "text_completed", Durable, Actions(TextCompleted);
+    ToolCallArgumentsDelta(ToolCallArgumentsDelta) = "tool_call_arguments_delta", Ephemeral, Actions(ToolCallArgumentsDelta);
+    ReasoningStarted(Empty) = "reasoning_started", Durable, Actions(ReasoningStarted);
+    ReasoningDelta(TextDelta) = "reasoning_delta", Ephemeral, Actions(ReasoningDelta);
+    ReasoningCompleted(ReasoningCompleted) = "reasoning_completed", Durable, Actions(ReasoningCompleted);
+    ToolCallRequested(ToolCallRequested) = "tool_call_requested", Durable, Actions(ToolCallRequested);
+    ToolCallStarted(ToolCallStarted) = "tool_call_started", Durable, Actions(ToolCallStarted);
+    ToolCallDelta(Progress) = "tool_call_delta", Ephemeral, Actions(ToolCallDelta);
+    ToolCallCompleted(ToolCallCompleted) = "tool_call_completed", Durable, Actions(ToolCallCompleted);
+    PermissionRequested(PermissionRequested) = "permission_requested", Durable, Approval(PermissionRequested);
+    PermissionResolved(PermissionResolved) = "permission_resolved", Durable, Approval(PermissionResolved);
+    InteractionRequested(InteractionRequested) = "interaction_requested", Durable, Interactions(InteractionRequested);
+    InteractionResolved(InteractionResolved) = "interaction_resolved", Durable, Interactions(InteractionResolved);
+    RepositoryCodeOffered(RepositoryCodeOffered) = "repository_code_offered", Durable, RepositoryCode(RepositoryCodeOffered);
+    RepositoryCodeResolved(RepositoryCodeResolved) = "repository_code_resolved", Durable, RepositoryCode(RepositoryCodeResolved);
+    UsageRecorded(UsageRecorded) = "usage_recorded", Durable, UsageAndNotices(UsageRecorded);
+    QuotaNoticed(QuotaNoticed) = "quota_noticed", Durable, UsageAndNotices(QuotaNoticed);
+    QuotaRearmed(QuotaRearmed) = "quota_rearmed", Durable, UsageAndNotices(QuotaRearmed);
+    RetryScheduled(RetryScheduled) = "retry_scheduled", Ephemeral, UsageAndNotices(RetryScheduled);
+    Notice(Notice) = "notice", Ephemeral, UsageAndNotices(Notice);
+    PreambleBuilt(PreambleBuilt) = "preamble_built", Durable, Preamble(PreambleBuilt);
+    ModelChanged(ModelChanged) = "model_changed", Durable, Preamble(ModelChanged);
+    OpeningMessage(OpeningMessage) = "opening_message", Durable, OpeningMessage(OpeningMessage);
+    InstructionFile(InstructionFile) = "instruction_file", Durable, OpeningMessage(InstructionFile);
+    DateChanged(DateChanged) = "date_changed", Durable, OpeningMessage(DateChanged);
+    SkillsChanged(SkillsChanged) = "skills_changed", Durable, OpeningMessage(SkillsChanged);
+    CompactionStarted(CompactionStarted) = "compaction_started", Durable, Compaction(CompactionStarted);
+    CompactionCompleted(CompactionCompleted) = "compaction_completed", Durable, Compaction(CompactionCompleted);
+    SkillsResent(SkillsResent) = "skills_resent", Durable, OpeningMessage(SkillsResent);
+    ContextNudged(ContextNudged) = "context_nudged", Durable, Compaction(ContextNudged);
+    ReviewerKept(ReviewerKept) = "reviewer_kept", Durable, Compaction(ReviewerKept);
+    McpServerFailed(McpServerFailed) = "mcp_server_failed", Durable, McpServers(McpServerFailed);
+    McpServerReady(McpServerReady) = "mcp_server_ready", Durable, McpServers(McpServerReady);
+    Reloaded(Reloaded) = "reloaded", Durable, McpServers(Reloaded);
+    ExtensionsLoaded(ExtensionsLoaded) = "extensions_loaded", Durable, Extensions(ExtensionsLoaded);
+    ExtensionStateSet(ExtensionStateSet) = "extension_state_set", Durable, Extensions(ExtensionStateSet);
+    ExtensionStateUnset(ExtensionStateUnset) = "extension_state_unset", Durable, Extensions(ExtensionStateUnset);
+    ExtensionUi(ExtensionUi) = "extension_ui", Ephemeral, Extensions(ExtensionUi);
+    ExtensionMessage(ExtensionMessage) = "extension_message", Ephemeral, Extensions(ExtensionMessage);
+    ExtensionLog(ExtensionLog) = "extension_log", Ephemeral, Extensions(ExtensionLog);
+    ExtensionExec(ExtensionExec) = "extension_exec", Durable, Extensions(ExtensionExec);
+    ExtensionHello(ExtensionHello) = "extension_hello", Ephemeral, Extensions(ExtensionHello);
+    ExtensionRequest(ExtensionRequest) = "extension_request", Ephemeral, Extensions(ExtensionRequest);
+    JobStarted(JobStarted) = "job_started", Durable, Jobs(JobStarted);
+    DelegateStarted(DelegateStarted) = "delegate_started", Durable, Jobs(DelegateStarted);
+    JobDelta(JobDelta) = "job_delta", Ephemeral, Jobs(JobDelta);
+    JobLine(JobLine) = "job_line", Durable, Jobs(JobLine);
+    DelegateFinished(DelegateFinished) = "delegate_finished", Durable, Jobs(DelegateFinished);
+    JobCompleted(JobCompleted) = "job_completed", Durable, Jobs(JobCompleted);
+    JobsPendingNotified(JobsPendingNotified) = "jobs_pending_notified", Durable, Jobs(JobsPendingNotified);
+    KeeperStarted(Empty) = "keeper_started", Durable, Jobs(KeeperStarted);
+    KeeperBound(Empty) = "keeper_bound", Durable, Jobs(KeeperBound);
+    CommandAccepted(CommandAccepted) = "command_accepted", Ephemeral, CommandAcknowledgements(CommandAccepted);
+    CommandRejected(CommandRejected) = "command_rejected", Ephemeral, CommandAcknowledgements(CommandRejected);
 }
 
 #[cfg(test)]

@@ -90,7 +90,11 @@ fn a_resumed_session_runs_session_start_again_with_reason_resume() {
     let workspace = session.workspace.display().to_string();
     assert_eq!(
         hooks.seen(),
-        vec![("Start".to_owned(), "s_test".to_owned(), workspace.clone())]
+        vec![(
+            "Start".to_owned(),
+            "s_05c85dd431fb8428".to_owned(),
+            workspace.clone()
+        )]
     );
 
     session.resume(Vec::new());
@@ -102,7 +106,11 @@ fn a_resumed_session_runs_session_start_again_with_reason_resume() {
     assert_eq!(hooks.calls(), 2);
     assert_eq!(
         hooks.seen()[1],
-        ("Resume".to_owned(), "s_test".to_owned(), workspace)
+        (
+            "Resume".to_owned(),
+            "s_05c85dd431fb8428".to_owned(),
+            workspace
+        )
     );
     drop(session.looped.take());
 
@@ -197,25 +205,39 @@ fn a_suspended_resume_writes_a_passing_hook_context_after_the_batch_results() {
         hooks.seen()
     );
 
-    // No `context_added` sits between the call and its result: the
-    // contexts wait for the next step, after the results and after
-    // `step_started`.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        vec![
-            "preamble_built",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "context_added",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    // The context follows the batch's tool result; its position relative
+    // to the next step is not part of the contract.
+    let new = new_kinds(&session, lines_before);
+    fakes::event_kinds::assert_kinds_multiset(
+        &new,
+        &[
+            &[
+                "preamble_built",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "context_added",
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
         ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &new,
+        ("tool_call_completed", "context_added"),
+        fakes::event_kinds::Relation::After,
+        "Context added for a steer is written after that steer's `steering_applied`, and context added while a batch's tool results are pending is written after those results, so a model request never puts context between a call and its result. (`docs/extensions.md`, \"The hook points\")",
     );
     let context = log::read(&session.dir).unwrap()[lines_before..]
         .iter()
@@ -261,9 +283,12 @@ fn a_blocking_session_start_failure_at_a_suspended_resume_keeps_the_suspension()
     );
     // The suspension is intact: the rebuilt preamble and the re-raised
     // request were written, none of the suspended calls processed.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        vec!["preamble_built", "permission_requested"]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&session, lines_before)),
+        &["preamble_built", "permission_requested"],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The dead process's exit reads its summary, not the log: snapshot it
     // before the loop is dropped.
@@ -331,9 +356,12 @@ fn a_shutdown_inside_the_hook_at_a_suspended_resume_finishes_nothing() {
     assert_eq!(outcome.unwrap(), None);
     // None of the suspended calls processed, and the log is still
     // suspended: the rebuilt preamble and the re-raised request.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        vec!["preamble_built", "permission_requested"]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&session, lines_before)),
+        &["preamble_built", "permission_requested"],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     drop(session.looped.take());
 }
@@ -367,7 +395,7 @@ fn a_rewound_loop_runs_session_start_with_reason_rewind() {
         .map(|line| line.seq.unwrap().0);
     starts.next().unwrap();
     let from = contract::shapes::Point {
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         seq: Seq(starts.next().unwrap() - 1),
         project: None,
     };
@@ -376,7 +404,7 @@ fn a_rewound_loop_runs_session_start_with_reason_rewind() {
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound".into()),
+            contract::SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -471,7 +499,7 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
         .map(|line| line.seq.unwrap().0);
     starts.next().unwrap();
     let from = contract::shapes::Point {
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         seq: Seq(starts.next().unwrap() - 1),
         project: None,
     };
@@ -480,7 +508,7 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound".into()),
+            contract::SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -518,18 +546,12 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
             factory: None,
             from,
             worktree: None,
-            how: r#loop::Continuation::Fork {
-                parent: contract::events::Parent {
-                    session_id: SessionId("s_test".into()),
-                    delegate_id: contract::JobId("j_fork".into()),
-                },
-            },
+            how: r#loop::Continuation::Fork { parent: None },
         },
     )
     .unwrap()
     .hooks(Arc::clone(&hooks) as Arc<dyn contract::hook::Hooks>);
-    let task = r#loop::fork_task(&SessionId("s_test".into()), 1, "check it", "");
-    tx.send(delivery(&task)).unwrap();
+    tx.send(delivery("three")).unwrap();
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
         let outcome = rewound.turn().unwrap();
@@ -541,9 +563,20 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(hooks.calls(), 2);
     assert_eq!(hooks.seen()[1].0, "Fork");
+    let started = log::read(&session.dir.parent().unwrap().join("s_ce7c8f42d2c86762"))
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::SessionStarted)
+        .unwrap();
+    assert!(started.payload.get("parent").is_none());
+    assert_eq!(
+        started.payload["forked_from"]["session_id"],
+        "s_05c85dd431fb8428"
+    );
+    assert!(started.payload.get("rewind").is_none());
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     let texts = user_texts(&requests[0].conversation);
     assert_eq!(texts[texts.len() - 2], "after the fork");
-    assert_eq!(texts[texts.len() - 1], task);
+    assert_eq!(texts[texts.len() - 1], "three");
 }

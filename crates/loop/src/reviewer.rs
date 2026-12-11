@@ -28,7 +28,9 @@ pub(crate) use shown::summary_turn;
 /// (`docs/permissions.md`, "What it is shown"). Public for the `review`
 /// jig's replay, which folds a source log through the same renderer
 /// (`docs/testing.md`, "Jigs").
-pub use shown::{PendingAsks, Reviewed, Shown, render_reviewed, summary_skips};
+pub use shown::{
+    PendingAsks, Reviewed, Shown, render_reviewed, render_tool_call_text, summary_skips,
+};
 
 /// What a `no_model` escalation and notice say: nothing chose the
 /// reviewer's model, so every reviewed call goes to a person
@@ -42,8 +44,8 @@ pub struct Reviewer {
     pub provider: Arc<dyn Provider>,
     /// The reviewer's model, and how its calls are priced.
     pub model: Model,
-    /// The thinking levels the reviewer's model declares (`docs/model-routing.md`, "Thinking").
-    /// Every reviewer request asks for the lowest; none when it declares none.
+    /// Stage one asks for the lowest declared level. Stage two asks the
+    /// selected target with a fallback to that baseline.
     pub thinking_levels: Vec<contract::ThinkingLevel>,
     /// The prompt-cache lifetime its requests ask for: `cache.lifetime`
     /// resolved for the reviewer's model (`docs/prompt-cache.md`, "Cache
@@ -134,15 +136,18 @@ pub(crate) fn read_first(text: &str) -> Result<First, String> {
 }
 
 /// Reads a second-stage verdict: reason lines followed by `allow` or
-/// `block` alone on the last non-empty line. A `block` with an empty reason
-/// does not read; an `allow` may have none.
+/// `block` alone on the last non-empty line. The verdict word may carry
+/// one trailing `.` outside or inside one wrapping pair of `**`, `*`,
+/// backticks or quotes. A verdict sharing its line with other words does
+/// not read, and neither does a reply whose reason ends in the opposite
+/// verdict word. A `block` with an empty reason does not read; an `allow`
+/// may have none.
 pub(crate) fn read_second(text: &str) -> Result<Second, String> {
     let mut lines = text.split('\n').rev();
     let Some(verdict_line) = lines.find(|line| !line.trim().is_empty()) else {
         return Err("expected a reason, then `allow` or `block` alone on the last line".to_owned());
     };
     let verdict = unwrap_verdict(verdict_line.trim());
-    let verdict = verdict.strip_suffix('.').unwrap_or(verdict).trim();
     let allow = verdict.eq_ignore_ascii_case("allow");
     let block = verdict.eq_ignore_ascii_case("block");
     if !allow && !block {
@@ -175,6 +180,9 @@ pub(crate) fn read_second(text: &str) -> Result<Second, String> {
             .to_owned();
     }
     let reason = reason.trim_end().to_owned();
+    if let Some(disagreement) = disagrees(&reason, allow) {
+        return Err(disagreement);
+    }
     if block {
         if reason.is_empty() {
             Err("expected a reason, then `allow` or `block` alone on the last line".to_owned())
@@ -188,16 +196,66 @@ pub(crate) fn read_second(text: &str) -> Result<Second, String> {
     }
 }
 
-/// Removes one supported wrapper from a second-stage verdict.
+/// Removes one trailing `.`, one matched wrapping pair and one more
+/// trailing `.` from a second-stage verdict, then trims it: `"Allow."`
+/// reads, as does `"allow".`, while `**"allow"**` keeps its inner pair
+/// and does not.
 fn unwrap_verdict(verdict: &str) -> &str {
-    [("**", "**"), ("*", "*"), ("`", "`")]
+    let verdict = verdict.strip_suffix('.').unwrap_or(verdict);
+    let verdict = ["**", "*", "`", "\"", "'"]
         .into_iter()
-        .find_map(|(prefix, suffix)| {
+        .find_map(|wrapper| {
             verdict
-                .strip_prefix(prefix)
-                .and_then(|inner| inner.strip_suffix(suffix))
+                .strip_prefix(wrapper)
+                .and_then(|inner| inner.strip_suffix(wrapper))
         })
-        .unwrap_or(verdict)
+        .unwrap_or(verdict);
+    verdict.strip_suffix('.').unwrap_or(verdict).trim()
+}
+
+/// Whether a failed reviewer request is sent once more before it counts
+/// as a failure (`docs/permissions.md`, "Its verdict"): only the first
+/// transient failure of a stage retries, delegating to the model-call
+/// policy with one attempt, so no new configuration key is needed. The
+/// `Fail` failure is the policy's, so an over-cap wait carries code
+/// `rate_limited`.
+pub(crate) fn reviewer_retry(
+    policy: &crate::Retry,
+    failure: &Failure,
+    should_retry: Option<bool>,
+    retried: bool,
+) -> crate::Decision {
+    if retried || policy.attempts == 0 {
+        return crate::Decision::Fail(failure.clone());
+    }
+    let once = crate::Retry {
+        attempts: 1,
+        initial: policy.initial,
+        max: policy.max,
+    };
+    once.decide(failure, should_retry, 0)
+}
+
+/// A reason whose last word is the opposite verdict word: the reply does
+/// not read. Words are ASCII-alphanumeric runs, so the terminal
+/// `.,;:!?` and an interior join such as an em-dash both break words,
+/// with no Unicode classification. `None` when the reason agrees with the
+/// verdict or says nothing.
+fn disagrees(reason: &str, allow: bool) -> Option<String> {
+    let opposite = if allow { "block" } else { "allow" };
+    let last = reason.split_whitespace().last()?;
+    let stripped = last.trim_matches(['.', ',', ';', ':', '!', '?']);
+    let word = stripped
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .rfind(|word| !word.is_empty())?;
+    if word.eq_ignore_ascii_case(opposite) {
+        let verdict = if allow { "allow" } else { "block" };
+        Some(format!(
+            "the reason ends in `{opposite}` but the verdict is `{verdict}`"
+        ))
+    } else {
+        None
+    }
 }
 
 /// One word as a verdict reads it.
@@ -241,8 +299,10 @@ pub(crate) struct ReviewEndpoint {
     pub(crate) subscription: bool,
     /// The prompt-cache lifetime its requests ask for.
     pub(crate) cache_lifetime: CacheLifetime,
-    /// The thinking level every reviewer request asks for.
+    /// The first-stage thinking level: the lowest declared level.
     pub(crate) thinking: Option<contract::ThinkingLevel>,
+    /// The selected second-stage thinking level, with the first stage as fallback.
+    pub(crate) second_thinking: Option<contract::ThinkingLevel>,
 }
 
 /// What one full stage (with its one re-ask) said.
@@ -271,6 +331,7 @@ impl Loop {
                 subscription: reviewer.model.subscription,
                 cache_lifetime: reviewer.cache_lifetime,
                 thinking: request::lowest(&reviewer.thinking_levels),
+                second_thinking: request::second_stage(&reviewer.thinking_levels),
             }),
             Err(_) => None,
         }
@@ -305,6 +366,7 @@ impl Loop {
                 subscription: reviewer.model.subscription,
                 cache_lifetime: reviewer.cache_lifetime,
                 thinking: request::lowest(&reviewer.thinking_levels),
+                second_thinking: request::second_stage(&reviewer.thinking_levels),
             },
             Err(failure) => {
                 let failure = failure.clone();
@@ -317,6 +379,7 @@ impl Loop {
             &endpoint,
             &prompt.shared,
             &prompt.first,
+            endpoint.thinking,
             |id| ReviewerUse::Stage1 { action_id: id },
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
             read_first,
@@ -327,6 +390,7 @@ impl Loop {
                 &endpoint,
                 &prompt.shared,
                 &prompt.second,
+                endpoint.second_thinking,
                 |id| ReviewerUse::Stage2 { action_id: id },
                 None,
                 read_second,
@@ -359,8 +423,9 @@ impl Loop {
         }
     }
 
-    /// Asks one stage, and once more when its verdict does not read.
-    /// `parse` reads a verdict, or says what was wrong.
+    /// Asks one stage, once more when its verdict does not read and once
+    /// more when a transient failure interrupts it, in whatever order the
+    /// two arise. `parse` reads a verdict, or says what was wrong.
     #[allow(
         clippy::too_many_arguments,
         reason = "the call under review, the endpoint, the prompts, how the stage marks its usage, the cap, and the verdict reader are one ask"
@@ -371,14 +436,17 @@ impl Loop {
         endpoint: &ReviewEndpoint,
         shared: &str,
         stage: &str,
+        thinking: Option<contract::ThinkingLevel>,
         make_reviewer: fn(ActionId) -> ReviewerUse,
         max_output_tokens: Option<u64>,
         parse: fn(&str) -> Result<T, String>,
     ) -> Result<StageReply<T>, Error> {
         let reviewer = make_reviewer(under.id.clone());
-        let mut note = None;
+        let mut note: Option<String> = None;
         let mut why = String::new();
         let mut last = String::new();
+        let mut retried = false;
+        let mut reasked = false;
         // A budget already reached admits no stage and times nothing.
         if self.review_over_budget() {
             return Ok(StageReply::Budget);
@@ -401,14 +469,19 @@ impl Loop {
                     })
             })
             .flatten();
-        for _ in 0..2 {
+        for _ in 0.. {
             if self.review_over_budget() {
                 return Ok(StageReply::Budget);
             }
-            let (conversation, previous) = self.review_conversation(under, stage, note.as_deref());
-            match self.send_review(
+            let (conversation, previous) = if max_output_tokens.is_some() {
+                self.review_conversation(under, stage, note.as_deref())
+            } else {
+                self.second_stage_conversation(stage, note.as_deref())
+            };
+            match self.send_review_with_thinking(
                 under.turn,
                 endpoint,
+                thinking,
                 reviewer.clone(),
                 shared,
                 conversation,
@@ -422,6 +495,10 @@ impl Loop {
                         Err(unread) => {
                             why = unread;
                             last = text;
+                            if reasked {
+                                break;
+                            }
+                            reasked = true;
                             note = Some(format!(
                                 "Your reply could not be read: {why}. Reply in the form the \
                                  instructions give."
@@ -429,7 +506,36 @@ impl Loop {
                         }
                     }
                 }
-                Err(CallError::Failed { failure, .. }) => return Ok(StageReply::Fail(failure)),
+                Err(CallError::Failed {
+                    failure,
+                    should_retry,
+                    ..
+                }) => match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                    crate::Decision::Retry(delay) => {
+                        retried = true;
+                        // A budget reached while the failure was in hand
+                        // denies without waiting.
+                        if self.review_over_budget() {
+                            return Ok(StageReply::Budget);
+                        }
+                        // A cancel that landed during the failing call ends
+                        // the turn before any wait.
+                        if self.turn_cancelled() {
+                            return Ok(StageReply::Cancelled);
+                        }
+                        // The deadline is anchored before the wait, as the
+                        // model-call retries anchor it.
+                        let clock = self.log.clock().clone();
+                        let now = clock.now();
+                        let until = now.checked_add(delay).unwrap_or(now);
+                        if self.wait_retry(until) {
+                            return Ok(StageReply::Cancelled);
+                        }
+                    }
+                    crate::Decision::Fail(failure) => {
+                        return Ok(StageReply::Fail(failure));
+                    }
+                },
                 Err(CallError::Cancelled { .. }) => return Ok(StageReply::Cancelled),
             }
         }
@@ -504,6 +610,11 @@ impl Loop {
         self.escalate(under, escalation, reason, reviewer)
     }
 
+    /// Whether a session cannot receive an answer from a person.
+    pub(crate) fn no_answer_possible(&self) -> bool {
+        !self.answerable
+    }
+
     /// Hands the call to a person, or denies it where no answer is possible.
     fn escalate(
         &mut self,
@@ -512,7 +623,7 @@ impl Loop {
         reason: String,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Decided, Error> {
-        if !self.answerable {
+        if self.no_answer_possible() {
             let completed = self.reviewer_deny(under, reason, reviewer)?;
             return Ok(Err(completed));
         }
@@ -557,10 +668,10 @@ impl Loop {
         }
     }
 
-    /// The reviewer's conversation: the transcript cut after the call, then
-    /// its effects, then the stage item. Moves the shared cursor past the
-    /// cut; the batch builds through `cut_for` and `stage_conversation`
-    /// instead, chaining a local cursor so the shared one moves once.
+    /// The serial stage-one conversation: the previous stage-one request,
+    /// newly kept history, this call's effects, then the stage instruction.
+    /// `reviewer_sent` tracks how much of `reviewed` the chain already
+    /// contains; the request's `previous_end` is the prior chain length.
     /// Visible for the batch-build unit test's serial oracle.
     pub(crate) fn review_conversation(
         &mut self,
@@ -569,18 +680,93 @@ impl Loop {
         note: Option<&str>,
     ) -> (Vec<Input>, Option<usize>) {
         let cut = cut_for(&self.reviewed, under.id);
-        let previous = self.reviewer_sent;
-        self.reviewer_sent = Some(cut);
+        let previous = self.reviewer_sent.map(|_| self.reviewer_chain.len());
+        let chain = if previous.is_some() {
+            self.reviewer_chain.as_slice()
+        } else {
+            &[]
+        };
         let item = under_item(
             under.prepared,
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
         );
-        (
-            stage_conversation(&self.reviewed, cut, item, stage, note),
-            previous,
-        )
+        let conversation = stage_conversation(
+            &self.reviewed,
+            self.reviewer_sent,
+            cut,
+            chain,
+            item,
+            stage,
+            note,
+        );
+        self.reviewer_sent = Some(cut);
+        self.reviewer_chain.clone_from(&conversation);
+        (conversation, previous)
+    }
+
+    /// Clears both reviewer cache chains when their shared instructions or
+    /// visible history restart.
+    pub(crate) fn reset_reviewer_chains(&mut self) {
+        self.reviewer_sent = None;
+        self.reviewer_chain.clear();
+        self.reviewer_stage2_sent = None;
+        self.reviewer_stage2_chain.clear();
+    }
+
+    /// Builds the serial second-stage request from the latest complete
+    /// stage-one request, or extends the second-stage chain after one exists.
+    fn second_stage_conversation(
+        &mut self,
+        stage: &str,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Option<usize>) {
+        let chain = if self.reviewer_sent.is_some() {
+            self.reviewer_chain.clone()
+        } else {
+            Vec::new()
+        };
+        self.build_stage2_conversation(&chain, stage, note)
+    }
+
+    /// Extends the stage-two request from its own prior request. The first
+    /// request starts with the complete stage-one chain; later requests add
+    /// only stage-one material not already covered, then the second-stage
+    /// instruction. Model replies never enter either chain.
+    fn build_stage2_conversation(
+        &mut self,
+        first_stage: &[Input],
+        stage: &str,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Option<usize>) {
+        let previous_end = self
+            .reviewer_stage2_sent
+            .map(|_| self.reviewer_stage2_chain.len())
+            .or_else(|| (!first_stage.is_empty()).then_some(first_stage.len()));
+        let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
+            let mut conversation = self.reviewer_stage2_chain.clone();
+            let start = sent.min(first_stage.len());
+            if let Some(new_material) = first_stage.get(start..) {
+                conversation.extend_from_slice(new_material);
+            }
+            conversation
+        } else {
+            first_stage.to_vec()
+        };
+        conversation.push(Input::User {
+            text: stage.to_owned(),
+            images: Vec::new(),
+        });
+        if let Some(note) = note {
+            conversation.push(Input::User {
+                text: note.to_owned(),
+                images: Vec::new(),
+            });
+        }
+        self.reviewer_stage2_sent = Some(first_stage.len());
+        self.reviewer_stage2_chain.clone_from(&conversation);
+        (conversation, previous_end)
     }
 
     /// Builds one first-stage request without moving the shared cursor:
@@ -590,7 +776,7 @@ impl Loop {
     /// serial path's; only the provider round trips overlap.
     #[allow(
         clippy::too_many_arguments,
-        reason = "the call under review, the endpoint and prompts, the note, and the chained cursor are one build"
+        reason = "the call under review, the endpoint and prompts, the note, the chain cursor, and its prefix are one build"
     )]
     pub(crate) fn build_stage1(
         &self,
@@ -600,6 +786,7 @@ impl Loop {
         stage: &str,
         note: Option<&str>,
         sent: Option<usize>,
+        chain: &[Input],
     ) -> BuiltStage1 {
         let cut = cut_for(&self.reviewed, under.id);
         let item = under_item(
@@ -608,12 +795,14 @@ impl Loop {
             &self.workspace_label,
             self.changes.added(),
         );
-        let conversation = stage_conversation(&self.reviewed, cut, item, stage, note);
+        let conversation = stage_conversation(&self.reviewed, sent, cut, chain, item, stage, note);
+        let previous_end = sent.map(|_| chain.len());
         let request = self.review_request(
             endpoint,
+            endpoint.thinking,
             shared,
             conversation,
-            sent,
+            previous_end,
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
         );
         BuiltStage1 {
@@ -642,8 +831,36 @@ impl Loop {
         previous_end: Option<usize>,
         max_output_tokens: Option<u64>,
     ) -> Result<Result<Reply, CallError>, Error> {
+        self.send_review_with_thinking(
+            turn,
+            endpoint,
+            endpoint.thinking,
+            reviewer,
+            shared,
+            conversation,
+            previous_end,
+            max_output_tokens,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the turn, endpoint, stage level, reviewer use, prompt and request are one send"
+    )]
+    fn send_review_with_thinking(
+        &mut self,
+        turn: &TurnId,
+        endpoint: &ReviewEndpoint,
+        thinking: Option<contract::ThinkingLevel>,
+        reviewer: ReviewerUse,
+        shared: &str,
+        conversation: Vec<Input>,
+        previous_end: Option<usize>,
+        max_output_tokens: Option<u64>,
+    ) -> Result<Result<Reply, CallError>, Error> {
         let request = self.review_request(
             endpoint,
+            thinking,
             shared,
             conversation,
             previous_end,
@@ -674,6 +891,7 @@ impl Loop {
     fn review_request(
         &self,
         endpoint: &ReviewEndpoint,
+        thinking: Option<contract::ThinkingLevel>,
         shared: &str,
         conversation: Vec<Input>,
         previous_end: Option<usize>,
@@ -682,7 +900,7 @@ impl Loop {
         ModelRequest {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
             tools: Vec::new(),
-            thinking: endpoint.thinking,
+            thinking,
             tool_choice: "auto".to_owned(),
             cache_lifetime: endpoint.cache_lifetime,
             cache_key: self.reviewer_key.clone(),
@@ -722,26 +940,25 @@ impl Loop {
         self.write_usage(recorded, lookup, Some(turn), None)
     }
 
-    /// Records one fanned-out reply and its re-ask in send order, and returns
-    /// the reply the stage judges: the re-ask replaces the first reply, and
-    /// the replaced reply's usage records first. Both stages share it;
-    /// write-back records in request order, never the fan-out.
+    /// Records every send of one stage in send order, and returns the reply
+    /// the stage judges: the last send. Both stages share it; write-back
+    /// records in request order, never the fan-out.
     fn recorded_reply(
         &mut self,
-        reply: Result<Reply, CallError>,
-        resent: Option<Result<Reply, CallError>>,
+        sent: Vec<Result<Reply, CallError>>,
         reviewer: ReviewerUse,
         endpoint: &ReviewEndpoint,
         turn: &TurnId,
     ) -> Result<Result<Reply, CallError>, Error> {
-        self.record_review_usage(&reply, endpoint, reviewer.clone(), turn)?;
-        match resent {
-            Some(resent) => {
-                self.record_review_usage(&resent, endpoint, reviewer, turn)?;
-                Ok(resent)
-            }
-            None => Ok(reply),
+        let mut last = None;
+        for send in sent {
+            self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+            last = Some(send);
         }
+        let Some(last) = last else {
+            unreachable!("a judged stage always sent at least once");
+        };
+        Ok(last)
     }
 
     /// Judges a fanned-out call that never read: a failure or a cancel takes
@@ -776,13 +993,21 @@ impl Loop {
         turn: &TurnId,
     ) -> Result<Decided, Error> {
         let StagedStage1 {
-            reply,
-            resent,
+            sent,
+            cancelled,
             second,
             reviewer_use,
+            chain: _,
             cut: _,
         } = staged;
-        let reply = self.recorded_reply(reply, resent, reviewer_use, endpoint, turn)?;
+        // A cancel that ended a retry wait decides the call cancelled: no
+        // later send went out for any stage to judge. Write-back records
+        // the cancelled call's usages when it decides the call without
+        // applying, so nothing records here.
+        if cancelled {
+            return self.review_cancelled(under.id, under.turn);
+        }
+        let reply = self.recorded_reply(sent, reviewer_use, endpoint, turn)?;
         match reply {
             Err(error) => self.failed_stage(error, 1, under, endpoint),
             Ok(first) => match read_first(&first.text()) {
@@ -799,10 +1024,10 @@ impl Loop {
         }
     }
 
-    /// Re-sends one first stage after an unreadable verdict, serially: the
-    /// same note bytes and cursor the serial path's second attempt sends.
-    /// Nothing records here: write-back records the first reply's usage,
-    /// then the re-ask's, in request order.
+    /// Re-sends one first stage after an unreadable verdict or a transient
+    /// failure, serially: the same note bytes and cursor the serial path's
+    /// next attempt sends. Nothing records here: write-back records every
+    /// send's usage, in request order.
     #[allow(
         clippy::result_large_err,
         reason = "the error is the reviewer call's, returned unchanged"
@@ -812,24 +1037,35 @@ impl Loop {
         under: &UnderReview<'_>,
         endpoint: &ReviewEndpoint,
         prompt: &Sections,
-        note: &str,
+        note: Option<&str>,
         cut: usize,
-    ) -> Result<Reply, CallError> {
+        chain: &[Input],
+    ) -> (Result<Reply, CallError>, Vec<Input>) {
         let item = under_item(
             under.prepared,
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
         );
-        let conversation = stage_conversation(&self.reviewed, cut, item, &prompt.first, Some(note));
+        let conversation = stage_conversation(
+            &self.reviewed,
+            Some(cut),
+            cut,
+            chain,
+            item,
+            &prompt.first,
+            note,
+        );
         let request = self.review_request(
             endpoint,
+            endpoint.thinking,
             &prompt.shared,
             conversation,
-            Some(cut),
+            (!chain.is_empty()).then_some(chain.len()),
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
         );
-        self.send_only(endpoint, request)
+        let chain = request.conversation.to_vec();
+        (self.send_only(endpoint, request), chain)
     }
 
     /// Applies one call's pre-sent second stage: records its usages in
@@ -846,11 +1082,18 @@ impl Loop {
         let Some(second) = second else {
             unreachable!("the pre-send fans out every second stage the first asks for");
         };
-        let StagedSecond { reply, resent } = second;
+        let StagedSecond { sent, cancelled } = second;
+        // A cancel that ended a retry wait decides the call cancelled, as
+        // the first stage does. Write-back records the cancelled call's
+        // usages when it decides the call without applying, so nothing
+        // records here.
+        if cancelled {
+            return self.review_cancelled(under.id, under.turn);
+        }
         let reviewer = ReviewerUse::Stage2 {
             action_id: under.id.clone(),
         };
-        let reply = self.recorded_reply(reply, resent, reviewer, endpoint, turn)?;
+        let reply = self.recorded_reply(sent, reviewer, endpoint, turn)?;
         match reply {
             Err(error) => self.failed_stage(error, 2, under, endpoint),
             Ok(first) => match read_second(&first.text()) {
@@ -867,28 +1110,30 @@ impl Loop {
         }
     }
 
-    /// Sends one second-stage request built from the call's snapshot: the
-    /// transcript cut, the call's effects item, and the second instruction.
-    /// Nothing records here: write-back records the usage in request order.
+    /// Sends one second-stage request by extending this call's complete
+    /// stage-one request with the second instruction. Nothing records here:
+    /// write-back records the usage in request order.
     #[allow(
         clippy::result_large_err,
         reason = "the error is the reviewer call's, returned unchanged"
-    )]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the call under review, the endpoint and prompts, the snapshot item and cut, the re-ask note, and the turn are one send"
     )]
     pub(crate) fn send_stage2(
         &mut self,
         endpoint: &ReviewEndpoint,
         prompt: &Sections,
-        item: &Input,
-        cut: usize,
+        chain: &[Input],
         note: Option<&str>,
     ) -> Result<Reply, CallError> {
-        let conversation =
-            stage_conversation(&self.reviewed, cut, item.clone(), &prompt.second, note);
-        let request = self.review_request(endpoint, &prompt.shared, conversation, Some(cut), None);
+        let (conversation, previous_end) =
+            self.build_stage2_conversation(chain, &prompt.second, note);
+        let request = self.review_request(
+            endpoint,
+            endpoint.second_thinking,
+            &prompt.shared,
+            conversation,
+            previous_end,
+            None,
+        );
         self.send_only(endpoint, request)
     }
 
@@ -1052,26 +1297,31 @@ pub(crate) struct BuiltStage1 {
 /// sent reply instead of preventing its send (`docs/permissions.md`,
 /// "How it runs").
 pub(crate) struct StagedStage1 {
-    /// The first first-stage reply: a re-ask replaces it, and the
-    /// replaced reply's usage records first at write-back.
-    pub(crate) reply: Result<Reply, CallError>,
-    /// The re-asked first-stage reply, when the first could not be read.
-    pub(crate) resent: Option<Result<Reply, CallError>>,
+    /// Every first-stage send in send order: the fan-out's reply, then at
+    /// most one retry and one re-ask. The last send is the one judged, and
+    /// every send's usage records first at write-back.
+    pub(crate) sent: Vec<Result<Reply, CallError>>,
+    /// Whether a cancel ended a retry wait: no later send went out, and
+    /// the call is decided cancelled.
+    pub(crate) cancelled: bool,
     /// The pre-sent second stage, when the first stage asked for more.
     pub(crate) second: Option<StagedSecond>,
     /// What the usage line marks the reply as.
     pub(crate) reviewer_use: ReviewerUse,
-    /// Where the shared cursor stood for the batch.
+    /// The complete conversation of this call's stage-one request, for its
+    /// stage-two extension and any stage-one re-ask.
+    pub(crate) chain: Vec<Input>,
+    /// Where the shared history cursor stood for the batch.
     pub(crate) cut: usize,
 }
 
 /// One call's pre-sent second-stage reply, stored for write-back.
 pub(crate) struct StagedSecond {
-    /// The first second-stage reply: a re-ask replaces it, and the
-    /// replaced reply's usage records first at write-back.
-    pub(crate) reply: Result<Reply, CallError>,
-    /// The re-asked second-stage reply, when the first could not be read.
-    pub(crate) resent: Option<Result<Reply, CallError>>,
+    /// Every second-stage send in send order, as the first stage's: the
+    /// last send is the one judged.
+    pub(crate) sent: Vec<Result<Reply, CallError>>,
+    /// Whether a cancel ended a retry wait.
+    pub(crate) cancelled: bool,
 }
 
 /// What a first-stage worker carries across the thread boundary: cloned
@@ -1190,22 +1440,28 @@ pub(crate) fn under_item(
     }
 }
 
-/// One stage's conversation over `reviewed` cut at `cut`: the transcript to
-/// the cut, then the call's effects item, then the stage item and the re-ask
-/// note. Both stages match up to the stage item. The history never changes
-/// after a line renders.
+/// One stage one's conversation over the reviewer's cached chain, the
+/// newly rendered transcript through `cut`, the call's effects item, the
+/// stage item and the re-ask note. `sent` is the history cursor covered by
+/// the chain, not the previous request's `previous_end`.
 fn stage_conversation(
     reviewed: &[Reviewed],
+    sent: Option<usize>,
     cut: usize,
+    chain: &[Input],
     item: Input,
     stage: &str,
     note: Option<&str>,
 ) -> Vec<Input> {
-    let mut conversation: Vec<Input> = reviewed
-        .iter()
-        .take(cut)
-        .map(|item| item.input.clone())
-        .collect();
+    let mut conversation = chain.to_vec();
+    let start = sent.unwrap_or(0).min(cut);
+    conversation.extend(
+        reviewed
+            .iter()
+            .skip(start)
+            .take(cut.saturating_sub(start))
+            .map(|item| item.input.clone()),
+    );
     conversation.push(item);
     conversation.push(Input::User {
         text: stage.to_owned(),

@@ -161,7 +161,6 @@ fn false_switches_the_extension_off() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn a_missing_extensions_directory_lists_nothing() {
     let home = fakes::TempDir::new("fiber-read-missing");
     let listing = read(home.path()).unwrap();
@@ -170,7 +169,6 @@ fn a_missing_extensions_directory_lists_nothing() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn an_extensions_path_that_is_not_a_directory_is_an_error() {
     let home = fakes::TempDir::new("fiber-read-file");
     fs::write(home.path().join("extensions"), "nope").unwrap();
@@ -194,7 +192,6 @@ fn installed_dir(home: &std::path::Path, dir: &str, name: &str, depends: &str, t
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn a_floor_in_the_record_lists_with_the_extension() {
     let home = fakes::TempDir::new("fiber-read-floor");
     installed_dir(
@@ -212,7 +209,6 @@ fn a_floor_in_the_record_lists_with_the_extension() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn a_bad_floor_lists_the_extension_as_damaged() {
     for floor in ["null", "1", "\"x\""] {
         let home = fakes::TempDir::new("fiber-read-bad-floor");
@@ -233,7 +229,6 @@ fn a_bad_floor_lists_the_extension_as_damaged() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn a_floor_does_not_keep_an_orphaned_dependency_installed() {
     let home = fakes::TempDir::new("fiber-remove-floor-orphan");
     let root = "example.com/acme/root";
@@ -291,7 +286,6 @@ fn installed_with_settings(home: &std::path::Path, name: &str, dir: &str, projec
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn removal_deletes_the_settings_files_in_every_layer() {
     let home = fakes::TempDir::new("fiber-remove-settings");
     let name = "example.com/acme/x";
@@ -327,7 +321,6 @@ fn removal_deletes_the_settings_files_in_every_layer() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn removal_deletes_a_damaged_extensions_settings() {
     let home = fakes::TempDir::new("fiber-remove-damaged-settings");
     let name = "example.com/acme/x";
@@ -360,7 +353,6 @@ fn removal_deletes_a_damaged_extensions_settings() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn removal_still_lists_the_settings_files() {
     let home = fakes::TempDir::new("fiber-remove-lists-settings");
     let name = "example.com/acme/x";
@@ -383,7 +375,6 @@ fn removal_still_lists_the_settings_files() {
 }
 
 #[test]
-#[allow(clippy::unwrap_used, reason = "a failure is the test's")]
 fn a_settings_failure_names_the_file() {
     let home = fakes::TempDir::new("fiber-remove-settings-failure");
     let name = "example.com/acme/x";

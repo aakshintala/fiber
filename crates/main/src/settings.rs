@@ -370,23 +370,15 @@ pub(crate) fn sandbox_settings(
         }
         PathBuf::from(path)
     }
-    // The existing resolved credential files ride the deny set: the
-    // sandbox's own read deny follows whatever the credential deny covers,
-    // so a credential path inside a writable root disables the sandbox for
-    // the session instead of being silently granted. A path with no file
-    // behind it merges nothing: there is no secret to protect yet, and a
-    // fresh install without credentials stays available.
+    // Credential paths ride the deny set whether or not they exist yet:
+    // the per-spawn walk handles missing paths without granting an ancestor.
+    // Like any read deny, one inside a writable root disables the sandbox.
     let mut deny_read: Vec<PathBuf> = config
         .list("sandbox.deny_read", None)
         .into_iter()
         .map(|path| expand(&path))
         .collect();
-    deny_read.extend(
-        credential_files
-            .iter()
-            .filter(|path| path.exists())
-            .cloned(),
-    );
+    deny_read.extend(credential_files.iter().cloned());
     tools::SandboxSettings {
         enabled: config.flag("sandbox.enabled", None).unwrap_or_default(),
         allow_write: config

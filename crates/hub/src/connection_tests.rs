@@ -88,7 +88,7 @@ fn project_sessions(temp: &Temp) -> PathBuf {
 }
 
 fn workspace_project() -> String {
-    log::project_key(Path::new("/w"))
+    support::project_key::project_key(Path::new("/w"))
 }
 
 /// One side of a client connection: the hub serves the other end.
@@ -526,6 +526,8 @@ fn start_cancels_pre_session_exit_when_first_prompt_cannot_start() {
     let (code, id, _) = rejected(&client.next("the first prompt rejection"));
     assert_eq!(code, "io_failed");
     assert_eq!(id.as_deref(), Some("c_start"));
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=first_prompt_handoff"), "{log}");
     exit.release();
     client.send(&command("c_after", "status", json!({})));
     let next = client.next("the next command answer");
@@ -558,12 +560,15 @@ fn start_forwards_buffered_pre_session_exit_instead_of_first_prompt_rejection() 
     assert_eq!(next["payload"]["command_id"], "c_after");
 }
 
+/// `docs/state.md`, "What each part holds": one diagnostic line carries the verdict.
 #[test]
-fn cancelling_a_pending_pre_session_exit_logs_it_once() {
+fn start_logs_a_pre_session_exit_once_when_pending_is_cancelled() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
     let (writer, _reader) = UnixStream::pair().unwrap();
     let line = pre_session_exit_line();
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
     let forwarder = super::PreSessionForwarder {
         writer: Arc::new(Mutex::new(writer)),
         hub,
@@ -577,7 +582,8 @@ fn cancelling_a_pending_pre_session_exit_logs_it_once() {
     let path = temp.dir.join("logs/hub.log");
     await_true("the cancelled verdict diagnostic", {
         let path = path.clone();
-        let line = line.trim_end().to_owned();
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
         move || {
             fs::read_to_string(&path)
                 .unwrap_or_default()
@@ -585,12 +591,7 @@ fn cancelling_a_pending_pre_session_exit_logs_it_once() {
                 .filter(|record| {
                     serde_json::from_str::<Value>(record)
                         .ok()
-                        .is_some_and(|value| {
-                            value["code"] == "io_failed"
-                                && value["message"]
-                                    .as_str()
-                                    .is_some_and(|message| message.contains(&line))
-                        })
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
                 })
                 .count()
                 == 1
@@ -613,10 +614,68 @@ fn accept_result_reports_a_failed_acknowledgement_write() {
     assert!(!accepted, "a closed client cannot acknowledge start");
 }
 
+/// `docs/errors.md`, "Before a session exists": the hub acknowledges
+/// `start` before forwarding the pre-session verdict. `docs/state.md`,
+/// "What each part holds": the hub records the verdict's code and message.
+#[test]
+fn start_logs_a_pre_session_exit() {
+    let temp = Temp::new();
+    let message = "The startup configuration is invalid.";
+    let line = format!(
+        "{}\n",
+        serde_json::to_string(&contract::PreSessionExit::new(
+            1,
+            crate::fake::failure(ErrorCode::ConfigInvalid, message),
+        ))
+        .unwrap()
+    );
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
+    let (starter, exit) = crate::fake::FakeStarter::bind_then_exit(&temp.dir, line.clone());
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let bound = Deadline::after(WAIT); // The acknowledgement precedes the verdict.
+    assert!(exit.wait_bound(&bound), "the child bind is observed");
+    accepted(&client.next("the start acknowledgement"));
+    exit.release();
+    let (outcome, received) =
+        client.read_deadline_with("the pre-session verdict", Deadline::after(WAIT));
+    outcome.expect("the child verdict is terminal");
+    assert_eq!(received, line);
+
+    let path = temp.dir.join("logs/hub.log");
+    await_true("the delivered pre-session verdict diagnostic", {
+        let path = path.clone();
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
+        move || {
+            fs::read_to_string(&path)
+                .unwrap_or_default()
+                .lines()
+                .filter(|record| {
+                    serde_json::from_str::<Value>(record)
+                        .ok()
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
+                })
+                .count()
+                == 1
+        }
+    });
+}
+
+/// `docs/state.md`, "What each part holds": one line records the pre-session failure.
 #[test]
 fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     let temp = Temp::new();
     let line = pre_session_exit_line();
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
     let (starter, exit) = crate::fake::FakeStarter::bind_then_exit(&temp.dir, line.clone());
     let hub = temp.hub(starter);
     let mut client = Client::connect(&hub);
@@ -642,19 +701,15 @@ fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     exit.release();
     await_true("the closed-client verdict log", {
         let path = temp.dir.join("logs/hub.log");
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
         move || {
             let log = fs::read_to_string(&path).unwrap_or_default();
             log.lines()
                 .filter(|record| {
                     serde_json::from_str::<Value>(record)
                         .ok()
-                        .is_some_and(|value| {
-                            value["code"] == "io_failed"
-                                && value["message"].as_str().is_some_and(|message| {
-                                    message.contains("Could not deliver pre-session verdict:")
-                                        && message.contains(line.trim_end())
-                                })
-                        })
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
                 })
                 .count()
                 == 1
@@ -831,9 +886,10 @@ fn a_subscribe_to_an_exited_session_is_refused_while_a_sessions_stop_runs() {
     let dying = FakeStarter::closing_every_command(&temp.dir);
     crate::Starter::start(
         &dying,
-        &SessionId(SID.to_owned()),
+        &SessionId::parse((SID.to_owned()).as_str()).expect("canonical session ID"),
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,
@@ -1171,7 +1227,7 @@ fn hub_with_clock(
 /// A crashed-session socket that stops like a post-freeze keeper: drops
 /// the subscribe probe, and unlinks on the frozen stop line.
 fn spawn_keeper_stop(run: &Path, id: &contract::SessionId) {
-    let path = run.join(&id.0);
+    let path = run.join(id.as_str());
     let listener = UnixListener::bind(&path).unwrap();
     thread::spawn(move || {
         for accepted in listener.incoming() {
@@ -1194,7 +1250,8 @@ fn spawn_keeper_stop(run: &Path, id: &contract::SessionId) {
 fn stop_with_sessions_counts_a_stopped_keeper() {
     let temp = Temp::new();
     fs::create_dir_all(temp.dir.join("run")).unwrap();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let mut client = Client::connect(&hub);
@@ -1206,7 +1263,7 @@ fn stop_with_sessions_counts_a_stopped_keeper() {
     // `command_accepted`, the `stop` row).
     assert_eq!(result, json!({"sessions_stopped": 0, "keepers_stopped": 1}));
     assert!(
-        UnixStream::connect(temp.dir.join("run").join(&keeper.0)).is_err(),
+        UnixStream::connect(temp.dir.join("run").join(keeper.as_str())).is_err(),
         "the keeper unlinked its socket"
     );
     assert!(matches!(
@@ -1233,16 +1290,17 @@ fn stop_with_sessions_names_the_session_and_keeper_survivors() {
         .as_str()
         .unwrap()
         .to_owned();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     let dir = temp
         .dir
         .join("projects")
         .join("-p")
         .join("sessions")
-        .join(&keeper.0);
+        .join(keeper.as_str());
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
-    let _keeper_socket = UnixListener::bind(temp.dir.join("run").join(&keeper.0)).unwrap();
+    let _keeper_socket = UnixListener::bind(temp.dir.join("run").join(keeper.as_str())).unwrap();
     // Stored before the stop is sent: the no-wait probe names everything
     // connectable instead of running the loop.
     hub.request_stop();
@@ -1254,7 +1312,7 @@ fn stop_with_sessions_names_the_session_and_keeper_survivors() {
         message,
         format!(
             "Session {session} is still running.; keeper {} still running.",
-            keeper.0
+            keeper.as_str()
         )
     );
     assert!(matches!(
@@ -1327,7 +1385,8 @@ fn stop_with_sessions_names_the_survivor_past_the_close_bound() {
 fn stop_keepers_confirms_a_named_keeper_and_keeps_running() {
     let temp = Temp::new();
     fs::create_dir_all(temp.dir.join("run")).unwrap();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter);
@@ -1336,7 +1395,7 @@ fn stop_keepers_confirms_a_named_keeper_and_keeps_running() {
     client.send(&command(
         "c_keepers",
         "stop_keepers",
-        json!({"keepers": [keeper.0]}),
+        json!({"keepers": [keeper.as_str()]}),
     ));
     let (id, result) = accepted(&client.next("the acknowledgement"));
     assert_eq!(id, "c_keepers");
@@ -1427,7 +1486,8 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     // Accepts and never answers: the verify subscribes, the stop
     // writes, and the close never comes.
     let temp = Temp::new();
-    let wedged = contract::SessionId("s_0000000000000007".to_owned());
+    let wedged = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     let _held = FakeKeeperProbe::hold(&temp.dir, &wedged);
     let clock = Arc::new(fakes::clock::FakeClock::new());
     let hub = hub_with_clock(
@@ -1446,7 +1506,7 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     client.send(&command(
         "c_keepers",
         "stop_keepers",
-        json!({"keepers": [wedged.0]}),
+        json!({"keepers": [wedged.as_str()]}),
     ));
     // The fan-out wait parks at the bound with the keeper unconfirmed;
     // expiring it names the survivor.
@@ -1467,7 +1527,10 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     let (code, echoed, message) = rejected(&client.next("the rejection"));
     assert_eq!(code, "io_failed");
     assert_eq!(echoed.as_deref(), Some("c_keepers"));
-    assert_eq!(message, format!("Keeper {} is still running.", wedged.0));
+    assert_eq!(
+        message,
+        format!("Keeper {} is still running.", wedged.as_str())
+    );
     // No stop was requested and none stored: the hub keeps running and
     // keeps admitting binds after answering.
     assert!(!hub.sessions_stopping.load(Ordering::SeqCst));
@@ -1492,6 +1555,7 @@ impl Starter for GateStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -1501,7 +1565,7 @@ impl Starter for GateStarter {
             release.recv().unwrap_or(());
         }
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -1628,7 +1692,10 @@ fn resume_is_refused_at_entry_after_the_store() {
     // The socket is gone but the session is resumable: a subscribe
     // takes the resume path, not the rejoin.
     assert!(
-        starter.stop(&SessionId(session.clone()), DEADLINE),
+        starter.stop(
+            &SessionId::parse((session.clone()).as_str()).expect("canonical session ID"),
+            DEADLINE
+        ),
         "the session socket goes away"
     );
     hub.sessions_stopping.store(true, Ordering::SeqCst);
@@ -1988,6 +2055,178 @@ fn client_lines_end_at_the_cap_before_any_parse() {
 }
 
 #[test]
+fn fork_routes_source_and_workspace_refusals_without_mutating_the_source() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_log = temp
+        .dir
+        .join("projects/-w/sessions")
+        .join(OLD)
+        .join("events.jsonl");
+    let original_source = fs::read(&source_log).unwrap();
+
+    for (request, expected) in [
+        (
+            json!({
+                "id": "c_1",
+                "command": "fork",
+                "args": {"workspace": workspace},
+            }),
+            "invalid_arguments",
+        ),
+        (
+            json!({
+                "id": "c_2",
+                "command": "fork",
+                "session_id": "not-a-session-id",
+                "args": {"workspace": workspace},
+            }),
+            "invalid_arguments",
+        ),
+        (
+            json!({
+                "id": "c_3",
+                "command": "fork",
+                "session_id": "s_bbbbbbbbbbbbbbbb",
+                "args": {"workspace": workspace},
+            }),
+            "session_not_found",
+        ),
+        (
+            json!({
+                "id": "c_4",
+                "command": "fork",
+                "session_id": OLD,
+                "args": {"workspace": "relative"},
+            }),
+            "invalid_arguments",
+        ),
+    ] {
+        client.send(&request);
+        let (code, echoed, _) = rejected(&client.next("the fork refusal"));
+        assert_eq!(echoed.as_deref(), request["id"].as_str());
+        assert_eq!(code, expected);
+    }
+
+    assert!(starter.received().is_empty());
+    assert!(starter.started_worktrees().is_empty());
+    assert!(starter.started_continues().is_empty());
+    assert_eq!(fs::read(source_log).unwrap(), original_source);
+    assert!(!temp.dir.join("run").join(OLD).exists());
+}
+
+#[test]
+fn fork_starts_a_child_from_the_last_durable_source_line_without_mutating_it() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let probe = starter.clone();
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_dir = temp.dir.join("projects/-w/sessions").join(OLD);
+    let source_log = source_dir.join("events.jsonl");
+    let source = fs::read_to_string(&source_log).unwrap();
+    fs::write(
+        &source_log,
+        format!(
+            "{source}{}\n",
+            json!({
+                "kind": "turn_started",
+                "session_id": OLD,
+                "seq": 1,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {"input": []},
+            })
+        ),
+    )
+    .unwrap();
+    let before = fs::read(&source_log).unwrap();
+    let seq = log::last_line(&source_dir)
+        .and_then(|line| line.seq)
+        .unwrap()
+        .0;
+
+    client.send(&json!({
+        "id": "c_fork",
+        "command": "fork",
+        "session_id": OLD,
+        "args": {"workspace": workspace},
+    }));
+    let (id, result) = accepted(&client.next("the fork acknowledgement"));
+    assert_eq!(id, "c_fork");
+    let child = result["session_id"].as_str().unwrap();
+    assert_ne!(child, OLD);
+    assert_eq!(
+        probe.forked(),
+        [(
+            SessionId(child.to_owned()),
+            PathBuf::from(&workspace),
+            SessionId(OLD.to_owned()),
+            seq,
+        )]
+    );
+    assert_eq!(fs::read(source_log).unwrap(), before);
+}
+
+#[test]
+fn fork_start_refusal_keeps_the_source_log_and_creates_no_child() {
+    let temp = Temp::new();
+    let starter = FakeStarter::exit_with(
+        &temp.dir,
+        crate::fake::failure(ErrorCode::ExtensionRequiredFailed, "the child refused."),
+    );
+    let probe = starter.clone();
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_dir = temp.dir.join("projects/-w/sessions").join(OLD);
+    let source_log = source_dir.join("events.jsonl");
+    let source = fs::read_to_string(&source_log).unwrap();
+    fs::write(
+        &source_log,
+        format!(
+            "{source}{}\n",
+            json!({
+                "kind": "turn_started",
+                "session_id": OLD,
+                "seq": 1,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {"input": []},
+            })
+        ),
+    )
+    .unwrap();
+    let before = fs::read(&source_log).unwrap();
+
+    client.send(&json!({
+        "id": "c_fork",
+        "command": "fork",
+        "session_id": OLD,
+        "args": {"workspace": workspace},
+    }));
+    let (code, echoed, message) = rejected(&client.next("the fork refusal"));
+    assert_eq!(code, "extension_required_failed");
+    assert_eq!(echoed.as_deref(), Some("c_fork"));
+    assert_eq!(message, "the child refused.");
+    let (child, _, source, seq) = probe.forked().into_iter().next().unwrap();
+    assert_eq!(source.0, OLD);
+    assert_eq!(seq, 1);
+    assert!(!temp.dir.join("run").join(&child.0).exists());
+    assert_eq!(fs::read(source_log).unwrap(), before);
+}
+
+#[test]
 fn start_rejects_bad_args_without_starting_a_session() {
     let temp = Temp::new();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
@@ -2068,7 +2307,7 @@ fn start_answers_with_the_session_id() {
     let Some(contract::events::CommandResult::Start { ref session_id }) = reread.result else {
         panic!("not a start");
     };
-    assert_eq!(session_id.0, session);
+    assert_eq!(session_id.as_str(), session);
     assert_eq!(
         serde_json::to_value(&reread).unwrap(),
         json!({"command_id": "c_1", "result": result})
@@ -2181,7 +2420,7 @@ fn start_rejects_a_misshaped_supervised() {
     // that does not fit is rejected `invalid_arguments` before any session
     // starts (same page: a `content` that does not fit `prompt`'s `args` is
     // "rejected `invalid_arguments` before any session starts"; the arg
-    // validation in `start_args` runs before `start::run` either way).
+    // validation in `start_args` runs before `start::run_with_pre_session_exit` either way).
     assert!(starter.started_supervised().is_empty());
 }
 
@@ -2306,7 +2545,12 @@ fn start_with_continues_and_an_unreadable_log_is_log_corrupt() {
 
     let temp = Temp::new();
     let worktree = continues_setup(&temp);
-    let log = log::session_dir(&temp.dir, "-w", &SessionId(OLD.to_owned())).join("events.jsonl");
+    let log = log::session_dir(
+        &temp.dir,
+        "-w",
+        &SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID"),
+    )
+    .join("events.jsonl");
     fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(&log).is_ok() {
         panic!("running as root: root bypasses file modes, so the read cannot fail here");
@@ -2475,7 +2719,9 @@ fn start_with_continues_accepts_while_the_old_session_runs() {
     assert_eq!(starter.started_worktrees(), [false]);
     assert_eq!(
         starter.started_continues(),
-        [Some(contract::SessionId(OLD.to_owned()))]
+        [Some(
+            contract::SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
@@ -2499,15 +2745,18 @@ fn start_with_continues_accepts_after_the_old_session_exited() {
     assert_eq!(starter.started_worktrees(), [false]);
     assert_eq!(
         starter.started_continues(),
-        [Some(contract::SessionId(OLD.to_owned()))]
+        [Some(
+            contract::SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
-/// A starter that records each `start`'s overrides and binds through
-/// [`FakeStarter`].
+/// A starter that records each `start`'s overrides and environment
+/// pairs, then binds through [`FakeStarter`].
 struct Recording {
     inner: FakeStarter,
     seen: Arc<Mutex<Vec<Vec<String>>>>,
+    seen_env: Arc<Mutex<Vec<Vec<String>>>>,
 }
 
 impl Recording {
@@ -2515,6 +2764,7 @@ impl Recording {
         Self {
             inner: FakeStarter::bind_and_hold(home),
             seen: Arc::default(),
+            seen_env: Arc::default(),
         }
     }
 }
@@ -2526,13 +2776,23 @@ impl Starter for Recording {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn Started>> {
         lock(&self.seen).push(overrides.iter().map(|text| text.to_string()).collect());
-        self.inner
-            .start(id, workspace, model, &[], worktree, continues, supervised)
+        lock(&self.seen_env).push(env.iter().map(|text| text.to_string()).collect());
+        self.inner.start(
+            id,
+            workspace,
+            model,
+            &[],
+            env,
+            worktree,
+            continues,
+            supervised,
+        )
     }
 
     fn resume(
@@ -2555,10 +2815,11 @@ impl Starter for Recording {
 }
 
 #[test]
-fn start_with_overrides_reaches_the_starter_in_order() {
+fn start_with_overrides_and_env_reaches_the_starter_in_order() {
     let temp = Temp::new();
     let starter = Recording::new(&temp.dir);
     let seen = starter.seen.clone();
+    let seen_env = starter.seen_env.clone();
     let hub = temp.hub(starter);
     let mut client = Client::connect(&hub);
     client.hello();
@@ -2566,7 +2827,8 @@ fn start_with_overrides_reaches_the_starter_in_order() {
     client.send(&command(
         "c_1",
         "start",
-        json!({"workspace": workspace, "overrides": ["retry.attempts=2", "model=fake/m2"]}),
+        json!({"workspace": workspace, "overrides": ["retry.attempts=2", "model=fake/m2"],
+            "env": ["FIBER_TEST_FIRST=one", "FIBER_TEST_SECOND=two=tail"]}),
     ));
     let (id, result) = accepted(&client.next("the acknowledgement"));
     assert_eq!(id, "c_1");
@@ -2576,6 +2838,13 @@ fn start_with_overrides_reaches_the_starter_in_order() {
         [vec![
             "retry.attempts=2".to_owned(),
             "model=fake/m2".to_owned()
+        ]]
+    );
+    assert_eq!(
+        lock(&seen_env).clone(),
+        [vec![
+            "FIBER_TEST_FIRST=one".to_owned(),
+            "FIBER_TEST_SECOND=two=tail".to_owned()
         ]]
     );
 }
@@ -2730,7 +2999,11 @@ fn relay_strips_session_id_and_returns_session_lines() {
     let sent: Value = serde_json::from_str(&forwarded[0]).unwrap();
     assert_eq!(
         sent,
-        json!({"args": {"level": "full"}, "command": "subscribe", "id": "c_4"})
+        json!({
+            "args": {"level": "full"},
+            "command": "subscribe",
+            "id": "c_4",
+        })
     );
     assert!(sent.get("session_id").is_none());
 }
@@ -3023,7 +3296,12 @@ fn start_with_null_content_is_invalid_arguments() {
 /// Seeds `temp`'s `recent.jsonl` with session `id` crashed, its directory
 /// made, and starts the hub's feed.
 fn crashed_feed(temp: &Temp, hub: &Arc<Hub>, id: &str) {
-    fs::create_dir_all(log::session_dir(&temp.dir, "p", &SessionId(id.to_owned()))).unwrap();
+    fs::create_dir_all(log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+    ))
+    .unwrap();
     let row: crate::RecentRow = serde_json::from_value(json!({
         "session_id": id, "ts": 3, "project": "p", "workspace": "/w", "name": "n",
         "how": "crashed", "status": crate::fake::status("n", "/w", "idle", None),
@@ -3311,7 +3589,11 @@ fn log_line(kind: &str, id: &str, ts: u64) -> String {
 
 /// Writes `events.jsonl` for session `id` in `project`.
 fn write_log(temp: &Temp, project: &str, id: &str, text: &str) {
-    let dir = log::session_dir(&temp.dir, project, &SessionId(id.to_owned()));
+    let dir = log::session_dir(
+        &temp.dir,
+        project,
+        &SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+    );
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("events.jsonl"), text).unwrap();
 }
@@ -4347,81 +4629,26 @@ fn refresh_with_an_argument_is_invalid_arguments() {
     assert_eq!(message, "The arguments do not fit this command.");
 }
 
-/// A scripted process tree for peer attribution: parents, owners and
-/// argument vectors by pid, with unreadable pids and argument vectors
-/// that panic when read.
-struct PeerScript {
-    current: support::peer::EffectiveUid,
-    parents: std::collections::HashMap<support::peer::Pid, support::peer::Pid>,
-    euids: std::collections::HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-    argvs: std::collections::HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-    unreadable_parent: Vec<support::peer::Pid>,
-    unreadable_euid: Vec<support::peer::Pid>,
-    unreadable_argv: Vec<support::peer::Pid>,
-    argv_read: std::cell::Cell<usize>,
-}
-
-impl support::peer::ProcessRead for PeerScript {
-    fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        Ok(self.current)
-    }
-
-    fn euid(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        if self.unreadable_euid.contains(&pid) {
-            return Err(support::peer::ReadError::Unreadable { pid, what: "euid" });
-        }
-        self.euids
-            .get(&pid)
-            .copied()
-            .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
-    }
-
-    fn parent(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::Pid, support::peer::ReadError> {
-        if self.unreadable_parent.contains(&pid) {
-            return Err(support::peer::ReadError::Unreadable {
-                pid,
-                what: "parent",
-            });
-        }
-        self.parents
-            .get(&pid)
-            .copied()
-            .ok_or(support::peer::ReadError::Unreadable {
-                pid,
-                what: "parent",
-            })
-    }
-
-    fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-        self.argv_read.set(self.argv_read.get() + 1);
-        if self.unreadable_argv.contains(&pid) {
-            return Err(support::peer::ReadError::Unreadable { pid, what: "argv" });
-        }
-        self.argvs
-            .get(&pid)
-            .cloned()
-            .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-    }
-}
+type PeerScript = fakes::process_read::ScriptedReads;
 
 /// Tests for the hub side of the session-socket refusals: the caller
-/// attribution, the three refusals, the direct-parent exception and the
-/// incomplete-walk failure, on published relays and on the no-relay
+/// attribution, the three refusals, the keeper parent-of-parent exception
+/// and the incomplete-walk failure, on published relays and on the no-relay
 /// first-command path.
 mod session_refusal_tests {
     use std::collections::HashMap;
-    use std::io::BufRead;
+    use std::io::{BufRead, ErrorKind};
     use std::os::unix::net::UnixStream;
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread;
+    use std::time::Duration;
 
+    use contract::clock::Clock;
     use serde_json::{Value, json};
+    use support::peer::ProcessRead;
 
-    use super::{Attribution, PeerScript, Temp, attribute_peer};
+    use super::{Attribution, PeerScript, Temp, attribute_peer, attribute_peer_at_boundary};
     use crate::fake::FakeStarter;
     use crate::relay::{Kept, Relay, Replayed};
 
@@ -4437,6 +4664,13 @@ mod session_refusal_tests {
     /// predicate recognizes the executable and subcommand alone.
     fn host_argv() -> Vec<Vec<u8>> {
         ["/path/to/fiber", "session"]
+            .iter()
+            .map(|word| word.as_bytes().to_vec())
+            .collect()
+    }
+
+    fn keeper_argv() -> Vec<Vec<u8>> {
+        ["/path/to/fiber-keeper"]
             .iter()
             .map(|word| word.as_bytes().to_vec())
             .collect()
@@ -4458,81 +4692,7 @@ mod session_refusal_tests {
 
     /// Scripted kernel reads: the hub's test seam answers from these
     /// tables, and a missing entry reads as unreadable.
-    #[derive(Default)]
-    struct Script {
-        current: support::peer::EffectiveUid,
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        parent_changes: HashMap<support::peer::Pid, (support::peer::Pid, support::peer::Pid)>,
-        parent_reads: std::sync::Arc<std::sync::Mutex<HashMap<support::peer::Pid, usize>>>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-        /// Pause point: the first `parent` read signals `entered`, then
-        /// waits for `release` (or the deadline) before answering from
-        /// `parents`. Lets a test replace the relay entry mid-walk. The
-        /// receiver sits behind a lock so the script stays shareable.
-        block_first_parent: Option<(
-            std::sync::mpsc::Sender<()>,
-            std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
-        )>,
-        blocked: std::sync::atomic::AtomicBool,
-    }
-
-    impl support::peer::ProcessRead for Script {
-        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            Ok(self.current)
-        }
-
-        fn euid(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::Pid, support::peer::ReadError> {
-            if let Some((entered, release)) = &self.block_first_parent
-                && !self.blocked.swap(true, std::sync::atomic::Ordering::SeqCst)
-            {
-                entered.send(()).unwrap_or(());
-                if let Ok(release) = release.lock() {
-                    fakes::Deadline::after(super::DEADLINE)
-                        .recv(&release)
-                        .unwrap_or(());
-                }
-            }
-            let read_number = if let Ok(mut reads) = self.parent_reads.lock() {
-                let number = reads.entry(pid).or_default();
-                let current = *number;
-                *number += 1;
-                current
-            } else {
-                0
-            };
-            if let Some((first, later)) = self.parent_changes.get(&pid) {
-                return Ok(if read_number == 0 { *first } else { *later });
-            }
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
-    }
+    type Script = fakes::process_read::ScriptedReads;
 
     struct Rig {
         hub: std::sync::Arc<super::Hub>,
@@ -4546,7 +4706,9 @@ mod session_refusal_tests {
         fn new(script: Script) -> Self {
             let temp = Temp::new();
             let hub = temp.hub(FakeStarter::hang(&temp.dir));
-            *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(script));
+            *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
+                fakes::process_read::ProcessReadScript::scripted(script),
+            ));
             let (write, read) = UnixStream::pair().unwrap();
             read.set_read_timeout(Some(super::DEADLINE)).unwrap();
             Self {
@@ -4645,6 +4807,7 @@ mod session_refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         }
     }
 
@@ -4690,6 +4853,21 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn keeper_ancestor_triggers_refusal_one_for_an_approval_reply() {
+        let mut rig = Rig::new(plain_target());
+        let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+        rig.relay(
+            "c_keeper_reply",
+            OWNED,
+            reply_with("c_keeper_reply", approval_args("r_1")),
+            &session_caller(&[CALLER_HOST]),
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["payload"]["code"], "from_session");
+        assert_eq!(line["payload"]["message"], approval_refusal(OWNED));
+    }
+
+    #[test]
     fn other_answers_from_a_session_caller_are_forwarded() {
         let mut rig = Rig::new(plain_target());
         let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
@@ -4719,6 +4897,69 @@ mod session_refusal_tests {
             .unwrap();
         let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
         assert_eq!(sent["command"], "steer");
+    }
+
+    #[test]
+    fn relay_hands_an_unattributed_peer_pid_to_the_target_session() {
+        let mut rig = Rig::new(plain_target());
+        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let attribution = Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: Vec::new(),
+        };
+        let mut command = prompt("c_1");
+        command
+            .as_object_mut()
+            .unwrap()
+            .insert("__fiber_caller_pid".to_owned(), Value::from(12345));
+        rig.relay("c_1", OTHER, command, &attribution);
+        let mut forwarded = String::new();
+        std::io::BufReader::new(peer)
+            .read_line(&mut forwarded)
+            .unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+        assert_eq!(sent["__fiber_caller_pid"], PEER.0);
+        assert!(sent.get("session_id").is_none());
+    }
+
+    #[test]
+    fn relay_drops_a_client_supplied_peer_pid_when_the_caller_is_attributed() {
+        let mut rig = Rig::new(plain_target());
+        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let mut command = prompt("c_1");
+        command
+            .as_object_mut()
+            .unwrap()
+            .insert("__fiber_caller_pid".to_owned(), Value::from(12345));
+        rig.relay("c_1", OTHER, command, &session_caller(&[CALLER_HOST]));
+        let mut forwarded = String::new();
+        std::io::BufReader::new(peer)
+            .read_line(&mut forwarded)
+            .unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+        assert!(sent.get("__fiber_caller_pid").is_none());
+    }
+
+    #[test]
+    fn a_target_that_misses_the_hub_boundary_is_refused() {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(TARGET, support::peer::Pid(0))].into_iter().collect(),
+            ..Default::default()
+        });
+        let command = steer("c_boundary");
+        let refused = crate::relay::session_command_refusal(
+            &session_caller(&[CALLER_HOST]),
+            command.as_object().unwrap(),
+            &contract::SessionId::parse((OTHER.to_owned()).as_str()).expect("canonical session ID"),
+            crate::relay::RelayTarget::Live { pid: TARGET },
+            &read,
+            support::clock::Manual::new().as_ref(),
+        )
+        .expect("a target with no complete hub-boundary walk fails closed");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
     }
 
     #[test]
@@ -4853,12 +5094,13 @@ mod session_refusal_tests {
     }
 
     #[test]
-    fn sandbox_reaches_its_direct_parent() {
+    fn sandbox_to_a_shell_direct_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -4866,12 +5108,14 @@ mod session_refusal_tests {
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -4879,26 +5123,84 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let mut rig = Rig::new(script);
-        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
         rig.relay(
             "c_1",
             OTHER,
             sandbox("c_1"),
             &session_caller(&[CALLER_HOST]),
         );
-        let mut forwarded = String::new();
-        std::io::BufReader::new(peer)
-            .read_line(&mut forwarded)
-            .unwrap();
-        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
-        assert_eq!(sent["command"], "sandbox");
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "a shell-parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
+    }
+
+    #[test]
+    fn relay_refuses_session_command_for_different_target_pid() {
+        // The target is a keeper child: its kernel parent is the keeper,
+        // whose own parent is the connecting session. That exact
+        // parent-of-parent chain admits the owner, not the target pid.
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let command = steer("c_keeper_parent");
+        let attribution = Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: vec![PEER],
+        };
+        assert_ne!(TARGET, PEER, "the connected session is not the target");
+        assert!(
+            crate::relay::session_command_refusal(
+                &attribution,
+                command.as_object().unwrap(),
+                &contract::SessionId::parse((OTHER.to_owned()).as_str())
+                    .expect("canonical session ID"),
+                crate::relay::RelayTarget::Live { pid: TARGET },
+                &fakes::process_read::ProcessReadScript::scripted(script),
+                support::clock::Manual::new().as_ref(),
+            )
+            .is_none(),
+            "the owning session's direct client may steer its keeper-parented delegate"
+        );
     }
 
     #[test]
     fn sandbox_to_a_synthetic_replay_is_not_refused() {
         let command = sandbox("c_1");
         let stripped = command.as_object().unwrap();
-        let target = contract::SessionId(OWNED.to_owned());
+        let target =
+            contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID");
         let read = plain_target();
         assert!(
             crate::relay::session_command_refusal(
@@ -4906,7 +5208,8 @@ mod session_refusal_tests {
                 stripped,
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
-                &read,
+                &fakes::process_read::ProcessReadScript::scripted(read),
+                support::clock::Manual::new().as_ref(),
             )
             .is_none()
         );
@@ -4967,6 +5270,49 @@ mod session_refusal_tests {
             message,
             session_command_refusal("steer", OTHER),
             "{message}"
+        );
+    }
+
+    #[test]
+    fn steer_sharing_a_keeper_ancestor_with_the_target_is_refused() {
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (TARGET, vec![b"/sbin/init".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (_peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        rig.relay(
+            "c_keeper_steer",
+            OTHER,
+            steer("c_keeper_steer"),
+            &session_caller(&[SHARED_HOST]),
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["payload"]["code"], "from_session");
+        assert_eq!(
+            line["payload"]["message"],
+            session_command_refusal("steer", OTHER)
         );
     }
 
@@ -5061,7 +5407,8 @@ mod session_refusal_tests {
     fn approval_reply_to_a_synthetic_replay_is_not_refused() {
         let command = reply_with("c_1", approval_args("r_1"));
         let stripped = command.as_object().unwrap();
-        let target = contract::SessionId(OWNED.to_owned());
+        let target =
+            contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID");
         let read = plain_target();
         assert!(
             crate::relay::session_command_refusal(
@@ -5069,19 +5416,21 @@ mod session_refusal_tests {
                 stripped,
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
-                &read,
+                &fakes::process_read::ProcessReadScript::scripted(read),
+                support::clock::Manual::new().as_ref(),
             )
             .is_none()
         );
     }
 
     #[test]
-    fn the_direct_parent_reaches_its_delegate() {
+    fn the_direct_shell_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5089,12 +5438,58 @@ mod session_refusal_tests {
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (CALLER_HOST, host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
+        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[CALLER_HOST]));
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "a shell-parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
+    }
+
+    #[test]
+    fn session_parent_reaches_a_delegate_through_its_keeper() {
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -5118,25 +5513,29 @@ mod session_refusal_tests {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (PEER, SHARED_HOST),
-                (SHARED_HOST, support::peer::Pid(1)),
+                (TARGET, PEER),
+                (SHARED_HOST, PEER),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            parent_changes: [(TARGET, (PEER, SHARED_HOST))].into_iter().collect(),
+            parent_after: [(TARGET, (SHARED_HOST, PEER))].into_iter().collect(),
             parent_reads: std::sync::Arc::clone(&parent_reads),
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
-                (PEER, support::peer::EffectiveUid(1000)),
                 (SHARED_HOST, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
-                (PEER, vec![b"/bin/sh".to_vec()]),
-                (SHARED_HOST, host_argv()),
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -5145,7 +5544,7 @@ mod session_refusal_tests {
         };
         let mut rig = Rig::new(script);
         let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
-        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[SHARED_HOST]));
+        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[CALLER_HOST]));
         let mut forwarded = String::new();
         std::io::BufReader::new(peer)
             .read_line(&mut forwarded)
@@ -5156,7 +5555,7 @@ mod session_refusal_tests {
     }
 
     #[test]
-    fn an_incomplete_caller_with_the_parent_exception_still_reaches() {
+    fn an_incomplete_caller_with_a_bare_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
@@ -5182,14 +5581,18 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let mut rig = Rig::new(script);
-        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
         rig.relay("c_1", OTHER, steer("c_1"), &incomplete());
-        let mut forwarded = String::new();
-        std::io::BufReader::new(peer)
-            .read_line(&mut forwarded)
-            .unwrap();
-        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
-        assert_eq!(sent["command"], "steer");
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "an incomplete caller's bare parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
     }
 
     #[test]
@@ -5246,6 +5649,7 @@ mod session_refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         rig.relay(
             "c_1",
@@ -5266,7 +5670,9 @@ mod session_refusal_tests {
     fn pairing_client(script: Script) -> (super::Client, Temp) {
         let temp = Temp::new();
         let hub = temp.hub(FakeStarter::hang(&temp.dir));
-        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(script));
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(script),
+        ));
         let mut client = super::Client::connect(&hub);
         client.hello();
         (client, temp)
@@ -5274,19 +5680,24 @@ mod session_refusal_tests {
 
     fn session_walk() -> Script {
         let own = support::peer::Pid(std::process::id());
+        let session = support::peer::Pid(50);
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (own, support::peer::Pid(1)),
+                (own, session),
+                (session, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(1000))]
-                .into_iter()
-                .collect(),
+            euids: [
+                (session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
             argvs: [(
-                support::peer::Pid(1),
+                session,
                 vec![
                     b"/path/to/fiber".to_vec(),
                     b"session".to_vec(),
@@ -5327,6 +5738,79 @@ mod session_refusal_tests {
         assert_eq!(line["payload"]["command_id"], "c_p");
         let message = line["payload"]["message"].as_str().unwrap();
         assert_eq!(message, PAIRING_REFUSAL, "{message}");
+    }
+
+    #[test]
+    fn pairing_code_from_a_foreign_hub_session_caller_is_minted() {
+        let boundary = support::peer::Pid(30);
+        let foreign_hub_session = support::peer::Pid(40);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(20)),
+                (support::peer::Pid(20), boundary),
+                (boundary, foreign_hub_session),
+                (foreign_hub_session, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (boundary, support::peer::EffectiveUid(1000)),
+                (foreign_hub_session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), vec![b"/bin/sh".to_vec()]),
+                (boundary, vec![b"/bin/sh".to_vec()]),
+                (foreign_hub_session, host_argv()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let read = super::super::read_for(&rig.hub);
+        let attribution = attribute_peer_at_boundary(
+            Ok(PEER),
+            boundary,
+            read.as_ref(),
+            support::clock::Manual::new().as_ref(),
+        );
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = &attribution
+        else {
+            panic!("the receiving hub reaches its boundary");
+        };
+        assert!(session_process_pids.is_empty());
+
+        let closer = crate::feed::Closer {
+            stream: crate::connection::lock(&rig.writer).try_clone().unwrap(),
+            web: None,
+        };
+        super::super::on_command(
+            br#"{"id":"c_p","command":"pairing_code","args":{"device":"probe"}}"#,
+            &rig.hub,
+            &rig.writer,
+            &closer,
+            &rig.relays,
+            &crate::pairing::Who::Local,
+            &mut super::super::Remote::default(),
+            None,
+            &attribution,
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_accepted", "{line}");
+        assert_eq!(line["payload"]["command_id"], "c_p");
+        assert_eq!(
+            line["payload"]["result"]["code"].as_str().unwrap().len(),
+            10
+        );
     }
 
     #[test]
@@ -5501,16 +5985,98 @@ mod session_refusal_tests {
             ]
             .into_iter()
             .collect(),
-            unreadable_parent: vec![],
-            unreadable_euid: vec![],
-            unreadable_argv: vec![],
-            argv_read: std::cell::Cell::new(0),
+            ..Default::default()
         }
     }
 
     #[test]
+    fn a_complete_walk_that_misses_this_hub_has_no_session_attribution() {
+        let script = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [(support::peer::Pid(20), host_argv())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(script),
+            support::clock::Manual::new().as_ref(),
+        );
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids.is_empty()
+        ));
+    }
+
+    #[test]
+    fn a_reached_hub_boundary_keeps_its_session_ancestors_only() {
+        let script = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), host_argv()),
+                (support::peer::Pid(40), host_argv()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(script),
+            support::clock::Manual::new().as_ref(),
+        );
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids == [support::peer::Pid(20)]
+        ));
+    }
+
+    #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
-        let attribution = attribute_peer(Ok(support::peer::Pid(10)), &ask_walk());
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(ask_walk()),
+            support::clock::Manual::new().as_ref(),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
@@ -5526,7 +6092,11 @@ mod session_refusal_tests {
         let mut walk = ask_walk();
         walk.argvs
             .insert(support::peer::Pid(20), extension_case_argv());
-        let attribution = attribute_peer(Ok(support::peer::Pid(10)), &walk);
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(walk),
+            support::clock::Manual::new().as_ref(),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
@@ -5610,11 +6180,11 @@ mod session_refusal_tests {
 
     #[test]
     fn no_command_routes_under_stale_authorization() {
-        // The stale entry's target is the caller's own child, so the
-        // direct-parent exception allows the command; the replacement
-        // entry's target has no readable walk, so a fresh check refuses
-        // it. Without the epoch re-check the stale allow would write to
-        // the new entry.
+        // The stale entry's target is a keeper child whose keeper's parent
+        // is the connecting session, so the parent-of-parent exception allows
+        // the command; the replacement entry's target has no readable walk,
+        // so a fresh check refuses it. Without the epoch re-check the stale
+        // allow would write to the new entry.
         const STALE_PID: support::peer::Pid = support::peer::Pid(50);
         const FRESH_PID: support::peer::Pid = support::peer::Pid(60);
         let (entered_tx, entered_rx) = std::sync::mpsc::channel();
@@ -5622,11 +6192,13 @@ mod session_refusal_tests {
         let mut script = Script {
             current: support::peer::EffectiveUid(1000),
             // The fresh target's parent is unreadable, so its check fails
-            // closed; the stale target's parent stays readable for the
-            // direct-parent exception.
+            // closed; the stale target's keeper ancestry is readable for
+            // the parent-of-parent exception.
             parents: [
-                (STALE_PID, PEER),
-                (PEER, support::peer::Pid(1)),
+                (STALE_PID, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5634,20 +6206,28 @@ mod session_refusal_tests {
             euids: [
                 (STALE_PID, support::peer::EffectiveUid(1000)),
                 (FRESH_PID, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
-                (PEER, vec![b"/bin/sh".to_vec()]),
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
             .collect(),
             ..Default::default()
         };
-        script.block_first_parent = Some((entered_tx, std::sync::Mutex::new(release_rx)));
+        script.pause_first_parent = Some((
+            entered_tx,
+            std::sync::Mutex::new(release_rx),
+            super::DEADLINE,
+        ));
         let mut rig = Rig::new(script);
         let (mut peer_old, _keep_old) =
             rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: STALE_PID });
@@ -5716,13 +6296,608 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn incomplete_caller_walk_writes_one_diagnostic_line() {
+        let temp = Temp::new();
+        let hub = temp.hub(FakeStarter::hang(&temp.dir));
+        let peer = support::peer::Pid(std::process::id());
+        let unreadable = support::peer::Pid(900);
+        let read = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (peer, unreadable),
+                (unreadable, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            unreadable_euid: [unreadable].into_iter().collect(),
+            ..Default::default()
+        };
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(read),
+        ));
+        let mut client = super::Client::connect(&hub);
+        client.hello();
+
+        let log = std::fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+        let diagnostics: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|line: &Value| line["code"] == "caller_walk_incomplete")
+            .collect();
+        assert_eq!(diagnostics.len(), 1, "{log}");
+        assert_eq!(diagnostics[0]["level"], "error");
+        let message = diagnostics[0]["message"].as_str().unwrap();
+        for field in [
+            format!("pid={unreadable}"),
+            "what=euid".to_owned(),
+            "error_kind=Other".to_owned(),
+            "raw_os_error=None".to_owned(),
+            "depth=1".to_owned(),
+            format!("child={peer}"),
+        ] {
+            assert!(message.contains(&field), "missing {field}: {message}");
+        }
+
+        let exiting_parent = support::peer::Pid(901);
+        let timeout_read = EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(exiting_parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, exiting_parent),
+                    (exiting_parent, support::peer::Pid(1)),
+                    (support::peer::Pid(1), support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(exiting_parent, host_argv())].into_iter().collect(),
+                exit_states: [(exiting_parent, support::peer::ExitState::Exiting)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary: support::peer::Pid(1),
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(timeout_read));
+        let mut timeout_client = super::Client::connect(&hub);
+        timeout_client.hello();
+        let log = std::fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+        let timeout_line = log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|line| {
+                line["code"] == "caller_walk_incomplete"
+                    && line["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("what=cmdline_exiting"))
+            })
+            .expect("the hub diagnostic records the exiting cmdline timeout");
+        assert!(
+            timeout_line["message"]
+                .as_str()
+                .unwrap()
+                .contains("what=cmdline_exiting")
+        );
+    }
+
+    struct PausedParentExit {
+        peer: support::peer::Pid,
+        intermediate: support::peer::Pid,
+        new_parent: support::peer::Pid,
+        boundary: support::peer::Pid,
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        exited: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl support::peer::ProcessRead for PausedParentExit {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            Ok(support::peer::EffectiveUid(1000))
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            if pid == self.intermediate {
+                self.entered.send(()).unwrap_or(());
+                fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+                    &crate::connection::lock(&self.release),
+                    "the test-owned pid exit release",
+                );
+                if self.exited.load(Ordering::Acquire) {
+                    return Err(support::peer::ReadError::Unreadable {
+                        pid,
+                        what: "status",
+                        error_kind: ErrorKind::NotFound,
+                        raw_os_error: Some(3),
+                    });
+                }
+            }
+            Ok(support::peer::EffectiveUid(if pid == self.boundary {
+                0
+            } else {
+                1000
+            }))
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer {
+                return Ok(if self.exited.load(Ordering::Acquire) {
+                    self.new_parent
+                } else {
+                    self.intermediate
+                });
+            }
+            if pid == self.new_parent {
+                return Ok(self.boundary);
+            }
+            if pid == self.boundary {
+                return Ok(support::peer::Pid(0));
+            }
+            Err(support::peer::ReadError::Unreadable {
+                pid,
+                what: "stat",
+                error_kind: ErrorKind::NotFound,
+                raw_os_error: Some(3),
+            })
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            if pid == self.new_parent {
+                Ok(vec![b"/bin/sh".to_vec()])
+            } else {
+                Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "cmdline",
+                    error_kind: ErrorKind::NotFound,
+                    raw_os_error: Some(3),
+                })
+            }
+        }
+    }
+
+    #[test]
+    fn caller_walk_rehomes_after_intermediate_pid_exits_at_pause() {
+        let peer = support::peer::Pid(10);
+        let intermediate = support::peer::Pid(20);
+        let new_parent = support::peer::Pid(30);
+        let boundary = support::peer::Pid(1);
+        let exited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let read = PausedParentExit {
+            peer,
+            intermediate,
+            new_parent,
+            boundary,
+            entered: entered_tx,
+            release: Mutex::new(release_rx),
+            exited: Arc::clone(&exited),
+        };
+        let walk = thread::spawn(move || {
+            attribute_peer_at_boundary(
+                Ok(peer),
+                boundary,
+                &read,
+                support::clock::Manual::new().as_ref(),
+            )
+        });
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the walk to pause at the intermediate owner read",
+        );
+        exited.store(true, Ordering::Release);
+        release_tx
+            .send(())
+            .expect("the walk owns the release receiver");
+
+        let attribution = walk.join().unwrap();
+        let Attribution::Local {
+            peer_pid,
+            session_process_pids,
+        } = attribution
+        else {
+            panic!("a reparented walk reaches the hub boundary instead of refusing");
+        };
+        assert_eq!(peer_pid, peer);
+        assert!(session_process_pids.is_empty());
+    }
+
+    struct EmptyCmdlineOnExit {
+        reader: fakes::process_read::ProcessReadScript,
+        peer: support::peer::Pid,
+        exiting_parent: support::peer::Pid,
+        boundary: support::peer::Pid,
+        new_parent: Option<support::peer::Pid>,
+        empty_cmdline: Arc<std::sync::atomic::AtomicBool>,
+        reparented: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl support::peer::ProcessRead for EmptyCmdlineOnExit {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            self.reader.current_euid()
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            self.reader.euid(pid)
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer && self.reparented.load(Ordering::Acquire) {
+                Ok(self.new_parent.unwrap_or(self.boundary))
+            } else {
+                self.reader.parent(pid)
+            }
+        }
+
+        fn exit_state(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::ExitState, support::peer::ReadError> {
+            let state = self.reader.exit_state(pid)?;
+            if state == support::peer::ExitState::Dead {
+                self.reparented.store(true, Ordering::Release);
+            }
+            Ok(state)
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            let argv = self.reader.argv(pid)?;
+            if pid == self.exiting_parent && self.empty_cmdline.load(Ordering::Acquire) {
+                Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "cmdline",
+                    error_kind: ErrorKind::InvalidData,
+                    raw_os_error: None,
+                })
+            } else {
+                Ok(argv)
+            }
+        }
+    }
+
+    #[test]
+    fn caller_walk_rehomes_after_parent_cmdline_becomes_empty_at_pause() {
+        let peer = support::peer::Pid(10);
+        let exiting_parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let empty_cmdline = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reparented = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (walk_tx, walk_rx) = mpsc::channel();
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(exiting_parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [(peer, exiting_parent), (exiting_parent, boundary)]
+                    .into_iter()
+                    .collect(),
+                argvs: [(exiting_parent, vec![b"/path/to/fiber".to_vec()])]
+                    .into_iter()
+                    .collect(),
+                exit_state_after: [(
+                    exiting_parent,
+                    (
+                        support::peer::ExitState::Exiting,
+                        support::peer::ExitState::Dead,
+                    ),
+                )]
+                .into_iter()
+                .collect(),
+                pause_first_argv: Some((entered_tx, Mutex::new(release_rx), super::DEADLINE)),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary,
+            new_parent: None,
+            empty_cmdline: Arc::clone(&empty_cmdline),
+            reparented: Arc::clone(&reparented),
+        });
+        let walk_read = Arc::clone(&read);
+        thread::spawn(move || {
+            walk_tx
+                .send(attribute_peer_at_boundary(
+                    Ok(peer),
+                    boundary,
+                    walk_read.as_ref(),
+                    support::clock::Manual::new().as_ref(),
+                ))
+                .unwrap_or(());
+        });
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the caller walk to pause at the parent's argv read",
+        );
+        assert_eq!(
+            read.parent(peer),
+            Ok(exiting_parent),
+            "the parent is still listed while its argv read is paused"
+        );
+        empty_cmdline.store(true, Ordering::Release);
+        assert_eq!(
+            read.parent(peer),
+            Ok(exiting_parent),
+            "the exiting parent remains listed until the blocked argv read returns"
+        );
+        release_tx
+            .send(())
+            .expect("the caller walk owns the argv release receiver");
+
+        let attribution = fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the caller walk to reach the hub boundary");
+        assert_eq!(read.parent(peer), Ok(boundary));
+        match attribution {
+            Attribution::Local {
+                peer_pid,
+                session_process_pids,
+            } => {
+                assert_eq!(peer_pid, peer);
+                assert!(session_process_pids.is_empty());
+            }
+            Attribution::Incomplete {
+                walk: Some(walk), ..
+            } => {
+                assert_eq!(walk.pid, exiting_parent);
+                assert_eq!(walk.what, "cmdline");
+                assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+                assert_eq!(walk.raw_os_error, None);
+                assert_eq!(walk.depth, 1);
+                assert_eq!(walk.child, peer);
+                panic!("caller walk stayed incomplete: {walk:?}");
+            }
+            Attribution::Incomplete { .. } => panic!("caller walk had no incomplete-walk details"),
+            Attribution::Remote => panic!("a local caller was attributed as remote"),
+        }
+    }
+
+    #[test]
+    fn exiting_cmdline_waits_for_dead_and_recollects_only_the_new_ancestry() {
+        let peer = support::peer::Pid(10);
+        let exiting_parent = support::peer::Pid(20);
+        let stale_parent = support::peer::Pid(30);
+        let stale_grandparent = support::peer::Pid(40);
+        let new_parent = support::peer::Pid(50);
+        let new_grandparent = support::peer::Pid(60);
+        let boundary = support::peer::Pid(1);
+        let empty_cmdline = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let reparented = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [
+                    (exiting_parent, support::peer::EffectiveUid(1000)),
+                    (stale_parent, support::peer::EffectiveUid(1000)),
+                    (stale_grandparent, support::peer::EffectiveUid(1000)),
+                    (new_parent, support::peer::EffectiveUid(1000)),
+                    (new_grandparent, support::peer::EffectiveUid(1000)),
+                    (boundary, support::peer::EffectiveUid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                parents: [
+                    (peer, exiting_parent),
+                    (exiting_parent, stale_parent),
+                    (stale_parent, stale_grandparent),
+                    (stale_grandparent, boundary),
+                    (new_parent, new_grandparent),
+                    (new_grandparent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [
+                    (exiting_parent, host_argv()),
+                    (stale_parent, host_argv()),
+                    (stale_grandparent, host_argv()),
+                    (new_parent, host_argv()),
+                    (new_grandparent, host_argv()),
+                ]
+                .into_iter()
+                .collect(),
+                exit_state_after: [(
+                    exiting_parent,
+                    (
+                        support::peer::ExitState::Exiting,
+                        support::peer::ExitState::Dead,
+                    ),
+                )]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary,
+            new_parent: Some(new_parent),
+            empty_cmdline,
+            reparented: Arc::clone(&reparented),
+        });
+        let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
+        let walk_read = Arc::clone(&read);
+        let walk_clock = Arc::clone(&clock);
+        let (walk_tx, walk_rx) = mpsc::channel();
+        thread::spawn(move || {
+            walk_tx
+                .send(attribute_peer_at_boundary(
+                    Ok(peer),
+                    boundary,
+                    walk_read.as_ref(),
+                    walk_clock.as_ref(),
+                ))
+                .unwrap_or(());
+        });
+
+        let until = clock.now() + Duration::from_millis(5);
+        assert!(clock.await_parked(until, fakes::Deadline::after(super::DEADLINE)));
+        assert!(!reparented.load(Ordering::Acquire));
+        assert_eq!(read.parent(peer), Ok(exiting_parent));
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            Duration::from_millis(5),
+            &fakes::Deadline::after(super::DEADLINE),
+        );
+        let attribution = fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the exiting parent walk to finish");
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("the walk follows the reparented process chain");
+        };
+        assert!(reparented.load(Ordering::Acquire));
+        assert_eq!(session_process_pids, [new_parent, new_grandparent]);
+        assert!(!session_process_pids.contains(&stale_parent));
+        assert!(!session_process_pids.contains(&stale_grandparent));
+    }
+
+    #[test]
+    fn live_empty_cmdline_stays_incomplete_with_the_original_error() {
+        let peer = support::peer::Pid(10);
+        let parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let read = EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, parent),
+                    (parent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(parent, host_argv())].into_iter().collect(),
+                exit_states: [(parent, support::peer::ExitState::Alive)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent: parent,
+            boundary,
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(peer),
+            boundary,
+            &read,
+            support::clock::Manual::new().as_ref(),
+        );
+        let Attribution::Incomplete {
+            walk: Some(walk), ..
+        } = attribution
+        else {
+            panic!("a live process with an empty command line is incomplete");
+        };
+        assert_eq!(walk.what, "cmdline");
+        assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn exiting_cmdline_deadline_is_incomplete_and_names_the_timeout() {
+        let peer = support::peer::Pid(10);
+        let parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, parent),
+                    (parent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(parent, host_argv())].into_iter().collect(),
+                exit_states: [(parent, support::peer::ExitState::Exiting)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent: parent,
+            boundary,
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
+        let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
+        let walk_read = Arc::clone(&read);
+        let walk_clock = Arc::clone(&clock);
+        let (walk_tx, walk_rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _sent = walk_tx.send(attribute_peer_at_boundary(
+                Ok(peer),
+                boundary,
+                walk_read.as_ref(),
+                walk_clock.as_ref(),
+            ));
+        });
+
+        for _ in 0..20 {
+            let until = clock.now() + Duration::from_millis(5);
+            clock.advance_when_parked(
+                Some(until),
+                None,
+                Duration::from_millis(5),
+                &fakes::Deadline::after(super::DEADLINE),
+            );
+        }
+        let attribution = fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the exiting command-line deadline");
+        let Attribution::Incomplete {
+            walk: Some(walk), ..
+        } = attribution
+        else {
+            panic!("the exiting command-line deadline is incomplete");
+        };
+        assert_eq!(walk.what, "cmdline_exiting");
+        assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+    }
+
+    #[test]
     fn incomplete_connection_refusal_names_its_command() {
         let attribution = Attribution::Incomplete {
             peer_pid: None,
             pid: None,
             peer_error: Some("credential denied".to_owned()),
+            walk: None,
         };
-        let target = contract::SessionId(OTHER.to_owned());
+        let target =
+            contract::SessionId::parse((OTHER.to_owned()).as_str()).expect("canonical session ID");
         let message = crate::relay::from_session_message(
             &attribution,
             crate::relay::FromSessionRefusal::SessionCommand {
@@ -5731,5 +6906,124 @@ mod session_refusal_tests {
             },
         );
         assert!(message.ends_with("`steer` is refused."), "{message}");
+    }
+
+    #[test]
+    fn refusal_nested_hub_does_not_attribute_its_outer_session_host() {
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(40), host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+            support::clock::Manual::new().as_ref(),
+        );
+
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids.is_empty()
+        ));
+    }
+}
+
+mod env_validation_tests {
+    use super::*;
+
+    fn args_with_env(env: Option<Vec<&str>>) -> Map<String, Value> {
+        let mut args = Map::from_iter([("workspace".to_owned(), json!("/w"))]);
+        if let Some(env) = env {
+            args.insert("env".to_owned(), json!(env));
+        }
+        args
+    }
+
+    fn refusal(env: Vec<&str>) -> Refused {
+        start_args(&args_with_env(Some(env)))
+            .err()
+            .expect("invalid environment entries are refused")
+    }
+
+    #[test]
+    fn absent_and_empty_environment_lists_are_empty() {
+        for args in [args_with_env(None), args_with_env(Some(Vec::new()))] {
+            let parsed = start_args(&args).unwrap_or_else(|error| panic!("{error:?}"));
+            assert!(parsed.env.is_empty());
+        }
+    }
+
+    #[test]
+    fn first_equals_splits_the_name_and_preserves_list_order() {
+        let args = args_with_env(Some(vec!["FIRST=one=tail", "SECOND=", "HAS SPACE=value"]));
+        let parsed = start_args(&args).unwrap_or_else(|error| panic!("{error:?}"));
+
+        assert_eq!(parsed.env, ["FIRST=one=tail", "SECOND=", "HAS SPACE=value"]);
+    }
+
+    #[test]
+    fn duplicate_names_refuse_with_the_name_but_no_values() {
+        let refused = refusal(vec!["TOKEN=first-secret", "TOKEN=second-secret"]);
+
+        assert_eq!(refused.code, ErrorCode::InvalidArguments);
+        assert!(refused.message.contains("TOKEN"), "{}", refused.message);
+        assert!(
+            !refused.message.contains("first-secret"),
+            "{}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("second-secret"),
+            "{}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("TOKEN=first-secret"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn malformed_entries_refuse_without_echoing_the_entry_or_value() {
+        for (entry, secret) in [
+            ("missing-equals-secret", "missing-equals-secret"),
+            ("=empty-name-secret", "empty-name-secret"),
+            ("\0nul-name=value-secret", "value-secret"),
+            ("nul-value=value\0-secret", "value\0-secret"),
+        ] {
+            let refused = refusal(vec![entry]);
+
+            assert_eq!(refused.code, ErrorCode::InvalidArguments, "{entry:?}");
+            assert!(!refused.message.contains(entry), "{}", refused.message);
+            assert!(!refused.message.contains(secret), "{}", refused.message);
+        }
     }
 }

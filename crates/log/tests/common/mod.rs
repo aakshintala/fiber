@@ -4,9 +4,10 @@
 #![allow(
     dead_code,
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     clippy::indexing_slicing,
-    reason = "each test file uses a different part; test code may unwrap, panic and index (docs/code-quality.md, \"Lints\"), helpers outside a #[test] included"
+    reason = "each test file uses a different part; test code may unwrap, expect, panic and index (docs/code-quality.md, \"Lints\"), helpers outside a #[test] included"
 )]
 
 use std::fs;
@@ -39,12 +40,31 @@ impl TestDir {
 
     /// The session directory of `id` under this directory.
     pub(crate) fn session(&self, id: &SessionId) -> PathBuf {
-        self.path().join(&id.0)
+        self.path().join(id.as_str())
     }
 }
 
 pub(crate) fn id(s: &str) -> SessionId {
-    SessionId(s.to_owned())
+    fixture_id(s)
+}
+
+/// The prefix a readable test label selects after [`fixture_id`] encodes it.
+pub(crate) fn selector(label: &str) -> String {
+    if label.is_empty() || label.contains('/') || label.contains('\\') || !label.starts_with("s_") {
+        return label.to_owned();
+    }
+    let suffix = label.strip_prefix("s_").unwrap_or(label);
+    if suffix
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return label.to_owned();
+    }
+    let mut hex = String::new();
+    for byte in suffix.bytes().take(8) {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    format!("s_{hex}")
 }
 
 pub(crate) fn empty(kind: &str) -> Event {

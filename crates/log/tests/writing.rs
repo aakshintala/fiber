@@ -77,7 +77,7 @@ fn a_line_carries_the_envelope_the_log_fills_in() {
         .unwrap();
     let lines = common::lines(&tmp.session(&id("s_9")));
     let line = &lines[0];
-    assert_eq!(line["session_id"], "s_9");
+    assert_eq!(line["session_id"], id("s_9").as_str());
     assert_eq!(line["schema_version"], 1);
     assert_eq!(line["turn_id"], "t_1");
     assert_eq!(line["action_id"], "a_1");
@@ -283,7 +283,10 @@ fn a_second_writer_refuses_and_names_the_holder() {
     assert_eq!(err.code(), ErrorCode::SessionHeld);
     assert_eq!(
         err.to_string(),
-        format!("session s_1 is held by {holder}; only one Fiber process may write a session")
+        format!(
+            "session {} is held by {holder}; only one Fiber process may write a session",
+            id("s_1").as_str()
+        )
     );
     let lock = fs::read_to_string(tmp.session(&id("s_1")).join("session.lock")).unwrap();
     assert_eq!(lock.trim(), std::process::id().to_string());
@@ -303,8 +306,11 @@ fn a_holder_that_has_not_yet_recorded_its_pid_is_named_as_such() {
     };
     assert_eq!(
         err.to_string(),
-        "session s_1 is held by a process whose pid is not yet recorded; \
-         only one Fiber process may write a session"
+        format!(
+            "session {} is held by a process whose pid is not yet recorded; \
+             only one Fiber process may write a session",
+            id("s_1").as_str()
+        )
     );
 }
 
@@ -334,7 +340,7 @@ fn opening_a_missing_session_names_it() {
         panic!("opened a session that does not exist");
     };
     assert_eq!(err.code(), ErrorCode::SessionNotFound);
-    assert!(err.to_string().contains("s_none"), "{err}");
+    assert!(err.to_string().contains(id("s_none").as_str()), "{err}");
     assert!(!tmp.session(&id("s_none")).exists());
 }
 
@@ -364,7 +370,13 @@ fn a_writer_truncates_a_torn_tail_before_appending() {
     let path = tmp.session(&id("s_1")).join("events.jsonl");
     let whole = fs::read(&path).unwrap();
     let mut torn = whole.clone();
-    torn.extend_from_slice(br#"{"kind":"step_started","session_id":"s_1","ts":1,"sch"#);
+    torn.extend_from_slice(
+        format!(
+            r#"{{"kind":"step_started","session_id":"{}","ts":1,"sch"#,
+            id("s_1").as_str()
+        )
+        .as_bytes(),
+    );
     fs::write(&path, &torn).unwrap();
 
     let log = Log::open(tmp.path(), id("s_1"), fakes::clock::FakeClock::new()).unwrap();

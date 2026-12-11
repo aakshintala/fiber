@@ -1,5 +1,6 @@
 //! List primitives shared by the login and logout views.
 
+use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -55,34 +56,65 @@ pub(super) fn build(provider_rows: &[bool]) -> Vec<Item> {
     items
 }
 
-/// The list overlay's chrome in rows, measured with a one-row probe.
-pub(super) fn shown_body_rows(height: usize, login: bool) -> usize {
-    let (title, action) = if login {
-        ("Log in", "log in")
-    } else {
-        ("Log out", "delete")
-    };
-    height.saturating_sub(list_chrome(title, action))
+/// The row legend for the login or logout list.
+pub(super) fn list_footer(login: bool) -> overlay::Row {
+    overlay::legend(&[
+        ("↑↓", "move"),
+        ("PgUp/PgDn", "page"),
+        ("Enter", if login { "log in" } else { "delete" }),
+        ("Space", if login { "log in" } else { "delete" }),
+        ("Esc", "close"),
+    ])
 }
 
-fn list_chrome(title: &'static str, action: &'static str) -> usize {
+/// Groups keys that share an action when the screen is narrower than an overlay.
+pub(super) fn list_footer_for_width(login: bool, width: u16) -> overlay::Row {
+    if width >= 40 {
+        return list_footer(login);
+    }
+    overlay::legend(&[
+        ("↑↓", "move"),
+        ("PgUp/PgDn", "page"),
+        ("Enter/Space", if login { "log in" } else { "delete" }),
+        ("Esc", "close"),
+    ])
+}
+
+/// Keeps all list keys and the close action in a compact footer on narrow screens.
+pub(super) fn list_footer_for_view(login: bool, width: u16) -> overlay::Row {
+    if width >= 40 {
+        return list_footer_for_width(login, width);
+    }
+    overlay::legend(&[("↑↓", "move/PgUp/PgDn page"), ("Enter/Space, Esc", "close")])
+}
+
+/// A rectangle from the view context's terminal dimensions.
+pub(super) fn area_from_size(height: usize, width: usize) -> Rect {
+    Rect::new(
+        0,
+        0,
+        u16::try_from(width).unwrap_or(u16::MAX),
+        u16::try_from(height).unwrap_or(u16::MAX),
+    )
+}
+
+/// The overlay's body rows after reserving its title and wrapped footer.
+pub(super) fn shown_body_rows(area: Rect, title: &str, footer: &overlay::Row) -> usize {
+    usize::from(area.height).saturating_sub(overlay_chrome(title, area.width, footer))
+}
+
+fn overlay_chrome(title: &str, width: u16, footer: &overlay::Row) -> usize {
     let probe = overlay::Overlay {
         title: Some((title.to_owned(), Some(Span::raw("✕")))),
         close: None,
-        body: vec![overlay::Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        }],
-        footer: Some(overlay::legend(&[
-            ("↑↓", "move"),
-            ("Enter", action),
-            ("Esc", "close"),
-        ])),
+        body: vec![blank_row()],
+        footer: Some(blank_row()),
         prefer: 96,
     };
-    usize::from(overlay::height(&probe)).saturating_sub(1)
+    let fixed = usize::from(overlay::height(&probe)).saturating_sub(1);
+    fixed.saturating_add(usize::from(
+        overlay::footer::height(footer, width).saturating_sub(1),
+    ))
 }
 
 /// One overlay body row holding `text` in `style`.
@@ -102,5 +134,24 @@ pub(super) fn blank_row() -> overlay::Row {
         right: Vec::new(),
         targets: Vec::new(),
         barred: false,
+    }
+}
+
+#[cfg(test)]
+pub(super) fn assert_wrapped_footer_rows(
+    footer: &overlay::Row,
+    area: Rect,
+    shown: &str,
+    rows: &[&str],
+    next: &str,
+    entries: &[&str],
+) {
+    assert!(overlay::footer::height(footer, area.width) > 1);
+    for row in rows {
+        assert!(shown.contains(row), "the fitted row {row} draws:\n{shown}");
+    }
+    assert!(!shown.contains(next), "the next row waits:\n{shown}");
+    for entry in entries {
+        assert!(shown.contains(entry), "the whole footer draws:\n{shown}");
     }
 }

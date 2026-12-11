@@ -334,11 +334,12 @@ fn live_is_every_running_session_in_id_order_and_no_left_one() {
     fs::create_dir_all(log::session_dir(
         &temp.dir,
         "p",
-        &contract::SessionId(crashed.clone()),
+        &contract::SessionId::parse((crashed.clone()).as_str()).expect("canonical session ID"),
     ))
     .unwrap();
     let row = RecentRow {
-        session_id: contract::SessionId(crashed.clone()),
+        session_id: contract::SessionId::parse((crashed.clone()).as_str())
+            .expect("canonical session ID"),
         ts: 1,
         project: "p".to_owned(),
         workspace: "/w".to_owned(),

@@ -746,6 +746,9 @@ pub struct InteractionResolved {
     pub request_id: RequestId,
     /// Who resolved it.
     pub by: ResolvedBy,
+    /// The workspace Git facts captured when a person answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<crate::events::PersonGit>,
     /// The answer.
     #[serde(flatten)]
     pub answer: Answer,

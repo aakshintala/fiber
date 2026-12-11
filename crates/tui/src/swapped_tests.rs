@@ -6,13 +6,23 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    Chrome, Frame, Ink, Inline, List, Spot, about, compact, render, rows_height, step_target,
-    wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
+    Chrome, FRAME_INSET, Frame, Ink, Inline, List, SplitBody, Spot, TitleAccessory, about,
+    body_width, compact, draw_footer, render, rows_height, step_target, wheel_targets_window,
+    wheel_window, wrap_cursor, wrap_step,
 };
 use crate::keys::Key;
 use crate::mouse::TargetId;
 use crate::rows::Join;
 use crate::theme::Role;
+
+// The frame's shared body width keeps its two-column inset on each side.
+#[test]
+fn frame_inset_and_body_width_are_shared() {
+    assert_eq!(body_width(80), 76);
+    assert_eq!(body_width(3), 0);
+    assert_eq!(body_width(0), 0);
+    assert_eq!(FRAME_INSET, 4);
+}
 
 // Up/Down wrap past either end (`docs/tui.md`, "Swapped views").
 #[test]
@@ -218,7 +228,7 @@ fn an_empty_list_ignores_every_key() {
 
 #[test]
 fn a_cell_with_a_spot_gets_a_target_over_its_text() {
-    let area = Rect::new(0, 0, 20, 3);
+    let area = Rect::new(0, 0, 20, 4);
     let mut buf = Buffer::empty(area);
     let mut shown = frame(0);
     shown.below.clear();
@@ -236,7 +246,7 @@ fn a_cell_with_a_spot_gets_a_target_over_its_text() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Switch { row: 0, at: 0 }))
         .unwrap_or_else(|| panic!("no switch target in {targets:?}"));
-    assert_eq!(switch.rect.x, 2);
+    assert_eq!(switch.rect.x, 4);
     assert_eq!(switch.rect.width, 3);
 }
 
@@ -303,6 +313,7 @@ fn about_groups_thousands() {
 /// A frame of `rows` one-cell rows, one line below and a footer.
 fn frame(rows: usize) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Settings".to_owned(),
         command: "/settings".to_owned(),
@@ -314,6 +325,8 @@ fn frame(rows: usize) -> Frame {
         below: vec!["below".to_owned()],
         field: None,
         footer: "keys".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     }
 }
@@ -327,6 +340,148 @@ fn text(buf: &Buffer, y: u16) -> String {
         .to_owned()
 }
 
+fn picker_view_for_esc_target() -> crate::model_picker::PickerView {
+    crate::model_picker::PickerView {
+        filter: String::new(),
+        count: String::new(),
+        toggle: None,
+        buttons_at: 0,
+        sections: Vec::new(),
+        no_match: false,
+        status: Vec::new(),
+        footer: vec![("Esc", "close")],
+        refresh: false,
+        spinner: String::new(),
+        focused: None,
+        top: 0,
+        logged_out: Vec::new(),
+        installs: Vec::new(),
+        outcomes: Vec::new(),
+    }
+}
+
+#[test]
+fn model_picker_footer_esc_target_includes_the_slab_top_row() {
+    let slab = Rect::new(0, 1, 20, 3);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
+    buf.set_stringn(2, slab.y, "Esc close", 9, Style::default());
+    let mut targets = Vec::new();
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert_eq!(
+        targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .map(|target| target.rect),
+        Some(Rect::new(2, slab.y, 9, 1)),
+        "a footer on the slab's top row remains clickable"
+    );
+}
+
+#[test]
+fn model_picker_esc_target_is_added_after_an_unrelated_target() {
+    // `docs/tui.md`, "Swapped views": the visible Esc label is clickable.
+    let slab = Rect::new(0, 1, 20, 3);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
+    buf.set_stringn(2, slab.y, "Esc close", 9, Style::default());
+    let unrelated = crate::mouse::Target {
+        id: TargetId::Badge,
+        rect: Rect::new(0, 0, 1, 1),
+    };
+    let mut targets = vec![unrelated];
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert_eq!(targets.len(), 2, "an unrelated target does not block Esc");
+    assert_eq!(targets[0], unrelated);
+    assert_eq!(
+        targets[1],
+        crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(2, slab.y, 9, 1),
+        }
+    );
+}
+
+#[test]
+fn model_picker_esc_target_skips_a_row_beyond_the_buffer() {
+    // Only the buffer-bound check holds; replacing `||` with `&&` reads
+    // the footer row past the buffer instead of returning.
+    let slab = Rect::new(0, 0, 20, 4);
+    let buf = Buffer::empty(Rect::new(0, 0, 40, 1));
+    let mut targets = Vec::new();
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert!(targets.is_empty(), "no target lies beyond the buffer");
+}
+
+#[test]
+fn swapped_body_uses_shared_inset_and_blank_row_at_narrow_widths() {
+    for (width, body_width, body_text) in [(4, 0, ""), (5, 1, "  a"), (6, 2, "  ab")] {
+        let area = Rect::new(0, 0, width, 6);
+        let mut shown = frame(2);
+        shown.rows = vec![vec![("abcdef".to_owned(), None, Ink::Plain)]];
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        render(&shown, area, &mut buf, &mut targets);
+
+        assert_eq!(text(&buf, 1), "", "one blank row follows the title");
+        assert_eq!(
+            text(&buf, 2),
+            body_text,
+            "the body is clipped to its available width"
+        );
+        let row = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Row(0)))
+            .expect("drawn body row has a hit target");
+        assert_eq!(row.rect, Rect::new(area.x + 2, area.y + 2, body_width, 1));
+    }
+}
+
+#[test]
+fn swapped_body_row_is_cut_on_one_display_line_at_the_inset_edge() {
+    let area = Rect::new(0, 0, 10, 6);
+    let mut shown = frame(1);
+    shown.rows = vec![vec![("abcdefghijklmnop".to_owned(), None, Ink::Plain)]];
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 1), "");
+    assert_eq!(text(&buf, 2), "  abcdef");
+    assert_eq!(text(&buf, 3), "  below");
+}
+
+#[test]
+fn surface_selection_separates_action_controls_without_focusing_the_gap() {
+    let area = Rect::new(0, 0, 40, 8);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, 3);
+    shown.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&shown, 8), 3);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 2), "    row 0");
+    assert_eq!(text(&buf, 3), "");
+    assert_eq!(text(&buf, 4), "  › row 1");
+    let row_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(1)))
+        .expect("the control row remains actionable");
+    assert_eq!(row_target.rect.y, 4);
+
+    let mut plain = frame(3);
+    plain.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&plain, 8), 4);
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert_eq!(text(&plain_buf, 3), "  row 1");
+}
+
 #[test]
 fn the_frame_draws_the_header_rows_below_and_footer() {
     let area = Rect::new(0, 0, 40, 6);
@@ -335,36 +490,33 @@ fn the_frame_draws_the_header_rows_below_and_footer() {
     let mut shown = frame(5);
     shown.list.select(1, 5, rows_height(&shown, 6));
     render(&shown, area, &mut buf, &mut targets);
-    assert_eq!(rows_height(&shown, 6), 3);
-    assert_eq!(
-        text(&buf, 0),
-        format!(" Settings  /settings{}Esc returns", " ".repeat(9))
-    );
-    assert_eq!(text(&buf, 1), "row 0");
-    assert_eq!(text(&buf, 2), "row 1");
-    assert_eq!(text(&buf, 3), "row 2");
-    assert_eq!(text(&buf, 4), "below");
-    assert_eq!(text(&buf, 5), "keys");
-    assert!(buf[(0, 2)].modifier.contains(Modifier::REVERSED));
-    assert!(!buf[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(rows_height(&shown, 6), 2);
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+    assert_eq!(text(&buf, 1), "");
+    assert_eq!(text(&buf, 2), "  row 0");
+    assert_eq!(text(&buf, 3), "  row 1");
+    assert_eq!(text(&buf, 4), "  below");
+    assert_eq!(text(&buf, 5), "keys · Esc close");
+    assert!(buf[(2, 3)].modifier.contains(Modifier::REVERSED));
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::REVERSED));
     let ids: Vec<TargetId> = targets.iter().map(|target| target.id).collect();
     assert_eq!(
         ids,
         [
-            TargetId::View(Spot::Close),
             TargetId::View(Spot::Row(0)),
             TargetId::View(Spot::Row(1)),
-            TargetId::View(Spot::Row(2)),
+            TargetId::View(Spot::Esc),
         ]
     );
 }
 
-/// The top row's cells at `width`: name bold, command and `Esc
-/// returns` dim, all on the `surface` tint.
+/// The title row's cells at `width`: name bold and command dim, both on
+/// the `surface` tint, with no Esc label.
 fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
     let area = Rect::new(0, 0, width, 3);
     let mut buf = Buffer::empty(area);
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: title.to_owned(),
         command: command.to_owned(),
@@ -374,6 +526,8 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
         below: Vec::new(),
         field: None,
         footer: String::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
     render(&frame, area, &mut buf, &mut Vec::new());
@@ -381,12 +535,9 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
 }
 
 #[test]
-fn the_top_row_names_the_view_with_its_command_dim() {
+fn the_title_row_names_the_view_with_its_command_and_no_esc() {
     let buf = top_row("Context", "/context", 40);
-    assert_eq!(
-        text(&buf, 0),
-        format!(" Context  /context{}Esc returns", " ".repeat(11))
-    );
+    assert_eq!(text(&buf, 0), " Context  /context");
     // The whole row sits on the `surface` tint.
     for x in 0..40 {
         assert_eq!(buf[(x, 0)].bg, Role::Surface.color(), "no tint at {x}");
@@ -408,65 +559,52 @@ fn the_top_row_names_the_view_with_its_command_dim() {
             "not dim at {x}"
         );
     }
-    // `Esc returns` ends the row, dim.
-    for (at, cell) in "Esc returns".chars().enumerate() {
-        let x = u16::try_from(at + 29).expect("a column");
-        assert_eq!(buf[(x, 0)].symbol(), cell.to_string().as_str());
-        assert!(
-            buf[(x, 0)].modifier.contains(Modifier::DIM),
-            "Esc not dim at {x}"
-        );
-    }
-    assert!(!text(&buf, 0).contains('✕'), "no cross on the top row");
+    assert!(!text(&buf, 0).contains("Esc"));
 }
 
 #[test]
-fn the_whole_top_row_is_the_close_target() {
+fn the_title_row_is_not_clickable_and_the_footer_esc_cells_are() {
     for width in [21, 22, 40] {
         let area = Rect::new(0, 0, width, 3);
         let mut buf = Buffer::empty(area);
         let mut targets = Vec::new();
         render(&frame(1), area, &mut buf, &mut targets);
-        let close: Vec<Rect> = targets
+        let esc = targets
             .iter()
-            .filter(|target| target.id == TargetId::View(Spot::Close))
-            .map(|target| target.rect)
-            .collect();
-        assert_eq!(
-            close,
-            [Rect::new(0, 0, width, 1)],
-            "the whole row closes at width {width}"
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .expect("footer Esc target");
+        assert_eq!(esc.rect, Rect::new(7, 2, 9, 1));
+        assert!(
+            targets
+                .iter()
+                .all(|target| target.id != TargetId::View(Spot::Close)),
+            "the title no longer closes the view"
         );
-        // The close target is pushed before every row's own target.
-        assert_eq!(targets[0].id, TargetId::View(Spot::Close));
+        for x in 0..width {
+            assert_eq!(
+                crate::mouse::hit(&targets, x, 0),
+                None,
+                "title hit at width {width}, x {x}"
+            );
+            assert_eq!(
+                crate::mouse::hit(&targets, x, 2),
+                (7..16).contains(&x).then_some(TargetId::View(Spot::Esc)),
+                "footer hit at width {width}, x {x}"
+            );
+        }
     }
 }
 
 #[test]
-fn a_narrow_top_row_drops_the_command_before_esc() {
-    // `" Settings"` is 9 cells, `"  /settings"` 11, `Esc returns`
-    // 11: the full row needs 32, the name with Esc 21, the name 9.
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 40), 0),
-        format!(" Settings  /settings{}Esc returns", " ".repeat(9))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 32), 0),
-        " Settings  /settings Esc returns"
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 31), 0),
-        format!(" Settings{}Esc returns", " ".repeat(11))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 22), 0),
-        format!(" Settings{}Esc returns", " ".repeat(2))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 21), 0),
-        " Settings Esc returns"
-    );
-    assert_eq!(text(&top_row("Settings", "/settings", 20), 0), " Settings");
+fn a_narrow_title_row_uses_the_space_freed_from_esc_for_its_command() {
+    for width in [40, 32, 31, 22, 21, 20] {
+        assert_eq!(
+            text(&top_row("Settings", "/settings", width), 0),
+            " Settings  /settings",
+            "width {width}"
+        );
+    }
+    assert_eq!(text(&top_row("Settings", "/settings", 19), 0), " Settings");
     assert_eq!(text(&top_row("Settings", "/settings", 9), 0), " Settings");
     assert_eq!(text(&top_row("Settings", "/settings", 8), 0), " Setting");
 }
@@ -474,16 +612,18 @@ fn a_narrow_top_row_drops_the_command_before_esc() {
 #[test]
 fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Models".to_owned(),
         command: "/model".to_owned(),
         rows: vec![
             vec![("acme".to_owned(), None, Ink::Heading)],
+            vec![("non-heading".to_owned(), None, Ink::Strong)],
             vec![
-                ("m1  ".to_owned(), Some(Spot::Cell(1, 0)), Ink::Plain),
+                ("m1  ".to_owned(), Some(Spot::Cell(2, 0)), Ink::Plain),
                 (
                     " · review   ".to_owned(),
-                    Some(Spot::Cell(1, 1)),
+                    Some(Spot::Cell(2, 1)),
                     Ink::Muted,
                 ),
             ],
@@ -493,31 +633,37 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         below: Vec::new(),
         field: None,
         footer: "keys".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
-    let area = Rect::new(0, 0, 20, 4);
+    let area = Rect::new(0, 0, 20, 6);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);
-    // The heading draws bold, the plain and muted cells do not.
-    assert!(buf[(0, 1)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(0, 2)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(5, 2)].modifier.contains(Modifier::BOLD));
+    // The heading draws bold in accent; Strong keeps bold without a colour.
+    assert!(buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(2, 3)].fg, Color::Reset);
+    assert!(!buf[(2, 4)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(7, 4)].modifier.contains(Modifier::BOLD));
     // The muted cell draws in the muted role's colour; the plain cells
     // keep the default colour.
-    assert_eq!(buf[(5, 2)].fg, Role::Muted.color());
-    assert_eq!(buf[(0, 1)].fg, ratatui::style::Color::Reset);
-    assert_eq!(buf[(0, 2)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(7, 4)].fg, Role::Muted.color());
+    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(2, 4)].fg, Color::Reset);
     // Each cell with a target of its own pushes it after its row's.
     let ids: Vec<TargetId> = targets.iter().map(|target| target.id).collect();
     assert_eq!(
         ids,
         [
-            TargetId::View(Spot::Close),
             TargetId::View(Spot::Row(0)),
             TargetId::View(Spot::Row(1)),
-            TargetId::View(Spot::Cell(1, 0)),
-            TargetId::View(Spot::Cell(1, 1)),
+            TargetId::View(Spot::Row(2)),
+            TargetId::View(Spot::Cell(2, 0)),
+            TargetId::View(Spot::Cell(2, 1)),
+            TargetId::View(Spot::Esc),
         ]
     );
 }
@@ -525,6 +671,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
 #[test]
 fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Context".to_owned(),
         command: "/context".to_owned(),
@@ -537,34 +684,42 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
         below: Vec::new(),
         field: None,
         footer: String::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
-    let area = Rect::new(0, 0, 20, 4);
+    let area = Rect::new(0, 0, 20, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);
     // The role cell draws its role's colour; the muted cell is faint
     // in the muted colour.
-    assert_eq!(buf[(0, 1)].fg, Role::Error.color());
-    assert_eq!(buf[(0, 2)].fg, Role::Muted.color());
-    assert!(buf[(0, 2)].modifier.contains(Modifier::DIM));
-    assert!(!buf[(0, 1)].modifier.contains(Modifier::DIM));
+    assert_eq!(buf[(2, 2)].fg, Role::Error.color());
+    assert_eq!(buf[(2, 3)].fg, Role::Muted.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::DIM));
 }
 
 #[test]
-fn the_footer_and_the_lines_below_draw_dim() {
-    let area = Rect::new(0, 0, 20, 4);
+fn footer_keys_are_bold_and_descriptions_are_dim() {
+    let area = Rect::new(0, 0, 20, 5);
     let mut buf = Buffer::empty(area);
     render(&frame(1), area, &mut buf, &mut Vec::new());
-    for (y, word) in [(2, "below"), (3, "keys")] {
-        for x in 0..u16::try_from(word.len()).expect("a width") {
-            let cell = &buf[(x, y)];
-            assert!(cell.modifier.contains(Modifier::DIM), "{word} at {x}");
-            assert_eq!(cell.fg, Role::Muted.color(), "{word} at {x}");
-        }
+    for x in 2..7 {
+        let cell = &buf[(x, 3)];
+        assert!(cell.modifier.contains(Modifier::DIM), "below at {x}");
+        assert_eq!(cell.fg, Role::Muted.color(), "below at {x}");
+    }
+    for x in 0..4 {
+        assert!(buf[(x, 4)].modifier.contains(Modifier::BOLD), "key at {x}");
+    }
+    for x in 11..16 {
+        let cell = &buf[(x, 4)];
+        assert!(cell.modifier.contains(Modifier::DIM), "close at {x}");
+        assert_eq!(cell.fg, Role::Muted.color(), "close at {x}");
     }
     // A row stays as its ink draws it.
-    assert!(!buf[(0, 1)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::DIM));
 }
 
 /// The gutter mark draws with the frame's `gutter_mark` style; a
@@ -580,18 +735,18 @@ fn the_gutter_mark_draws_with_the_frames_style() {
         .fg(Role::Accent.color())
         .add_modifier(Modifier::BOLD);
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 2), "› row 1");
-    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
-    assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(text(&buf, 3), "  › row 1");
+    assert_eq!(buf[(2, 3)].fg, Role::Accent.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::BOLD));
     // The default frame keeps the mark plain.
     let mut buf = Buffer::empty(area);
     let mut shown = frame(5);
     shown.list = List::gutter();
     shown.list.select(1, 5, rows_height(&shown, 6));
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 2), "› row 1");
-    assert_eq!(buf[(0, 2)].fg, Color::Reset);
-    assert!(!buf[(0, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(text(&buf, 3), "  › row 1");
+    assert_eq!(buf[(2, 3)].fg, Color::Reset);
+    assert!(!buf[(2, 3)].modifier.contains(Modifier::BOLD));
 }
 
 #[test]
@@ -606,10 +761,10 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
     render(&shown, area, &mut buf, &mut targets);
     assert!(shown.list.is_gutter());
     assert!(!List::default().is_gutter());
-    assert_eq!(text(&buf, 1), "  row 0");
-    assert_eq!(text(&buf, 2), "› row 1");
-    assert_eq!(text(&buf, 3), "  row 2");
-    for y in 1..4 {
+    assert_eq!(text(&buf, 2), "    row 0");
+    assert_eq!(text(&buf, 3), "  › row 1");
+    assert_eq!(text(&buf, 4), "  below");
+    for y in 2..4 {
         for x in 0..40 {
             assert!(
                 !buf[(x, y)].modifier.contains(Modifier::REVERSED),
@@ -622,12 +777,37 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Revoke(1)))
         .expect("a revoke target");
-    assert_eq!((revoke.rect.x, revoke.rect.y), (2, 2));
+    assert_eq!((revoke.rect.x, revoke.rect.y), (4, 3));
     let row = targets
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Row(1)))
         .expect("a row target");
-    assert_eq!((row.rect.x, row.rect.width), (0, 40));
+    assert_eq!((row.rect.x, row.rect.width), (2, 36));
+}
+
+#[test]
+fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buf = Buffer::empty(area);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, rows_height(&shown, 6));
+    shown.gutter_mark = Style::new()
+        .fg(Role::Accent.color())
+        .add_modifier(Modifier::BOLD);
+    render(&shown, area, &mut buf, &mut Vec::new());
+    assert!(shown.list.has_surface_selection());
+    assert_eq!(buf[(2, 3)].fg, Role::Accent.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 3)].bg, Role::Surface.color());
+    assert!(!buf[(4, 3)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(4, 2)].bg, Color::Reset);
+
+    let mut plain = frame(3);
+    plain.list.select(1, 3, rows_height(&plain, 6));
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert!(plain_buf[(2, 3)].modifier.contains(Modifier::REVERSED));
 }
 
 #[test]
@@ -637,9 +817,9 @@ fn a_blurred_gutter_list_marks_no_row() {
     let mut shown = frame(3);
     shown.list = List::gutter().blur();
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "  row 0");
-    assert_eq!(text(&buf, 2), "  row 1");
-    assert_eq!(text(&buf, 3), "  row 2");
+    assert_eq!(text(&buf, 2), "    row 0");
+    assert_eq!(text(&buf, 3), "    row 1");
+    assert_eq!(text(&buf, 4), "  below");
     assert!(!buf[(0, 1)].modifier.contains(Modifier::REVERSED));
     assert_eq!(shown.list.top(), 0);
 }
@@ -650,8 +830,9 @@ fn a_gutter_in_a_one_column_area_does_not_overrun() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(2);
     shown.list = List::gutter();
+    shown.footer.clear();
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "›");
+    assert_eq!(text(&buf, 2), "");
 }
 
 /// A list after pressing `keys` over `rows` rows shown `height` at a
@@ -739,15 +920,18 @@ fn with_no_taking_rows_a_key_moves_as_the_plain_list_does() {
 }
 
 #[test]
-fn an_empty_footer_draws_nothing() {
+fn a_footerless_frame_shows_only_esc_close() {
     let area = Rect::new(0, 0, 20, 4);
     let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
     let mut shown = frame(1);
     shown.footer = String::new();
-    render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "row 0");
-    assert_eq!(text(&buf, 2), "below");
-    assert_eq!(text(&buf, 3), "");
+    render(&shown, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 2), "  below");
+    assert_eq!(text(&buf, 3), "Esc close");
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Esc) && target.rect == Rect::new(0, 3, 9, 1)
+    }));
 }
 
 #[test]
@@ -756,20 +940,21 @@ fn the_field_scrolls_to_show_its_caret() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(0);
     shown.below.clear();
+    shown.footer.clear();
     shown.field = Some(("abcdefghijkl".to_owned(), 12));
     render(&shown, area, &mut buf, &mut Vec::new());
     // Seven columns of text fit beside `> ` and the caret's cell.
-    assert_eq!(text(&buf, 2), "> fghijkl");
-    assert!(buf[(9, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(text(&buf, 2), "  > jkl");
+    assert!(buf[(7, 2)].modifier.contains(Modifier::REVERSED));
 }
 
 #[test]
 fn the_field_takes_a_line_from_the_rows() {
     let mut shown = frame(0);
     shown.below.clear();
-    assert_eq!(rows_height(&shown, 6), 4);
-    shown.field = Some(("x".to_owned(), 0));
     assert_eq!(rows_height(&shown, 6), 3);
+    shown.field = Some(("x".to_owned(), 0));
+    assert_eq!(rows_height(&shown, 6), 2);
 }
 
 #[test]
@@ -780,8 +965,8 @@ fn a_field_never_draws_over_the_footer() {
     shown.below = vec!["one".to_owned(), "two".to_owned()];
     shown.field = Some(("abcdef".to_owned(), 6));
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "one");
-    assert_eq!(text(&buf, 2), "keys");
+    assert_eq!(text(&buf, 1), "  one");
+    assert_eq!(text(&buf, 2), "keys · Esc close");
 }
 
 #[test]
@@ -789,20 +974,128 @@ fn a_one_row_view_draws_no_footer_over_its_header() {
     let area = Rect::new(0, 0, 20, 1);
     let mut buf = Buffer::empty(area);
     render(&frame(0), area, &mut buf, &mut Vec::new());
-    // Too narrow for the command with `Esc returns`: the name draws.
-    assert_eq!(text(&buf, 0), " Settings");
+    // The title fits with the command; the footer has no row to draw on.
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+}
+
+#[test]
+fn a_title_only_top_row_uses_the_space_for_its_command() {
+    let area = Rect::new(0, 0, 20, 2);
+    let mut buf = Buffer::empty(area);
+    super::draw_top_row_title_only(&mut buf, area, "Settings", "/settings");
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+
+    // One column short leaves the title visible without a cut command.
+    let narrow = Rect::new(0, 0, 19, 1);
+    let mut narrow_buf = Buffer::empty(narrow);
+    super::draw_top_row_title_only(&mut narrow_buf, narrow, "Settings", "/settings");
+    assert_eq!(text(&narrow_buf, 0), " Settings");
+}
+
+#[test]
+fn shared_footer_targets_cover_only_the_visible_esc_suffix_in_plain_and_styled_footers() {
+    let area = Rect::new(0, 0, 40, 4);
+    let expected = Rect::new(35, 3, 5, 1);
+
+    let mut plain = frame(0);
+    plain.below.clear();
+    plain.footer = format!("{}Esc close", "x".repeat(35));
+    let mut plain_buf = Buffer::empty(area);
+    let mut plain_targets = Vec::new();
+    render(&plain, area, &mut plain_buf, &mut plain_targets);
+    assert_eq!(text(&plain_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        plain_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .map(|target| target.rect),
+        Some(expected)
+    );
+
+    let styled = [
+        ("x".repeat(35), Style::default()),
+        ("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        (" close".to_owned(), Ink::Muted.style()),
+    ];
+    let mut styled_buf = Buffer::empty(area);
+    let mut styled_targets = Vec::new();
+    super::draw_footer(
+        &mut styled_buf,
+        area,
+        styled.iter().map(|(text, style)| (text.as_str(), *style)),
+        TargetId::View(Spot::Esc),
+        &mut styled_targets,
+    );
+    assert_eq!(text(&styled_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        styled_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .map(|target| target.rect),
+        Some(expected)
+    );
+
+    let no_suffix_area = Rect::new(0, 0, 35, 1);
+    let no_suffix = format!("{}Esc close", "x".repeat(35));
+    let mut no_suffix_buf = Buffer::empty(no_suffix_area);
+    let mut no_suffix_targets = Vec::new();
+    super::draw_footer(
+        &mut no_suffix_buf,
+        no_suffix_area,
+        std::iter::once((no_suffix.as_str(), Style::default())),
+        TargetId::View(Spot::Esc),
+        &mut no_suffix_targets,
+    );
+    assert!(no_suffix_targets.is_empty());
+
+    for x in 0..area.width {
+        let hit = crate::mouse::hit(&styled_targets, x, 3);
+        assert_eq!(hit, (x >= 35).then_some(TargetId::View(Spot::Esc)));
+    }
+}
+
+#[test]
+fn a_frame_with_its_own_footer_action_targets_only_the_visible_esc_cells() {
+    let area = Rect::new(0, 0, 40, 4);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer_action = true;
+    shown.footer = format!("{}Esc close", "x".repeat(35));
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+    for x in 0..area.width {
+        assert_eq!(crate::mouse::hit(&targets, x, 0), None);
+    }
+    assert_eq!(text(&buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .map(|target| target.rect),
+        Some(Rect::new(35, 3, 5, 1))
+    );
+    for x in 0..area.width {
+        assert_eq!(
+            crate::mouse::hit(&targets, x, 3),
+            (x >= 35).then_some(TargetId::View(Spot::Esc))
+        );
+    }
 }
 
 #[test]
 fn a_caret_past_the_field_is_not_drawn() {
-    // Two columns hold `> ` and no text, so the caret has no cell here.
+    // The two-column body inset consumes this area's full width.
     let mut buf = Buffer::empty(Rect::new(0, 0, 6, 4));
     let mut shown = frame(0);
     shown.below.clear();
+    shown.footer.clear();
     shown.field = Some(("abc".to_owned(), 0));
     render(&shown, Rect::new(0, 0, 2, 4), &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 2), ">");
-    assert!(!buf[(2, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(text(&buf, 2), "");
 }
 
 #[test]
@@ -856,6 +1149,7 @@ fn drag_over(
 
 fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Keys".to_owned(),
         command: "/keys".to_owned(),
@@ -868,6 +1162,8 @@ fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Fr
         below: below.iter().map(|line| (*line).to_owned()).collect(),
         field: field.map(|(text, caret)| (text.to_owned(), caret)),
         footer: "move".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     }
 }
@@ -887,7 +1183,7 @@ fn a_drag_over_a_frame_copies_its_rows() {
     let mut app = app();
     let frame = made_frame(&["alpha", "beta", "gamma"], &[], None);
     let area = Rect::new(0, 0, 80, 24);
-    let effect = drag_over(&mut app, &frame, 80, 24, (2, 1), (6, 3));
+    let effect = drag_over(&mut app, &frame, 80, 24, (4, 2), (8, 4));
     assert_eq!(effect, Effect::Copy("alpha\nbeta\ngamma".to_owned()));
     // The drag's highlight sits over the rows it covered.
     assert!(!app.selection_cells(SurfaceId::Swapped, area).is_empty());
@@ -901,7 +1197,7 @@ fn a_drag_over_below_lines_copies_them() {
     use crate::app::Effect;
     let mut app = app();
     let frame = made_frame(&["alpha"], &["note one"], None);
-    let effect = drag_over(&mut app, &frame, 80, 24, (0, 22), (7, 22));
+    let effect = drag_over(&mut app, &frame, 80, 24, (2, 22), (9, 22));
     assert_eq!(effect, Effect::Copy("note one".to_owned()));
 }
 
@@ -924,7 +1220,7 @@ fn a_drag_over_a_frame_field_copies_its_text() {
     use crate::app::Effect;
     let mut app = app();
     let frame = made_frame(&["alpha"], &[], Some(("query text", 10)));
-    let effect = drag_over(&mut app, &frame, 80, 24, (2, 22), (6, 22));
+    let effect = drag_over(&mut app, &frame, 80, 24, (4, 22), (8, 22));
     assert_eq!(effect, Effect::Copy("query".to_owned()));
 }
 
@@ -1058,14 +1354,14 @@ fn a_drag_over_a_wrapped_rebind_action_copies_it_whole() {
     let frame = screen.frame(&keys, 80, 24);
     let grown = crate::rebind::heights(&keys, 80);
     let start: usize = (0..7).map(|action| grown[action]).sum();
-    let top = u16::try_from(1 + start).expect("a row");
+    let top = u16::try_from(2 + start).expect("a row");
     let mut app = app();
     let effect = drag_over(
         &mut app,
         &frame,
         80,
         24,
-        (2, top),
+        (4, top),
         (79, top.saturating_add(1)),
     );
     // The two display lines join with the dropped space and no newline.
@@ -1098,17 +1394,17 @@ fn the_focused_wrapped_action_reads_barred_on_every_line() {
     let mut buf = Buffer::empty(area);
     render(&frame, area, &mut buf, &mut Vec::new());
     for line in 0..grown[0] {
-        let y = u16::try_from(1 + line).expect("a row");
-        for x in 0..80 {
+        let y = u16::try_from(2 + line).expect("a row");
+        for x in 2..78 {
             assert!(
                 buf[(x, y)].modifier.contains(Modifier::REVERSED),
                 "bar at {x},{y}"
             );
         }
     }
-    assert!(text(&buf, 1).starts_with("› "));
-    assert!(text(&buf, 2).starts_with("  "));
-    let rest = u16::try_from(1 + grown[0]).expect("a row");
+    assert!(text(&buf, 2).starts_with("  › "));
+    assert!(text(&buf, 3).starts_with("    "));
+    let rest = u16::try_from(2 + grown[0]).expect("a row");
     for x in 0..80 {
         assert!(
             !buf[(x, rest)].modifier.contains(Modifier::REVERSED),
@@ -1126,12 +1422,12 @@ fn below_and_field_note_breaks_after_a_wrap() {
     let mut frame = made_frame(&["a", "b"], &["note one"], None);
     frame.joins = vec![Join::Break, Join::Wrap];
     let mut noted = app();
-    let effect = drag_over(&mut noted, &frame, 80, 24, (2, 1), (79, 22));
+    let effect = drag_over(&mut noted, &frame, 80, 24, (2, 2), (79, 22));
     assert_eq!(effect, Effect::Copy("ab\nnote one".to_owned()));
     let mut fielded = made_frame(&["a", "b"], &[], Some(("query text", 10)));
     fielded.joins = vec![Join::Break, Join::Wrap];
     let mut other = app();
-    let effect = drag_over(&mut other, &fielded, 80, 24, (2, 22), (6, 22));
+    let effect = drag_over(&mut other, &fielded, 80, 24, (4, 22), (8, 22));
     assert_eq!(effect, Effect::Copy("query".to_owned()));
 }
 
@@ -1232,8 +1528,8 @@ fn chromed(rows: usize, top: usize) -> Frame {
 
 #[test]
 fn fixed_rows_take_height_from_the_body_one_for_one() {
-    // 6 rows high: the title, the footer and one line below leave 3.
-    for (top, body) in [(0, 3), (1, 2), (2, 1), (3, 0), (9, 0)] {
+    // 6 rows high: the title, blank row, footer and one line below leave 2.
+    for (top, body) in [(0, 2), (1, 1), (2, 0), (3, 0), (9, 0)] {
         assert_eq!(rows_height(&chromed(8, top), 6), body, "{top} fixed rows");
     }
 }
@@ -1244,17 +1540,17 @@ fn fixed_rows_draw_under_the_title_before_the_body_in_their_style() {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&chromed(5, 2), area, &mut buf, &mut targets);
-    assert_eq!(text(&buf, 1), "top 0");
-    assert_eq!(text(&buf, 2), "top 1");
-    assert_eq!(text(&buf, 3), "› row 0");
-    assert!(buf[(0, 1)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(text(&buf, 2), "top 0");
+    assert_eq!(text(&buf, 3), "top 1");
+    assert_eq!(text(&buf, 4), "  › row 0");
+    assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(4, 4)].modifier.contains(Modifier::BOLD));
     // A body row's target sits on the row it is drawn on.
     let row_0 = targets
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Row(0)))
         .map(|target| target.rect.y);
-    assert_eq!(row_0, Some(3));
+    assert_eq!(row_0, Some(4));
 }
 
 #[test]
@@ -1262,11 +1558,9 @@ fn fixed_rows_never_reach_the_footer_row() {
     let area = Rect::new(0, 0, 40, 4);
     let mut buf = Buffer::empty(area);
     render(&chromed(5, 9), area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "top 0");
-    // The line below is drawn over a fixed row that has no room; the
-    // footer is whole.
-    assert_eq!(text(&buf, 2), "below");
-    assert_eq!(text(&buf, 3), "keys");
+    assert_eq!(text(&buf, 2), "tobelow");
+    // The footer is whole.
+    assert_eq!(text(&buf, 3), "keys · Esc close");
 }
 
 /// `chromed(rows, 0)` with a field in `row` at `column`.
@@ -1295,17 +1589,17 @@ fn an_inline_field_draws_in_its_row_at_its_column_with_the_caret_reversed() {
         &mut buf,
         &mut Vec::new(),
     );
-    assert_eq!(text(&buf, 2), "  row 1 abc");
-    assert!(buf[(11, 2)].modifier.contains(Modifier::REVERSED));
-    assert!(!buf[(10, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(text(&buf, 3), "    row 1 abc");
+    assert!(buf[(13, 3)].modifier.contains(Modifier::REVERSED));
+    assert!(!buf[(12, 3)].modifier.contains(Modifier::REVERSED));
 }
 
 #[test]
 fn an_inline_field_in_a_row_scrolled_away_or_past_the_shown_rows_is_not_drawn() {
     let area = Rect::new(0, 0, 40, 6);
-    // Three body rows fit. The field's row 2 is the last shown, row 3 the
-    // first hidden.
-    for (row, drawn) in [(2, true), (3, false)] {
+    // Two body rows fit after the title, blank row and footer, with the
+    // inline field on row 1 last shown and row 2 first hidden.
+    for (row, drawn) in [(1, true), (2, false)] {
         let mut buf = Buffer::empty(area);
         render(
             &drafting(8, row, 6, "zz", 0),
@@ -1331,20 +1625,20 @@ fn an_inline_field_in_a_row_scrolled_away_or_past_the_shown_rows_is_not_drawn() 
 
 #[test]
 fn a_long_inline_field_scrolls_to_keep_the_caret_in_view() {
-    let area = Rect::new(0, 0, 12, 6);
+    let area = Rect::new(0, 0, 16, 6);
     let mut buf = Buffer::empty(area);
-    // Column 2 + 6 leaves 4 cells: the caret at the end of 20 characters.
+    // Four cells precede the caret in the right-aligned text window.
     render(
         &drafting(2, 0, 6, "abcdefghijklmnopqrst", 20),
         area,
         &mut buf,
         &mut Vec::new(),
     );
-    assert_eq!(text(&buf, 1), "› row 0 rst");
+    assert_eq!(text(&buf, 2), "  › row 0 pqrst");
 }
 
 #[test]
-fn a_styled_footer_replaces_the_plain_one_and_an_empty_one_leaves_it() {
+fn a_styled_footer_replaces_the_plain_one_and_gets_a_shared_esc_target() {
     let area = Rect::new(0, 0, 40, 6);
     let key = Style::new().fg(Color::Red);
     let mut styled = chromed(2, 0);
@@ -1355,13 +1649,53 @@ fn a_styled_footer_replaces_the_plain_one_and_an_empty_one_leaves_it() {
         ];
     }
     let mut buf = Buffer::empty(area);
-    render(&styled, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 5), "Enter save");
+    let mut targets = Vec::new();
+    render(&styled, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 5), "Enter save · Esc close");
     assert_eq!(buf[(0, 5)].fg, Color::Red);
     assert_ne!(buf[(6, 5)].fg, Color::Red);
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Esc) && target.rect == Rect::new(13, 5, 9, 1)
+    }));
+
+    let mut plain = Buffer::empty(area);
+    render(&chromed(2, 0), area, &mut plain, &mut Vec::new());
+    assert_eq!(text(&plain, 5), "keys · Esc close");
+}
+
+#[test]
+fn a_styled_cancel_footer_keeps_its_verb_and_targets_it() {
+    let area = Rect::new(0, 0, 40, 6);
+    let mut frame = chromed(2, 0);
+    if let Some(chrome) = &mut frame.chrome {
+        chrome.footer = vec![
+            ("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+            (" cancel".to_owned(), Ink::Muted.style()),
+        ];
+    }
     let mut buf = Buffer::empty(area);
-    render(&chromed(2, 0), area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 5), "keys");
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 5), "Esc cancel");
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Esc) && target.rect == Rect::new(0, 5, 10, 1)
+    }));
+}
+
+#[test]
+fn a_title_back_suffix_moves_to_the_footer() {
+    let area = Rect::new(0, 0, 40, 4);
+    let mut frame = frame(0);
+    frame.title = "Cards         Esc back".to_owned();
+    frame.footer = "Enter choose".to_owned();
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 0), " Cards  /settings");
+    assert_eq!(text(&buf, 3), "Enter choose · Esc back");
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Esc) && target.rect == Rect::new(15, 3, 8, 1)
+    }));
 }
 
 /// What a drag from the top-left of the body to the bottom-right of an
@@ -1373,8 +1707,8 @@ fn copied_from(frame: &Frame, width: u16, height: u16) -> String {
         frame,
         width,
         height,
-        (0, 1),
-        (width - 1, height - 2),
+        (4, 2),
+        (width - 3, height.saturating_sub(3)),
     );
     assert!(
         matches!(effect, crate::app::Effect::Copy(_)),
@@ -1389,20 +1723,533 @@ fn copied_from(frame: &Frame, width: u16, height: u16) -> String {
 
 #[test]
 fn a_drag_copies_an_inline_field_only_from_a_shown_row() {
-    // Six rows high: three body rows fit. The field's row 2 is the last
-    // shown, row 3 the first hidden.
-    let shown = copied_from(&drafting(8, 2, 6, "zz", 0), 40, 6);
+    // Six rows high: the fixed title, blank row, footer and one line below
+    // leave two body rows. The field's row 1 is last shown, row 2 hidden.
+    let shown = copied_from(&drafting(8, 1, 6, "zz", 0), 40, 6);
     assert!(shown.contains("zz"), "{shown:?}");
-    let hidden = copied_from(&drafting(8, 3, 6, "zz", 0), 40, 6);
+    let hidden = copied_from(&drafting(8, 2, 6, "zz", 0), 40, 6);
     assert!(!hidden.contains("zz"), "{hidden:?}");
 }
 
 #[test]
 fn a_drag_copies_the_inline_field_as_drawn_scrolled_to_its_caret() {
-    // Twelve columns: the field starts at column 8, leaving four cells,
-    // and the caret at the end of twenty characters shows the last three.
-    let copied = copied_from(&drafting(2, 0, 6, "abcdefghijklmnopqrst", 20), 12, 6);
+    // The drag starts at the guttered body-text x: inset 2 + gutter 2.
+    // At width 16 the inline field begins at x 10 and keeps its four-cell
+    // window after the inset and gutter.
+    let copied = copied_from(&drafting(2, 0, 6, "abcdefghijklmnopqrst", 20), 16, 6);
     assert!(copied.contains("rst"), "{copied:?}");
     assert!(!copied.contains("qrst"), "{copied:?}");
     assert!(!copied.contains("abc"), "{copied:?}");
+}
+
+#[test]
+fn swapped_page_uncovered_cells_use_background() {
+    use crate::look::{Look, ThemeSetting};
+    use ratatui::backend::TestBackend;
+
+    for setting in [ThemeSetting::Dark, ThemeSetting::Light] {
+        let mut app = crate::app::testkit::attached(80, 24);
+        assert_eq!(
+            app.open_session_view(crate::app::SessionView::Jobs),
+            crate::app::Effect::None
+        );
+        let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        let (look, notice) = Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        screen.set_look(look);
+        screen
+            .draw_with(&mut app, None, crate::view::render)
+            .unwrap_or_else(|err| panic!("draw: {err}"));
+
+        let frame = &screen.last().expect("a drawn frame").0;
+        assert_eq!(
+            frame[(79, 23)].bg,
+            Role::Background.color(),
+            "uncovered bottom-right cell in {setting:?}; bottom row: {:?}",
+            text(frame, 23)
+        );
+    }
+}
+
+#[test]
+fn a_wrapped_footer_skips_rows_above_a_one_row_area() {
+    // `docs/tui.md`, "Swapped views": only drawn Esc cells are clickable.
+    let area = Rect::new(2, 2, 4, 1);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 10, 5));
+    let mut targets = Vec::new();
+
+    draw_footer(
+        &mut buf,
+        area,
+        [("aa · b · Esc close", Style::default())],
+        TargetId::View(Spot::Esc),
+        &mut targets,
+    );
+
+    for y in 0..area.y {
+        for x in area.x..area.right() {
+            assert_eq!(buf[(x, y)].symbol(), " ", "out-of-area cell at ({x}, {y})");
+        }
+    }
+    let visible: String = (area.x..area.right())
+        .map(|x| buf[(x, area.y)].symbol())
+        .collect();
+    assert_eq!(visible, "Esc ");
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(area.x, area.y, area.width, 1),
+        }]
+    );
+}
+
+#[test]
+fn split_renderer_uses_panes_and_falls_back_below_its_minimum_width() {
+    let area = Rect::new(0, 0, 100, 7);
+    let mut split = frame(1);
+    split.below.clear();
+    split.rows = vec![vec![("skill".to_owned(), Some(Spot::Row(0)), Ink::Plain)]];
+    split.list = List::default().gutter_surface();
+    split.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![("Details".to_owned(), None, Style::default())]],
+        right_body: ["first", "second", "third"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect(),
+        right_scroll: 1,
+    });
+    split.title_accessory = Some(TitleAccessory {
+        text: "2 skills · 1 off".to_owned(),
+        style: Ink::Muted.style(),
+    });
+
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&split, area, &mut buf, &mut targets);
+
+    assert!(text(&buf, 2).contains("› skill"));
+    assert_eq!(buf[(4, 2)].symbol(), "s");
+    assert_eq!(buf[(52, 2)].symbol(), "D");
+    assert_eq!(buf[(52, 3)].symbol(), "s");
+    assert!(!text(&buf, 3).contains("first"));
+    let action = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(0)))
+        .expect("the drawn action cell has a click target");
+    assert_eq!(action.rect, Rect::new(4, 2, 5, 1));
+    assert_eq!(text(&buf, 0).find("2 skills · 1 off"), Some(83));
+    assert_eq!(buf[(83, 0)].fg, Role::Muted.color());
+
+    let narrow = Rect::new(0, 0, 79, 7);
+    let mut fallback = Buffer::empty(narrow);
+    let mut fallback_targets = Vec::new();
+    render(&split, narrow, &mut fallback, &mut fallback_targets);
+    assert!(text(&fallback, 2).contains("skill"));
+    assert_eq!(fallback[(4, 2)].symbol(), "s");
+    assert!(!text(&fallback, 2).contains("Details"));
+}
+
+#[test]
+fn split_renderer_never_focuses_or_targets_a_row_without_an_action() {
+    let area = Rect::new(0, 0, 100, 7);
+    let mut split = frame(1);
+    split.below.clear();
+    split.rows = vec![vec![("Repo".to_owned(), None, Ink::Heading)]];
+    split.list = List::default().gutter_surface();
+    split.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: Vec::new(),
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&split, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 2), "    Repo");
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(0)))
+    );
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_ne!(buf[(2, 2)].bg, Role::Surface.color());
+}
+
+#[test]
+fn a_default_frame_keeps_its_existing_screen_and_targets() {
+    let area = Rect::new(0, 0, 30, 7);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+
+    render(&frame(1), area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+    assert_eq!(text(&buf, 1), "");
+    assert_eq!(text(&buf, 2), "  row 0");
+    assert_eq!(text(&buf, 3), "");
+    assert_eq!(text(&buf, 4), "");
+    assert_eq!(text(&buf, 5), "  below");
+    assert_eq!(text(&buf, 6), "keys · Esc close");
+    assert!(buf[(2, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(
+        targets,
+        [
+            crate::mouse::Target {
+                id: TargetId::View(Spot::Row(0)),
+                rect: Rect::new(2, 2, 26, 1),
+            },
+            crate::mouse::Target {
+                id: TargetId::View(Spot::Esc),
+                rect: Rect::new(7, 6, 9, 1),
+            },
+        ]
+    );
+}
+
+#[test]
+fn swapped_footer_wraps_up_and_targets_only_the_drawn_esc_cells() {
+    // `docs/tui.md`, "Swapped views": a footer that doesn't fit wraps as an
+    // overlay's does, and its Esc action ends the last row.
+    let area = Rect::new(2, 3, 12, 5);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let parts = [
+        ("A · B · ", Style::default()),
+        ("Esc close", Style::default()),
+    ];
+    draw_footer(
+        &mut buf,
+        area,
+        parts,
+        TargetId::View(Spot::Esc),
+        &mut targets,
+    );
+
+    let row = |y| {
+        (area.x..area.right())
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    assert_eq!(row(6), "A · B");
+    assert_eq!(row(7), "Esc close");
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(2, 7, 9, 1),
+        }]
+    );
+
+    let fit = [("A · Esc close", Style::default())];
+    let mut fitted = Buffer::empty(Rect::new(0, 0, 20, 2));
+    let mut fit_targets = Vec::new();
+    draw_footer(
+        &mut fitted,
+        Rect::new(0, 0, 20, 2),
+        fit,
+        TargetId::View(Spot::Esc),
+        &mut fit_targets,
+    );
+    assert_eq!(text(&fitted, 1), "A · Esc close");
+    assert_eq!(fit_targets[0].rect, Rect::new(4, 1, 9, 1));
+
+    let wide = [("abcdefghijklm · Esc close", Style::default())];
+    let mut cut = Buffer::empty(Rect::new(0, 0, 10, 3));
+    let mut cut_targets = Vec::new();
+    draw_footer(
+        &mut cut,
+        Rect::new(0, 0, 10, 3),
+        wide,
+        TargetId::View(Spot::Esc),
+        &mut cut_targets,
+    );
+    assert_eq!(text(&cut, 1), "abcdefghij");
+    assert_eq!(text(&cut, 2), "Esc close");
+    assert_eq!(cut_targets[0].rect, Rect::new(0, 2, 9, 1));
+}
+
+/// A split view frame with simple detail rows and no content below the list.
+fn split_test_frame() -> Frame {
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: Vec::new(),
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+    shown
+}
+
+/// Render a split-view frame and return the consumer-visible buffer and targets.
+fn rendered_split(shown: &Frame, area: Rect) -> (Buffer, Vec<crate::mouse::Target>) {
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(shown, area, &mut buf, &mut targets);
+    (buf, targets)
+}
+
+#[test]
+fn split_cells_target_only_visible_text_and_esc_is_not_a_row_action() {
+    let area = Rect::new(0, 0, 100, 8);
+    let mut shown = split_test_frame();
+    shown.list = List::default().gutter_surface();
+    shown.rows = vec![
+        vec![("Esc-only".to_owned(), Some(Spot::Esc), Ink::Plain)],
+        vec![
+            (String::new(), Some(Spot::Item(7)), Ink::Plain),
+            ("action".to_owned(), Some(Spot::Row(1)), Ink::Plain),
+        ],
+    ];
+    shown.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![
+            (String::new(), Some(Spot::Cell(0, 0)), Style::default()),
+            (
+                "visible".to_owned(),
+                Some(Spot::Switch { row: 0, at: 0 }),
+                Style::default(),
+            ),
+        ]],
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+    let (buf, targets) = rendered_split(&shown, area);
+    assert!(
+        text(&buf, 2).starts_with("    Esc-only"),
+        "Esc does not make a selectable row: {}",
+        text(&buf, 2)
+    );
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_ne!(buf[(2, 2)].bg, Role::Surface.color());
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Item(7)))
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(1)))
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| { target.id == TargetId::View(Spot::Switch { row: 0, at: 0 }) })
+    );
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Cell(0, 0)))
+    );
+
+    shown.list.select(
+        1,
+        shown.rows.len(),
+        rows_height(&shown, usize::from(area.height)),
+    );
+    let (selected, _) = rendered_split(&shown, area);
+    assert!(text(&selected, 3).starts_with("  › action"));
+}
+
+#[test]
+fn split_rows_reserve_one_control_gap_and_keep_action_targets_on_the_drawn_lines() {
+    let area = Rect::new(0, 0, 100, 10);
+    let mut shown = split_test_frame();
+    shown.list = List::default().gutter_surface();
+    shown.rows = vec![
+        vec![("row zero".to_owned(), Some(Spot::Row(0)), Ink::Plain)],
+        vec![("shadow one".to_owned(), Some(Spot::Cell(0, 0)), Ink::Plain)],
+        vec![("shadow two".to_owned(), Some(Spot::Cell(0, 1)), Ink::Plain)],
+    ];
+    let (buf, targets) = rendered_split(&shown, area);
+    assert!(text(&buf, 2).contains("row zero"));
+    assert_eq!(
+        text(&buf, 3),
+        "",
+        "the detail controls have a blank spacer before them"
+    );
+    assert!(text(&buf, 4).contains("shadow one"));
+    assert!(text(&buf, 5).contains("shadow two"));
+    for (spot, y) in [
+        (Spot::Row(0), 2),
+        (Spot::Cell(0, 0), 4),
+        (Spot::Cell(0, 1), 5),
+    ] {
+        let target = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(spot))
+            .unwrap();
+        assert_eq!(
+            target.rect.y, y,
+            "target follows the rendered cell {spot:?}"
+        );
+    }
+}
+
+#[test]
+fn split_detail_body_distinguishes_exact_fit_from_overflow_and_empty_space() {
+    let area = Rect::new(0, 0, 100, 6);
+    let mut exact = split_test_frame();
+    exact.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![("Details".to_owned(), None, Style::default())]],
+        right_body: ["first detail", "last detail"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect(),
+        right_scroll: 0,
+    });
+    let (fit, _) = rendered_split(&exact, area);
+    assert!(text(&fit, 3).contains("first detail"));
+    assert!(text(&fit, 4).contains("last detail"));
+    assert_eq!(
+        text(&fit, 5),
+        "keys · Esc close",
+        "the first row below an exact-fit body stays free of a zero-lines marker"
+    );
+
+    let mut header_fills_body = split_test_frame();
+    if let Some(split) = &mut header_fills_body.split_body {
+        split.right_header = ["Details", "Description", "Settings"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect();
+        split.right_body = vec![vec![("leftover detail".to_owned(), None, Style::default())]];
+    }
+    let (header_only, _) = rendered_split(&header_fills_body, area);
+    assert!(text(&header_only, 2).contains("Details"));
+    assert!(text(&header_only, 3).contains("Description"));
+    assert!(text(&header_only, 4).contains("Settings"));
+    assert!(
+        !(0..area.height).any(|row| text(&header_only, row).contains("more lines")),
+        "leftover body lines do not draw a marker when the header fills all shown rows"
+    );
+    assert_eq!(
+        text(&header_only, 5),
+        "keys · Esc close",
+        "the footer remains intact when the header fills all shown rows"
+    );
+
+    let mut short = split_test_frame();
+    if let Some(split) = &mut short.split_body {
+        split.right_header = vec![vec![("Details".to_owned(), None, Style::default())]];
+        split.right_body = vec![vec![("first detail".to_owned(), None, Style::default())]];
+    }
+    let (spare, _) = rendered_split(&short, area);
+    assert!(text(&spare, 3).contains("first detail"));
+    assert!(
+        !text(&spare, 4).contains("0 more lines"),
+        "unused body space has no overflow label"
+    );
+
+    let mut overflow = split_test_frame();
+    if let Some(split) = &mut overflow.split_body {
+        split.right_header = vec![vec![("Details".to_owned(), None, Style::default())]];
+        split.right_body = ["first detail", "last detail", "extra detail"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect();
+    }
+    let (scrolled, _) = rendered_split(&overflow, area);
+    assert!(text(&scrolled, 3).contains("first detail"));
+    assert!(text(&scrolled, 4).contains("2 more lines"));
+    assert!(
+        !text(&scrolled, 5).contains("more lines"),
+        "the marker never covers the footer"
+    );
+}
+
+#[test]
+fn split_chrome_and_notes_stop_at_the_footer_boundary() {
+    let area = Rect::new(0, 0, 100, 3);
+    let mut shown = split_test_frame();
+    shown.chrome = Some(Chrome {
+        top: vec![vec![("too low".to_owned(), Style::default())]],
+        draft: None,
+        footer: Vec::new(),
+    });
+    shown.below = vec!["note one".to_owned(), "note two".to_owned()];
+    let (buf, _) = rendered_split(&shown, area);
+    assert_eq!(
+        text(&buf, 1),
+        "  note one",
+        "the first note renders above the footer"
+    );
+    assert_eq!(
+        text(&buf, 2),
+        "keys · Esc close",
+        "fixed rows and later notes do not overwrite the footer"
+    );
+
+    let mut fits = split_test_frame();
+    fits.chrome = Some(Chrome {
+        top: vec![vec![("top row".to_owned(), Style::default())]],
+        draft: None,
+        footer: Vec::new(),
+    });
+    fits.below.clear();
+    let (buf, _) = rendered_split(&fits, Rect::new(0, 0, 100, 4));
+    assert_eq!(text(&buf, 2), "top row");
+    assert_eq!(text(&buf, 3), "keys · Esc close");
+}
+
+#[test]
+fn split_inline_fields_draw_on_the_last_shown_row_but_not_at_or_after_the_boundary() {
+    let area = Rect::new(0, 0, 100, 6);
+    for (row, visible) in [(2, true), (3, false), (4, false)] {
+        let mut shown = split_test_frame();
+        shown.chrome = Some(Chrome {
+            top: Vec::new(),
+            draft: Some(Inline {
+                row,
+                column: 6,
+                text: "draft-marker".to_owned(),
+                caret: 4,
+            }),
+            footer: Vec::new(),
+        });
+        let (buf, _) = rendered_split(&shown, area);
+        let draft_drawn = (0..area.height).any(|y| text(&buf, y).contains("draft-marker"));
+        assert_eq!(draft_drawn, visible, "inline row {row}");
+        assert!(
+            text(&buf, 5).contains("keys"),
+            "the footer remains visible: {}",
+            text(&buf, 5)
+        );
+        if row == rows_height(&shown, usize::from(area.height)) {
+            assert_eq!(
+                text(&buf, 5),
+                "keys · Esc close",
+                "a draft exactly one row past the body is absent and leaves the footer intact"
+            );
+        }
+    }
+
+    let mut field = split_test_frame();
+    field.field = Some(("visible field".to_owned(), 5));
+    let (visible, _) = rendered_split(&field, Rect::new(0, 0, 100, 3));
+    assert!(text(&visible, 1).contains("visible field"));
+    let (hidden, _) = rendered_split(&field, Rect::new(0, 0, 100, 2));
+    assert_eq!(
+        text(&hidden, 1),
+        "keys · Esc close",
+        "a field at the footer boundary is not drawn"
+    );
+
+    let (title_only, _) = rendered_split(&split_test_frame(), Rect::new(0, 0, 100, 1));
+    assert!(text(&title_only, 0).starts_with(" Settings"));
+    assert!(
+        !text(&title_only, 0).contains("keys"),
+        "a footer with no row cannot cover the title"
+    );
 }

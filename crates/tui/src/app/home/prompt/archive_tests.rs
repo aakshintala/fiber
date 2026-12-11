@@ -9,33 +9,16 @@ use crate::app::testkit::{hello, home_with, sent};
 use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::SessionId;
 use contract::clock::Clock;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 const A: &str = "s_aaaaaaaaaaaaaaaa";
 const B: &str = "s_bbbbbbbbbbbbbbbb";
 
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    crate::app::testkit::launch()
 }
 
 /// Folds `hub_hello`: the feed and recent lines go out, both waiting
@@ -46,29 +29,11 @@ fn linked(app: &mut App) {
 
 /// A live `session_status` for `session` named `name`.
 fn live(session: &str, name: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
-            "name": name,
-            "workspace": "/w",
-            "project": "-w",
-            "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
+    let mut line = crate::app::testkit::status(session);
+    if let Line::Session(envelope) = &mut line {
+        envelope.payload.insert("name".to_owned(), json!(name));
+    }
+    line
 }
 
 /// A hub `session_left` for `session`, ending `how`.

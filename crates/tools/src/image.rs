@@ -3,10 +3,15 @@
 //! `artifacts/` (`docs/model-routing.md`, "Image limits"). The session runs no
 //! image code (`docs/invocation.md`, "Processes").
 
-use std::io::Read;
 use std::io::Write as _;
+use std::io::{self, Read};
+use std::os::fd::AsFd;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output as Collected, Stdio};
+use std::process::{
+    Child, ChildStderr, ChildStdout, Command, ExitStatus, Output as Collected, Stdio,
+};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -15,7 +20,11 @@ use contract::images::{ImageError, Images};
 use contract::provider::ImageRef;
 use contract::shapes::ContentPart;
 use contract::tool::{Cancel, Output};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::process::Signal;
 use serde_json::Value;
+use support::clock::{Clock, System};
 
 use crate::error::ImageReadError;
 use crate::tool_util::{errored, text_output};
@@ -34,6 +43,8 @@ pub struct ImageChild {
     /// [`ImageChild::with_timing`]. Each invocation starts its own scope;
     /// nothing is kept on the driver.
     timing: Option<Timing>,
+    /// Drives child polling and bounded output-drain waits.
+    clock: Arc<dyn Clock>,
 }
 
 impl ImageChild {
@@ -45,7 +56,15 @@ impl ImageChild {
             artifacts,
             renderer: PathBuf::from("pdftoppm"),
             timing: None,
+            clock: Arc::new(System),
         }
+    }
+
+    /// Uses `clock` for child polling and bounded output-drain waits in tests.
+    #[cfg(test)]
+    pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Times one image child's work as `picture.run`, from spawning it to
@@ -88,14 +107,11 @@ impl ImageChild {
 }
 
 /// Test-only spawn reporting for unit fixtures: each spawn on an installed
-/// thread joins a new process group and reports the child's pid, so the test
-/// arms that group's watchdog. Production grouping and cancellation are
-/// unchanged, and release builds hold no hook.
+/// thread reports its pid, so the test arms that group's watchdog. The child
+/// is always a group leader; release builds hold no reporting hook.
 #[cfg(test)]
 pub(crate) mod test_spawn {
     use std::cell::RefCell;
-    use std::os::unix::process::CommandExt as _;
-    use std::process::Command;
     use std::sync::mpsc::Sender;
 
     thread_local! {
@@ -112,15 +128,6 @@ pub(crate) mod test_spawn {
     pub(crate) fn install(report: Sender<u32>) -> Guard {
         REPORT.with(|slot| *slot.borrow_mut() = Some(report));
         Guard
-    }
-
-    /// Joins the spawn to a new group when reporting is installed.
-    pub(crate) fn before_spawn(command: &mut Command) {
-        REPORT.with(|slot| {
-            if slot.borrow().is_some() {
-                command.process_group(0);
-            }
-        });
     }
 
     /// Reports one spawned child's pid.
@@ -161,8 +168,7 @@ impl Images for ImageChild {
         // failure is an entered call and drops it once, as every later
         // return after entry does.
         let _timer = self.timed();
-        #[cfg(test)]
-        test_spawn::before_spawn(&mut command);
+        command.process_group(0);
         let spawned = command.spawn();
         #[cfg(test)]
         if let Ok(child) = spawned.as_ref() {
@@ -176,72 +182,70 @@ impl Images for ImageChild {
                 )));
             }
         };
-        let out = process.stdout.take().map(drain);
-        let err = process.stderr.take().map(drain);
+        let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
+            Ok(drains) => drains,
+            Err(error) => {
+                stop_process_group(&mut process);
+                return Err(ImageError::Failed(format!(
+                    "the image child could not read its output: {error}."
+                )));
+            }
+        };
         let stdin = process.stdin.take();
-        // The writer runs on a scoped thread borrowing `bytes`, so no copy;
-        // the drains are already running, so neither pipe fills while the
-        // other is read. The calling thread runs the same cancel-and-wait
-        // loop as `read`, so a cancel while the write is blocked still
-        // kills and reaps the child, then joins the writer.
-        let (status, write) = thread::scope(|scope| {
+        // The writer runs on a scoped thread borrowing `bytes`, so no copy.
+        // Its readers drain both pipes as the child writes. Cancellation
+        // stops the child while it runs; only the post-exit pipe drain is bounded.
+        let (wait, write) = thread::scope(|scope| {
             let writer = scope.spawn(move || {
                 let Some(mut stdin) = stdin else {
                     return Ok(());
                 };
                 stdin.write_all(bytes)
             });
-            let status = loop {
-                if cancel.is_cancelled() {
-                    // `Child::kill` signals this one pid: the child is not
-                    // a group leader, so no group signal is involved.
-                    // Already exited, or killed here: either way it is
-                    // reaped. The writer's next write then fails with
-                    // EPIPE, and the scope joins it.
-                    drop(process.kill());
-                    drop(process.wait());
-                    break None;
-                }
-                match process.try_wait() {
-                    Ok(Some(status)) => break Some(Ok(status)),
-                    Ok(None) => {
-                        // The wait is for a child's exit or a cancel, which an
-                        // injected clock sees neither of.
-                        #[allow(
-                            clippy::disallowed_methods,
-                            reason = "nothing a clock can signal: the wait is for a child process's exit"
-                        )]
-                        thread::sleep(POLL);
-                    }
-                    Err(error) => break Some(Err(error)),
-                }
-            };
+            let wait = wait_for_child(&mut process, cancel, self.clock.as_ref());
             let write = match writer.join() {
                 Ok(result) => result,
-                Err(_) => Err(std::io::Error::other("the image writer panicked")),
+                Err(_) => Err(io::Error::other("the image writer panicked")),
             };
-            (status, write)
+            (wait, write)
         });
-        let Some(status) = status else {
-            return Err(ImageError::Cancelled);
-        };
-        let status = match status {
-            Ok(status) => status,
-            Err(error) => {
+        let status = match wait {
+            ChildWait::Exited(status) => status,
+            ChildWait::Cancelled => {
+                let _discarded = stop_drains(out, err);
+                return Err(ImageError::Cancelled);
+            }
+            ChildWait::Failed(error) => {
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Failed(format!(
                     "the image child could not start: {error}."
                 )));
             }
         };
-        let join = |handle: Option<thread::JoinHandle<Vec<u8>>>| {
-            handle
-                .and_then(|handle| handle.join().ok())
-                .unwrap_or_default()
-        };
+        let drain_started = self.clock.now();
+        match wait_for_drains(
+            &mut process,
+            out.as_ref(),
+            err.as_ref(),
+            cancel,
+            self.clock.as_ref(),
+            drain_started,
+        ) {
+            DrainsWait::Complete => {}
+            DrainsWait::Cancelled => {
+                let _discarded = stop_drains(out, err);
+                return Err(ImageError::Cancelled);
+            }
+            DrainsWait::TimedOut => {
+                let _discarded = stop_drains(out, err);
+                return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
+            }
+        }
+        let (stdout, stderr) = join_drains(out, err);
         let collected = Collected {
             status,
-            stdout: join(out),
-            stderr: join(err),
+            stdout,
+            stderr,
         };
         map_process(&collected, &stem, write)
     }
@@ -331,75 +335,280 @@ fn valid_file(stem: &str, file: &str) -> bool {
 /// not measured: a cancel stops the child within one interval.
 const POLL: Duration = Duration::from_millis(50);
 
-/// Reads a pipe to its end on its own thread, so neither pipe fills while
-/// the other is read.
-fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        // A read error ends the capture with what arrived.
-        let _ended = pipe.read_to_end(&mut bytes);
-        bytes
+/// Output pipes must drain within this bound after the child exits.
+const DRAIN_BOUND: Duration = Duration::from_secs(10);
+
+const DRAIN_TIMEOUT_MESSAGE: &str = "the image child did not finish before its drain bound.";
+
+/// One pipe reader that can be woken and joined before its output is dropped.
+struct Drain {
+    stop: DrainStop,
+    reader: Option<thread::JoinHandle<Vec<u8>>>,
+}
+
+impl Drain {
+    fn is_finished(&self) -> bool {
+        self.reader
+            .as_ref()
+            .is_none_or(thread::JoinHandle::is_finished)
+    }
+
+    fn join(mut self) -> Vec<u8> {
+        self.join_reader()
+    }
+
+    fn stop_and_join(mut self) -> Vec<u8> {
+        self.stop.stop();
+        self.join_reader()
+    }
+
+    fn join_reader(&mut self) -> Vec<u8> {
+        self.reader
+            .take()
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default()
+    }
+}
+
+/// Closing the writer wakes the reader's poll without relying on pipe data.
+struct DrainStop(Mutex<Option<io::PipeWriter>>);
+
+impl DrainStop {
+    fn stop(&self) {
+        let writer = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        drop(writer);
+    }
+}
+
+/// Starts nonblocking readers for both output pipes. If the second reader
+/// cannot start, the first is stopped before the caller tears down the child.
+fn drains(
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
+) -> io::Result<(Option<Drain>, Option<Drain>)> {
+    let stdout = stdout.map(drain).transpose()?;
+    let stderr = match stderr.map(drain).transpose() {
+        Ok(stderr) => stderr,
+        Err(error) => {
+            if let Some(stdout) = stdout {
+                let _discarded = stdout.stop_and_join();
+            }
+            return Err(error);
+        }
+    };
+    Ok((stdout, stderr))
+}
+
+fn drain(pipe: impl Read + AsFd + Send + 'static) -> io::Result<Drain> {
+    let (wake, stop) = io::pipe()?;
+    fcntl_setfl(&pipe, fcntl_getfl(&pipe)?.union(OFlags::NONBLOCK))?;
+    let reader = thread::spawn(move || read_pipe(pipe, wake));
+    Ok(Drain {
+        stop: DrainStop(Mutex::new(Some(stop))),
+        reader: Some(reader),
     })
 }
 
+/// Polls a nonblocking child pipe with a wake pipe, so the stop wins even
+/// when an escaped grandchild keeps the child's pipe open.
+fn read_pipe(mut pipe: impl Read + AsFd, wake: io::PipeReader) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let mut fds = [
+            PollFd::new(&wake, PollFlags::IN),
+            PollFd::new(&pipe, PollFlags::IN),
+        ];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return bytes,
+        }
+        let [stopped, readable] = &fds;
+        if !stopped.revents().is_empty() {
+            return bytes;
+        }
+        if readable.revents().is_empty() {
+            continue;
+        }
+        match pipe.read(&mut buffer) {
+            Ok(0) => return bytes,
+            Ok(length) => bytes.extend(buffer.iter().take(length).copied()),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return bytes,
+        }
+    }
+}
+
+fn stop_drains(stdout: Option<Drain>, stderr: Option<Drain>) -> (Vec<u8>, Vec<u8>) {
+    (
+        stdout.map(Drain::stop_and_join).unwrap_or_default(),
+        stderr.map(Drain::stop_and_join).unwrap_or_default(),
+    )
+}
+
+fn join_drains(stdout: Option<Drain>, stderr: Option<Drain>) -> (Vec<u8>, Vec<u8>) {
+    (
+        stdout.map(Drain::join).unwrap_or_default(),
+        stderr.map(Drain::join).unwrap_or_default(),
+    )
+}
+
+enum ChildWait {
+    Exited(ExitStatus),
+    Cancelled,
+    Failed(io::Error),
+}
+
+enum DrainsWait {
+    Complete,
+    Cancelled,
+    TimedOut,
+}
+
+fn wait_for_child(child: &mut Child, cancel: &dyn Cancel, clock: &dyn Clock) -> ChildWait {
+    loop {
+        if cancel.is_cancelled() {
+            stop_process_group(child);
+            return ChildWait::Cancelled;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return ChildWait::Exited(status),
+            Ok(None) => clock.sleep(POLL),
+            Err(error) => {
+                stop_process_group(child);
+                return ChildWait::Failed(error);
+            }
+        }
+    }
+}
+
+fn wait_for_drains(
+    child: &mut Child,
+    stdout: Option<&Drain>,
+    stderr: Option<&Drain>,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
+    drain_started: std::time::Instant,
+) -> DrainsWait {
+    loop {
+        if cancel.is_cancelled() {
+            stop_process_group(child);
+            return DrainsWait::Cancelled;
+        }
+        let elapsed = clock.now().saturating_duration_since(drain_started);
+        if elapsed >= DRAIN_BOUND {
+            stop_process_group(child);
+            return DrainsWait::TimedOut;
+        }
+        if stdout.is_none_or(Drain::is_finished) && stderr.is_none_or(Drain::is_finished) {
+            return DrainsWait::Complete;
+        }
+        clock.sleep(POLL.min(DRAIN_BOUND.saturating_sub(elapsed)));
+    }
+}
+
+/// Kills and reaps a child group after cancellation, a drain bound or error.
+fn stop_process_group(child: &mut Child) {
+    match support::group::signal(child.id(), Signal::KILL) {
+        Ok(()) | Err(_) => {}
+    }
+    match child.kill() {
+        Ok(()) | Err(_) => {}
+    }
+    match child.wait() {
+        Ok(_) | Err(_) => {}
+    }
+}
+
+fn drain_timeout() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, DRAIN_TIMEOUT_MESSAGE)
+}
+
 /// Runs `command` to its end: the PDF child and `pdftoppm`
-/// share this cancel-and-wait loop (`docs/tools.md`, "read"). `None` when
-/// the call was cancelled: the process is then killed and reaped, and its
-/// output is dropped.
+/// share this cancel-and-wait loop (`docs/tools.md`, "read"). `None` means
+/// cancellation: the process is killed and reaped, and its output is dropped.
+/// A drain timeout is `Some(Err(TimedOut))`, not a cancellation.
 pub(crate) fn run_to_end(
     command: &mut Command,
     cancel: &dyn Cancel,
 ) -> Option<std::io::Result<Collected>> {
-    #[cfg(test)]
-    test_spawn::before_spawn(&mut *command);
-    let spawned = command
+    run_to_end_clock(command, cancel, &System)
+}
+
+#[cfg(test)]
+fn run_to_end_with_clock(
+    command: &mut Command,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
+) -> Option<std::io::Result<Collected>> {
+    run_to_end_clock(command, cancel, clock)
+}
+
+fn run_to_end_clock(
+    command: &mut Command,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
+) -> Option<std::io::Result<Collected>> {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn();
+        .process_group(0);
+    let spawned = command.spawn();
     let mut process = match spawned {
         Ok(process) => process,
         Err(error) => return Some(Err(error)),
     };
     #[cfg(test)]
     test_spawn::after_spawn(process.id());
-    let out = process.stdout.take().map(drain);
-    let err = process.stderr.take().map(drain);
-    let status = loop {
-        if cancel.is_cancelled() {
-            // `Child::kill` signals this one pid: the child is not a group
-            // leader, so no group signal is involved. Already exited, or
-            // killed here: either way it is reaped. The pipe threads are left
-            // to end with the pipes.
-            drop(process.kill());
-            // A `wait` failure is dropped: the output is dropped too, and
-            // the error has no caller to act on it.
-            drop(process.wait());
+    let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
+        Ok(drains) => drains,
+        Err(error) => {
+            stop_process_group(&mut process);
+            return Some(Err(error));
+        }
+    };
+    let status = match wait_for_child(&mut process, cancel, clock) {
+        ChildWait::Exited(status) => status,
+        ChildWait::Cancelled => {
+            let _discarded = stop_drains(out, err);
             return None;
         }
-        match process.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) => {
-                // The wait is for a child's exit or a cancel, which an
-                // injected clock sees neither of.
-                #[allow(
-                    clippy::disallowed_methods,
-                    reason = "nothing a clock can signal: the wait is for a child process's exit"
-                )]
-                thread::sleep(POLL);
-            }
-            Err(error) => break Err(error),
+        ChildWait::Failed(error) => {
+            let _discarded = stop_drains(out, err);
+            return Some(Err(error));
         }
     };
-    let join = |handle: Option<thread::JoinHandle<Vec<u8>>>| {
-        handle
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default()
-    };
-    Some(status.map(|status| Collected {
+    let drain_started = clock.now();
+    match wait_for_drains(
+        &mut process,
+        out.as_ref(),
+        err.as_ref(),
+        cancel,
+        clock,
+        drain_started,
+    ) {
+        DrainsWait::Complete => {}
+        DrainsWait::Cancelled => {
+            let _discarded = stop_drains(out, err);
+            return None;
+        }
+        DrainsWait::TimedOut => {
+            let _discarded = stop_drains(out, err);
+            return Some(Err(drain_timeout()));
+        }
+    }
+    let (stdout, stderr) = join_drains(out, err);
+    Some(Ok(Collected {
         status,
-        stdout: join(out),
-        stderr: join(err),
+        stdout,
+        stderr,
     }))
 }
 

@@ -1,9 +1,22 @@
 #![allow(clippy::unwrap_used, reason = "test code; a failure is the test's")]
 
-use super::models_dev_url;
-use crate::MUST_SUCCEED_WITHIN;
+use super::{models_dev_url, write_models_dev};
+use crate::{MUST_SUCCEED_WITHIN, TempDir};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+
+#[test]
+fn writes_exact_model_dev_cache_bytes() {
+    let home = TempDir::new("models-dev-write");
+    let bytes = b"{\"models\":[\"exact bytes\"]}\n";
+
+    write_models_dev(home.path(), bytes).unwrap();
+
+    assert_eq!(
+        std::fs::read(home.path().join("cache/models.dev/api.json")).unwrap(),
+        bytes
+    );
+}
 
 #[test]
 fn returns_api_url_and_fallback_response() {

@@ -380,6 +380,21 @@ fn a_big_catalogue_with_a_long_id_suggests_at_most_three_each_whole() {
 }
 
 #[test]
+fn scripted_references_require_a_nonempty_path_without_a_colon() {
+    let (providers, config) = rig(json!({}));
+    let resolve = resolver(&providers, &config, "fake/m");
+
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run.json").unwrap(),
+        "scripted/run.json"
+    );
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run:bad.json").unwrap_err(),
+        "Unknown delegate model \"fiber:scripted/run:bad.json\"."
+    );
+}
+
+#[test]
 fn an_unknown_model_lists_the_valid_references() {
     let (providers, config) = rig(json!({}));
     let resolve = resolver(&providers, &config, "fake/m");
@@ -400,7 +415,7 @@ fn a_bare_reference_resolves_through_the_fiber_prefix() {
     );
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!((resolve.lookup)("fake/m").unwrap(), "fake/m");
-    // `claude:opus` names another harness, which this ticket does not build.
+    // `claude:opus` is an arbitrary unknown model reference, not a harness.
     assert_eq!(
         (resolve.lookup)("claude:opus").unwrap_err(),
         "Unknown delegate model \"claude:opus\"."
@@ -541,6 +556,19 @@ fn a_role_object_resolves_through_its_model() {
 }
 
 #[test]
+fn a_bare_switched_on_provider_role_resolves() {
+    let (root, providers, _) = stored_rig(json!({"plain": "fake/plain"}), &["work"]);
+    let config = load(
+        &root.path().join("home"),
+        &root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=default".to_owned()],
+    );
+    let resolve = resolver(&providers, &config, "fake/m");
+    assert_eq!((resolve.lookup)("plain").unwrap(), "fake/plain");
+}
+
+#[test]
 fn a_role_to_another_harness_or_unknown_model_is_refused() {
     let (providers, config) = rig(json!({
         "gone": "claude:opus",
@@ -548,16 +576,18 @@ fn a_role_to_another_harness_or_unknown_model_is_refused() {
         "missing": "fiber:fake/nope",
     }));
     let resolve = resolver(&providers, &config, "fake/m");
-    for (name, target) in [
-        ("gone", "claude:opus"),
-        ("bare", "fake/m"),
-        ("missing", "fiber:fake/nope"),
-    ] {
-        assert_eq!(
-            (resolve.lookup)(name).unwrap_err(),
-            format!("Role {name:?} maps to {target:?}: Unknown delegate model {target:?}.")
-        );
-    }
+    assert_eq!(
+        (resolve.lookup)("gone").unwrap_err(),
+        "Role \"gone\" maps to \"claude:opus\": Unknown delegate model \"claude:opus\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("bare").unwrap_err(),
+        "Role \"bare\" maps to \"fake/m\": Unknown delegate model \"fake/m\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("missing").unwrap_err(),
+        "Role \"missing\" maps to \"fiber:fake/nope\": Unknown delegate model \"fiber:fake/nope\"."
+    );
 }
 
 #[test]
@@ -607,6 +637,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
             "gone": "claude:opus",
             "deep": "fiber:fake/m:high",
             "fast": {"model": "fiber:fake/plain"},
+            "bare": "fake/plain",
         }),
         &["work"],
     );
@@ -619,7 +650,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!(
         resolve.catalogue.as_ref(),
-        "Session model: fiber:fake/m\nRoles:\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
+        "Session model: fiber:fake/m\nRoles:\nbare: fiber:fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
     );
 }
 
@@ -640,6 +671,7 @@ fn lookup_and_catalogue_agree_for_every_role() {
             "gone": "claude:opus",
             "deep": "fiber:fake/m:high",
             "fast": {"model": "fiber:fake/plain"},
+            "bare": "fake/plain",
         }),
         &["work"],
     );
@@ -749,6 +781,72 @@ fn isolated_launch_carries_the_precreated_workspace_and_worktree_flag() {
     );
 }
 
+const HANGING_GIT_CHILD: &str = "FIBER_DELEGATE_WORKTREE_HANG_CHILD";
+const HANGING_GIT_GROUP: &str = "FIBER_DELEGATE_WORKTREE_HANG_GROUP";
+
+#[test]
+fn worktree_creator_bounds_hanging_git_add() {
+    if std::env::var_os(HANGING_GIT_CHILD).is_some() {
+        let rig = service_rig(0);
+        fakes::git::git(rig._dir.path(), &["init", "--quiet"]);
+        std::fs::write(rig._dir.path().join("file.txt"), "x").unwrap();
+        fakes::git::git(rig._dir.path(), &["add", "."]);
+        fakes::git::git(rig._dir.path(), &["commit", "--quiet", "-m", "first"]);
+
+        let output = spawn_output(&rig.delegates.tool(), &isolated_arguments(rig._dir.path()));
+        let failure = output.error.expect("a hanging worktree add fails");
+        assert_eq!(failure.code, ErrorCode::IoFailed);
+        assert!(failure.message.contains("git worktree add"), "{failure:?}");
+        assert!(failure.message.contains("120"), "{failure:?}");
+        return;
+    }
+
+    let temp = fakes::TempDir::new("delegate-hanging-worktree-add");
+    let bin = temp.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let stub = bin.join("git");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\ncase \" $* \" in\n  *\" worktree add \"*) printf '%s\\n' \"$$\" > \"$FIBER_DELEGATE_WORKTREE_HANG_GROUP\"; exec sleep 600 ;;\nesac\nPATH=${PATH#*:} exec git \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.to_str().unwrap(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let group_file = temp.path().join("git-group");
+    let group_path = group_file.to_str().unwrap();
+    let name = module_path!().split_once("::").unwrap().1;
+    let test = format!("{name}::worktree_creator_bounds_hanging_git_add");
+    let output = fakes::rerun_prepared(
+        &test,
+        &[
+            (HANGING_GIT_CHILD, "1"),
+            (HANGING_GIT_GROUP, group_path),
+            ("PATH", path.as_str()),
+        ],
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        |_| {},
+    );
+    if let Ok(group) = std::fs::read_to_string(&group_file)
+        && let Ok(group) = group.trim().parse()
+    {
+        let watchdog = fakes::Watchdog::group(group);
+        if output.status.success() {
+            watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+        }
+    }
+    assert!(
+        output.status.success(),
+        "the bounded child start failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
     fakes::within(
@@ -757,7 +855,8 @@ fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
         || {
             let home = fakes::TempDir::new("delegate-map-home");
             let workspace = fakes::TempDir::new("delegate-map-workspace");
-            let create = super::worktree_creator(home.path());
+            let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+            let create = super::worktree_creator(home.path(), &clock);
             let id = SessionId("s_0123456789abcdef".into());
             let Err(error) = create(workspace.path(), &id) else {
                 panic!("nonrepository must fail");
@@ -775,6 +874,86 @@ fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
             assert_eq!(error.code(), ErrorCode::IoFailed);
         },
     );
+}
+
+#[test]
+fn refused_extension_start_discards_its_created_worktree() {
+    let rig = service_rig(0);
+    let workspace = fakes::git::repo("delegate-refused-worktree");
+    let session = SessionId("s_0123456789abcdef".into());
+    let (created, shared) = doors::create_delegate_worktree(
+        workspace.path(),
+        rig.delegates.home.as_path(),
+        &session,
+        &std::process::Command::output,
+    )
+    .unwrap();
+    let end = jobs::EndWorktree {
+        path: created.path,
+        branch: created.branch,
+        base: Some(created.base),
+        remove: true,
+    };
+    let path = end.path.clone();
+    let branch = end.branch.clone();
+    let guard = jobs::WorktreeGuard::new(move || drop(shared));
+    let create_end = end.clone();
+    let create_guard = guard.clone();
+    let mut spawn = rig.delegates.tool();
+    spawn.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |_, _| Ok((create_end.clone(), create_guard.clone())),
+    );
+    contract::jobs::Jobs::close_extension_starts(spawn.wiring.registry.as_ref());
+
+    let mut bound = Vec::new();
+    let error = spawn
+        .start_extension(
+            "fiber.test/x",
+            &isolated_arguments(workspace.path()),
+            &mut |id| bound.push(id.clone()),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, jobs::JobsError::ExtensionStartsClosed));
+    assert_eq!(bound.len(), 1, "the extension id is bound before creation");
+    assert!(!path.exists(), "the refused start's worktree is removed");
+    assert!(!fakes::git::branch_exists(workspace.path(), &branch));
+}
+
+fn isolated_arguments(workspace: &std::path::Path) -> serde_json::Map<String, serde_json::Value> {
+    let mut arguments = arguments();
+    arguments.insert("isolation".to_owned(), json!("worktree"));
+    arguments.insert("workspace".to_owned(), json!(workspace.to_string_lossy()));
+    arguments
+}
+
+fn spawn_output(
+    spawn: &super::LiveSpawn,
+    arguments: &serde_json::Map<String, serde_json::Value>,
+) -> contract::tool::Output {
+    use contract::tool::Tool as _;
+    spawn.run(
+        arguments,
+        &fakes::CancelToken::new(),
+        &fakes::Recorder::default(),
+    )
+}
+
+fn started_delegate(output: &contract::tool::Output) -> contract::events::DelegateStarted {
+    output
+        .jobs
+        .iter()
+        .find_map(|record| match record {
+            contract::jobs::JobRecord::DelegateStarted(started) => Some(started.clone()),
+            contract::jobs::JobRecord::Started(_)
+            | contract::jobs::JobRecord::DelegateFinished(_)
+            | contract::jobs::JobRecord::Completed(_) => None,
+        })
+        .expect("a successful start records delegate_started")
 }
 
 #[test]
@@ -929,17 +1108,15 @@ fn log_envelope(session: &str, seq: u64, event: &contract::events::Event) -> con
 
 fn started(workspace: &str, parent: Option<contract::events::Parent>) -> contract::events::Event {
     contract::events::Event::SessionStarted(contract::events::SessionStarted {
-        workspace: workspace.to_owned(),
-        variables: contract::events::Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: contract::events::VariablesSource::Inherited,
-        },
         parent,
-        forked_from: None,
-        rewind: None,
-        worktree: None,
-        supervised: false,
+        ..contract::events::SessionStarted::new(
+            workspace.to_owned(),
+            contract::events::Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: contract::events::VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -964,23 +1141,23 @@ fn write_typed_log(sessions: &std::path::Path, session: &str, lines: &[contract:
 #[test]
 fn the_reader_folds_additions_after_wiring() {
     let root = fakes::TempDir::new("fiber-inherited-roots");
-    let delegates = delegates_for(&root, "s_parent");
+    let delegates = delegates_for(&root, "s_cddbea8a971458c5");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     write_typed_log(
         &sessions,
-        "s_parent",
-        &[log_envelope("s_parent", 0, &started("/w", None))],
+        "s_cddbea8a971458c5",
+        &[log_envelope("s_cddbea8a971458c5", 0, &started("/w", None))],
     );
     assert!(inherited().is_empty());
     // Written after the wiring was built: the launch-time read folds
     // the current tail, so the late addition is captured.
     write_typed_log(
         &sessions,
-        "s_parent",
+        "s_cddbea8a971458c5",
         &[
-            log_envelope("s_parent", 0, &started("/w", None)),
-            log_envelope("s_parent", 1, &added_dir("/shared")),
+            log_envelope("s_cddbea8a971458c5", 0, &started("/w", None)),
+            log_envelope("s_cddbea8a971458c5", 1, &added_dir("/shared")),
         ],
     );
     assert_eq!(inherited(), [std::path::PathBuf::from("/shared")]);
@@ -989,16 +1166,16 @@ fn the_reader_folds_additions_after_wiring() {
 #[test]
 fn the_reader_folds_a_fork_from_the_launch_tail_not_its_selected_point() {
     let root = fakes::TempDir::new("fiber-inherited-point");
-    let delegates = delegates_for(&root, "s_parent");
+    let delegates = delegates_for(&root, "s_cddbea8a971458c5");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     write_typed_log(
         &sessions,
-        "s_parent",
+        "s_cddbea8a971458c5",
         &[
-            log_envelope("s_parent", 0, &started("/w", None)),
-            log_envelope("s_parent", 1, &added_dir("/shared")),
-            log_envelope("s_parent", 2, &added_dir("/later")),
+            log_envelope("s_cddbea8a971458c5", 0, &started("/w", None)),
+            log_envelope("s_cddbea8a971458c5", 1, &added_dir("/shared")),
+            log_envelope("s_cddbea8a971458c5", 2, &added_dir("/later")),
         ],
     );
     // The delegate's conversation point precedes `/later`, but its
@@ -1016,7 +1193,7 @@ fn the_reader_folds_a_fork_from_the_launch_tail_not_its_selected_point() {
 #[test]
 fn a_descendant_launch_folds_the_childs_own_log() {
     let root = fakes::TempDir::new("fiber-inherited-descendant");
-    let delegates = delegates_for(&root, "s_child");
+    let delegates = delegates_for(&root, "s_53c9085371d7d9a7");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     // What a spawn child wrote: its `session_started` naming its parent,
@@ -1025,20 +1202,20 @@ fn a_descendant_launch_folds_the_childs_own_log() {
     // ancestor-log walk is needed.
     write_typed_log(
         &sessions,
-        "s_child",
+        "s_53c9085371d7d9a7",
         &[
             log_envelope(
-                "s_child",
+                "s_53c9085371d7d9a7",
                 0,
                 &started(
                     "/w",
                     Some(contract::events::Parent {
-                        session_id: SessionId("s_parent".into()),
+                        session_id: SessionId("s_cddbea8a971458c5".into()),
                         delegate_id: contract::JobId("j_1".into()),
                     }),
                 ),
             ),
-            log_envelope("s_child", 1, &added_dir("/shared")),
+            log_envelope("s_53c9085371d7d9a7", 1, &added_dir("/shared")),
         ],
     );
     assert_eq!(inherited(), [std::path::PathBuf::from("/shared")]);
@@ -2115,6 +2292,7 @@ fn quota_row(provider: &str, credential: &str, entry: QuotaEntry, pending: bool)
 fn window(name: &str, used: f64, resets_at: Option<u64>) -> Window {
     Window {
         name: name.to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used,
             resets_at: resets_at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs)),
@@ -2145,6 +2323,7 @@ fn a_windows_row_prints_percent_used_and_a_reset_window_prints_reset() {
                 window("alpha", 42.4, None),
                 Window {
                     name: "beta".to_owned(),
+                    window_ms: None,
                     used: WindowUse::Reset,
                 },
             ])),
@@ -2261,6 +2440,50 @@ fn an_unreachable_row_prints_last_value_and_age_or_nothing() {
          p/f: unreachable (last: primary 80% used, 1d ago)\n\
          p/g: unreachable"
     );
+}
+
+#[test]
+fn an_unreachable_reason_does_not_change_the_delegate_quota_view() {
+    let view = QuotaView::Loaded(vec![quota_row(
+        "p",
+        "a",
+        QuotaEntry::UnreachableWithReason {
+            last: Some((
+                Quota::Windows(vec![Window {
+                    name: "primary".into(),
+                    window_ms: Some(604_800_000),
+                    used: WindowUse::Percent {
+                        used: 80.0,
+                        resets_at: None,
+                    },
+                }]),
+                Duration::from_secs(60),
+            )),
+            reason: "quota fetch failed".into(),
+        },
+        false,
+    )]);
+    assert_eq!(
+        quota_text(&view),
+        "Quota:\np/a: unreachable (last: primary 80% used, 1m ago)"
+    );
+}
+
+#[test]
+fn a_pending_reason_bearing_label_prints_no_value_yet_and_then_unreachable() {
+    let view = |pending| {
+        QuotaView::Loaded(vec![quota_row(
+            "p",
+            "a",
+            QuotaEntry::UnreachableWithReason {
+                last: None,
+                reason: "quota fetch failed".into(),
+            },
+            pending,
+        )])
+    };
+    assert_eq!(quota_text(&view(true)), "Quota:\np/a: no value yet");
+    assert_eq!(quota_text(&view(false)), "Quota:\np/a: unreachable");
 }
 
 #[test]
@@ -2514,6 +2737,7 @@ fn service_rig(depth: u32) -> ServiceRig {
     );
     delegates.launch = launch;
     delegates.depth = depth;
+    delegates = delegates.with_command_host(Arc::new(fakes::CommandHost::new()));
     ServiceRig {
         _dir: dir,
         delegates,
@@ -2611,6 +2835,153 @@ fn a_start_at_depth_zero_binds_and_lists_its_job() {
     let _guard = child_guard(&rig);
     assert_eq!(HostDelegate::cancel(&rig.delegates, &[id]), 1);
     await_idle(&rig);
+}
+
+/// A blocked worktree create does not hold `start_gate`: a fresh start, an
+/// ended-delegate resume and closing extension starts all finish before it
+/// is released.
+#[test]
+fn gate_operations_proceed_while_delegate_worktree_creation_is_blocked() {
+    use contract::tool::Tool as _;
+
+    let mut rig = service_rig(0);
+    rig.delegates.launch = Arc::new(|_| {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "exit 0"]);
+        command
+    });
+    let prior = spawn_output(&rig.delegates.tool(), &arguments());
+    assert!(prior.error.is_none(), "{prior:?}");
+    let prior = started_delegate(&prior);
+    await_idle(&rig);
+
+    let sessions = log::sessions_dir(rig._dir.path(), &worktree::project(rig._dir.path()));
+    write_log(
+        &sessions,
+        &prior.delegate_session_id.0,
+        &[json!({
+            "kind": "session_started",
+            "session_id": prior.delegate_session_id,
+            "ts": 0,
+            "schema_version": contract::SCHEMA_VERSION,
+            "seq": 1,
+            "payload": {"workspace": rig._dir.path().to_string_lossy()},
+        })],
+    );
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let mut blocked = rig.delegates.tool();
+    blocked.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |_, _| {
+            let _sent = entered_tx.send(());
+            release_rx.lock().unwrap().recv().unwrap();
+            Err(jobs::JobsError::DelegateWorktree {
+                failure: contract::shapes::Failure {
+                    code: ErrorCode::IoFailed,
+                    message: "test worktree creation failure".to_owned(),
+                    retry_after_ms: None,
+                    provider: None,
+                },
+            })
+        },
+    );
+    let first_arguments = isolated_arguments(rig._dir.path());
+    let (first_tx, first_rx) = std::sync::mpsc::channel();
+    let first = std::thread::spawn(move || {
+        let output = spawn_output(&blocked, &first_arguments);
+        let _sent = first_tx.send(output);
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&entered_rx, "the isolated start to enter creation");
+
+    let second_arguments = arguments();
+    let (second_tx, second_rx) = std::sync::mpsc::channel();
+    let second_spawn = rig.delegates.tool();
+    let second = std::thread::spawn(move || {
+        let output = spawn_output(&second_spawn, &second_arguments);
+        let _sent = second_tx.send(output);
+    });
+
+    let message = rig.delegates.message();
+    let resume_arguments = json!({
+        "id": prior.job_id.0,
+        "message": "continue",
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+    let resume = std::thread::spawn(move || {
+        let output = message.run(
+            &resume_arguments,
+            &fakes::CancelToken::new(),
+            &fakes::Recorder::default(),
+        );
+        let _sent = resume_tx.send(output);
+    });
+
+    let registry = Arc::clone(&rig.delegates.jobs);
+    let (closed_tx, closed_rx) = std::sync::mpsc::channel();
+    let close = std::thread::spawn(move || {
+        contract::jobs::Jobs::close_extension_starts(registry.as_ref());
+        let _sent = closed_tx.send(());
+    });
+
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    let second_before_release = deadline.recv(&second_rx).ok();
+    let resume_before_release = deadline.recv(&resume_rx).ok();
+    let close_before_release = deadline.recv(&closed_rx).is_ok();
+    let second_proceeded = second_before_release.is_some();
+    let resume_proceeded = resume_before_release.is_some();
+
+    let _sent = release_tx.send(());
+    let first_output = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&first_rx, "the blocked create to return");
+    let second_output = second_before_release.unwrap_or_else(|| {
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&second_rx, "the second start after releasing create")
+    });
+    let resume_output = resume_before_release.unwrap_or_else(|| {
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&resume_rx, "the resume after releasing create")
+    });
+    if !close_before_release {
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(
+            &closed_rx,
+            "closing extension starts after releasing create",
+        );
+    }
+    first.join().unwrap();
+    second.join().unwrap();
+    resume.join().unwrap();
+    close.join().unwrap();
+
+    let second_started = second_output
+        .jobs
+        .iter()
+        .any(|record| matches!(record, contract::jobs::JobRecord::DelegateStarted(_)));
+    await_idle(&rig);
+
+    assert!(first_output.error.is_some(), "the blocked creation fails");
+    assert!(second_proceeded, "the second start took the gate");
+    assert!(resume_proceeded, "the resume took the gate");
+    assert!(close_before_release, "close_extension_starts took the gate");
+    assert!(second_output.error.is_none(), "{second_output:?}");
+    assert!(second_started, "{second_output:?}");
+    assert!(resume_output.error.is_none(), "{resume_output:?}");
+    assert!(
+        resume_output.content.iter().any(|part| matches!(
+            part,
+            contract::shapes::ContentPart::Text { text } if text.contains("Resumed delegate")
+        )),
+        "{resume_output:?}"
+    );
 }
 
 /// `retain(&[])` stops the running child and returns 1; `cancel` with

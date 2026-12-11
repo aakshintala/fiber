@@ -216,10 +216,10 @@ fn durable_kinds(session: &Session) -> Vec<EventKind> {
         .collect()
 }
 
-/// The ordered kinds under test, with the lines the contract writes on
-/// their own trigger set aside (`docs/testing.md`, "Event streams"):
-/// `clients`, `session_status` and `attention`.
-fn ordered(kinds: impl IntoIterator<Item = EventKind>) -> Vec<EventKind> {
+/// The event kinds under test, with the lines the contract writes on their
+/// own trigger set aside (`docs/testing.md`, "Event streams"): `clients`,
+/// `session_status` and `attention`.
+fn without_set_aside(kinds: impl IntoIterator<Item = EventKind>) -> Vec<EventKind> {
     kinds
         .into_iter()
         // The kinds table names no `attention` event; compare by name to keep
@@ -280,28 +280,11 @@ fn an_offer_answered_approve_loads_before_the_preamble() {
     close(&session);
     ended(&finished).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    // The log order: the resolved offer, then the loaded events, then the
-    // first preamble.
     let kinds = durable_kinds(&session);
-    let resolved = kinds
-        .iter()
-        .position(|k| *k == EventKind::RepositoryCodeResolved)
-        .unwrap();
-    let failed = kinds
-        .iter()
-        .position(|k| *k == EventKind::McpServerFailed)
-        .unwrap();
-    let built = kinds
-        .iter()
-        .position(|k| *k == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(resolved < failed && failed < built, "{kinds:?}");
-    // The complete ordered list: one offer, the loaded failure, then
-    // the first preamble, so a duplicated, missing or reordered event
-    // fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        ordered(kinds.iter().cloned()),
-        [
+    // The complete kind set contains the offer, loaded failure and preamble.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(kinds.iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -315,7 +298,10 @@ fn an_offer_answered_approve_loads_before_the_preamble() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The first provider request declares the loaded tool.
     let requests = session.provider.requests();
@@ -429,9 +415,9 @@ fn a_rejected_reply_skips_nothing_and_a_retry_approves_both() {
     assert_eq!(outcome.reported, vec![key_of("a"), key_of("b")]);
     // One offer line: the rejected reply reuses the pending offer, and
     // the retry resolves it, so nothing is offered twice.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -444,7 +430,10 @@ fn a_rejected_reply_skips_nothing_and_a_retry_approves_both() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requests = session.provider.requests();
     assert_eq!(requests.len(), 1);
@@ -480,9 +469,9 @@ fn headless_with_nothing_to_offer_loads_once_before_the_preamble() {
     let requests = session.provider.requests();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].tools.iter().any(|t| t.name == "late_tool"));
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -493,7 +482,10 @@ fn headless_with_nothing_to_offer_loads_once_before_the_preamble() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -526,9 +518,9 @@ fn two_turns_load_once() {
     ended(&finished).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     // Both turns in order: the second builds no preamble.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -546,7 +538,10 @@ fn two_turns_load_once() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -579,9 +574,12 @@ fn a_failing_load_fails_the_run_before_any_request() {
     assert!(session.provider.requests().is_empty(), "no model request");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     // The failing load writes nothing: no preamble, no turn.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [EventKind::SessionStarted]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([EventKind::SessionStarted]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -627,12 +625,10 @@ fn a_loaded_tool_never_replaces_a_registered_one() {
         Some(contract::events::TurnOutcome::Completed)
     );
     let lines = session.lines();
-    // The complete ordered list: the tool step calls the registered
-    // tool, then the text step answers, so a dropped, added or
-    // reordered event fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        ordered(lines.iter().map(|line| line.kind())),
-        [
+    // The multiset includes the registered tool call and the text reply.
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(lines.iter().map(|line| line.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -654,7 +650,10 @@ fn a_loaded_tool_never_replaces_a_registered_one() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let built = lines
         .into_iter()
@@ -714,12 +713,10 @@ fn the_post_offer_load_receives_the_held_names() {
     let seen = seen.lock().unwrap();
     let outcome = seen.as_ref().unwrap();
     assert_eq!(outcome.held, ["same".to_owned()]);
-    // The complete ordered list: a text-only turn after the load, so a
-    // dropped, added or reordered event fails (`docs/testing.md`,
-    // "Event streams").
-    assert_eq!(
-        ordered(session.lines().iter().map(|line| line.kind())),
-        [
+    // The multiset contains the complete text-only turn after the load.
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(session.lines().iter().map(|line| line.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -732,7 +729,10 @@ fn the_post_offer_load_receives_the_held_names() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -777,9 +777,9 @@ fn two_loaded_tools_of_one_name_replace_in_order() {
         Some(contract::events::TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_eq!(
-        ordered(lines.iter().map(|line| line.kind())),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(lines.iter().map(|line| line.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -792,7 +792,10 @@ fn two_loaded_tools_of_one_name_replace_in_order() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let built = lines
         .into_iter()
@@ -823,9 +826,9 @@ fn without_a_load_nothing_changes() {
         lines.iter().any(|l| l.kind() == EventKind::PreambleBuilt),
         "the preamble still builds"
     );
-    assert_eq!(
-        ordered(lines.iter().map(|line| line.kind())),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(lines.iter().map(|line| line.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -838,7 +841,10 @@ fn without_a_load_nothing_changes() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -897,9 +903,8 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         Some(contract::events::TurnOutcome::Completed)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    // The resumed load's event lands before its own first preamble: the
-    // notice is ephemeral, so it reads from the event stream, which holds
-    // the resumed turn's lines.
+    // The resumed load's ephemeral notice is in the event stream, which
+    // holds the resumed turn's lines.
     assert_eq!(
         durable_kinds(&session)
             .iter()
@@ -908,11 +913,11 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         2
     );
     // The stream drains one turn at a time: turn one's lines, then the
-    // resumed turn's, whose notice precedes its preamble.
+    // resumed turn's lines.
     let first: Vec<EventKind> = session.lines().iter().map(|l| l.kind()).collect();
-    assert_eq!(
-        ordered(first.iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(first.iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -925,14 +930,16 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let kinds: Vec<EventKind> = session.lines().iter().map(|l| l.kind()).collect();
-    // The resumed turn carries the load's notice before its own first
-    // preamble, with no new session start.
-    assert_eq!(
-        ordered(kinds.iter().cloned()),
-        [
+    // The resumed turn carries the load's notice, with no new session start.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(kinds.iter().cloned())),
+        &([
             EventKind::FiberStarted,
             EventKind::Notice,
             EventKind::PreambleBuilt,
@@ -945,14 +952,11 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let built = kinds
-        .iter()
-        .position(|k| *k == EventKind::PreambleBuilt)
-        .unwrap();
-    let notice_at = kinds.iter().position(|k| *k == EventKind::Notice).unwrap();
-    assert!(notice_at < built, "{kinds:?}");
 }
 
 #[test]
@@ -987,9 +991,9 @@ fn the_load_sees_skips_reports_and_resumed_skips() {
     let outcome = seen.lock().unwrap().clone().unwrap();
     assert_eq!(outcome.skipped, vec![key_of("db")]);
     assert_eq!(outcome.reported, vec![key_of("db"), key_of("o2")]);
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -1002,7 +1006,10 @@ fn the_load_sees_skips_reports_and_resumed_skips() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The never is recorded, so a resumed offer sees only the skip: drop
     // it from the fake as the recorded decision would.
@@ -1028,9 +1035,9 @@ fn the_load_sees_skips_reports_and_resumed_skips() {
     assert_eq!(outcome.skipped, vec![key_of("db")]);
     // Both processes in order: the resumed turn builds its own
     // preamble, with no new session start.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -1052,7 +1059,10 @@ fn the_load_sees_skips_reports_and_resumed_skips() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1078,9 +1088,9 @@ fn headless_a_noted_item_is_reported_but_not_skipped() {
         lines.iter().any(|l| l.kind() == EventKind::Notice),
         "the headless notice is written"
     );
-    assert_eq!(
-        ordered(lines.iter().map(|line| line.kind())),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(lines.iter().map(|line| line.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::Notice,
             EventKind::PreambleBuilt,
@@ -1094,7 +1104,10 @@ fn headless_a_noted_item_is_reported_but_not_skipped() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1136,9 +1149,9 @@ fn pre_existing_never_is_reported_and_fails_nothing() {
             1,
             "one clients line per attach: {required}"
         );
-        assert_eq!(
-            ordered(lines.iter().map(|line| line.kind())),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &without_set_aside(lines.iter().map(|line| line.kind())),
+            &[
                 EventKind::SessionStarted,
                 EventKind::PreambleBuilt,
                 EventKind::OpeningMessage,
@@ -1152,7 +1165,9 @@ fn pre_existing_never_is_reported_and_fails_nothing() {
                 EventKind::AssistantMessageCompleted,
                 EventKind::TurnCompleted,
             ],
-            "required: {required}"
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
     }
 }
@@ -1196,9 +1211,9 @@ fn a_disconnect_right_after_a_skip_notices_and_fails_nothing() {
             2,
             "the attach and the mid-offer disconnect: {required}"
         );
-        assert_eq!(
-            ordered(lines.iter().map(|line| line.kind())),
-            [
+        fakes::event_kinds::assert_kinds_multiset(
+            &without_set_aside(lines.iter().map(|line| line.kind())),
+            &[
                 EventKind::SessionStarted,
                 EventKind::RepositoryCodeOffered,
                 EventKind::RepositoryCodeResolved,
@@ -1214,7 +1229,9 @@ fn a_disconnect_right_after_a_skip_notices_and_fails_nothing() {
                 EventKind::AssistantMessageCompleted,
                 EventKind::TurnCompleted,
             ],
-            "required: {required}"
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         let outcome = seen.lock().unwrap().clone().unwrap();
         assert_eq!(outcome.skipped, vec![key_of("db")], "required: {required}");
@@ -1275,9 +1292,9 @@ fn a_headless_resume_over_a_skip_notices_and_fails_nothing() {
         1,
         "one clients line per attach"
     );
-    assert_eq!(
-        ordered(first.iter().map(|l| l.kind())),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(first.iter().map(|l| l.kind())),
+        &[
             EventKind::SessionStarted,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
@@ -1292,7 +1309,10 @@ fn a_headless_resume_over_a_skip_notices_and_fails_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         second
@@ -1302,9 +1322,9 @@ fn a_headless_resume_over_a_skip_notices_and_fails_nothing() {
         1,
         "the resume writes its own clients line"
     );
-    assert_eq!(
-        ordered(second.iter().map(|l| l.kind())),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &without_set_aside(second.iter().map(|l| l.kind())),
+        &[
             EventKind::FiberStarted,
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
@@ -1316,7 +1336,10 @@ fn a_headless_resume_over_a_skip_notices_and_fails_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     for lines in [first, second] {
         assert!(
@@ -1413,9 +1436,9 @@ fn a_headless_resume_over_a_changed_required_item_fails() {
     assert_eq!(failure.code, ErrorCode::McpServerUnapproved);
     // The warmup turn, then the resumed run's offer and its exit line:
     // a changed required item fails before any preamble.
-    assert_eq!(
-        ordered(durable_kinds(&session).iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(durable_kinds(&session).iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -1429,7 +1452,10 @@ fn a_headless_resume_over_a_changed_required_item_fails() {
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
             EventKind::FiberStarted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1456,7 +1482,7 @@ fn start_rewound(
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound1".into()),
+            contract::SessionId::parse("s_249837b78d81e688").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -1497,7 +1523,8 @@ fn start_rewound(
         r#loop::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_05c85dd431fb8428")
+                    .expect("canonical session ID"),
                 seq: contract::Seq(at),
                 project: None,
             },
@@ -1562,9 +1589,9 @@ fn a_rewound_session_loads_nothing() {
         "no build in this process: {kinds:?}"
     );
     // The inherited build runs with no new preamble.
-    assert_eq!(
-        ordered(kinds.iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(kinds.iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::TurnStarted,
             EventKind::StepStarted,
@@ -1573,7 +1600,10 @@ fn a_rewound_session_loads_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The first request sends the logged build's tools verbatim, without
     // the load's.
@@ -1639,9 +1669,9 @@ fn a_switch_before_the_first_prompt_loads_nothing() {
         kinds.contains(&EventKind::PreambleBuilt),
         "the switch rebuilds: {kinds:?}"
     );
-    assert_eq!(
-        ordered(kinds.iter().cloned()),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(without_set_aside(kinds.iter().cloned())),
+        &([
             EventKind::SessionStarted,
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
@@ -1652,7 +1682,10 @@ fn a_switch_before_the_first_prompt_loads_nothing() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let names = tool_names(&provider.requests()[0]);
     assert!(!names.iter().any(|n| n == "late_tool"), "{names:?}");

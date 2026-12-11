@@ -43,7 +43,6 @@ use support::lock;
 use crate::attention::{Attention, Seen};
 use crate::connection::{Hub, Refused, accept_result, reject, send as send_line};
 use crate::recent::{self, Left, RecentRow};
-use crate::relay::valid_session_id;
 use crate::tick::Tick;
 
 mod fanout;
@@ -87,7 +86,7 @@ pub(crate) fn recent_for_hub(
             None => 0,
             Some(before) => match pre_archive
                 .iter()
-                .position(|row| row.session_id.0 == before && !row.archived)
+                .position(|row| row.session_id.as_str() == before && !row.archived)
             {
                 Some(index) => index + 1,
                 None => {
@@ -104,7 +103,7 @@ pub(crate) fn recent_for_hub(
             .collect();
         let total = post_archive
             .values()
-            .filter(|row| !row.archived && !running.contains(&row.session_id.0))
+            .filter(|row| !row.archived && !running.contains(row.session_id.as_str()))
             .count();
         let page = pre_archive
             .into_iter()
@@ -115,7 +114,7 @@ pub(crate) fn recent_for_hub(
                     .filter(|row| !row.archived)
                     .cloned()
             })
-            .filter(|row| !running.contains(&row.session_id.0))
+            .filter(|row| !running.contains(row.session_id.as_str()))
             .take(recent::RECENT_PAGE)
             .collect();
         Ok((page, total))
@@ -292,9 +291,9 @@ impl Feed {
     /// which scans `run/` at once and every [`RUN_SCAN`] after.
     pub(crate) fn start(self: &Arc<Self>) {
         for row in recent::seeds(&self.home) {
-            let found = self.directory(&row.session_id.0);
+            let found = self.directory(row.session_id.as_str());
             if self
-                .connect_session(&row.session_id.0, found.as_ref())
+                .connect_session(row.session_id.as_str(), found.as_ref())
                 .is_ok()
             {
                 continue;
@@ -304,7 +303,7 @@ impl Feed {
             };
             let line = status_line(&row, &payload);
             lock(&self.state).entries.insert(
-                row.session_id.0.clone(),
+                row.session_id.as_str().to_owned(),
                 Entry::Left(Status { line, payload }, row.how),
             );
         }
@@ -554,7 +553,7 @@ impl Feed {
             .map(|dir| {
                 dir.filter_map(Result::ok)
                     .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                    .filter(|name| valid_session_id(name))
+                    .filter(|name| SessionId::parse(name).is_ok())
                     .collect()
             })
             .unwrap_or_default();
@@ -606,7 +605,7 @@ impl Feed {
         if let Some(found) = lock(&self.state).directories.get(id) {
             return found.clone();
         }
-        let found = recent::lookup(&self.home, &SessionId(id.to_owned()));
+        let found = recent::lookup(&self.home, &SessionId::parse(id).ok()?);
         lock(&self.state)
             .directories
             .insert(id.to_owned(), found.clone());
@@ -854,8 +853,11 @@ impl Feed {
 
     /// Appends crashed session `id`'s row: a process that died cannot.
     fn append_crashed(&self, id: &str, project: &str, status: Option<&SessionStatus>) {
+        let Ok(session_id) = SessionId::parse(id) else {
+            return;
+        };
         let row = RecentRow {
-            session_id: SessionId(id.to_owned()),
+            session_id,
             ts: wall_ms(self.clock.wall()),
             project: project.to_owned(),
             workspace: status
@@ -879,7 +881,7 @@ impl Feed {
             Value::Array(
                 keepers
                     .iter()
-                    .map(|id| Value::String(id.0.clone()))
+                    .map(|id| Value::String(id.as_str().to_owned()))
                     .collect(),
             ),
         );

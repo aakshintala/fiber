@@ -9,7 +9,7 @@ mod common;
 use common::Setup;
 use config::{
     model_cache_file, models_dev_age, models_dev_cache_file, models_dev_lock_file, open_models_dev,
-    read_model_cache, read_models_dev, write_model_cache, write_models_dev,
+    read_model_cache, read_models_dev, write_model_cache,
 };
 use contract::clock::Clock;
 use serde_json::json;
@@ -20,7 +20,7 @@ fn models_dev_cache_round_trips_raw_bytes_and_uses_a_separate_lock() {
     let home = setup.home();
     assert_eq!(read_models_dev(&home).unwrap(), None);
     let bytes = br#"{"provider":{}}"#;
-    write_models_dev(&home, bytes).unwrap();
+    fakes::write_models_dev(&home, bytes).unwrap();
     assert_eq!(read_models_dev(&home).unwrap(), Some(bytes.to_vec()));
     assert_eq!(
         models_dev_cache_file(&home).unwrap(),
@@ -37,7 +37,7 @@ fn models_dev_streaming_opener_returns_only_regular_files() {
     let setup = Setup::new();
     let home = setup.home();
     assert!(open_models_dev(&home).unwrap().is_none());
-    write_models_dev(&home, b"{}").unwrap();
+    fakes::write_models_dev(&home, b"{}").unwrap();
     let mut reader = open_models_dev(&home).unwrap().unwrap();
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut reader, &mut bytes).unwrap();
@@ -51,16 +51,11 @@ fn models_dev_streaming_opener_returns_only_regular_files() {
     #[cfg(unix)]
     {
         std::fs::remove_dir(models_dev_cache_file(&home).unwrap()).unwrap();
-        write_models_dev(&home, b"{}").unwrap();
+        fakes::write_models_dev(&home, b"{}").unwrap();
         let path = models_dev_cache_file(&home).unwrap();
-        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-        use std::os::unix::fs::PermissionsExt;
-        permissions.set_mode(0o0);
-        std::fs::set_permissions(&path, permissions).unwrap();
+        fakes::set_mode(&path, 0o0);
         assert!(open_models_dev(&home).unwrap().is_none());
-        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-        permissions.set_mode(0o600);
-        std::fs::set_permissions(path, permissions).unwrap();
+        fakes::set_mode(&path, 0o600);
     }
 }
 
@@ -70,7 +65,7 @@ fn models_dev_age_is_none_when_missing_and_zero_for_future_mtime() {
     let home = setup.home();
     let now = fakes::clock::FakeClock::new().wall();
     assert_eq!(models_dev_age(&home, now).unwrap(), None);
-    write_models_dev(&home, b"{}").unwrap();
+    fakes::write_models_dev(&home, b"{}").unwrap();
     let file = models_dev_cache_file(&home).unwrap();
     std::fs::File::options()
         .write(true)

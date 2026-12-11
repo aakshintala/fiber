@@ -14,11 +14,28 @@ use common::{Setup, config, install, lua_named, manifest, provider, write};
 use config::{ModelData, Secret, write_model_cache};
 use contract::ErrorCode;
 use contract::clock::Clock;
-use extensions::{Error, ModelsArg, Providers, leave_out_invalid, leave_out_omitted};
+use contract::events::OfferedKind;
+use extensions::{
+    Error, Index, ModelsArg, Providers, RepositorySet, Store, declared_items, hash,
+    leave_out_invalid, leave_out_omitted,
+};
 use fakes::MUST_SUCCEED_WITHIN;
 use fakes::{Deadline, NoLock};
 use serde_json::json;
 use std::time::Duration;
+
+fn nested_catalog_bytes(sources: &[(&str, serde_json::Value)]) -> Vec<u8> {
+    let mut catalog = serde_json::Map::new();
+    for (source, rows) in sources {
+        let bytes = fakes::models_dev_catalog::nested(source, rows.clone());
+        let source_catalog: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        catalog.insert(
+            (*source).to_owned(),
+            source_catalog.get(*source).unwrap().clone(),
+        );
+    }
+    serde_json::Value::Object(catalog).to_string().into_bytes()
+}
 
 #[test]
 fn vendor_only_models_receive_cautious_defaults_and_a_host_marker() {
@@ -118,9 +135,9 @@ fn admission_clears_the_new_marker_for_generated_and_fetched_models() {
             }]
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"catalog-known":{"limit":{"context":8192,"output":256},"modalities":{"input":["text"]}}}}"#,
+        &fakes::models_dev_catalog::nested("fake", json!({"catalog-known":{"limit":{"context":8192,"output":256},"modalities":{"input":["text"]}}})),
     )
     .unwrap();
     let models: Vec<ModelData> = ["table-known", "catalog-known"]
@@ -191,9 +208,9 @@ fn a_later_catalog_replaces_stale_cautious_values() {
     assert_eq!(cautious[0].max_output_tokens, Some(8_192));
     assert_eq!(cautious[0].input, ["text"]);
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"vendor-only":{"limit":{"context":4096},"modalities":{"input":["text","image"]}}}}"#,
+        &fakes::models_dev_catalog::nested("fake", json!({"vendor-only":{"limit":{"context":4096},"modalities":{"input":["text","image"]}}})),
     )
     .unwrap();
     let known = extensions::models_dev::merge_admission(
@@ -212,6 +229,136 @@ fn a_later_catalog_replaces_stale_cautious_values() {
     assert!(known[0].cost.is_none());
 }
 
+#[test]
+fn flat_catalog_misses_while_nested_hits() {
+    let setup = Setup::new();
+    let extension_dir = setup.source(
+        "catalog-shape",
+        &manifest("catalog-shape"),
+        &[json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_UNSET_KEY"},
+            "models": [],
+            "models_dev": {"source": "fake"}
+        })],
+    );
+    let model: ModelData = serde_json::from_value(json!({
+        "id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1"
+    }))
+    .unwrap();
+    let rows = json!({
+        "m": {"limit": {"context": 4096}, "modalities": {"input": ["text", "image"]}}
+    });
+
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::flat("fake", rows.clone()),
+    )
+    .unwrap();
+    let flat = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &extension_dir,
+        "fake",
+        vec![model.clone()],
+        true,
+    );
+    assert_eq!(flat.len(), 1);
+    assert!(flat[0].is_new);
+    assert_eq!(flat[0].context_window, Some(128_000));
+    assert_eq!(flat[0].input, ["text"]);
+
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", rows),
+    )
+    .unwrap();
+    let nested = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &extension_dir,
+        "fake",
+        vec![model],
+        true,
+    );
+    assert_eq!(nested.len(), 1);
+    assert!(!nested[0].is_new);
+    assert_eq!(nested[0].context_window, Some(4096));
+    assert_eq!(nested[0].input, ["text", "image"]);
+}
+
+#[test]
+fn a_real_snapshot_row_enriches_a_discovered_model() {
+    let setup = Setup::new();
+    let extension_dir = setup.source(
+        "snapshot-catalog",
+        &manifest("snapshot-catalog"),
+        &[json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_UNSET_KEY"},
+            "models": [],
+            "models_dev": {"source": "openai"}
+        })],
+    );
+    let rows = fakes::models_dev_catalog::snapshot_models("openai");
+    let (id, row) = rows
+        .as_object()
+        .expect("the openai snapshot rows form an object")
+        .iter()
+        .find(|(_, row)| {
+            row.get("tool_call").and_then(serde_json::Value::as_bool) == Some(true)
+                && row
+                    .get("limit")
+                    .and_then(|limit| limit.get("context"))
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some()
+                && row
+                    .get("modalities")
+                    .and_then(|modalities| modalities.get("output"))
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|output| output.iter().any(|kind| kind == "text"))
+                && row
+                    .get("modalities")
+                    .and_then(|modalities| modalities.get("input"))
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|input| input.iter().any(|kind| kind == "text" || kind == "image"))
+        })
+        .expect("the openai snapshot has an active text model with an input modality");
+    let model_id = id.clone();
+    let expected_context = row["limit"]["context"]
+        .as_u64()
+        .expect("the selected snapshot row has a context limit");
+    let expected_input: Vec<String> = row["modalities"]["input"]
+        .as_array()
+        .expect("the selected snapshot row has input modalities")
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|kind| *kind == "text" || *kind == "image")
+        .map(str::to_owned)
+        .collect();
+    let model: ModelData = serde_json::from_value(json!({
+        "id": model_id.clone(), "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1"
+    }))
+    .unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("openai", rows),
+    )
+    .unwrap();
+
+    let admitted = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &extension_dir,
+        "fake",
+        vec![model],
+        true,
+    );
+
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].id, model_id);
+    assert!(!admitted[0].is_new);
+    assert_eq!(admitted[0].context_window, Some(expected_context));
+    assert_eq!(admitted[0].input, expected_input);
+}
+
 // debt: ceiling six inline Setup/source/seed fixtures, upgrade trigger flywheel sign-off for a shared helper (RULING-4638-4 "edit only those tests": a helper widens the edited surface beyond the named tests).
 #[test]
 fn admission_capability_filter_drops_catalog_non_text_models() {
@@ -226,9 +373,9 @@ fn admission_capability_filter_drops_catalog_non_text_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["image"]},"tool_call":true},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested("fake", json!({"m":{"modalities":{"output":["image"]},"tool_call":true},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -264,9 +411,9 @@ fn admission_capability_filter_drops_catalog_tool_call_false_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested("fake", json!({"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -302,7 +449,11 @@ fn admission_capability_filter_keeps_unknown_models_new() {
             "models": []
         })],
     );
-    config::write_models_dev(&setup.home(), br#"{"fake":{}}"#).unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", json!({})),
+    )
+    .unwrap();
     let model = serde_json::from_value(json!({
         "id": "unknown", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1"
     }))
@@ -315,6 +466,73 @@ fn admission_capability_filter_keeps_unknown_models_new() {
     assert!(admitted[0].is_new);
     assert_eq!(admitted[0].input, ["text"]);
     assert_eq!(admitted[0].context_window, Some(128_000));
+}
+
+#[test]
+fn muse_models_callback_excludes_non_chat_models() {
+    let setup = Setup::new();
+    let package = setup.root().join("muse-listing");
+    let lua_path = package.join("providers/muse.lua");
+    write(
+        &lua_path,
+        include_str!("../../../providers/muse/providers/muse.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/muse/tests/models-listed.json"
+    ))
+    .unwrap();
+    let http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "muse-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "muse");
+    let (models, _) = fakes::within(
+        "muse.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: Some(Secret::new("muse-test-key".to_owned())),
+                placeholders: Default::default(),
+            })
+        },
+    )
+    .unwrap();
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|model| model.id.as_str()).collect();
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse.
+    assert_eq!(ids.len(), models.len(), "duplicate model ids: {ids:?}");
+    assert_eq!(
+        ids,
+        [
+            "muse-ember-1.0",
+            "muse-wonder-1.0",
+            "muse-spark-1.1",
+            "muse-spark-1.2",
+            "muse-spark-1.2-contributor",
+            "muse-spark-1.3",
+            "muse-spark-1.3-contributor",
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
 }
 
 #[test]
@@ -341,19 +559,21 @@ fn admission_muse_rows_follow_catalog_capabilities() {
         }))
         .unwrap()
     });
-    let catalog = json!({
-        "meta": {
-            "muse-ember-1.0": {"limit":{"context":1048576,"output":524288},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-wonder-1.0": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-spark-1.1": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-spark-1.2": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-spark-1.2-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-spark-1.3": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-            "sam-3.1": {"modalities":{"output":["text"]},"tool_call":false}
-        }
+    let rows = json!({
+        "muse-ember-1.0": {"limit":{"context":1048576,"output":524288},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-wonder-1.0": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-spark-1.1": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-spark-1.2": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-spark-1.2-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-spark-1.3": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
+        "sam-3.1": {"modalities":{"output":["text"]},"tool_call":false}
     });
-    config::write_models_dev(&setup.home(), &serde_json::to_vec(&catalog).unwrap()).unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("meta", rows),
+    )
+    .unwrap();
 
     let admitted = extensions::models_dev::merge_admission(
         &setup.home(),
@@ -400,9 +620,12 @@ fn admission_capability_filter_keeps_models_with_text_and_tool_call() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({"m":{"modalities":{"output":["text"]},"tool_call":true}}),
+        ),
     )
     .unwrap();
     let model = serde_json::from_value(json!({
@@ -431,9 +654,9 @@ fn admission_capability_filter_drops_openai_audio_and_image_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"openai":{"audio":{"modalities":{"output":["audio"]},"tool_call":false},"image":{"modalities":{"output":["image"]},"tool_call":false},"chat":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested("openai", json!({"audio":{"modalities":{"output":["audio"]},"tool_call":false},"image":{"modalities":{"output":["image"]},"tool_call":false},"chat":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
     .unwrap();
     let models = ["audio", "image", "chat"].map(|id| {
@@ -470,9 +693,9 @@ fn admission_capability_filter_drops_anthropic_non_tool_rows() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"anthropic":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested("anthropic", json!({"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -512,13 +735,16 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
         })],
     );
     install(&setup.home(), &package, "0.1.0").unwrap();
-    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
-    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}),
+        ),
     )
     .unwrap();
+    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
+    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     let applied = extensions::models_dev::apply(
         &setup.home(),
         true,
@@ -533,6 +759,53 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
 }
 
 #[test]
+fn disabled_candidate_loading_preserves_provider_data_without_activating_code() {
+    let setup = Setup::new();
+    let ordinary = setup.source("ordinary", &manifest("ordinary"), &[]);
+    install(&setup.home(), &ordinary, "0.1.0").unwrap();
+
+    let disabled = setup.source(
+        "disabled-code",
+        &manifest("disabled-code"),
+        &[provider("fake", &["m"])],
+    );
+    write(&disabled.join("init.lua"), "this is not Lua ((");
+    install(&setup.home(), &disabled, "0.1.0").unwrap();
+
+    let scripted = setup.source(
+        "script-code",
+        &manifest("script-code"),
+        &[provider("other", &["m"])],
+    );
+    write(
+        &scripted.join("providers/other.lua"),
+        "-- a provider script, never run by the check",
+    );
+    install(&setup.home(), &scripted, "0.1.0").unwrap();
+
+    let configuration = config(
+        &setup,
+        &[
+            "extensions.ordinary.enabled=false",
+            "extensions.\"disabled-code\".enabled=false",
+        ],
+    );
+    let (providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &configuration,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(providers.names().collect::<Vec<_>>(), ["fake", "other"]);
+    assert!(providers.extension_source_dir("ordinary").is_none());
+    assert!(providers.extension_source_dir("disabled-code").is_some());
+    assert!(providers.could_register("fake"));
+    assert!(!providers.could_register("other"));
+}
+
+#[test]
 fn models_dev_merge_uses_catalog_fields_without_changing_the_model_set() {
     let mut models: Vec<ModelData> =
         serde_json::from_value(provider("acme", &["m1", "m2"])["models"].clone()).unwrap();
@@ -541,6 +814,7 @@ fn models_dev_merge_uses_catalog_fields_without_changing_the_model_set() {
         source: Some("acme".into()),
         ..Default::default()
     };
+    // `merge` takes projected rows, not the nested models.dev source shape.
     let catalog = json!({"acme": {"m1": {"name":"Live", "limit":{"context":200,"output":50}, "modalities":{"input":["text","image"]}, "cost":{"input":1.0,"output":2.0}}}});
     let merged = extensions::models_dev::merge(models, &meta, &catalog);
     assert_eq!(merged.len(), 2);
@@ -584,6 +858,7 @@ fn models_dev_pins_keep_generated_values_while_unpinned_fields_are_fetched() {
         .collect(),
         ..Default::default()
     };
+    // `merge` takes projected rows, not the nested models.dev source shape.
     let catalog = json!({"acme":{"m":{
         "name":"Fetched", "limit":{"context":200,"output":50},
         "modalities":{"input":["text","image"]}, "cost":{"input":1.0,"output":2.0}
@@ -630,11 +905,8 @@ fn models_dev_provider_metadata_blocks_match_the_committed_provider_files() {
     assert!(openrouter.pins.is_empty());
 
     let databricks = extensions::models_dev::meta_of(&databricks).unwrap();
-    assert_eq!(databricks.strip_prefix.as_deref(), Some("databricks-"));
-    assert_eq!(
-        databricks.sources,
-        ["anthropic", "google", "google-vertex", "meta", "openai"]
-    );
+    assert_eq!(databricks.source.as_deref(), Some("databricks"));
+    assert!(databricks.strip_prefix.is_none());
     assert!(databricks.source_aliases.is_empty());
     assert!(databricks.pins.is_empty());
 }
@@ -646,14 +918,17 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     data["models_dev"] = json!({"source":"acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let config = config(&setup, &[]);
+    let config = config(&setup, &["model_lists.models_dev=true"]);
     let now = fakes::clock::FakeClock::new().wall();
-    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"retired":{"status":"deprecated"},"active":{"status":"active"}}),
+        ),
     )
     .unwrap();
+    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
 
     let result = extensions::models_dev::apply(
         &setup.home(),
@@ -694,13 +969,123 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
         );
     }
 
-    config::write_models_dev(&setup.home(), b"{").unwrap();
-    let invalid = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    fakes::write_models_dev(&setup.home(), b"{").unwrap();
+    let mut invalid_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let invalid =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut invalid_providers);
     assert!(invalid.deprecated.is_empty());
 
+    let file = config::models_dev_cache_file(&setup.home()).unwrap();
     std::fs::remove_file(file).unwrap();
-    let missing = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    let mut missing_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let missing =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut missing_providers);
     assert!(missing.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}})),
+    )
+    .unwrap();
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}})),
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert_eq!(
+        applied.deprecated,
+        ["acme/m"].into_iter().map(str::to_owned).collect()
+    );
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(16384));
+}
+
+#[test]
+fn provider_set_changes_invalidate_the_prepared_models_dev_projection() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["initial"]);
+    data["models_dev"] = json!({"source": "acme"});
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("acme", json!({"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}})),
+    )
+    .unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    let replacement = serde_json::from_value(json!([{
+        "id": "replacement",
+        "protocol": "openai-responses",
+        "base_url": "http://127.0.0.1:1/v1",
+        "context_window": 1000
+    }]))
+    .unwrap();
+    providers.set_models("acme", replacement);
+    assert_eq!(providers.get("acme").unwrap().models[0].id, "replacement");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name,
+        None,
+        "the changed provider set has not received catalog metadata yet"
+    );
+
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.id, "replacement");
+    assert_eq!(model.name.as_deref(), Some("Replacement catalog"));
+    assert_eq!(model.context_window, Some(16384));
 }
 
 #[test]
@@ -756,9 +1141,9 @@ fn models_dev_fills_vendor_context_before_load_admission() {
     data["models_dev"] = json!({"source": "acme", "pins": {}});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"limit":{"context":200}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":200}}})),
     )
     .unwrap();
     let configuration = config(&setup, &[]);
@@ -823,8 +1208,8 @@ fn models_dev_refresh_keeps_cache_and_cleans_temp_for_failed_or_invalid_fetches(
     ] {
         let setup = Setup::new();
         let home = setup.workspace().join(label);
-        let original = br#"{"old":{}}"#;
-        config::write_models_dev(&home, original).unwrap();
+        let original = fakes::models_dev_catalog::nested("old", json!({}));
+        fakes::write_models_dev(&home, &original).unwrap();
         let response = body.to_vec();
         let fetch: extensions::models_dev::Fetch = std::sync::Arc::new(move |_, writer| {
             std::io::Write::write_all(writer, &response).map_err(|error| error.to_string())?;
@@ -842,7 +1227,7 @@ fn models_dev_refresh_keeps_cache_and_cleans_temp_for_failed_or_invalid_fetches(
         );
         assert_eq!(
             config::read_models_dev(&home).unwrap(),
-            Some(original.to_vec()),
+            Some(original.clone()),
             "{label}"
         );
         let cache = config::models_dev_cache_file(&home).unwrap();
@@ -865,11 +1250,13 @@ fn models_dev_refresh_keeps_cache_and_cleans_temp_for_failed_or_invalid_fetches(
 fn models_dev_forced_refresh_fetches_when_cache_is_missing() {
     let setup = Setup::new();
     let home = setup.home();
+    let response = fakes::models_dev_catalog::nested("acme", json!({}));
+    let expected = response.clone();
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let recorded = std::sync::Arc::clone(&calls);
     let fetch: extensions::models_dev::Fetch = std::sync::Arc::new(move |_, writer| {
         recorded.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        std::io::Write::write_all(writer, br#"{"acme":{}}"#).map_err(|error| error.to_string())
+        std::io::Write::write_all(writer, &response).map_err(|error| error.to_string())
     });
     extensions::models_dev::refresh_forced(
         &home,
@@ -878,10 +1265,7 @@ fn models_dev_forced_refresh_fetches_when_cache_is_missing() {
         &fetch,
     );
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(
-        config::read_models_dev(&home).unwrap(),
-        Some(br#"{"acme":{}}"#.to_vec())
-    );
+    assert_eq!(config::read_models_dev(&home).unwrap(), Some(expected));
 }
 
 #[test]
@@ -901,25 +1285,26 @@ fn models_dev_refresh_and_spawn_run_when_due() {
     let setup = Setup::new();
     let home = setup.home();
     let now = fakes::clock::FakeClock::new().wall();
+    let response = fakes::models_dev_catalog::nested("acme", json!({}));
+    let expected = response.clone();
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let recorded = std::sync::Arc::clone(&calls);
     let fetch: extensions::models_dev::Fetch = std::sync::Arc::new(move |_, writer| {
         recorded.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        std::io::Write::write_all(writer, br#"{"acme":{}}"#).map_err(|error| error.to_string())
+        std::io::Write::write_all(writer, &response).map_err(|error| error.to_string())
     });
     extensions::models_dev::refresh_if_due(&home, true, None, now, &fetch);
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(
-        config::read_models_dev(&home).unwrap(),
-        Some(br#"{"acme":{}}"#.to_vec())
-    );
+    assert_eq!(config::read_models_dev(&home).unwrap(), Some(expected));
 
     let fresh_home = setup.workspace().join("second-home");
+    let response = fakes::models_dev_catalog::nested("acme", json!({}));
+    let expected = response.clone();
     let recorded = std::sync::Arc::clone(&calls);
     let fetch: extensions::models_dev::Fetch = std::sync::Arc::new(move |_, writer| {
         assert_eq!(std::thread::current().name(), Some("models.dev"));
         recorded.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        std::io::Write::write_all(writer, br#"{"acme":{}}"#).map_err(|error| error.to_string())
+        std::io::Write::write_all(writer, &response).map_err(|error| error.to_string())
     });
     let worker = extensions::models_dev::spawn_if_due(fresh_home.clone(), true, None, now, fetch)
         .expect("missing catalog is due");
@@ -931,7 +1316,7 @@ fn models_dev_refresh_and_spawn_run_when_due() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(
         config::read_models_dev(&fresh_home).unwrap(),
-        Some(br#"{"acme":{}}"#.to_vec())
+        Some(expected)
     );
 }
 
@@ -951,7 +1336,11 @@ fn models_dev_fetch_decision_respects_switch_and_missing_cache() {
         Some(Duration::from_secs(60)),
         now
     ));
-    config::write_models_dev(&setup.home(), b"{}").unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", json!({})),
+    )
+    .unwrap();
     assert!(!extensions::models_dev::should_fetch(
         &setup.home(),
         true,
@@ -1508,24 +1897,21 @@ fn a_model_whose_web_search_its_protocol_does_not_read_is_left_out() {
         providers.resolve("acme/wrong").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2);
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in [
+        "acme/bad",
+        "web_search_20260209",
+        "acme/wrong",
+        "web_search_20250305",
+    ] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/wrong") && m.contains("web_search_20250305")),
-        "{messages:?}"
-    );
 }
 
 fn reserved_case(protocol: &str, reserved: &[&str]) {
@@ -1559,16 +1945,31 @@ fn reserved_case(protocol: &str, reserved: &[&str]) {
             "{id}"
         );
     }
-    assert_eq!(notices.len(), reserved.len(), "{notices:?}");
-    for (notice, field) in notices.iter().zip(reserved.iter()) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
-        assert_eq!(
-            notice.message,
-            format!(
-                "The model `acme/bad-{field}` names `{field}` in its `extra_body`, \
-                 a field Fiber builds itself."
-            )
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.code == ErrorCode::ModelInvalid),
+        "{notices:?}"
+    );
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.extension.as_deref() == Some("acme")),
+        "{notices:?}"
+    );
+    for field in reserved {
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("acme/bad-{field}"))),
+            "{notices:?}"
+        );
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("`{field}`"))),
+            "{notices:?}"
         );
     }
 }
@@ -1610,7 +2011,7 @@ fn extra_body_matching_is_exact_and_top_level_only() {
 }
 
 #[test]
-fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
+fn a_model_with_two_reserved_fields_and_an_unread_search_gets_one_counted_notice() {
     let setup = Setup::new();
     let data = json!({
         "name": "acme",
@@ -1628,25 +2029,16 @@ fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2, "{notices:?}");
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bad", "web_search_20260209", "`system`", "`tools`"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages.contains(
-            &"The model `acme/bad` names `system`, `tools` in its `extra_body`, \
-               fields Fiber builds itself."
-        ),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
 }
 
 #[test]
@@ -1708,7 +2100,7 @@ fn a_cached_invalid_model_is_left_out_with_a_notice() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    // The load reports each `model_invalid` once per reason
+    // The load reports one counted `model_invalid` notice per discovery pass
     // (`docs/model-routing.md`, "Model discovery").
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
@@ -1773,8 +2165,8 @@ fn a_disabled_process_package_warm_cache_names_an_invalid_model_once() {
             let setup = Setup::new();
             // A disabled process package: its provider data still loads,
             // but no `add_lua` ever follows, so the load's notice is the
-            // only one. The load reports each `model_invalid` once per
-            // reason (`docs/model-routing.md`, "Model discovery").
+            // only one. The load reports one counted `model_invalid` notice
+            // per discovery pass (`docs/model-routing.md`, "Model discovery").
             let mut m = manifest("acme");
             m["process"] = json!({"program": "run", "exit_timeout_ms": 0});
             let mut generated = provider("acme", &["bad"]);
@@ -1823,8 +2215,7 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
     ));
     assert_eq!(load_notices.len(), 1, "{load_notices:?}");
     assert_eq!(load_notices[0].code, ErrorCode::ModelInvalid);
-    // `models()` repeats the load-reported invalid beside a new invalid
-    // with another reason: only the new one is reported.
+    // `models()` re-reports the load's invalid beside a second; one counted notice names both.
     let lua = lua_acme(
         &setup,
         "ext",
@@ -1855,10 +2246,18 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
         .filter(|notice| notice.code == ErrorCode::ModelInvalid)
         .collect();
     assert_eq!(lua_invalid.len(), 1, "{lua_notices:?}");
-    assert_eq!(
-        lua_invalid[0].message,
-        "The model `acme/bad2` names `tools` in its `extra_body`, a field Fiber builds itself."
+    assert!(
+        lua_invalid[0].message.contains("2 invalid models"),
+        "{}",
+        lua_invalid[0].message
     );
+    for expected in ["acme/bad", "context_window", "acme/bad2", "`tools`"] {
+        assert!(
+            lua_invalid[0].message.contains(expected),
+            "{}",
+            lua_invalid[0].message
+        );
+    }
     assert_ne!(lua_invalid[0].message, load_notices[0].message);
 }
 
@@ -2085,6 +2484,90 @@ fn refresh_without_cache_reports_an_omission_once() {
 }
 
 #[test]
+fn counted_model_invalid_reports_each_rejected_model_and_reason() {
+    let list = json!([
+        {"id": "web", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "web_search": "unsupported"},
+        {"id": "extra", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "extra_body": {"tools": 1}},
+        {"id": "thinking", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "thinking_levels": ["low"], "thinking_default": "high"},
+        {"id": "multi", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0,
+         "extra_body": {"tools": 1}},
+        {"id": "ok", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000}
+    ]);
+    let mut models: Vec<ModelData> = serde_json::from_value(list).unwrap();
+    let notices = leave_out_invalid("acme", "acme", &mut models);
+
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["ok"]
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    let message = &notices[0].message;
+    assert!(message.contains("4 invalid models"), "{message}");
+    for expected in [
+        "acme/web",
+        "names `unsupported` as its `web_search` type, which its protocol does not read.",
+        "acme/extra",
+        "names `tools` in its `extra_body`, a field Fiber builds itself.",
+        "acme/thinking",
+        "names `high` as its `thinking_default`, which is not among its `thinking_levels`.",
+        "acme/multi",
+        "declares no `context_window`.",
+    ] {
+        assert!(
+            message.contains(expected),
+            "missing {expected:?}: {message}"
+        );
+    }
+}
+
+#[test]
+fn repeated_set_models_suppresses_the_counted_invalid_notice() {
+    let mut providers = Providers::default();
+    let invalid: Vec<ModelData> = serde_json::from_value(json!([
+        {"id": "bad-a", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0},
+        {"id": "bad-b", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0}
+    ]))
+    .unwrap();
+
+    let first = providers.set_models("acme", invalid.clone());
+    let second = providers.set_models("acme", invalid);
+
+    assert_eq!(first.len(), 1, "{first:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(first[0].code, ErrorCode::ModelInvalid);
+    assert!(
+        first[0].message.contains("2 invalid models"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-a"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-b"),
+        "{}",
+        first[0].message
+    );
+    assert!(second.is_empty(), "{second:?}");
+}
+
+#[test]
 fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     let list = json!([
         {"id": "bad", "protocol": "anthropic-messages",
@@ -2101,9 +2584,11 @@ fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
+    let message = &notices[0].message;
+    assert!(message.contains("1 invalid model"), "{message}");
+    assert!(
+        message.contains("acme/bad") && message.contains("`tools`"),
+        "{message}"
     );
 }
 
@@ -2383,6 +2868,84 @@ fn add_lua_with_a_data_file_replaces_only_models() {
 }
 
 #[test]
+fn wire_model_survives_admission() {
+    let wire_model = "system.ai.discovered";
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    let lua = lua_acme(
+        &setup,
+        "ext",
+        &format!(
+            r#"{{ {{ id = "discovered", protocol = "openai-responses",
+             base_url = "http://127.0.0.1:1/v1", context_window = 1000,
+             wire_model = "{wire_model}" }} }}"#
+        ),
+    );
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers
+            .resolve("acme/discovered")
+            .unwrap()
+            .model
+            .wire_model
+            .as_deref(),
+        Some(wire_model)
+    );
+
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    write_model_cache(
+        &setup.home(),
+        "acme",
+        &json!([{
+            "id": "cached",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "context_window": 1000,
+            "wire_model": wire_model
+        }]),
+    )
+    .unwrap();
+    let lua = lua_acme(&setup, "ext", r#"error("must not run")"#);
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers
+            .resolve("acme/cached")
+            .unwrap()
+            .model
+            .wire_model
+            .as_deref(),
+        Some(wire_model)
+    );
+}
+
+#[test]
 fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
     let setup = Setup::new();
     let mut providers = lua_only(
@@ -2418,10 +2981,54 @@ fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme-ext"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
+    assert!(notices[0].message.contains("1 invalid model"));
+    assert!(notices[0].message.contains("acme/bad"));
+    assert!(notices[0].message.contains("`tools`"));
+}
+
+#[test]
+fn add_lua_detailed_carries_the_rejected_model_id() {
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
     );
+    let lua = lua_acme(
+        &setup,
+        "ext",
+        &[
+            "{ { id = \"ok\", protocol = \"openai-responses\", \
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000 }, ",
+            "{ id = \"bad\", protocol = \"openai-responses\", \
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000, extra_body = { tools = 1 } } }",
+        ]
+        .concat(),
+    );
+    let notices = providers.add_lua_detailed(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(providers.resolve("acme/ok").is_ok());
+    assert!(matches!(
+        providers.resolve("acme/bad").unwrap_err(),
+        Error::UnknownModel { .. }
+    ));
+    let rejected: Vec<_> = notices
+        .iter()
+        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
+        .collect();
+    assert_eq!(rejected, ["bad"]);
+    let notice = notices
+        .iter()
+        .find(|discovery| discovery.rejected_model_id.is_some())
+        .unwrap();
+    assert_eq!(notice.notice.code, ErrorCode::ModelInvalid);
 }
 
 #[test]
@@ -3329,11 +3936,13 @@ fn leave_out_invalid_drops_a_model_whose_default_is_not_among_its_levels() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert!(
-        notices[0].message.contains("acme/bad") && notices[0].message.contains("thinking_default"),
-        "{}",
-        notices[0].message
-    );
+    for expected in ["acme/bad", "thinking_default"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
+    }
 }
 
 #[test]
@@ -3352,15 +3961,14 @@ fn leave_out_invalid_drops_a_model_that_declares_no_context_window() {
         models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["ok"]
     );
-    assert_eq!(notices.len(), 2);
-    for (notice, id) in notices.iter().zip(["bare", "zero"]) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bare", "acme/zero", "context_window"] {
         assert!(
-            notice.message.contains(&format!("acme/{id}"))
-                && notice.message.contains("context_window"),
+            notices[0].message.contains(expected),
             "{}",
-            notice.message
+            notices[0].message
         );
     }
 }
@@ -4488,12 +5096,66 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
     let extension_dir = setup.source("vendor-only", &package_manifest, &[]);
     assert!(!extension_dir.join("providers/fake.json").exists());
 
-    let vendor_row = serde_json::from_value(json!({
+    let vendor_rows: Vec<ModelData> = serde_json::from_value(json!([
+        {
+            "id": "vendor-only",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1"
+        },
+        {
+            "id": "empty-thinking",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "thinking_levels": []
+        }
+    ]))
+    .unwrap();
+    let admitted = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &extension_dir,
+        "fake",
+        vendor_rows,
+        false,
+    );
+
+    assert_eq!(admitted.len(), 2, "the vendor-listed rows are retained");
+    for model in &admitted {
+        assert!(model.is_new);
+        assert_eq!(model.input, ["text"]);
+        assert!(model.thinking_levels.is_empty());
+        assert!(model.thinking_default.is_none());
+        assert_eq!(model.context_window, Some(128_000));
+        assert_eq!(model.max_output_tokens, Some(8_192));
+        assert!(model.cost.is_none());
+    }
+}
+
+#[test]
+fn vendor_row_keeps_declared_thinking_when_catalog_data_is_missing() {
+    let setup = Setup::new();
+    let extension_dir = setup.source(
+        "declared-thinking",
+        &manifest("declared-thinking"),
+        &[json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_UNSET_KEY"},
+            "models": [],
+            "models_dev": {"source": "fake"}
+        })],
+    );
+    let vendor_row: ModelData = serde_json::from_value(json!({
         "id": "vendor-only",
         "protocol": "openai-responses",
-        "base_url": "http://127.0.0.1:1/v1"
+        "base_url": "http://127.0.0.1:1/v1",
+        "thinking_levels": ["low", "high"],
+        "thinking_default": "high",
+        "context_window": 32_000,
+        "max_output_tokens": 4_000,
+        "input": ["text", "image"],
+        "cost": {"input": 0.1, "output": 0.2}
     }))
     .unwrap();
+
     let admitted = extensions::models_dev::merge_admission(
         &setup.home(),
         &extension_dir,
@@ -4502,13 +5164,441 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
         false,
     );
 
-    assert_eq!(admitted.len(), 1, "the vendor-listed row is retained");
+    assert_eq!(admitted.len(), 1);
     let model = &admitted[0];
     assert!(model.is_new);
+    assert_eq!(
+        model.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(model.thinking_default, Some(contract::ThinkingLevel::High));
     assert_eq!(model.input, ["text"]);
-    assert!(model.thinking_levels.is_empty());
-    assert!(model.thinking_default.is_none());
     assert_eq!(model.context_window, Some(128_000));
     assert_eq!(model.max_output_tokens, Some(8_192));
     assert!(model.cost.is_none());
+}
+
+#[test]
+fn disabled_catalog_load_rejects_malformed_provider_models_before_admission() {
+    let setup = Setup::new();
+    let data = provider("broken", &["m"]);
+    let source = setup.source("broken", &manifest("broken"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let mut malformed = provider("broken", &["m"]);
+    malformed["models"][0]["protocol"] = json!("not-a-protocol");
+    let installed = config::installed_dir(&setup.home(), "broken").unwrap();
+    write(
+        &installed.join("providers/broken.json"),
+        &malformed.to_string(),
+    );
+    for setting in [
+        "model_lists.models_dev=false",
+        "model_lists.models_dev=true",
+    ] {
+        let configuration = config(&setup, &[setting]);
+        let loaded = Providers::load_enabled(&setup.home(), &configuration);
+
+        assert!(
+            matches!(loaded, Err(extensions::Error::Config(_))),
+            "{setting}: {loaded:?}"
+        );
+    }
+}
+
+#[test]
+fn disabled_unpinned_malformed_provider_is_skipped_but_pinned_copy_fails() {
+    let setup = Setup::new();
+    let mut ext_manifest = manifest("disabled-malformed");
+    ext_manifest["providers"] = json!({});
+    let source = setup.source("disabled-malformed", &ext_manifest, &[]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let installed = config::installed_dir(&setup.home(), "disabled-malformed").unwrap();
+    write(&installed.join("providers/acme.json"), "not JSON");
+    let configuration = config(&setup, &["extensions.disabled-malformed.enabled=false"]);
+
+    let (_, unpinned_notices) = Providers::load_enabled(&setup.home(), &configuration).unwrap();
+    assert!(
+        unpinned_notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::ExtensionFailed),
+        "disabled unpinned extensions with no declared providers are skipped: {unpinned_notices:?}"
+    );
+
+    common::declare(&setup, &manifest("disabled-malformed"));
+    write(
+        &setup.workspace().join("pkg/providers/acme.json"),
+        "not JSON",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let item = declared_items(&setup.workspace(), &*clock)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.kind == OfferedKind::Extension)
+        .unwrap();
+    let digest = hash(&mut Index::load(&setup.home()), &item).unwrap();
+    Store::new(&setup.home(), &common::project(), clock.clone())
+        .approve(&item, &digest)
+        .unwrap();
+    let pinned = RepositorySet::load_pinned(
+        &setup.home(),
+        &common::project(),
+        &setup.workspace(),
+        clock,
+        None,
+    );
+
+    let pinned_load = Providers::load_repository(&setup.home(), &configuration, &pinned);
+    assert!(
+        matches!(pinned_load, Err(Error::Config(_))),
+        "the approved pinned copy reads the malformed provider file: {pinned_load:?}"
+    );
+}
+
+#[test]
+fn shared_projection_preserves_admission_and_application() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let setup = Setup::new();
+    let mut alpha = provider("alpha", &["generated"]);
+    alpha["models_dev"] = json!({
+        "source": "alpha-catalog",
+        "pins": {"generated": ["name", "context_window"]}
+    });
+    alpha["models"][0]["name"] = json!("Generated package");
+    alpha["models"][0]["context_window"] = json!(4096);
+    alpha["models"][0]["max_output_tokens"] = json!(256);
+    alpha["models"][0]["input"] = json!(["text"]);
+
+    let mut beta = provider("beta", &["beta-static"]);
+    beta["models_dev"] = json!({"source": "beta-catalog"});
+    beta["models"][0]["name"] = json!("Beta package");
+    beta["models"][0]["context_window"] = json!(2048);
+
+    let source = setup.source("multi", &manifest("multi"), &[alpha, beta]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let cached_rows = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "protocol": "openai-responses",
+                    "base_url": "http://127.0.0.1:1/v1"
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let cached_models = |ids: &[&str]| serde_json::from_value(json!(cached_rows(ids))).unwrap();
+    write_model_cache(
+        &setup.home(),
+        "alpha",
+        &json!(cached_rows(&["generated", "catalog", "blocked"])),
+    )
+    .unwrap();
+    write_model_cache(
+        &setup.home(),
+        "beta",
+        &json!(cached_rows(&["beta-static", "beta-dynamic"])),
+    )
+    .unwrap();
+    fakes::write_models_dev(
+        &setup.home(),
+        &nested_catalog_bytes(&[("alpha-catalog", json!({"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}})), ("beta-catalog", json!({"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}))]),
+    )
+    .unwrap();
+
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    let rows = |registry: &Providers, name: &str| {
+        registry
+            .get(name)
+            .unwrap()
+            .models
+            .iter()
+            .map(|model| {
+                (
+                    model.id.clone(),
+                    (
+                        model.name.clone(),
+                        model.context_window,
+                        model.max_output_tokens,
+                        model.input.clone(),
+                        model.is_new,
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(512),
+                    vec!["text".to_owned(), "image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Catalog from first pass".to_owned()),
+                    Some(16384),
+                    Some(128),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Beta package".to_owned()),
+                    Some(2048),
+                    None,
+                    Vec::new(),
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Beta from first pass".to_owned()),
+                    Some(8192),
+                    Some(512),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+
+    let initial_apply = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(
+        initial_apply.notices.is_empty(),
+        "{:?}",
+        initial_apply.notices
+    );
+    assert!(
+        initial_apply.deprecated.is_empty(),
+        "{:?}",
+        initial_apply.deprecated
+    );
+    assert_eq!(
+        rows(&providers, "alpha")["catalog"].0.as_deref(),
+        Some("Catalog from first pass")
+    );
+    assert_eq!(
+        rows(&providers, "beta")["beta-dynamic"].0.as_deref(),
+        Some("Beta from first pass")
+    );
+
+    fakes::write_models_dev(
+        &setup.home(),
+        &nested_catalog_bytes(&[("alpha-catalog", json!({"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}})), ("beta-catalog", json!({"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}))]),
+    )
+    .unwrap();
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "alpha",
+        cached_models(&["generated", "catalog", "blocked"]),
+    );
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "beta",
+        cached_models(&["beta-static", "beta-dynamic"]),
+    );
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert_eq!(
+        applied.deprecated,
+        ["alpha/generated", "alpha/catalog", "beta/beta-dynamic"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+    assert_eq!(
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Changed after load".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Changed beta".to_owned()),
+                    Some(99999),
+                    None,
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Changed beta dynamic".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+
+    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+    let (mut generated, notices) = Providers::load_repository(
+        &setup.home(),
+        &disabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        generated.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    assert_eq!(
+        rows(&generated, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(256),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+            (
+                "blocked".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+        ])
+    );
+    let disabled_apply = extensions::models_dev::apply(
+        &setup.home(),
+        false,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut generated,
+    );
+    assert!(disabled_apply.notices.is_empty());
+    assert!(disabled_apply.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_created_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Package model")
+    );
+
+    let models = providers.get("acme").unwrap().models.clone();
+    providers.set_models("acme", models);
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m":{"name":"Latest catalog","limit":{"context":8192}}}),
+        ),
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(8192));
+    assert!(!model.is_new);
 }

@@ -30,7 +30,7 @@ pub fn install(
 /// Names later crash files by this session id. The first call wins; later
 /// calls do nothing.
 pub fn attach(id: &contract::SessionId) {
-    match SESSION.set(id.0.clone()) {
+    match SESSION.set(id.as_str().to_owned()) {
         Ok(()) | Err(_) => {}
     }
 }

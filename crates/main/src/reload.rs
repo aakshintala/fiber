@@ -537,47 +537,27 @@ impl State {
             reads.credential(command, timeout, &*clock)
         };
         let lookup = crate::placeholders::lookup(&self.sources.home, &providers, clock.as_ref());
-        // The reload joins its own discovery before the catalogue is
-        // built: no detached `refresh_lists` here, or its lock would
-        // make the synchronous join below miss and the catalogue would
-        // keep the old list for a cache older than `refresh_after`.
+        // Join the reload's stale provider discovery before composition:
+        // no detached `refresh_lists` here, or the catalogue this reload
+        // publishes could keep an older model list.
         notices.extend(providers.add_session(extensions, config, &run, &lookup));
         let mut discovery_failures = providers.take_discovery_failures();
-        match providers.fill_placeholders(config, &lookup) {
-            Ok(fill_notices) => notices.extend(fill_notices),
-            Err(error) => {
-                notices.push(contract::events::Notice {
-                    code: contract::ErrorCode::ExtensionFailed,
-                    message: error.to_string(),
-                    extension: None,
-                });
-                return (None, notices, discovery_failures);
-            }
-        }
-        crate::scripted::prepare(&mut providers, config, Some(route.model.as_str()));
-        // A cached model list is stale when the provider's extension
-        // source is newer than the cached copy: those providers refresh
-        // synchronously, and the catalogue below reads what the refresh
-        // joined. A detached refresh does not satisfy the spawn check,
-        // which reads the catalogue this reload publishes.
         let stale: Vec<std::sync::Arc<extensions::LuaProvider>> = extensions
             .lua_providers()
             .iter()
             .filter(|(_, lua)| providers.source_is_newer(lua.name()))
             .map(|(_, lua)| std::sync::Arc::clone(lua))
             .collect();
+        let mut refreshed = Vec::new();
         for (name, handle) in
             extensions::refresh_lists(&stale, &providers, config, None, &run, &lookup)
         {
             match handle.join() {
-                Ok(Ok(models)) => {
-                    notices.extend(providers.set_models_with_catalog(
-                        &self.sources.home,
-                        config::models_dev_enabled(config),
-                        &name,
-                        models,
-                    ));
-                }
+                Ok(Ok(models)) => refreshed.push(extensions::models_dev::RefreshedModels {
+                    provider: name.clone(),
+                    models,
+                    previous: before.get(&name).cloned().unwrap_or_default(),
+                }),
                 Ok(Err(error)) => {
                     if let Some(old) = before.get(&name) {
                         notices.extend(providers.set_models(&name, old.clone()));
@@ -625,6 +605,35 @@ impl State {
                 }
             }
         }
+        let composition = match extensions::models_dev::compose(
+            providers,
+            extensions::models_dev::ComposeInputs {
+                home: &self.sources.home,
+                config,
+                max_age: Some(config::refresh_after(config)),
+                now: clock.wall(),
+                lookup: &lookup,
+                fill: extensions::models_dev::PlaceholderFill::Individual,
+            },
+            refreshed,
+            |_, _| Vec::new(),
+        ) {
+            Ok(composition) => composition,
+            Err(error) => {
+                notices.push(contract::events::Notice {
+                    code: contract::ErrorCode::ExtensionFailed,
+                    message: error.to_string(),
+                    extension: None,
+                });
+                return (None, notices, discovery_failures);
+            }
+        };
+        let mut providers = composition.providers;
+        notices.extend(composition.refresh_notices);
+        notices.extend(composition.applied.notices);
+        notices.extend(composition.before_fill_notices);
+        notices.extend(composition.placeholder_notices);
+        crate::scripted::prepare(&mut providers, config, Some(route.model.as_str()));
         (
             Some(crate::delegates::resolver(
                 &providers,

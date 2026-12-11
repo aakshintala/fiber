@@ -259,7 +259,7 @@ pub enum JobKind {
 pub struct DelegateStarted {
     /// The delegate's job.
     pub job_id: JobId,
-    /// The delegate's session; on another harness, that harness's own id.
+    /// The delegate's session.
     pub delegate_session_id: SessionId,
     /// The harness, such as `fiber`.
     pub harness: String,
@@ -321,12 +321,12 @@ pub struct DelegateFinished {
     /// directory that owns it: `artifacts/final.md` in the delegate's own
     /// directory, except when a hook returned artifact text for the
     /// finish, then that hook's `artifacts/<job_id>.txt` in the parent's.
-    /// Absent when no file was written or the harness is not Fiber.
+    /// Absent when no file was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
     /// The final-message file's absolute path, which the wake and
-    /// `jobs wait` name. Absent when the file was not written, on another
-    /// harness, and on a line logged before the field existed.
+    /// `jobs wait` name. Absent when the file was not written and on a
+    /// line logged before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact_absolute: Option<String>,
     /// When the delegate's turn ended on `ask_user`.
@@ -619,6 +619,9 @@ pub struct QuotaInfo {
     /// The last fetch or credential read failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<crate::shapes::True>,
+    /// The one-line reason for an unreachable result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// A quota window reports either its usage or that it has reset.
@@ -635,6 +638,9 @@ pub struct QuotaWindow {
     /// When the window resets, in milliseconds since the epoch, where the provider reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+    /// The window's length in milliseconds, where known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_ms: Option<u64>,
 }
 
 /// A provider's remaining credit.
@@ -654,7 +660,7 @@ pub struct ImportedNames {
     /// MCP servers written under `mcp.servers`, by name.
     #[serde(default)]
     pub mcp_servers: Vec<String>,
-    /// Skills written under `skills/`, by directory name.
+    /// Skills written under the person's `~/.agents/skills/` directory, by name.
     #[serde(default)]
     pub skills: Vec<String>,
     /// Flat commands and prompts wrapped as prompt templates, by skill
@@ -735,6 +741,9 @@ pub enum McpServerState {
     /// Declared but never started this session, with no failure recorded.
     #[serde(rename = "not-started")]
     NotStarted,
+    /// Its session-start attempt is in flight.
+    #[serde(rename = "starting")]
+    Starting,
     /// Running, with its tools declared.
     #[serde(rename = "ready")]
     Ready,

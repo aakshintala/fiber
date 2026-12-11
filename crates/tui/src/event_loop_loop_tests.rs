@@ -7,7 +7,7 @@ use super::{
     hub::{Connection, LOST},
 };
 use crate::app::App;
-use crate::keys::{Event, Reply};
+use crate::keys::{Event, Key, Reply};
 use crate::link::Line;
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -37,15 +37,16 @@ const PAGE_DOWN: &[u8] = b"\x1b[6~";
 
 /// One line of the session.
 fn line(kind: &str, seq: Option<u64>, action: Option<&str>, payload: Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: seq.map(contract::Seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            seq.map(contract::Seq),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -149,14 +150,21 @@ fn inline_opened(
         payload: serde_json::Map::new(),
     };
     app.on_line(Line::Hub(hello));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     // The window tests size this image at a 10 by 20 cell: the same
@@ -1581,6 +1589,52 @@ fn frames_sweep_notices_before_and_after_the_draw() {
     assert_eq!(lp.app.take_wake(), None);
 }
 
+#[test]
+fn a_notice_discovered_during_the_redraw_reaches_the_screen_without_an_input() {
+    let (mut lp, _theirs, _tx, _rx) = opened();
+    lp.screen
+        .draw(&mut lp.app, None)
+        .unwrap_or_else(|err| panic!("initial draw: {err}"));
+    lp.app
+        .on_key(Key::BackTab, fakes::clock::FakeClock::new().now());
+    assert!(
+        lp.app.focused().is_some(),
+        "the first frame has a focus target"
+    );
+
+    let mut renders = 0;
+    lp.screen
+        .draw_with(&mut lp.app, None, |app, area, buf, pointer| {
+            renders += 1;
+            match renders {
+                1 => Vec::new(),
+                2 => {
+                    app.pages().ext.cache.queue_notice((
+                        "io_failed".to_owned(),
+                        "notice raised during redraw".to_owned(),
+                    ));
+                    crate::view::render(app, area, buf, pointer)
+                }
+                _ => crate::view::render(app, area, buf, pointer),
+            }
+        })
+        .unwrap_or_else(|err| panic!("redraw: {err}"));
+
+    let screen = shown(&lp);
+    assert!(
+        screen.contains("notice raised during redraw"),
+        "the notice reaches the screen in this redraw, without another input: {screen}"
+    );
+    // One pass stacks one notice per code (`docs/tui.md`, "Notices").
+    assert_eq!(lp.app.notices().len(), 1);
+    assert_eq!(lp.app.notice(), Some("notice raised during redraw"));
+    assert!(lp.app.focused().is_none(), "the stale focus was cleared");
+    assert!(
+        !lp.screen.targets().is_empty(),
+        "the redraw keeps its targets"
+    );
+}
+
 /// A clock that ticks one millisecond per `now()`, so the paging jig's
 /// report holds nonzero durations. The origin is the fake clock's, since
 /// reading the process clock is banned in tests.
@@ -2418,23 +2472,30 @@ fn resume_open_replays_the_log_to_the_tail() {
     use std::io::{BufRead, BufReader, Write};
     let lines = compaction_log(150, "the last reply holds quokkas");
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(SESSION.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(SESSION.to_owned()), None);
+        test_value
     });
     app.set_size(60, 12);
     let screen =
@@ -2784,18 +2845,25 @@ fn delegate_spot() -> (Loop<TestBackend>, (u16, u16)) {
     lp.screen
         .resize(160, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
-    lp.app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     lp.app.attach(contract::SessionId(SESSION.to_owned()));
     let hub =

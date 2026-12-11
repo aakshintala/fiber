@@ -54,6 +54,10 @@ pub struct FinalMessage {
 pub struct SessionStarted {
     /// The workspace root.
     pub workspace: String,
+    /// The environment pairs supplied by the client, in received order.
+    /// Values are plain text in the session log and must not contain secrets.
+    #[serde(default)]
+    pub env: Vec<String>,
     /// The environment variables the session runs commands with, without
     /// their values (`docs/invocation.md`, "A session's environment").
     pub variables: Variables,
@@ -77,6 +81,33 @@ pub struct SessionStarted {
     /// "Supervised sessions"): fixed at `start`, kept across a resume.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supervised: bool,
+}
+
+impl SessionStarted {
+    /// Builds a `session_started` event with its required fields set.
+    #[must_use]
+    pub fn new(workspace: String, variables: Variables) -> Self {
+        Self {
+            workspace,
+            env: Vec::new(),
+            variables,
+            parent: None,
+            forked_from: None,
+            rewind: None,
+            worktree: None,
+            supervised: false,
+        }
+    }
+}
+
+/// `workspace_identified`: the repository roots of the session's workspace,
+/// written once after `session_started` from a background thread, never on
+/// the startup path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceIdentified {
+    /// The full lowercase hex ids of every root commit reachable from `HEAD`,
+    /// sorted ascending, with no duplicates.
+    pub root_commits: Vec<String>,
 }
 
 /// A session's environment variables, without their values.
@@ -196,6 +227,9 @@ pub enum InputItem {
         /// Where it came from.
         #[serde(flatten)]
         sender: Sender,
+        /// The workspace Git facts captured when a person message arrived.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git: Option<PersonGit>,
         /// The extensions whose hooks changed it, in the order they ran.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         changed_by: Option<Vec<String>>,
@@ -223,6 +257,21 @@ pub enum InputItem {
     /// An item this build does not know.
     #[serde(other, skip_serializing)]
     Unknown,
+}
+
+/// Git facts shown to the reviewer with a person message. Values are captured
+/// at arrival and replayed from the event rather than read from the current workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonGit {
+    /// The checked-out branch, absent for detached HEAD or a failed probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The upstream remote, or `origin` when no upstream exists and it is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// Default branches: `origin/HEAD`, otherwise any local `main` and `master`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub default: Vec<String>,
 }
 
 /// How a turn ended.
@@ -260,6 +309,9 @@ pub struct SteeringApplied {
     /// it.
     #[serde(flatten)]
     pub sender: Sender,
+    /// The workspace Git facts captured when a person steer arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<PersonGit>,
     /// When a hook rewrote the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_by: Option<Vec<String>>,

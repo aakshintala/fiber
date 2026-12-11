@@ -122,6 +122,7 @@ fn ctx_h(fake: &Fake, height: usize) -> Ctx<'_> {
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height,
         width: 80,
         usage: None,
@@ -202,6 +203,31 @@ fn text_of(buf: &Buffer, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+/// The reversed cells in `buf` within its drawn dimensions.
+fn inverse_cells(buf: &Buffer, width: u16, height: u16) -> Vec<(u16, u16)> {
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|(x, y)| buf[(*x, *y)].modifier.contains(Modifier::REVERSED))
+        .collect()
+}
+
+/// The one blank, undimmed end cursor in the drawn panel.
+fn end_cursor(buf: &Buffer, width: u16, height: u16) -> (u16, u16) {
+    let cells = inverse_cells(buf, width, height);
+    assert_eq!(cells.len(), 1, "one end cursor");
+    let at = cells[0];
+    assert_eq!(buf[at].symbol(), " ");
+    assert!(!buf[at].modifier.contains(Modifier::DIM));
+    at
+}
+
+/// The row carrying the one blank, undimmed end cursor.
+fn end_cursor_row(login: &Login, width: u16, height: u16) -> String {
+    let (buf, _) = overlaid(login, width, height);
+    let (_, y) = end_cursor(&buf, width, height);
+    text_of(&buf, width, height)[usize::from(y)].clone()
+}
+
 /// The rows whose cells ride the accent bar.
 fn barred_rows(buf: &Buffer, width: u16, height: u16) -> Vec<u16> {
     let accent = Role::Accent.color();
@@ -234,7 +260,9 @@ fn probe_height(rows: usize) -> u16 {
         body: (0..rows).map(|_| blank()).collect(),
         footer: Some(overlay::legend(&[
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "log in"),
+            ("Space", "log in"),
             ("Esc", "close"),
         ])),
         prefer: 96,
@@ -308,6 +336,107 @@ fn the_list_marks_key_and_browser() {
     );
     assert!(!screen.contains("Providers"), "{screen}");
     assert!(screen.contains("Secrets"), "{screen}");
+}
+
+#[test]
+fn tag_targets_cover_only_drawn_tags() {
+    // Secrets carry no tag, so a secrets-only list has tag_width 0 and
+    // pushes no tag target: every body target covers a drawn cell.
+    let secret = LoginTarget {
+        name: "acme.api_key".to_owned(),
+        kind: LoginKind::Secret,
+        label: None,
+    };
+    let lonely = Login::open(&ctx(&fake_with(vec![secret])));
+    let (framed, _) = lonely.list_framed(Rect::new(0, 0, 80, 24));
+    assert!(!framed.body.is_empty());
+    for row in &framed.body {
+        assert!(
+            row.targets.iter().all(|(start, end, _)| start < end),
+            "no degenerate tag target: {:?}",
+            row.targets
+                .iter()
+                .map(|(start, end, _)| (*start, *end))
+                .collect::<Vec<_>>()
+        );
+    }
+    // Above the edge, a tagged provider keeps its tag target over the
+    // drawn tag: the name column spans the widest name ("acme.api_key",
+    // 12), so "key" sits at 16..19 and "browser" at 16..23.
+    let mixed = Login::open(&ctx(&fake_with(targets())));
+    let (framed, _) = mixed.list_framed(Rect::new(0, 0, 80, 24));
+    let covered: Vec<(u16, u16)> = framed
+        .body
+        .iter()
+        .flat_map(|row| row.targets.iter().map(|(start, end, _)| (*start, *end)))
+        .collect();
+    assert!(covered.contains(&(16, 19)), "{covered:?}");
+    assert!(covered.contains(&(16, 23)), "{covered:?}");
+}
+
+#[test]
+fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
+    let fake = fake_with(many_targets());
+    let mut login = Login::open(&ctx_h(&fake, 12));
+    login.selected = 3;
+    let area = Rect::new(0, 0, 26, 12);
+    let (framed, _) = login.list_framed(area);
+    let footer = framed.footer.as_ref().expect("list footer");
+
+    let screen = drawn(&login, area.width, area.height);
+    crate::login_logout_view::assert_wrapped_footer_rows(
+        footer,
+        area,
+        &screen,
+        &["p00", "p01", "p02"],
+        "p03",
+        &["↑↓ move/PgUp/PgDn page", "Enter/Space, Esc close"],
+    );
+}
+
+#[test]
+fn the_list_footer_groups_shared_keys_only_below_overlay_width() {
+    for width in [39, 40, 41] {
+        let login = super::shared_list_footer(true, width);
+        let logout = super::shared_list_footer(false, width);
+        let login_text: String = login
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        let logout_text: String = logout
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        if width < 40 {
+            assert!(
+                login_text.contains("↑↓ move/PgUp/PgDn page"),
+                "{login_text}"
+            );
+            assert!(
+                login_text.contains("Enter/Space, Esc close"),
+                "{login_text}"
+            );
+            assert!(
+                logout_text.contains("↑↓ move/PgUp/PgDn page"),
+                "{logout_text}"
+            );
+            assert!(
+                logout_text.contains("Enter/Space, Esc close"),
+                "{logout_text}"
+            );
+            assert!(!login_text.contains("Enter log in"), "{login_text}");
+            assert!(!logout_text.contains("Enter delete"), "{logout_text}");
+        } else {
+            assert!(login_text.contains("Enter log in"), "{login_text}");
+            assert!(login_text.contains("Space log in"), "{login_text}");
+            assert!(logout_text.contains("Enter delete"), "{logout_text}");
+            assert!(logout_text.contains("Space delete"), "{logout_text}");
+            assert!(!login_text.contains("Enter/Space log in"), "{login_text}");
+            assert!(!logout_text.contains("Enter/Space delete"), "{logout_text}");
+        }
+    }
 }
 
 #[test]
@@ -615,11 +744,11 @@ fn page_down_lands_on_a_drawn_target() {
 fn scrolled_click_targets_name_the_rows_under_them() {
     let fake = fake_with(targets());
     let login = at(&fake, 5);
-    // Tall enough every target pushes a target; scrolled to the last
-    // secret only its target is pushed, on the row that draws it.
+    // Tall enough every target row shows; at 10 rows only the last
+    // secret shows, with each visible text fragment on its drawn row.
     for (height, pushed) in [(24, 3), (10, 1)] {
         let (buf, targets) = overlaid(&login, 80, height);
-        let mut rows = 0;
+        let mut rows = std::collections::BTreeSet::new();
         for target in &targets {
             let TargetId::View(Spot::Row(at)) = target.id else {
                 continue;
@@ -630,9 +759,9 @@ fn scrolled_click_targets_name_the_rows_under_them() {
             let name = login.targets[t].name.clone();
             let row: String = (0..80).map(|x| buf[(x, target.rect.y)].symbol()).collect();
             assert!(row.contains(&name), "row {at} misses {name}: {row}");
-            rows += 1;
+            rows.insert(at);
         }
-        assert_eq!(rows, pushed, "height {height}");
+        assert_eq!(rows.len(), pushed, "height {height}");
     }
 }
 
@@ -779,9 +908,13 @@ fn keys_on_a_failed_read_do_nothing() {
 fn the_window_maths_saturate() {
     // The list overlay's chrome is eight rows: shorter than it no body
     // row shows, at nine rows tall exactly one does.
-    assert_eq!(super::shown_body_rows(7), 0);
-    assert_eq!(super::shown_body_rows(8), 0);
-    assert_eq!(super::shown_body_rows(9), 1);
+    let footer = super::shared_list_footer(true, 80);
+    let shown_at = |height| {
+        super::shared_shown_body_rows(super::area_from_size(height, 80), "Log in", &footer)
+    };
+    assert_eq!(shown_at(7), 0);
+    assert_eq!(shown_at(8), 0);
+    assert_eq!(shown_at(9), 1);
     // An empty body or window starts at the top without underflowing.
     assert_eq!(super::window_start(0, 0, 0), 0);
     assert_eq!(super::window_start(0, 0, 1), 0);
@@ -854,7 +987,8 @@ fn the_key_is_dots_one_per_character() {
     assert!(screen.contains("Label (--as): default."), "{screen}");
     assert!(screen.contains("Key for acme:"), "{screen}");
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert_eq!(dots.trim(), "•••••█", "{dots:?}");
+    assert_eq!(dots.trim(), "•••••", "{dots:?}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "•••••");
 }
 
 #[test]
@@ -926,10 +1060,7 @@ fn a_pasted_key_is_one_secret_with_no_token() {
     assert!(!screen.contains("[Pasted"), "{screen}");
     assert!(!screen.contains("a1"), "{screen}");
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert!(
-        dots.trim().chars().all(|ch| ch == '•' || ch == '█'),
-        "{dots:?}"
-    );
+    assert!(dots.trim().chars().all(|ch| ch == '•'), "{dots:?}");
     assert!(matches!(
         login.key(&Key::Enter, &ctx(&fake)),
         Act::Reviewer(name) if name == "acme"
@@ -945,7 +1076,8 @@ fn typing_and_backspace_edit_the_focused_field() {
     typed(&mut login, &fake, "abc");
     press(&mut login, &fake, &[Key::Backspace]);
     let dots = drawn(&login, 80, 24);
-    assert!(dots.lines().any(|row| row.trim() == "••█"), "{dots}");
+    assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     press(&mut login, &fake, &[Key::Tab]);
     typed(&mut login, &fake, "xy");
     press(&mut login, &fake, &[Key::Backspace]);
@@ -976,16 +1108,14 @@ fn delete_word_clears_the_key() {
     open_key_panel(&mut login, &fake);
     typed(&mut login, &fake, "abc");
     let key_row = |login: &Login| {
-        drawn(login, 80, 24)
-            .lines()
-            .find(|row| row.contains('█'))
-            .map(str::to_owned)
-            .expect("the key row")
+        let (buf, _) = overlaid(login, 80, 24);
+        let (_, y) = end_cursor(&buf, 80, 24);
+        text_of(&buf, 80, 24)[usize::from(y)].clone()
     };
-    assert!(key_row(&login).contains("•••█"), "{}", key_row(&login));
+    assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteWord);
     let row = key_row(&login);
-    assert!(row.contains('█') && !row.contains('•'), "{row:?}");
+    assert!(!row.contains('•'), "{row:?}");
 }
 
 #[test]
@@ -995,16 +1125,14 @@ fn delete_to_line_start_clears_the_key() {
     open_key_panel(&mut login, &fake);
     typed(&mut login, &fake, "abc");
     let key_row = |login: &Login| {
-        drawn(login, 80, 24)
-            .lines()
-            .find(|row| row.contains('█'))
-            .map(str::to_owned)
-            .expect("the key row")
+        let (buf, _) = overlaid(login, 80, 24);
+        let (_, y) = end_cursor(&buf, 80, 24);
+        text_of(&buf, 80, 24)[usize::from(y)].clone()
     };
-    assert!(key_row(&login).contains("•••█"), "{}", key_row(&login));
+    assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteToLineStart);
     let row = key_row(&login);
-    assert!(row.contains('█') && !row.contains('•'), "{row:?}");
+    assert!(!row.contains('•'), "{row:?}");
 }
 
 #[test]
@@ -1027,7 +1155,8 @@ fn other_edits_leave_the_key() {
         login.edit_key(&edit);
         let screen = drawn(&login, 80, 24);
         let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-        assert_eq!(dots.trim(), "•••█", "{edit:?}: {dots:?}");
+        assert_eq!(dots.trim(), "•••", "{edit:?}: {dots:?}");
+        assert_eq!(end_cursor_row(&login, 80, 24).trim(), "•••", "{edit:?}");
         assert!(matches!(
             login.key(&Key::Enter, &ctx(&fake)),
             Act::Reviewer(name) if name == "acme"
@@ -1045,7 +1174,8 @@ fn ctrl_v_does_nothing_in_the_panel() {
     assert!(matches!(login.key(&Key::CtrlV, &ctx(&fake)), Act::Stay));
     let screen = drawn(&login, 80, 24);
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert_eq!(dots.trim(), "••█", "{dots:?}");
+    assert_eq!(dots.trim(), "••", "{dots:?}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     assert!(fake.stores().is_empty());
 }
 
@@ -1057,13 +1187,14 @@ fn tab_moves_to_the_label_and_backtab_back() {
     typed(&mut login, &fake, "ab");
     press(&mut login, &fake, &[Key::Tab]);
     let label = drawn(&login, 80, 24);
-    assert!(label.contains("Label (--as): "), "{label}");
+    assert!(label.contains("Label (--as):"), "{label}");
     typed(&mut login, &fake, "w");
     let label = drawn(&login, 80, 24);
     assert!(label.contains("Label (--as): w"), "{label}");
     press(&mut login, &fake, &[Key::BackTab]);
     let dots = drawn(&login, 80, 24);
-    assert!(dots.lines().any(|row| row.trim() == "••█"), "{dots}");
+    assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
 }
 
 #[test]
@@ -1074,7 +1205,8 @@ fn a_secret_has_no_label_and_tab_stays_on_the_value() {
     assert!(matches!(login.key(&Key::Tab, &ctx(&fake)), Act::Stay));
     typed(&mut login, &fake, "v1");
     let screen = drawn(&login, 80, 24);
-    assert!(screen.lines().any(|row| row.trim() == "••█"), "{screen}");
+    assert!(screen.lines().any(|row| row.trim() == "••"), "{screen}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     let (buf, _) = overlaid(&login, 80, 24);
     let screen = text_of(&buf, 80, 24).join("\n");
     assert!(screen.contains("Value for acme.api_key:"), "{screen}");
@@ -1493,15 +1625,13 @@ fn a_long_key_draws_only_dots() {
     for row in text_of(&buf, 30, 24) {
         assert!(!row.contains('x'), "{row}");
     }
+    let _ = end_cursor(&buf, 30, 24);
     let dots = text_of(&buf, 30, 24)
         .iter()
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots"));
-    assert!(
-        dots.chars().all(|ch| ch == ' ' || ch == '•' || ch == '█'),
-        "{dots:?}"
-    );
+    assert!(dots.chars().all(|ch| ch == ' ' || ch == '•'), "{dots:?}");
 }
 
 #[test]
@@ -1545,10 +1675,12 @@ fn key_focus_shows_the_dots_with_the_cursor() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
-    assert_eq!(dots.trim(), "••••••█", "{dots:?}");
+    let (_, cursor_y) = end_cursor(&buf, 80, 24);
+    assert_eq!(rows[usize::from(cursor_y)], dots, "{rows:?}");
+    assert_eq!(dots.trim(), "••••••", "{dots:?}");
     assert!(
         rows.iter()
-            .any(|row| row.contains("Tab key or label · Enter submit · Esc back")),
+            .any(|row| row.contains("Tab/Shift+Tab move · Enter save · Esc back")),
         "{rows:?}"
     );
     assert!(!rows.iter().any(|row| row.contains("sk-abc")), "{rows:?}");
@@ -1576,16 +1708,10 @@ fn dots_at_the_rooms_cap_stay_dots_only_at_one_width() {
         let (buf, _) = overlaid(&login, 80, 24);
         assert_eq!(edge_run(&buf, 80, 24), run, "at {len} chars");
         let rows = text_of(&buf, 80, 24);
-        let dots = rows
-            .iter()
-            .find(|row| row.contains('•') || row.contains('█'))
-            .cloned()
-            .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
+        let (_, cursor_y) = end_cursor(&buf, 80, 24);
+        let dots = rows[usize::from(cursor_y)].clone();
         let trimmed = dots.trim();
-        assert!(
-            trimmed.chars().all(|ch| ch == '•' || ch == '█'),
-            "{trimmed:?}"
-        );
+        assert!(trimmed.chars().all(|ch| ch == '•'), "{trimmed:?}");
         assert!(crate::format::width(trimmed) <= inner, "{trimmed:?}");
     }
 }
@@ -1606,7 +1732,8 @@ fn an_overflowing_label_keeps_its_caret_in_its_row() {
         .find(|row| row.contains("Label (--as):"))
         .cloned()
         .unwrap_or_else(|| panic!("no label row in {rows:?}"));
-    assert!(label.contains('█'), "{label:?}");
+    let (_, cursor_y) = end_cursor(&buf, 80, 24);
+    assert_eq!(rows[usize::from(cursor_y)], label, "{rows:?}");
     // Caret at the start: the head shows with the first cell reversed.
     let mut login = Login::open(&ctx(&fake));
     open_key_panel(&mut login, &fake);
@@ -1650,24 +1777,21 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
     let (buf, _) = overlaid(&login, 80, 24);
     let rows = text_of(&buf, 80, 24);
     // Label focused: the caret sits on the label row, none on the dots.
-    let label = rows
+    let (_, cursor_y) = end_cursor(&buf, 80, 24);
+    let label_y = rows
         .iter()
-        .find(|row| row.contains("Label (--as):"))
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        label.contains('█') || rows.iter().any(|row| row.contains("Label (--as):")),
-        "{rows:?}"
-    );
+        .position(|row| row.contains("Label (--as):"))
+        .expect("the label row");
+    assert_eq!(usize::from(cursor_y), label_y, "{rows:?}");
     press(&mut login, &fake, &[Key::BackTab]);
     let (buf, _) = overlaid(&login, 80, 24);
     let rows = text_of(&buf, 80, 24);
-    let dots = rows
+    let (_, cursor_y) = end_cursor(&buf, 80, 24);
+    let dots_y = rows
         .iter()
-        .find(|row| row.contains('•'))
-        .cloned()
-        .unwrap_or_default();
-    assert!(dots.contains('█'), "{dots:?}");
+        .position(|row| row.contains('•'))
+        .expect("the dots row");
+    assert_eq!(usize::from(cursor_y), dots_y, "{rows:?}");
 }
 
 #[test]
@@ -1700,7 +1824,8 @@ fn a_long_label_back_on_the_key_keeps_the_key_row() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
-    assert!(dots.contains('█'), "{dots:?}");
+    let (_, cursor_y) = end_cursor(&buf, 80, 24);
+    assert_eq!(rows[usize::from(cursor_y)], dots, "{rows:?}");
 }
 
 /// A waiting view over `codex`, on `ticket`.
@@ -2725,12 +2850,12 @@ fn host_spans(text: &str, caret: usize, inner: usize) -> Vec<String> {
 }
 
 #[test]
-fn a_host_caret_rides_its_cell_with_the_end_block_after_it() {
-    // The caret at the end draws the block after the text; one cell in
-    // draws it on its cell with no trailing block. With `>=` flipped
-    // to `<` the end loses its block while the middle gains one.
-    assert_eq!(host_spans("", 0, 80), ["", "█"]);
-    assert_eq!(host_spans("ab", 2, 80), ["ab", "█"]);
+fn a_host_caret_rides_its_cell_with_a_blank_after_it() {
+    // The caret at the end draws a blank after the text; one cell in
+    // draws it on its cell with no trailing blank. With `>=` flipped
+    // to `<` the end loses its blank while the middle gains one.
+    assert_eq!(host_spans("", 0, 80), ["", " "]);
+    assert_eq!(host_spans("ab", 2, 80), ["ab", " "]);
     assert_eq!(host_spans("ab", 1, 80), ["a", "b", ""]);
 }
 
@@ -3862,9 +3987,10 @@ fn notices_fill_only_the_remaining_budget() {
         notices: ["note-one".to_owned()].to_vec(),
     };
     let choices = super::Choices::open("acme".to_owned(), models);
-    let (rows, _) = super::choice_rows(&choices, 60, 3, 24);
+    let area = Rect::new(0, 0, 80, 24);
+    let (rows, _) = super::choice_rows(&choices, 60, 3, area, "acme");
     assert_eq!(texts(&rows), ["  1) m1", "  2) m2", "note-one"]);
-    let (rows, _) = super::choice_rows(&choices, 60, 2, 24);
+    let (rows, _) = super::choice_rows(&choices, 60, 2, area, "acme");
     assert_eq!(
         texts(&rows),
         ["  1) m1", "  2) m2"],
@@ -3952,7 +4078,8 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (login.top, login.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let shown = super::shown_body_rows(12);
+    let footer = super::shared_list_footer(true, 80);
+    let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log in", &footer);
     let rows = login.body_len(80);
     let end = rows.saturating_sub(shown);
     let low = selected.saturating_add(1).saturating_sub(shown);
@@ -4040,4 +4167,151 @@ fn wheel_up_at_the_top_and_over_a_panel_step_moves_nothing() {
         (0, 1),
         "the wheel over a panel step keeps the rows"
     );
+}
+
+#[test]
+fn each_login_state_names_its_handled_key_actions_in_the_footer() {
+    let fake = fake_with(targets());
+    let mut rows = Login::open(&ctx(&fake));
+    assert_eq!(
+        login_footer_text(&rows),
+        "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close"
+    );
+
+    open_key_panel(&mut rows, &fake);
+    assert_eq!(
+        login_footer_text(&rows),
+        "Tab/Shift+Tab move · Enter save · Esc back"
+    );
+    press(&mut rows, &fake, &[Key::Tab, Key::BackTab]);
+    assert_eq!(
+        login_footer_text(&rows),
+        "Tab/Shift+Tab move · Enter save · Esc back"
+    );
+
+    let mut secret = Login::open(&ctx(&fake));
+    open_secret_panel(&mut secret, &fake);
+    assert_eq!(login_footer_text(&secret), "Enter submit · Esc back");
+
+    let mut browser = waiting(&fake, LoginTicket(1));
+    assert_eq!(login_footer_text(&browser), "Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Open("https://example.test/login".to_owned()),
+    );
+    assert_eq!(login_footer_text(&browser), "y copy URL · Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Code {
+            url: "https://example.test/device".to_owned(),
+            code: "123456".to_owned(),
+        },
+    );
+    assert_eq!(login_footer_text(&browser), "y copy URL · Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Done(Ok(Stored {
+            path: "credentials/codex/alice@example.com".to_owned(),
+            replaced: false,
+        })),
+    );
+    assert_eq!(login_footer_text(&browser), "Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Host(Ok(vec![crate::configure::HostGap {
+            name: "HOST".to_owned(),
+            env: None,
+        }])),
+    );
+    assert_eq!(login_footer_text(&browser), "Enter save · Esc back");
+
+    let mut reviewer = waiting(&fake, LoginTicket(2));
+    let _ = reviewer.step(
+        LoginTicket(2),
+        crate::login_worker::LoginStep::Done(Ok(Stored {
+            path: "credentials/codex/alice@example.com".to_owned(),
+            replaced: false,
+        })),
+    );
+    let _ = reviewer.step(
+        LoginTicket(2),
+        crate::login_worker::LoginStep::Reviewer(Ok(choices(&["m1", "m2"], Some("m1")))),
+    );
+    assert_eq!(
+        login_footer_text(&reviewer),
+        "↑↓ move · Enter/Space save · Esc back"
+    );
+    let _ = press(&mut reviewer, &fake, &[Key::Enter]);
+    assert_eq!(login_footer_text(&reviewer), "Esc back");
+
+    let mut failed = waiting(&fake, LoginTicket(3));
+    let _ = failed.step(
+        LoginTicket(3),
+        crate::login_worker::LoginStep::Done(Err(ConfigureError {
+            code: ErrorCode::Usage,
+            message: "login failed".to_owned(),
+        })),
+    );
+    assert_eq!(login_footer_text(&failed), "Esc back");
+}
+
+#[test]
+fn login_list_targets_cover_only_drawn_names_tags_saved_marks_and_the_trailing_esc_label() {
+    let mut configured = targets();
+    configured[0].label = Some("work".to_owned());
+    let fake = fake_with(configured);
+    let login = Login::open(&ctx(&fake));
+    let (buf, targets) = overlaid(&login, 80, 24);
+    let mut acme: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Row(1)))
+        .collect();
+    acme.sort_by_key(|target| target.rect.x);
+    assert_eq!(acme.len(), 3);
+    let text_at = |rect: Rect| {
+        (rect.x..rect.right())
+            .map(|x| buf[(x, rect.y)].symbol())
+            .collect::<String>()
+    };
+    assert_eq!(text_at(acme[0].rect), "acme");
+    assert_eq!(text_at(acme[1].rect), "key");
+    assert_eq!(text_at(acme[2].rect), "✓ work");
+
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the list's Esc action is clickable");
+    assert_eq!(text_at(esc.rect), "Esc close");
+    assert_eq!(
+        targets
+            .iter()
+            .filter(|target| target.rect.y == esc.rect.y)
+            .map(|target| target.id)
+            .collect::<Vec<_>>(),
+        [TargetId::View(Spot::Esc)]
+    );
+
+    let mut clicked = Login::open(&ctx(&fake));
+    assert!(matches!(
+        clicked.click(Spot::Row(1), &ctx(&fake)),
+        Act::Stay
+    ));
+    assert!(panel_open(&clicked));
+}
+
+fn login_footer_text(login: &Login) -> String {
+    let area = Rect::new(0, 0, 80, 24);
+    let framed = login
+        .step_framed(area)
+        .map(|(framed, _)| framed)
+        .unwrap_or_else(|| login.list_framed(area).0);
+    framed
+        .footer
+        .expect("login footer")
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }

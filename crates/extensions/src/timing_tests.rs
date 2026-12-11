@@ -353,45 +353,16 @@ impl Clock for Script {
 }
 
 /// A sink that counts its clock reads, delegating to a fake clock.
-struct Counting {
-    clock: Arc<FakeClock>,
-    reads: AtomicU64,
-}
-
-impl Counting {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            clock: FakeClock::new(),
-            reads: AtomicU64::new(0),
-        })
-    }
-
-    fn reads(&self) -> u64 {
-        self.reads.load(Ordering::SeqCst)
-    }
-}
-
-impl Clock for Counting {
-    fn now(&self) -> Instant {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.clock.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.clock.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.clock.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.clock.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.clock.subscribe(waker);
-    }
+fn counting_clock() -> (Arc<fakes::Overridden>, Arc<AtomicU64>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let reads = Arc::new(AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 /// A sink that signals each record it is given.
@@ -927,11 +898,11 @@ fn purpose_mapping_covers_every_target() {
     };
     let bare = crate::lua::Hub::new(FakeClock::new());
     assert!(http_observation(&bare, &target, "mem").is_none());
-    let counting = Counting::new();
+    let (counting, reads) = counting_clock();
     let dark_hub = crate::lua::Hub::new(counting.clone());
     dark_hub.set_diagnostics(Arc::new(Dark));
     assert!(http_observation(&dark_hub, &target, "mem").is_none());
-    assert_eq!(counting.reads(), 0);
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
     let (sink, _) = Watching::new();
     let hub = crate::lua::Hub::new(FakeClock::new());
     hub.set_diagnostics(sink.clone());

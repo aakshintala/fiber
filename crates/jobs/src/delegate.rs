@@ -54,6 +54,18 @@ fn process_identity_cleanup(child: &mut Child, source: std::io::Error) -> std::i
     }
 }
 
+/// Removes a worktree created for a start the registry refused, then
+/// releases the shared hold on its path.
+fn discard_refused_worktree(
+    finish: &FinishWorktree,
+    created: Option<(EndWorktree, WorktreeGuard)>,
+) {
+    if let Some((end, guard)) = created {
+        guard.release();
+        let _finished = finish(end);
+    }
+}
+
 /// Starts a Fiber delegate: a child `fiber session` that runs the prompt
 /// as a job and exits when its run ends (`docs/delegates.md`, "The
 /// tools"). The call returns as soon as the child has spawned and the job
@@ -72,6 +84,8 @@ pub struct DelegateSpawn {
 /// The launch and lifecycle wiring shared by delegate spawn and fork.
 #[derive(Clone)]
 pub struct DelegateWiring {
+    /// This session's keeper for delegated process starts.
+    pub host: Arc<dyn contract::keeper::CommandHost>,
     /// This session's depth in the delegate tree.
     pub depth: u32,
     /// The session's jobs.
@@ -529,6 +543,31 @@ impl DelegateWiring {
                 )
             }
         };
+        if extension.is_some() && !self.registry.has_inbox() {
+            return Err(JobsError::NoInbox);
+        }
+        // Capture before creating a worktree: an unrepresentable sandbox
+        // setting must leave no branch or worktree behind.
+        let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
+            source: std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("cannot inherit {key}: path is not UTF-8"),
+            ),
+        })?;
+        let job_id = mint_job_id();
+        if let Some((_, bind)) = extension.as_mut() {
+            bind(&job_id);
+        }
+        let session_id = run::mint_session_id();
+        let output_path = (self.events_for)(&workspace, &session_id)
+            .to_string_lossy()
+            .into_owned();
+        let added = (self.inherited)();
+        let mut created = if isolated {
+            Some((self.create)(&workspace, &session_id)?)
+        } else {
+            None
+        };
         let admitted = self.registry.admit(
             extension.is_some(),
             #[allow(
@@ -536,39 +575,14 @@ impl DelegateWiring {
                 reason = "every jobs boundary returns the crate's error enum by value"
             )]
             || {
-                if extension.is_some() && !self.registry.has_inbox() {
-                    return Err(JobsError::NoInbox);
-                }
-                let job_id = mint_job_id();
-                if let Some((_, bind)) = extension.as_mut() {
-                    bind(&job_id);
-                }
-                let session_id = run::mint_session_id();
-                let output_path = (self.events_for)(&workspace, &session_id)
-                    .to_string_lossy()
-                    .into_owned();
-                // Capture before creating a worktree: an unrepresentable
-                // sandbox setting must leave no branch or worktree behind.
-                let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
-                    source: std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("cannot inherit {key}: path is not UTF-8"),
-                    ),
-                })?;
-                let added = (self.inherited)();
-                let created = if isolated {
-                    Some((self.create)(&workspace, &session_id)?)
-                } else {
-                    None
-                };
                 let worktree = created.as_ref().map(|(end, _)| contract::shapes::Worktree {
                     path: end.path.to_string_lossy().into_owned(),
                     branch: end.branch.clone(),
                     repository: None,
                 });
-                let worktree_run = created.map(|(end, guard)| run::WorktreeRun {
-                    end,
-                    guard: Some(guard),
+                let worktree_run = created.as_ref().map(|(end, guard)| run::WorktreeRun {
+                    end: end.clone(),
+                    guard: Some(guard.clone()),
                     finish: Arc::clone(&self.finish),
                 });
                 // The added folders read at launch, not at wiring: the
@@ -610,20 +624,76 @@ impl DelegateWiring {
                     self.registry.timing().cloned(),
                 );
                 let runner = runner.with_worktree(worktree_run);
-                let (mut child, listing) = match runner.spawn(&self.launch, &launched) {
+                let command = (self.launch)(&launched);
+                let program = PathBuf::from(command.get_program());
+                let args = command
+                    .get_args()
+                    .map(|arg| {
+                        arg.to_str().map(str::to_owned).ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "delegate argument is not UTF-8",
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|source| JobsError::SpawnFailed { source })?;
+                let env = command
+                    .get_envs()
+                    .map(|(key, value)| {
+                        let key = key.to_str().ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "delegate environment key is not UTF-8",
+                            )
+                        })?;
+                        let value = value.ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "delegate environment removal is unsupported",
+                            )
+                        })?;
+                        let value = value.to_str().ok_or_else(|| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "delegate environment value is not UTF-8",
+                            )
+                        })?;
+                        Ok((key.to_owned(), value.to_owned()))
+                    })
+                    .collect::<Result<Vec<_>, std::io::Error>>()
+                    .map_err(|source| JobsError::SpawnFailed { source })?;
+                let host_id = run::mint_command_id();
+                let spec = contract::keeper::Spawn {
+                    id: host_id.clone(),
+                    program,
+                    args,
+                    cwd: command
+                        .get_current_dir()
+                        .unwrap_or(&launched.workspace)
+                        .to_path_buf(),
+                    env,
+                    stdin: contract::keeper::HostStdin::SocketPair,
+                    timeout_ms: timeout
+                        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)),
+                    output_cap: self.cap,
+                    sandbox: None,
+                };
+                let (sender, events) =
+                    std::sync::mpsc::sync_channel(contract::keeper::HOST_EVENT_QUEUE);
+                let started = match self.host.start(spec, sender) {
                     Ok(started) => started,
-                    Err(source) => {
+                    Err(error) => {
                         runner.end_worktree();
-                        return Err(JobsError::SpawnFailed { source });
+                        return Err(JobsError::SpawnFailed {
+                            source: std::io::Error::other(error.to_string()),
+                        });
                     }
                 };
-                let identity = match run::process_identity(child.id()) {
-                    Ok(identity) => identity,
-                    Err(source) => {
-                        let source = process_identity_cleanup(&mut child, source);
-                        runner.end_worktree();
-                        return Err(JobsError::SpawnFailed { source });
-                    }
+                runner.set_hosted(Arc::clone(&self.host), host_id.clone(), started.pgid);
+                let identity = contract::jobs::JobIdentity {
+                    pgid: started.pgid,
+                    start_time: started.start_time,
                 };
                 let delegate = DelegateStarted {
                     job_id: job_id.clone(),
@@ -671,7 +741,14 @@ impl DelegateWiring {
                         delegate.clone(),
                     )
                 };
-                std::thread::spawn(move || runner.drive(child, Some(listing), finish));
+                if self
+                    .host
+                    .adopt(&host_id, &job_id, Path::new(&output_path), None, false)
+                    .is_err()
+                {
+                    runner.stop();
+                }
+                std::thread::spawn(move || runner.drive_host(events, finish));
                 Ok((
                     Started {
                         job_id,
@@ -691,8 +768,14 @@ impl DelegateWiring {
                 }
                 Ok(output)
             }
-            Err(crate::registry::runs::Admit::Closed) => Err(JobsError::ExtensionStartsClosed),
-            Err(crate::registry::runs::Admit::Full) => Err(JobsError::DelegatesFull),
+            Err(crate::registry::runs::Admit::Closed) => {
+                discard_refused_worktree(&self.finish, created.take());
+                Err(JobsError::ExtensionStartsClosed)
+            }
+            Err(crate::registry::runs::Admit::Full) => {
+                discard_refused_worktree(&self.finish, created.take());
+                Err(JobsError::DelegatesFull)
+            }
             Err(crate::registry::runs::Admit::Start(error)) => Err(error),
         }
     }
@@ -748,146 +831,4 @@ fn parse_isolation(arguments: &Map<String, Value>) -> Result<bool, JobsError> {
 
 #[cfg(test)]
 #[path = "delegate/delegate_tests.rs"]
-mod tests;
-
-/// The rig the delegate tool tests share: a registry on a fake clock
-/// with an inbox tap and a sessions dir, and a launcher that records
-/// its `Launched` and starts a `sleep` child the test finds through its
-/// pidfile, with a refusing watch. `point_calls` counts the point reads
-/// and `seen_actions` records the calling actions: the fork tests'
-/// counters, which the spawn tests leave alone.
-#[cfg(test)]
-pub(crate) mod test_rig {
-    use std::process::Command;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    use contract::inbox::Delivery;
-    use fakes::clock::FakeClock;
-    use fakes::{Deadline, Recorder, TempDir, Watchdog, within};
-
-    use super::run::{Launch, Launched, Watch};
-    use crate::registry::Registry;
-    use contract::jobs::Jobs as _;
-
-    /// How long a test waits on the wall clock before it fails.
-    pub(crate) const DEADLINE: Duration = Duration::from_secs(3);
-
-    pub(crate) struct Rig {
-        pub _dir: TempDir,
-        pub registry: Arc<Registry>,
-        pub clock: Arc<FakeClock>,
-        pub inbox: mpsc::Receiver<Delivery>,
-        pub sessions: std::path::PathBuf,
-        pub launched: mpsc::Receiver<Launched>,
-        pub launch_count: Arc<AtomicUsize>,
-        pub point_calls: Arc<AtomicUsize>,
-        pub seen_actions: Arc<std::sync::Mutex<Vec<Option<contract::ActionId>>>>,
-        pub launch: Launch,
-        pub watch: Watch,
-    }
-
-    impl Rig {
-        pub(crate) fn wiring(&self) -> super::DelegateWiring {
-            let sessions = self.sessions.clone();
-            super::DelegateWiring {
-                depth: 0,
-                registry: Arc::clone(&self.registry),
-                parent: contract::SessionId("s_parent".into()),
-                workspace: self.sessions.parent().unwrap().to_path_buf(),
-                inherited: Arc::new(Vec::new),
-                sandbox: Arc::new(|| Ok(Vec::new())),
-                events_for: Arc::new(move |_, id| sessions.join(&id.0).join("events.jsonl")),
-                clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
-                bound: Duration::from_secs(5),
-                cap: 1024,
-                launch: Arc::clone(&self.launch),
-                watch: Arc::clone(&self.watch),
-                create: crate::support::no_creation(),
-                finish: crate::support::clean_finish(),
-            }
-        }
-    }
-
-    pub(crate) fn rig() -> Rig {
-        let dir = TempDir::new("fiber-delegate");
-        let clock = FakeClock::new();
-        let artifacts = dir.path().join("artifacts");
-        std::fs::create_dir(&artifacts).unwrap();
-        let sessions = dir.path().join("sessions");
-        std::fs::create_dir(&sessions).unwrap();
-        let registry = Registry::new(
-            artifacts,
-            Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
-            Arc::new(Recorder::default()),
-        );
-        let (inbox_tx, inbox_rx) = mpsc::channel();
-        registry.deliver_to(inbox_tx);
-        let (launched_tx, launched_rx) = mpsc::channel();
-        let launch_count = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&launch_count);
-        let pid = dir.path().join("child.pid");
-        let launch: Launch = Arc::new(move |launched: &Launched| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            let _sent = launched_tx.send(Launched {
-                depth: launched.depth,
-                session_id: launched.session_id.clone(),
-                job_id: launched.job_id.clone(),
-                parent: launched.parent.clone(),
-                prompt: launched.prompt.clone(),
-                workspace: launched.workspace.clone(),
-                added: launched.added.clone(),
-                sandbox: launched.sandbox.clone(),
-                worktree: launched.worktree.clone(),
-                start: launched.start.clone(),
-            });
-            let mut command = Command::new("sh");
-            command.args([
-                "-c",
-                &format!("echo $$ > '{}'; exec sleep 60", pid.display()),
-            ]);
-            command
-        });
-        let watch: Watch = Arc::new(|_, _, _| Err(std::io::Error::other("refused")));
-        Rig {
-            _dir: dir,
-            registry,
-            clock,
-            inbox: inbox_rx,
-            sessions,
-            launched: launched_rx,
-            launch_count,
-            point_calls: Arc::new(AtomicUsize::new(0)),
-            seen_actions: Arc::new(std::sync::Mutex::new(Vec::new())),
-            launch,
-            watch,
-        }
-    }
-
-    /// The `sleep` the rig's launcher started, read from its pidfile:
-    /// armed as its watchdog so a failing test leaves no child behind.
-    #[track_caller]
-    pub(crate) fn child_group(rig: &Rig) -> Watchdog {
-        let pid = rig._dir.path().join("child.pid");
-        let pid: u32 = within(
-            "the child writes its pid",
-            Deadline::after(DEADLINE),
-            move || {
-                loop {
-                    let Ok(text) = std::fs::read_to_string(&pid) else {
-                        std::thread::yield_now();
-                        continue;
-                    };
-                    let Ok(pid) = text.trim().parse() else {
-                        std::thread::yield_now();
-                        continue;
-                    };
-                    return pid;
-                }
-            },
-        );
-        Watchdog::group(pid)
-    }
-}
+pub(crate) mod tests;

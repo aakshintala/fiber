@@ -15,12 +15,6 @@ fn canonical(path: &Path) -> std::path::PathBuf {
     fs::canonicalize(path).unwrap()
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 fn symlink_chain(dir: &Path, links: u32) {
     fs::write(dir.join("target.txt"), "hi").unwrap();
     for n in (0..links).rev() {
@@ -302,9 +296,9 @@ fn an_unsearchable_directory_is_tool_error() {
     let dir = TempDir::new("fiber-resolve-unsearch");
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     let err = resolve(dir.path(), "locked/child").unwrap_err();
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert!(matches!(err, ResolveError::Unreadable { .. }), "{err:?}");
 }
 
@@ -330,9 +324,9 @@ fn an_unsearchable_path_is_tool_error_not_missing() {
     let dir = TempDir::new("fiber-class-unsearch");
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     let err = inspect(&locked.join("secret")).unwrap_err();
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert!(matches!(err, InspectError::Unreadable { .. }), "{err:?}");
 }
 
@@ -348,9 +342,9 @@ fn an_unreadable_regular_file_is_tool_error_from_the_read() {
     let dir = TempDir::new("fiber-class-read-perm");
     let path = dir.path().join("secret");
     fs::write(&path, "hi").unwrap();
-    set_mode(&path, 0o000);
+    fakes::set_mode(&path, 0o000);
     let err = read_regular(&path).unwrap_err();
-    set_mode(&path, 0o644);
+    fakes::set_mode(&path, 0o644);
     assert!(matches!(err, InspectError::Unreadable { .. }), "{err:?}");
 }
 

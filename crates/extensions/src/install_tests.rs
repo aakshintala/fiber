@@ -408,18 +408,12 @@ fn an_uncommitted_journal_removes_a_new_install_and_restores_a_replacement() {
     assert!(!dirs.root.join(".commit").exists());
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 #[test]
 fn a_target_that_cannot_be_stated_stops_before_any_move() {
     let (dirs, paths) = pair("meta");
-    set_mode(&dirs.root, 0);
+    fakes::set_mode(&dirs.root, 0);
     let err = commit_all(&paths, |from, to| fs::rename(from, to), |_, _| Ok(())).unwrap_err();
-    set_mode(&dirs.root, 0o755);
+    fakes::set_mode(&dirs.root, 0o755);
     assert!(err.to_string().contains("a-target"), "{err}");
     assert!(!dirs.root.join(".commit").exists());
     assert_eq!(fs::read_to_string(dirs.path("a-target/v")).unwrap(), "old");
@@ -431,9 +425,9 @@ fn a_path_whose_metadata_fails_is_an_error_naming_it() {
     let hidden = dirs.path("hidden");
     fs::create_dir(&hidden).unwrap();
     fs::write(hidden.join("f"), "x").unwrap();
-    set_mode(&hidden, 0);
+    fakes::set_mode(&hidden, 0);
     let err = super::exists(&hidden.join("f")).unwrap_err();
-    set_mode(&hidden, 0o755);
+    fakes::set_mode(&hidden, 0o755);
     assert!(
         err.to_string().contains("hidden/f") || err.to_string().contains("f"),
         "{err}"

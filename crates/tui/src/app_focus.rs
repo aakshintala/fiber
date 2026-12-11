@@ -61,6 +61,26 @@ impl App {
     /// is grouped by code, so one frame raises one notice per code
     /// (`docs/tui.md`, "Notices").
     fn drain_renderer_failures(&mut self) -> bool {
+        let mut closed_extension_surface = false;
+        if let Some(active) = self.extension_surface().cloned() {
+            let ctx = self.command_ctx();
+            let renderer = self.handle.get();
+            let selected = renderer
+                .as_ref()
+                .map(|renderer| renderer.fills_for(&ctx, &active.slot));
+            if let Some(renderer) = renderer {
+                for (code, text) in renderer.take_pending() {
+                    self.push_notice(ErrorCode::from_name(&code), text);
+                }
+            }
+            if !matches!(
+                selected,
+                Some(crate::ext::SlotSelection::Draw { extension })
+                    if extension == active.extension
+            ) {
+                closed_extension_surface = self.close_extension_surface();
+            }
+        }
         let cache = &self.screen.pages().ext.cache;
         let mut failures = cache.take_failures();
         let mut queued = cache.take_notices();
@@ -72,6 +92,14 @@ impl App {
         {
             failures.extend(stashed.pages().ext.cache.take_failures());
             queued.extend(stashed.pages().ext.cache.take_notices());
+        }
+        let failed_extension_surface = self.extension_surface().is_some_and(|active| {
+            failures.iter().any(|(slot, failure)| {
+                slot == &active.slot && failure.extension == active.extension
+            })
+        });
+        if failed_extension_surface {
+            closed_extension_surface = self.close_extension_surface();
         }
         let mut batch: Vec<contract::events::Notice> = queued
             .into_iter()
@@ -94,6 +122,7 @@ impl App {
                 crate::ext::FailureKind::ExtensionFailed => {
                     (contract::ErrorCode::ExtensionFailed, String::new())
                 }
+                crate::ext::FailureKind::ExtensionFailedAlreadyReported => continue,
             };
             if self
                 .renderer_reported
@@ -110,7 +139,7 @@ impl App {
             }
         }
         if batch.is_empty() {
-            return false;
+            return closed_extension_surface;
         }
         for notice in contract::events::group_notices(batch, contract::events::grouped_lead) {
             self.notices.push(notice.code.clone(), notice.message);
@@ -384,6 +413,10 @@ impl App {
                 self.close_search();
                 return;
             }
+            if surface == Surface::Feedback {
+                self.close_feedback_overlay();
+                return;
+            }
             if surface == Surface::Results {
                 if !self.notices.close() {
                     self.close_results();
@@ -427,6 +460,8 @@ impl App {
             | TargetId::Panel(_)
             | TargetId::Rail(_)
             | TargetId::Form(_)
+            | TargetId::Approval(_)
+            | TargetId::KeymapTab(_)
             | TargetId::Item(_)
             | TargetId::View(_) => None,
         }

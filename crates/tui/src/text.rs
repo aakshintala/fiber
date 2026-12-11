@@ -152,6 +152,104 @@ pub(crate) fn cut_left(text: &str, max: usize) -> String {
     format!("…{}", kept.iter().rev().collect::<String>())
 }
 
+/// A path cut from its left, keeping its last component whole when it fits.
+/// Parent components are kept from nearest to farthest while the ellipsis
+/// and separators fit; an oversized basename is cut at its end.
+// Exempt: at basename width == max, `cut` returns it unchanged; parent candidates and the final `…/` prefix cannot fit, including `/`, empty parents and max 0.
+#[cfg_attr(false, mutants::skip)]
+pub(crate) fn cut_path(path: &str, max: usize) -> String {
+    if width(path) <= max {
+        return path.to_owned();
+    }
+    let Some((parents, basename)) = path.rsplit_once('/') else {
+        return cut(path, max, "…");
+    };
+    if width(basename) > max {
+        return cut(basename, max, "…");
+    }
+    let mut tail = basename.to_owned();
+    for parent in parents.rsplit('/').filter(|part| !part.is_empty()) {
+        let candidate = format!("{parent}/{tail}");
+        if width(&candidate).saturating_add(width("…/")) > max {
+            break;
+        }
+        tail = candidate;
+    }
+    if width(&tail).saturating_add(width("…/")) <= max {
+        format!("…/{tail}")
+    } else {
+        tail
+    }
+}
+
+/// Prose cut at its last fitting word boundary, or mid-word when its
+/// first word alone is wider than the available text.
+pub(crate) fn cut_prose(text: &str, max: usize) -> String {
+    cut_prose_with_force(text, max, false)
+}
+
+/// Prose cut at a word boundary, forcing `…` when more text follows even
+/// when `text` itself exactly fills `max`.
+// Exempt: when the mutant can divert, the force arm duplicates cut(); the earlier boundary arm returns first.
+#[cfg_attr(false, mutants::skip)]
+pub(crate) fn cut_prose_with_force(text: &str, max: usize, force_cut: bool) -> String {
+    if width(text) <= max && !force_cut {
+        return text.to_owned();
+    }
+    let Some(room) = max.checked_sub(width("…")) else {
+        return String::new();
+    };
+    let mut boundary = None;
+    for (at, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            let prefix = text[..at].trim_end();
+            if width(prefix) <= room {
+                boundary = Some(prefix);
+            } else {
+                break;
+            }
+        }
+    }
+    if let Some(prefix) = boundary.filter(|prefix| !prefix.is_empty()) {
+        format!("{prefix}…")
+    } else if force_cut && width(text) <= max {
+        let mut prefix = cut_to(text, room);
+        prefix.push('…');
+        prefix
+    } else {
+        cut(text, max, "…")
+    }
+}
+
+/// Cuts styled prose spans at one shared word boundary without losing their styles.
+pub(crate) fn cut_prose_spans(spans: &[Span<'_>], max: usize) -> Vec<Span<'static>> {
+    let mut remaining = max;
+    let mut out = Vec::new();
+    for (at, span) in spans.iter().enumerate() {
+        if remaining == 0 {
+            break;
+        }
+        let source = span.content.as_ref();
+        let source_width = width(source);
+        let later_text = spans
+            .get(at.saturating_add(1)..)
+            .unwrap_or_default()
+            .iter()
+            .any(|later| !later.content.is_empty());
+        let force_cut = source_width == remaining && later_text;
+        let text = cut_prose_with_force(source, remaining, force_cut);
+        let used = width(&text);
+        if !text.is_empty() {
+            out.push(Span::styled(text, span.style));
+        }
+        remaining = remaining.saturating_sub(used);
+        if force_cut || used < source_width {
+            break;
+        }
+    }
+    out
+}
+
 /// A row or column count as a screen coordinate; a screen is never
 /// larger than `u16::MAX`.
 pub(crate) fn to_u16(value: usize) -> u16 {

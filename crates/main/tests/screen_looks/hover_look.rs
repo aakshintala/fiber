@@ -14,6 +14,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::sync::{Arc, Mutex};
@@ -36,12 +37,6 @@ const HOVER: Colour = Colour::Rgb(0x1e, 0x1e, 0x26);
 const LIGHT_SURFACE: Colour = Colour::Rgb(0xea, 0xee, 0xf2);
 const LIGHT_LIFTED: Colour = Colour::Rgb(0xd6, 0xda, 0xde);
 const LIGHT_HOVER: Colour = Colour::Rgb(0xe3, 0xe7, 0xec);
-
-/// The row's symbols, one per cell.
-#[track_caller]
-fn row_text(screen: &Grid, y: u16) -> String {
-    (0..160).map(|x| screen.cell(x, y).symbol).collect()
-}
 
 /// The first column on `y` where `needle` starts, cell by cell.
 #[track_caller]

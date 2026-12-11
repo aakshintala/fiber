@@ -339,6 +339,8 @@ path's directory, ending in `/`.
   carries a result's images, as `image` blocks right after the `toolResult`
   in the same user message: Mistral and Qwen models on Bedrock refused an
   image inside it (`docs/model-routing.md`, "Bedrock Converse wire facts").
+  Once an image or PDF child has exited, Fiber waits at most 10 seconds for
+  its output, then kills the child's process group and fails the read.
 - A path that does not exist fails with `not_found`. When the wanted name
   differs from an entry in the same directory only by Unicode spaces, the
   failure stays `not_found` and names the lookalike instead of opening
@@ -1135,8 +1137,7 @@ The kinds are `docs/events.md`.
   stops every job (`docs/invocation.md`, "Shutdown").
 - When a session is about to end with jobs still running — a non-interactive
   run whose model has given its final answer, `close` without `now`, or a delegate
-  finishing its task — Fiber wakes the model once with a notice listing the running jobs, telling it to stop the ones it
-  does not need and that the rest will be waited for. A process meant to outlive the session must be started with `shell` and `detach: true`. Whatever is still
+  finishing its task — Fiber wakes the model once with a notice listing the running jobs. A job doing the work the model was asked to do will be waited for; the model must not stop it. The notice tells the model to stop only jobs it no longer needs, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`. Whatever is still
   running after that is waited for, and each completion wakes the model.
   Detached entries are not included in the notice or wait, so they do not hold
   the session open and send no completion notice. The session ends when it is
@@ -1190,11 +1191,17 @@ hub.
   command can become a job ("Moving to the background") and moving never
   restarts it, so the keeper starts each of the session's shell commands
   and delegates, and starts when the session first runs one. A session
-  that runs neither has no keeper. The keeper is the internal `fiber`
-  command, started in a session of its own, so a signal to the session's
+  that runs neither has no keeper. The keeper is the separate
+  `fiber-keeper` executable, installed beside `fiber` and started with its
+  session ID. `fiber` resolves it next to its own executable; it does not
+  fall back to a `fiber keeper` subcommand. A signal to the session's
   process group does not reach it. It is the parent of every command's
-  process group and of every delegate, and it reaps them. It lives
-  until its session shuts down or, after a crash, by the rules below.
+  process group and every Fiber delegate, and it reaps them. Each Fiber
+  delegate gets a keeper-created Unix socketpair as stdin. The keeper holds
+  its peer as a lifeline. It answers only the fixed peer query, using the
+  kernel credential of its live session-control connection. It sends no
+  delegate input on that socketpair (`docs/delegates.md`, "Lifetime"). The
+  keeper lives until its session shuts down or, after a crash, by the rules below.
   One exception: a resumed session takes the jobs of a keeper that
   survived the crash but does not become that keeper's parent. The old
   keeper keeps running those jobs and exits when the last of them has
@@ -1208,14 +1215,11 @@ hub.
 - **A confined job keeps its baseline fixed.** The keeper holds the active
   lock for each confined command it runs, from its start to its end
   (`docs/sandbox.md`, "Protected paths"). It restores nothing. A keeper that dies leaves the active lock held until the confined command's last process exits, so the first confined call that finds no active holder, and so restores and reports as after a dead session, never runs while that command lives.
-- **The keeper is tiny.** It loads no provider, MCP server or model code,
-  and no extension but a harness's. It runs processes, holds their pipes and
+- **The keeper is tiny.** It loads no provider, MCP server, model code or
+  extension. It runs processes, holds their pipes, delegate lifelines and
   terminals, writes each job's output file, enforces each job's deadline and
-  output cap, and appends to the session log. A harness written in Lua is
-  loaded when the session starts its first delegate on that harness, and the
-  keeper calls only its `line` (`docs/delegates.md`, "Harness extensions"),
-  at about 120 to 150 KiB (`docs/extensions.md`, "Process extensions"). Its
-  memory has its own budget in `docs/performance.md`.
+  output cap, and appends to the session log. Its memory has its own budget in
+  `docs/performance.md`.
 - **While the session lives, the session decides.** The session asks its
   keeper to start, stop or write to a job, and the keeper reports each exit.
   The session writes every event, as it does without a keeper. The session
@@ -1228,8 +1232,8 @@ hub.
   part holds"). While it holds the lock it appends to the session's log: a `keeper_started`
   when the takeover opens the log and a `keeper_bound` once its socket is bound and
   listening, then a `job_completed`
-  for each job that ends, for a Fiber delegate the `job_completed` its
-  exit gives, and for a delegate on another harness the rule below. The keeper writes
+  for each job that ends, for a delegate the `job_completed` its
+  exit gives. The keeper writes
   both markers only on a crash takeover, never on the normal path. It writes no `output_tail`, `notice` or `changed_by`, because it
   runs no hooks. It writes no file of its own, so the log stays the only
   state of record (`docs/events.md`, "The rule everything else follows
@@ -1272,18 +1276,6 @@ hub.
   no keeper, and the next resume writes each of them `orphaned` and touches
   no process. This is a known limit: such a job is lost to accounting, not
   to the log.
-- **A delegate on another harness is kept.** Not built yet: see #3904. The keeper holds its pipes and
-  writes each line it prints to its output file, as for any job. While the
-  session lives, the session reads the lines as they arrive. After a crash,
-  a harness written in Lua has each line handed to its `line` in the keeper:
-  the keeper closes the program's input after the final answer, as the
-  session does, and writes the run's `usage_recorded` and its
-  `job_completed`. A harness that is a process extension is not loaded: the
-  keeper closes the program's input at the crash and writes its
-  `job_completed` from the exit, and the resumed session runs `line` over the
-  output file and writes the `usage_recorded`. Messages sent to the delegate
-  while its parent is gone wait for the parent, which stands in for it
-  (`docs/delegates.md`, "Delegates on another harness").
 
 ## Asking the person
 
@@ -1759,11 +1751,6 @@ messages in `before_message`, and `budget.usd` stops each session once it has
 spent its limit (`docs/loop.md`, "Spending budget"). On a subscription the
 budget counts nothing, so only the subscription's own limit ends the pair.
 
-**Delegates on another harness receive through their parent.** The parent
-binds the delegate's socket and delivers what arrives; the delegate sends
-through `fiber mcp serve` (`docs/delegates.md`, "Delegates on another
-harness").
-
 Both tools are declared in every session, so they never differ between
 sessions. Their definitions count toward the built-in budget ("Size
 budget in CI").
@@ -1865,26 +1852,16 @@ the first-party providers:
 muse's `x-ratelimit-remaining-*` headers are a per-minute rate limit, not
 quota. No provider's quota is read from response headers.
 
-A harness extension may declare `quota()` in the same shape
-(`docs/delegates.md`, "Harness extensions"). It is the only source for quota
-that no Fiber provider can see, such as the Claude subscription, which Fiber
-reaches only by running Claude Code.
-
-| Harness | Source | Reports |
-|---|---|---|
-| Claude Code | `/api/oauth/usage` with Claude Code's own login, and the `rate_limit_event` lines a running delegate prints | percent used of the five-hour and seven-day windows, with reset times |
-| cursor-agent | none yet | no quota reported |
-
 ### What the model sees
 
-`delegate_models` returns one quota entry per provider credential label and
-per harness beside the models it lists (`docs/delegates.md`, "The tools"). There is no separate quota tool.
+`delegate_models` returns one quota entry per provider credential label
+beside the models it lists (`docs/delegates.md`, "The tools"). There is no separate quota tool.
 Each entry is one of:
 
 - windows, each with its name, percent used and reset time where the provider
   reports one
 - credit remaining and the limit
-- `no quota reported`, for a provider or harness without `quota()`
+- `no quota reported`, for a provider without `quota()`
 - `unreachable`, when the fetch failed or timed out, with the last value and
   its age if there is one
 - `no value yet`, for a label whose first fetch is still in flight, with no
@@ -1971,7 +1948,7 @@ Fiber finds skills and how the listing is built are `docs/system-prompt.md`,
 
 A first-party tool is compiled in unless its behaviour depends on a vendor or
 on the person's environment. Read, write, edit, shell, background jobs, the
-Fiber delegate harness, asking the person, web fetch, the `web_search` tool
+delegates, asking the person, web fetch, the `web_search` tool
 `compact` (`docs/compaction.md`), `name_session`, `reviewer_notes_save`, `session_list`, `session_message`, `session_search` and `skill` behave the same for everyone and are compiled in, as is
 the search behind the shell's `grep` and `find` ("Search").
 The default tool set therefore never needs a Lua VM, and a headless run never
@@ -1995,9 +1972,6 @@ Four kinds ship as extensions:
 - Compact build and test output (the owner's `structured_return`): parsing
   depends on the person's toolchain, so it is an extension over an after-tool
   hook that replaces `content`, with the full log in the artifact.
-- Delegate harnesses other than Fiber, such as Claude Code and cursor-agent:
-  each runs another vendor's agent program (`docs/delegates.md`,
-  "Harness extensions").
 
 ## Which tools the model sees
 

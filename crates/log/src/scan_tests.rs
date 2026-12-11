@@ -43,7 +43,7 @@ fn started(workspace: Option<&str>, from: Option<&str>) -> String {
 }
 
 fn ids(found: &[Started]) -> Vec<&str> {
-    found.iter().map(|s| s.id.0.as_str()).collect()
+    found.iter().map(|s| s.id.as_str()).collect()
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn forked_from_is_read() {
     let found = started_sessions(home);
     assert_eq!(ids(&found), ["s_0000000000000002"]);
     assert_eq!(
-        found[0].forked_from.as_ref().map(|id| id.0.as_str()),
+        found[0].forked_from.as_ref().map(|id| id.as_str()),
         Some("s_0000000000000001")
     );
 }
@@ -266,19 +266,20 @@ fn a_child_with_forked_from_but_no_workspace_counts_for_both_walks() {
     assert_eq!(ids(&found), ["s_0000000000000001", "s_0000000000000002"]);
     let child = found
         .iter()
-        .find(|s| s.id.0 == "s_0000000000000002")
+        .find(|s| s.id.as_str() == "s_0000000000000002")
         .unwrap();
     assert!(child.workspace.is_none());
     assert_eq!(
-        child.forked_from.as_ref().map(|id| id.0.as_str()),
+        child.forked_from.as_ref().map(|id| id.as_str()),
         Some("s_0000000000000001")
     );
-    let dependents = crate::dependents(home, &SessionId("s_0000000000000001".to_owned()));
+    let dependents = crate::dependents(
+        home,
+        &SessionId::parse(("s_0000000000000001".to_owned()).as_str())
+            .expect("canonical session ID"),
+    );
     assert_eq!(
-        dependents
-            .iter()
-            .map(|id| id.0.as_str())
-            .collect::<Vec<_>>(),
+        dependents.iter().map(|id| id.as_str()).collect::<Vec<_>>(),
         ["s_0000000000000002"]
     );
 }
@@ -677,46 +678,59 @@ fn parse_rejects_a_non_string_kind() {
 #[test]
 fn a_pointer_with_no_seq_is_lenient_but_not_strict() {
     let view = SessionStarted::parse(
-        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_p"}}}"#,
+        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_80da4524c0ee2fe5"}}}"#,
     )
     .unwrap();
-    assert_eq!(view.forked_from(), Some(SessionId("s_p".to_owned())));
+    assert_eq!(
+        view.forked_from(),
+        Some(SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"))
+    );
     assert!(view.fork_point().is_err());
 }
 
 #[test]
 fn a_pointer_with_a_string_seq_is_lenient_but_not_strict() {
     let view = SessionStarted::parse(
-        br#"{"kind":"session_started","payload":{"forked_from":{"session_id":"s_p","seq":"3"}}}"#,
+        br#"{"kind":"session_started","payload":{"forked_from":{"session_id":"s_80da4524c0ee2fe5","seq":"3"}}}"#,
     )
     .unwrap();
-    assert_eq!(view.forked_from(), Some(SessionId("s_p".to_owned())));
+    assert_eq!(
+        view.forked_from(),
+        Some(SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"))
+    );
     assert!(view.fork_point().is_err());
 }
 
 #[test]
 fn a_pointer_with_a_session_and_a_seq_reads_both_ways() {
     let view = SessionStarted::parse(
-        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_p","seq":3}}}"#,
+        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_80da4524c0ee2fe5","seq":3}}}"#,
     )
     .unwrap();
-    assert_eq!(view.forked_from(), Some(SessionId("s_p".to_owned())));
+    assert_eq!(
+        view.forked_from(),
+        Some(SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"))
+    );
     assert_eq!(
         view.fork_point().unwrap(),
-        Some((SessionId("s_p".to_owned()), Seq(3), None))
+        Some((
+            SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"),
+            Seq(3),
+            None
+        ))
     );
 }
 
 #[test]
 fn a_pointer_with_a_project_links_it() {
     let view = SessionStarted::parse(
-        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_p","seq":3,"project":"-work-old"}}}"#,
+        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_80da4524c0ee2fe5","seq":3,"project":"-work-old"}}}"#,
     )
     .unwrap();
     assert_eq!(
         view.fork_point().unwrap(),
         Some((
-            SessionId("s_p".to_owned()),
+            SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"),
             Seq(3),
             Some("-work-old".to_owned())
         ))
@@ -727,7 +741,7 @@ fn a_pointer_with_a_project_links_it() {
 fn a_pointer_with_a_non_string_project_is_malformed() {
     for project in [r#"7"#, r#"null"#, r#"{"key":"-work-old"}"#] {
         let line = format!(
-            r#"{{"kind":"session_started","payload":{{"workspace":"/w","forked_from":{{"session_id":"s_p","seq":3,"project":{project}}}}}}}"#
+            r#"{{"kind":"session_started","payload":{{"workspace":"/w","forked_from":{{"session_id":"s_80da4524c0ee2fe5","seq":3,"project":{project}}}}}}}"#
         );
         let view = SessionStarted::parse(line.as_bytes()).unwrap();
         assert!(view.fork_point().is_err(), "{line}");
@@ -751,6 +765,26 @@ fn a_pointer_with_a_non_string_session_is_absent_leniently_and_malformed_strictl
     .unwrap();
     assert!(view.forked_from().is_none());
     assert!(view.fork_point().is_err());
+}
+
+#[test]
+fn a_pointer_with_a_malformed_string_session_id_is_absent_leniently_and_malformed_strictly() {
+    let view = SessionStarted::parse(
+        br#"{"kind":"session_started","payload":{"workspace":"/w","forked_from":{"session_id":"s_not-valid","seq":3}}}"#,
+    )
+    .unwrap();
+    assert!(view.forked_from().is_none());
+    assert!(view.fork_point().is_err());
+}
+
+#[test]
+fn a_malformed_delegate_session_id_is_not_typed_but_still_marks_a_delegate() {
+    let view = SessionStarted::parse(
+        br#"{"kind":"session_started","payload":{"parent":{"session_id":"s_not-valid"}}}"#,
+    )
+    .unwrap();
+    assert!(view.delegate);
+    assert!(view.parent().is_none());
 }
 
 #[test]
@@ -832,16 +866,23 @@ fn first_line_of_a_session_started_gives_the_view() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("events.jsonl"),
-        br#"{"kind":"session_started","session_id":"s","ts":1,"schema_version":1,"seq":0,"payload":{"workspace":"/w","forked_from":{"session_id":"s_p","seq":3}}}
+        br#"{"kind":"session_started","session_id":"s","ts":1,"schema_version":1,"seq":0,"payload":{"workspace":"/w","forked_from":{"session_id":"s_80da4524c0ee2fe5","seq":3}}}
 "#,
     )
     .unwrap();
     let view = first_line(&dir).unwrap();
     assert_eq!(view.workspace.as_deref(), Some("/w"));
-    assert_eq!(view.forked_from(), Some(SessionId("s_p".to_owned())));
+    assert_eq!(
+        view.forked_from(),
+        Some(SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"))
+    );
     assert_eq!(
         view.fork_point().unwrap(),
-        Some((SessionId("s_p".to_owned()), Seq(3), None))
+        Some((
+            SessionId::parse("s_80da4524c0ee2fe5").expect("canonical session ID"),
+            Seq(3),
+            None
+        ))
     );
 }
 
@@ -941,4 +982,37 @@ fn started_first_with_an_unopenable_log_is_corrupt() {
     // `NotFound` (ELOOP), without root or permissions.
     std::os::unix::fs::symlink("events.jsonl", dir.join("events.jsonl")).unwrap();
     assert!(matches!(started_first(&dir), Err(FirstLineError::Corrupt)));
+}
+
+#[test]
+fn workspace_identified_reads_the_last_root_list_and_is_absent_without_the_event() {
+    let home = fakes::TempDir::new("log-workspace-identified");
+    let dir = home.path().join("with-identity");
+    let lines = [
+        json!({"kind": "session_started", "seq": 0, "payload": {"workspace": "/w"}}),
+        json!({"kind": "workspace_identified", "seq": 1, "payload": {
+            "root_commits": ["older"]
+        }}),
+        json!({"kind": "workspace_identified", "seq": 2, "payload": {
+            "root_commits": ["newer", "root"]
+        }}),
+    ];
+    let text = lines
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    write_log(&dir, text.as_bytes());
+    assert_eq!(
+        workspace_identified(&dir),
+        Some(vec!["newer".into(), "root".into()])
+    );
+
+    let without = home.path().join("without-identity");
+    write_log(
+        &without,
+        b"{\"kind\":\"session_started\",\"seq\":0,\"payload\":{\"workspace\":\"/w\"}}\n",
+    );
+    assert_eq!(workspace_identified(&without), None);
 }

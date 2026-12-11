@@ -19,12 +19,8 @@ use fakes::{Deadline, TempDir, finished};
 /// checked-in snapshot is far quicker; this only bounds a hang.
 const WITHIN: Duration = Duration::from_secs(30);
 
-/// The cited corrections file, from the repository root: the run reads
-/// it from the root and rewrites it when an entry prunes.
-const CORRECTIONS: &str = "providers/models-corrections.toml";
-
 /// Every file the generator writes, from the repository root.
-const GENERATED: [&str; 12] = [
+const GENERATED: [&str; 11] = [
     "providers/anthropic/providers/anthropic.json",
     "providers/gemini/providers/gemini.json",
     "providers/openai/providers/openai.json",
@@ -36,7 +32,6 @@ const GENERATED: [&str; 12] = [
     "providers/vertex/providers/vertex.json",
     "providers/databricks/thinking.lua",
     "xtask/tests/models-dev.json",
-    "providers/models-corrections.toml",
 ];
 
 /// Where `expected` and `actual` first differ.
@@ -152,17 +147,9 @@ fn models_dev(dir: &TempDir, args: &[&str]) -> (i32, String) {
     (output.status.code().unwrap(), text)
 }
 
-/// Stages the committed corrections file where the run reads it: the
-/// run applies it to the snapshot's models, and an unchanged file keeps
-/// its bytes, so the drift test compares them.
-fn stage_corrections(dir: &TempDir) {
-    dir.write(CORRECTIONS, &committed(CORRECTIONS));
-}
-
 /// The committed contents of every `GENERATED` file, compiled in so
 /// the drift test reads no repository file at run time: the ten
-/// first-party package rows, then the in-crate snapshot row, then the
-/// corrections file.
+/// first-party package rows, then the in-crate snapshot row.
 static COMMITTED: &[(&str, &[u8])] = &[
     (
         "providers/anthropic/providers/anthropic.json",
@@ -183,10 +170,6 @@ static COMMITTED: &[(&str, &[u8])] = &[
     (
         "providers/gemini/providers/gemini.json",
         include_bytes!("../../providers/gemini/providers/gemini.json"),
-    ),
-    (
-        "providers/models-corrections.toml",
-        include_bytes!("../../providers/models-corrections.toml"),
     ),
     (
         "providers/muse/providers/muse.json",
@@ -227,7 +210,6 @@ fn committed(path: &str) -> String {
 #[test]
 fn generated_files_match_the_committed_ones() {
     let dir = TempDir::new("xtask-models-dev-drift");
-    stage_corrections(&dir);
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
     let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
     assert_eq!(code, 0, "{out}");
@@ -243,9 +225,151 @@ fn generated_files_match_the_committed_ones() {
 }
 
 #[test]
+fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
+    let dir = TempDir::new("xtask-models-dev-tinsel-thinking");
+    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
+        .expect("the committed models.dev snapshot is valid JSON");
+    // A deprecated subq entry is skipped without triggering its own refusal
+    // or the table's unmatched-row check after its row is added.
+    catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
+        serde_json::Value::from("deprecated");
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the max-only tinsel row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let tinsel = generated["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "tinsel-alpha-free")
+        .expect("the generated Zen catalog includes tinsel");
+    assert_eq!(tinsel["thinking_levels"], serde_json::json!(["max"]));
+}
+
+/// Builds a `--from` snapshot pinning the id's opencode entry (the test
+/// pins the entry so it does not depend on snapshot drift), generates,
+/// and asserts the Zen row yields exactly `levels`: a refusal fails the
+/// `code == 0` assertion and a dropped level fails the exact-levels
+/// assertion.
+fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-zen-thinking");
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(include_bytes!("models-dev.json")).unwrap();
+    catalog
+        .get_mut("opencode")
+        .unwrap()
+        .get_mut("models")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .insert(id.to_owned(), entry);
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the {id} thinking row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let model = generated
+        .get("models")
+        .and_then(serde_json::Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .unwrap();
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
+}
+
+#[test]
+fn amazon_ergo_accepts_its_full_thinking_row() {
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry names reasoning options low, medium, high, xhigh and max.
+    assert_zen_thinking_levels(
+        "amazon-ergo-1.0",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1048576, "output": 131072},
+            "modalities": {"input": ["text"], "output": ["text"]},
+            "name": "Amazon Ergo 1.0",
+            "tool_call": true
+        }),
+        &["low", "medium", "high", "xhigh", "max"],
+    );
+}
+
+#[test]
+fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry carries a reasoning toggle plus effort options low, high and max.
+    assert_zen_thinking_levels(
+        "deepseek-v4.1-flash-ultra-fast",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1000000, "output": 384000},
+            "modalities": {"input": ["text", "image"], "output": ["text"]},
+            "name": "DeepSeek V4.1 Flash Ultra Fast",
+            "tool_call": true
+        }),
+        &["low", "high", "max"],
+    );
+}
+
+#[test]
+fn muse_ember_1_1_free_accepts_its_full_thinking_row() {
+    assert_zen_thinking_levels(
+        "muse-ember-1.1-free",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1048576, "output": 270000},
+            "modalities": {
+                "input": ["text", "image", "video", "pdf"],
+                "output": ["text"]
+            },
+            "name": "Muse Ember 1.1 Free",
+            "tool_call": true
+        }),
+        &["minimal", "low", "medium", "high", "xhigh", "max"],
+    );
+}
+
+#[test]
+fn every_table_entry_matches_a_snapshot_model() {
+    let dir = TempDir::new("xtask-models-dev-table-entries");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("matches no generated model"), "{out}");
+}
+
+#[test]
 fn codex_is_generated_from_the_snapshot() {
     let dir = TempDir::new("xtask-models-dev-codex");
-    stage_corrections(&dir);
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
     let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
     assert_eq!(code, 0, "{out}");
@@ -259,7 +383,7 @@ fn codex_is_generated_from_the_snapshot() {
         .collect();
     ids.sort();
     // `docs/model-routing.md`, "What a provider extension declares": codex
-    // keeps four of models.dev's `openai` models.
+    // keeps five of models.dev's `openai` models.
     assert_eq!(
         ids,
         [
@@ -279,6 +403,55 @@ fn codex_is_generated_from_the_snapshot() {
             model["id"].as_str().unwrap()
         );
     }
+}
+
+fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(
+        dir.path()
+            .join("providers/opencode/providers/opencode-go.json"),
+    )
+    .unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let model = file
+        .get("models")
+        .and_then(serde_json::Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .unwrap();
+    // `docs/model-routing.md`, "Thinking": supported levels follow the
+    // documented level order.
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
+}
+
+#[test]
+fn opencode_go_glm_5_4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("glm-5.4", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("minimax-m4", &["low", "medium", "high", "xhigh", "max"]);
+}
+
+#[test]
+fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_muse_ember_1_1_free_accepts_its_full_thinking_row() {
+    assert_opencode_go_thinking_levels(
+        "muse-ember-1.1-free",
+        &["minimal", "low", "medium", "high", "xhigh", "max"],
+    );
 }
 
 #[test]
@@ -304,59 +477,14 @@ fn a_catalog_missing_a_source_is_an_error_writing_nothing() {
     assert!(!dir.path().join("xtask").exists());
 }
 
-/// A corrections file whose entry names no `upstream`.
-fn corrections_missing_upstream() -> String {
-    "[[correction]]\n\
-     package = \"openai\"\n\
-     model = \"gpt-4.1\"\n\
-     source = \"https://vendor.example/gpt-4.1\"\n\
-     [correction.fields]\n\
-     name = \"Fixed\"\n"
-        .to_owned()
-}
-
-#[test]
-fn a_correction_missing_upstream_is_an_error_writing_nothing() {
-    let dir = TempDir::new("xtask-models-dev-upstream");
-    dir.write(CORRECTIONS, &corrections_missing_upstream());
-    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
-    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
-    assert_eq!(code, 2, "{out}");
-    assert!(out.contains("correction 1 names no `upstream`"), "{out}");
-    assert!(!dir.path().join("providers").join("openai").exists());
-    assert!(!dir.path().join("xtask").exists());
-}
-
-#[test]
-fn a_correction_for_an_unknown_model_is_an_error_writing_nothing() {
-    let dir = TempDir::new("xtask-models-dev-stale");
-    dir.write(
-        CORRECTIONS,
-        &corrections_missing_upstream().replace(
-            "model = \"gpt-4.1\"",
-            "model = \"ghost\"\nupstream = \"https://github.com/models-dev/models.dev/pull/1\"",
-        ),
-    );
-    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
-    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
-    assert_eq!(code, 2, "{out}");
-    assert!(
-        out.contains("correction for `ghost` matches no generated model"),
-        "{out}"
-    );
-    assert!(!dir.path().join("providers").join("openai").exists());
-    assert!(!dir.path().join("xtask").exists());
-}
-
 #[test]
 fn every_committed_codex_model_keeps_the_chatgpt_backend_window() {
-    // The 272000 pin lives in the package table, never in a correction:
-    // this reads the committed file, not a fixture.
+    // The 272000 pin lives in the package table, not in the catalog.
     let file: serde_json::Value =
         serde_json::from_str(&committed("providers/codex/providers/codex.json")).unwrap();
     let models = file["models"].as_array().unwrap();
     // `docs/model-routing.md`, "What a provider extension declares": codex
-    // keeps four of models.dev's `openai` models, so the committed file is
+    // keeps five of models.dev's `openai` models, so the committed file is
     // never empty.
     assert!(!models.is_empty());
     for model in models {
@@ -369,26 +497,190 @@ fn every_committed_codex_model_keeps_the_chatgpt_backend_window() {
     }
 }
 
+fn opencode_snapshot() -> serde_json::Value {
+    serde_json::from_slice(include_bytes!("models-dev.json")).unwrap()
+}
+
+fn write_catalog(dir: &TempDir, catalog: &serde_json::Value) -> std::path::PathBuf {
+    let path = dir.path().join("fixture.json");
+    std::fs::write(&path, serde_json::to_vec(catalog).unwrap()).unwrap();
+    path
+}
+
+fn generate_catalog(dir: &TempDir, catalog: &serde_json::Value) -> (i32, String) {
+    let path = write_catalog(dir, catalog);
+    models_dev(dir, &["--from", path.to_str().unwrap()])
+}
+
+fn write_existing_zen_models(dir: &TempDir, models: &[serde_json::Value]) {
+    let path = dir
+        .path()
+        .join("providers/opencode/providers/opencode-zen.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        path,
+        serde_json::to_vec(&serde_json::json!({"models": models})).unwrap(),
+    )
+    .unwrap();
+}
+
+fn generated_zen(dir: &TempDir) -> serde_json::Value {
+    serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+fn generated_model<'a>(file: &'a serde_json::Value, id: &str) -> Option<&'a serde_json::Value> {
+    file["models"]
+        .as_array()?
+        .iter()
+        .find(|model| model["id"].as_str() == Some(id))
+}
+
+fn gateway_model() -> serde_json::Value {
+    serde_json::json!({
+        "limit": {"context": 64000, "output": 8192},
+        "modalities": {"input": ["text"], "output": ["text"]},
+        "name": "Fixture model",
+        "provider": {"npm": "@ai-sdk/openai"},
+        "tool_call": true
+    })
+}
+
 #[test]
-fn a_fully_prunable_correction_is_rewritten_to_the_header() {
-    // `docs/model-routing.md`, "What a provider extension declares": the run
-    // deletes an entry once models.dev agrees with it, so a correction whose
-    // single field already matches prunes and the file returns to the header.
-    let dir = TempDir::new("xtask-models-dev-prune");
-    dir.write(
-        CORRECTIONS,
-        "[[correction]]\n\
-         package = \"anthropic\"\n\
-         model = \"claude-sonnet-5-5\"\n\
-         source = \"https://vendor.example/claude-sonnet-5-5\"\n\
-         upstream = \"https://github.com/models-dev/models.dev/pull/1\"\n\
-         [correction.fields]\n\
-         protocol = \"anthropic-messages\"\n",
-    );
-    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
-    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+fn an_unknown_zen_id_is_skipped_without_losing_the_other_models() {
+    let baseline = TempDir::new("xtask-models-dev-baseline");
+    let (code, out) = generate_catalog(&baseline, &opencode_snapshot());
     assert_eq!(code, 0, "{out}");
-    let text = std::fs::read_to_string(dir.path().join(CORRECTIONS)).unwrap();
-    assert!(!text.contains("[[correction]]"), "{text}");
-    assert!(text.starts_with("# Cited corrections"), "{text}");
+    let expected = generated_zen(&baseline)["models"].clone();
+
+    let dir = TempDir::new("xtask-models-dev-unknown");
+    let mut catalog = opencode_snapshot();
+    catalog["opencode"]["models"]["qwen3.8-omni-flash"] = gateway_model();
+    let (code, out) = generate_catalog(&dir, &catalog);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("skipped opencode-zen: qwen3.8-omni-flash: no thinking row"),
+        "{out}"
+    );
+    let actual = generated_zen(&dir)["models"].clone();
+    assert_eq!(
+        actual, expected,
+        "the unknown id must not change other rows"
+    );
+    assert!(generated_model(&generated_zen(&dir), "qwen3.8-omni-flash").is_none());
+}
+
+#[test]
+fn an_inherited_vendor_row_keeps_a_gateway_model() {
+    let dir = TempDir::new("xtask-models-dev-inherited-thinking");
+    let mut catalog = opencode_snapshot();
+    catalog["opencode"]["models"]["claude-haiku-4-5"] = gateway_model();
+    let (code, out) = generate_catalog(&dir, &catalog);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        !out.contains("skipped opencode-zen: claude-haiku-4-5"),
+        "{out}"
+    );
+    let generated = generated_zen(&dir);
+    let model = generated_model(&generated, "claude-haiku-4-5").unwrap();
+    assert_eq!(
+        model["thinking_levels"],
+        serde_json::json!(["off", "minimal", "low", "medium", "high"])
+    );
+}
+
+#[test]
+fn checked_in_price_and_thinking_fields_fill_missing_catalog_values() {
+    let dir = TempDir::new("xtask-models-dev-checked-in-fields");
+    write_existing_zen_models(
+        &dir,
+        &[
+            serde_json::json!({
+                "id": "qwen3.8-omni-flash",
+                "thinking_levels": ["low", "high"],
+                "thinking_default": "low",
+                "cost": {
+                    "cache_read": 0.1,
+                    "cache_write": 0.2,
+                    "input": 1.25,
+                    "output": 2.5,
+                    "tiers": [{
+                        "input": 0.9,
+                        "output": 1.8,
+                        "input_tokens_above": 100000
+                    }]
+                }
+            }),
+            serde_json::json!({
+                "id": "file-only-model",
+                "thinking_levels": ["max"],
+                "cost": {"input": 0, "output": 0}
+            }),
+        ],
+    );
+    let mut catalog = opencode_snapshot();
+    catalog["opencode"]["models"]["qwen3.8-omni-flash"] = gateway_model();
+    let (code, out) = generate_catalog(&dir, &catalog);
+    assert_eq!(code, 0, "{out}");
+    let generated = generated_zen(&dir);
+    let model = generated_model(&generated, "qwen3.8-omni-flash").unwrap();
+    assert_eq!(model["thinking_levels"], serde_json::json!(["low", "high"]));
+    assert_eq!(model["thinking_default"], "low");
+    assert_eq!(
+        model["cost"],
+        serde_json::json!({
+            "cache_read": 0.1,
+            "cache_write": 0.2,
+            "input": 1.25,
+            "output": 2.5,
+            "tiers": [{
+                "input": 0.9,
+                "output": 1.8,
+                "input_tokens_above": 100000
+            }]
+        })
+    );
+    assert!(generated_model(&generated, "file-only-model").is_none());
+}
+
+#[test]
+fn a_models_dev_price_wins_over_the_checked_in_price() {
+    let dir = TempDir::new("xtask-models-dev-current-price");
+    write_existing_zen_models(
+        &dir,
+        &[serde_json::json!({
+            "id": "price-wins",
+            "thinking_levels": ["low"],
+            "cost": {"input": 100, "output": 200}
+        })],
+    );
+    let mut catalog = opencode_snapshot();
+    let mut model = gateway_model();
+    model["cost"] = serde_json::json!({"input": 3, "output": 4, "cache_read": 0.5});
+    catalog["opencode"]["models"]["price-wins"] = model;
+    let (code, out) = generate_catalog(&dir, &catalog);
+    assert_eq!(code, 0, "{out}");
+    let generated = generated_zen(&dir);
+    assert_eq!(
+        generated_model(&generated, "price-wins").unwrap()["cost"],
+        serde_json::json!({"input": 3, "output": 4, "cache_read": 0.5})
+    );
+}
+
+#[test]
+fn a_malformed_catalog_is_an_error_writing_nothing() {
+    let dir = TempDir::new("xtask-models-dev-malformed");
+    dir.write("malformed.json", "{\"opencode\":");
+    let catalog = dir.path().join("malformed.json");
+    let (code, out) = models_dev(&dir, &["--from", &catalog.display().to_string()]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("malformed.json"), "{out}");
+    assert!(!dir.path().join("providers").exists());
+    assert!(!dir.path().join("xtask").exists());
 }

@@ -60,6 +60,29 @@ pub(crate) use events::{
 /// shared must-succeed bound.
 pub(crate) const DEADLINE: Duration = fakes::MUST_SUCCEED_WITHIN;
 
+/// Parses a canonical session ID or maps a readable fixture label to one.
+pub(crate) fn fixture_id(label: &str) -> SessionId {
+    if let Ok(id) = SessionId::parse(label) {
+        return id;
+    }
+    let suffix = label.strip_prefix("s_").unwrap_or(label);
+    let hex = if suffix
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        format!("{suffix:0<16}")
+    } else {
+        let mut hex = String::new();
+        for byte in suffix.bytes().take(8) {
+            hex.push_str(&format!("{byte:02x}"));
+        }
+        hex.push_str(&"0".repeat(16 - hex.len()));
+        hex
+    };
+    SessionId::parse(&format!("s_{hex}"))
+        .expect("test fixture label maps to a canonical session ID")
+}
+
 /// Runs `run` on its own thread and returns the channel it reports on.
 pub(crate) fn spawn_run(session: &mut Session) -> mpsc::Receiver<Result<(), r#loop::Error>> {
     let looped = session.looped.take().unwrap();
@@ -670,7 +693,7 @@ pub(crate) fn send_child(session: &Session, child: &str, line: UsageRecorded) {
     session
         .inbox
         .send(Delivery::DelegateUsage {
-            session: SessionId(child.into()),
+            session: fixture_id(child),
             line,
         })
         .unwrap();
@@ -968,7 +991,7 @@ impl Session {
     ) -> Self {
         let scripted = Arc::new(ScriptedProvider::new(script));
         Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             Vec::new(),
@@ -1040,7 +1063,7 @@ impl Session {
     ) -> Self {
         let scripted = Arc::new(ScriptedProvider::new(script));
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             tools,
@@ -1065,7 +1088,7 @@ impl Session {
     pub(crate) fn with_cache_lifetime(script: Vec<Scripted>, lifetime: CacheLifetime) -> Self {
         let scripted = Arc::new(ScriptedProvider::new(script));
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             Vec::new(),
@@ -1092,7 +1115,7 @@ impl Session {
         let scripted = Arc::new(ScriptedProvider::new(script));
         let provider = deferring(Arc::clone(&scripted));
         let mut session = Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             provider,
             Vec::new(),
             tools,
@@ -1118,7 +1141,7 @@ impl Session {
         let scripted = Arc::new(ScriptedProvider::new(script));
         let provider = deferring(Arc::clone(&scripted));
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             provider,
             Vec::new(),
             tools,
@@ -1144,7 +1167,7 @@ impl Session {
         let clock = FakeClock::new();
         let provider = wrap(Arc::clone(&scripted), Arc::clone(&clock));
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             provider,
             Vec::new(),
             Vec::new(),
@@ -1181,7 +1204,7 @@ impl Session {
     ) -> Self {
         let scripted = Arc::new(ScriptedProvider::new(script));
         Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             during,
             tools,
@@ -1224,7 +1247,7 @@ impl Session {
             fired.cancel();
         });
         Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             Vec::new(),
@@ -1250,7 +1273,7 @@ impl Session {
             fired.cancel();
         });
         Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             tools,
@@ -1269,7 +1292,7 @@ impl Session {
     pub(crate) fn blocking(during: Vec<Delivery>) -> (Self, Arc<BlockingProvider>) {
         let blocking = Arc::new(BlockingProvider::default());
         let session = Self::assemble(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&blocking) as Arc<dyn Provider>,
             during,
             Vec::new(),
@@ -1327,7 +1350,7 @@ impl Session {
             calls: AtomicUsize::new(0),
         });
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             provider,
             Vec::new(),
             Vec::new(),
@@ -1347,7 +1370,7 @@ impl Session {
     pub(crate) fn windowed(script: Vec<Scripted>, tools: Vec<Arc<dyn Tool>>, window: u64) -> Self {
         let scripted = Arc::new(ScriptedProvider::new(script));
         Self::assemble_with(
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&scripted) as Arc<dyn Provider>,
             Vec::new(),
             tools,
@@ -1393,7 +1416,7 @@ impl Session {
             during: Mutex::new((!during.is_empty()).then(|| (during, inbox.clone()))),
         };
         let rules = Arc::new(FakeRules::empty());
-        let dir = home.0.join(&id.0);
+        let dir = home.0.join(id.as_str());
         let session_log = dir.join("events.jsonl").display().to_string();
         let owned: Arc<FakeClock> = Arc::clone(&clock);
         let prompt_clock: Arc<dyn contract::clock::Clock> = owned;
@@ -1434,7 +1457,7 @@ impl Session {
         .cancelled_by(Arc::clone(&cancel));
         Self {
             provider: scripted,
-            dir: home.0.join(&id.0),
+            dir: home.0.join(id.as_str()),
             workspace,
             credentials,
             rules,
@@ -1829,24 +1852,27 @@ pub(crate) const REPLY: &[&str] = &[
     "assistant_message_completed",
 ];
 
+/// The event kinds of a reply calling two tools, with streamed fragments.
+pub(crate) const TWO_CALLS_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "tool_call_arguments_delta",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+/// The event kinds of both tool calls' runs, in request order.
+pub(crate) const TWO_CALLS_RUNS: &[&str] = &[
+    "tool_call_started",
+    "tool_call_started",
+    "tool_call_completed",
+    "tool_call_completed",
+];
+
 /// The event kinds closing a turn.
 pub(crate) const ENDED: &[&str] = &["turn_completed"];
-
-/// Asserts the complete, ordered event kinds of `lines`, streamed
-/// fragments included: `parts`, concatenated (`docs/testing.md`, "Event
-/// streams"). Every segment together must name every line; never a
-/// subset.
-pub(crate) fn assert_kinds(lines: &[Envelope], parts: &[&[&str]]) {
-    assert_eq!(
-        kinds(lines),
-        parts
-            .iter()
-            .copied()
-            .flatten()
-            .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
-    );
-}
 
 /// The `{"city": "Paris"}` arguments every weather-tool test calls with.
 pub(crate) fn paris() -> Value {
@@ -1971,7 +1997,7 @@ pub(crate) fn rejected(code: ErrorCode, message: &str) -> Answer {
 
 /// A history log with helpers, then a resumed loop on it: a temp dir
 /// holding `workspace/` and `credentials/`, a `FakeClock`, a `Log` opened
-/// on session `s_1`, and its `SessionStarted` line. Per-binary extras live
+/// on session `s_77ceec1a9c3f6d4a`, and its `SessionStarted` line. Per-binary extras live
 /// in that binary's own `impl History` block.
 pub(crate) struct History {
     pub(crate) root: fakes::TempDir,
@@ -2001,12 +2027,12 @@ impl History {
         let log = Arc::new(
             Log::create(
                 root.path(),
-                SessionId("s_1".into()),
+                SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
             )
             .unwrap(),
         );
-        let dir = root.path().join("s_1");
+        let dir = log.dir().to_path_buf();
         let (tx, rx) = mpsc::channel();
         let history = Self {
             root,
@@ -2030,17 +2056,19 @@ impl History {
         self.log
             .append(
                 &Event::SessionStarted(SessionStarted {
-                    workspace: self.workspace.clone(),
-                    variables: Variables {
-                        path: String::new(),
-                        names: Vec::new(),
-                        source: VariablesSource::Inherited,
-                    },
                     parent: None,
                     forked_from: None,
                     rewind: None,
                     worktree: None,
                     supervised: false,
+                    ..SessionStarted::new(
+                        self.workspace.clone(),
+                        Variables {
+                            path: String::new(),
+                            names: Vec::new(),
+                            source: VariablesSource::Inherited,
+                        },
+                    )
                 }),
                 None,
                 None,
@@ -2537,7 +2565,7 @@ impl contract::hook::Hooks for StartHooks {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.seen.lock().unwrap().push((
             format!("{:?}", start.reason),
-            start.session_id.0.clone(),
+            start.session_id.as_str().to_owned(),
             start.workspace.to_owned(),
         ));
         if self.calls.load(Ordering::SeqCst) == self.inside_at.load(Ordering::SeqCst) {

@@ -2,8 +2,9 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
- Allowed origins  /settings                                          Esc returns
-› https://fiber.example.ts.net
+ Allowed origins  /settings
+
+  › https://fiber.example.ts.net
 
 
 
@@ -24,5 +25,4 @@ expression: screen(&settings)
 
 
 
-
-Enter save · Esc cancel
+Type edit · Backspace erase · Enter save · Esc cancel

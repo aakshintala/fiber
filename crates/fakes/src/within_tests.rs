@@ -24,15 +24,32 @@ fn returns_the_value() {
 }
 
 #[test]
+fn successful_worker_skips_timeout_diagnostics() {
+    let called = std::cell::Cell::new(false);
+    let value = within_with_diagnostics(
+        "a value",
+        Deadline::after(Duration::from_secs(10)),
+        || 42,
+        || {
+            called.set(true);
+            "unused".to_owned()
+        },
+    );
+    assert_eq!(value, 42);
+    assert!(!called.get(), "snapshot only on timeout");
+}
+
+#[test]
 fn a_blocked_worker_fails_naming_the_wait() {
     let (tx, rx) = mpsc::channel::<()>();
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        within(
+        within_with_diagnostics(
             "a stuck line",
             Deadline::after(Duration::from_millis(100)),
             move || {
                 rx.recv().unwrap();
             },
+            || "ProviderServer request count=1; cache rewritten=no".to_owned(),
         )
     }));
     drop(tx);
@@ -40,6 +57,10 @@ fn a_blocked_worker_fails_naming_the_wait() {
     let text = message(err);
     assert!(text.contains("waited"), "names the wait: {text}");
     assert!(text.contains("a stuck line"), "names what: {text}");
+    assert!(
+        text.contains("ProviderServer request count=1; cache rewritten=no"),
+        "includes timeout diagnostics: {text}"
+    );
 }
 
 #[test]

@@ -235,14 +235,14 @@ fn framed(sent: &SessionMessage, text: &str) -> Message {
         Some(name) => fill(
             message("session-message").trim_end(),
             &[
-                ("session_id", from_session_id.0.as_str()),
+                ("session_id", from_session_id.as_str()),
                 ("name", name),
                 ("text", text),
             ],
         ),
         None => fill(
             message("session-message-unnamed").trim_end(),
-            &[("session_id", from_session_id.0.as_str()), ("text", text)],
+            &[("session_id", from_session_id.as_str()), ("text", text)],
         ),
     };
     Message {
@@ -267,8 +267,11 @@ pub(crate) fn for_test(
     text: &str,
 ) -> SessionMessage {
     SessionMessage {
-        from_session_id: contract::SessionId(from.to_owned()),
-        parent_session_id: parent.map(|parent| contract::SessionId(parent.to_owned())),
+        from_session_id: contract::SessionId::parse((from.to_owned()).as_str())
+            .expect("canonical session ID"),
+        parent_session_id: parent.map(|parent| {
+            contract::SessionId::parse((parent.to_owned()).as_str()).expect("canonical session ID")
+        }),
         command_id: CommandId(command.to_owned()),
         text: text.to_owned(),
         name: name.map(str::to_owned),

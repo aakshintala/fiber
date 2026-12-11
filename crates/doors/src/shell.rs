@@ -29,8 +29,8 @@ use support::cancel::{Cancel as _, Token};
 use support::lock;
 
 use crate::client::level::Outbox;
-use crate::mint;
 use crate::session::{Gate, envelope};
+use support::mint;
 
 pub(crate) const COULD_NOT_START: &str = "The command could not start.";
 /// What a `shell` stopped before its command started says when `cancel`

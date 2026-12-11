@@ -7,10 +7,12 @@ use crate::theme::Role;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::home::Launch;
 use crate::link::Line;
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
@@ -18,18 +20,25 @@ const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 /// An app on home at 80x24, drawing the default cards.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -47,15 +56,16 @@ fn hello() -> Line {
 
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -72,15 +82,16 @@ fn live(session: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -88,15 +99,16 @@ fn live(session: &str, state: Value) -> Line {
 fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     })
 }
 
@@ -218,6 +230,12 @@ fn delegates_frame_lists_two_rows_per_delegate_in_start_order() {
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     let frame = delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Running delegates");
+    assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert_eq!(frame.rows.len(), 7);
     assert_eq!(
         frame.rows[0],
@@ -238,7 +256,6 @@ fn delegates_frame_lists_two_rows_per_delegate_in_start_order() {
         frame.rows[6],
         [("a row opens that item's view".to_owned(), None, Ink::Muted)]
     );
-    assert!(frame.footer.is_empty());
 }
 
 #[test]
@@ -250,6 +267,12 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     start_job(&mut app, "j_3");
     let frame = jobs_frame(&app, List::default());
     assert_eq!(frame.title, "Running jobs");
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert_eq!(frame.rows.len(), 5);
     assert_eq!(
         frame.rows[0],
@@ -264,7 +287,119 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     assert_eq!(serials(&frame), [first, third]);
     assert!(frame.rows[1][0].0.contains("task j_1"));
     assert!(frame.rows[2][0].0.contains("task j_3"));
-    assert!(frame.footer.is_empty());
+}
+
+fn jobs_focus_is_drawn_on_an_action_row(app: &App, expected: usize) {
+    let frame = app.session_view_screen(80).unwrap();
+    assert_eq!(frame.list.selected(), expected);
+    let area = Rect::new(0, 0, 80, 8);
+    let mut buffer = Buffer::empty(area);
+    crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
+    assert_eq!(
+        (0..area.width)
+            .map(|x| buffer[(x, 2)].symbol())
+            .collect::<String>()
+            .trim(),
+        "Jobs · 2 running"
+    );
+    assert!(buffer[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(2, 2)].modifier.contains(Modifier::REVERSED));
+    assert!(
+        buffer[(2, u16::try_from(expected).unwrap() + 2)]
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+}
+
+#[test]
+fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_esc() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = home();
+    opened(&mut app);
+    start_job(&mut app, "j_1");
+    start_job(&mut app, "j_2");
+    assert_eq!(
+        app.open_session_view(crate::app::SessionView::Jobs),
+        crate::app::Effect::None
+    );
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_key(crate::keys::Key::Up, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_key(crate::keys::Key::PageDown, clock.now());
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    app.on_key(crate::keys::Key::Down, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 2);
+    app.on_key(crate::keys::Key::Down, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 2);
+    app.on_key(crate::keys::Key::PageUp, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_wheel(&crate::keys::Mouse {
+        kind: crate::keys::MouseKind::WheelDown,
+        col: 10,
+        row: 5,
+    });
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    app.on_wheel(&crate::keys::Mouse {
+        kind: crate::keys::MouseKind::WheelUp,
+        col: 10,
+        row: 5,
+    });
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    for (row, expected) in [(0, 1), (3, 2), (4, 2), (0, 1)] {
+        app.on_click(crate::mouse::TargetId::View(Spot::Row(row)));
+        jobs_focus_is_drawn_on_an_action_row(&app, expected);
+    }
+    let frame = app.session_view_screen(80).unwrap();
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+
+    let area = Rect::new(0, 0, 80, 8);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buffer, &mut targets);
+    let row_text = |y| {
+        (0..area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    let title = row_text(0);
+    assert!(title.starts_with(" Running jobs  /jobs"), "{title:?}");
+    assert!(!title.contains("Esc"), "{title:?}");
+    assert_eq!(row_text(7), frame.footer);
+    assert_eq!(row_text(2).trim(), "Jobs · 2 running");
+    assert!(buffer[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(2, 2)].modifier.contains(Modifier::REVERSED));
+
+    let esc_targets: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Esc))
+        .collect();
+    assert_eq!(esc_targets.len(), 1, "{esc_targets:?}");
+    let esc = esc_targets.first().expect("footer Esc close target");
+    assert_eq!(esc.rect.y, 7);
+    assert_eq!(esc.rect.height, 1);
+    let esc_text = (esc.rect.x..esc.rect.right())
+        .map(|x| buffer[(x, esc.rect.y)].symbol())
+        .collect::<String>();
+    assert_eq!(esc_text, "Esc close");
+    assert!(buffer[(esc.rect.x, 7)].modifier.contains(Modifier::BOLD));
+    assert!(buffer[(esc.rect.x + 4, 7)].modifier.contains(Modifier::DIM));
 }
 
 fn text(cells: &[(String, Option<Spot>, Ink)]) -> String {
@@ -424,7 +559,7 @@ fn the_jobs_frame_matches_the_doc() {
 }
 
 #[test]
-fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
+fn jobs_focus_the_first_job_and_enter_opens_it() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home();
     opened(&mut app);
@@ -432,10 +567,11 @@ fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
     app.on_click(crate::mouse::TargetId::Panel(
         crate::app::panel::Spot::JobList,
     ));
-    app.on_key(crate::keys::Key::Enter, clock.now());
-    assert!(!app.item_open());
-    assert!(app.session_view_screen(80).is_some());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+    app.on_key(crate::keys::Key::Up, clock.now());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     app.on_key(crate::keys::Key::Down, clock.now());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     app.on_key(crate::keys::Key::Enter, clock.now());
     assert!(app.item_open());
     assert!(app.session_view_screen(80).is_none());
@@ -480,6 +616,11 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     let frame = all_delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Delegates");
     assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     // Two rows per delegate (`docs/tui.md`, "The panel"): four delegates
     // draw eight data rows, then the blank and hint footer rows.
     assert_eq!(frame.rows.len(), 10);
@@ -494,7 +635,7 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     for cells in &frame.rows {
         for (cell, _, _) in cells {
             assert!(!cell.contains("running"), "{cell}");
-            assert!(!cell.contains("No delegates"), "{cell}");
+            assert!(!cell.contains("No delegates."), "{cell}");
         }
     }
     assert!(
@@ -557,7 +698,6 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
             .flatten()
             .all(|(_, _, ink)| *ink != Ink::Role(Role::Attention))
     );
-    assert!(frame.footer.is_empty());
 }
 
 #[test]
@@ -684,6 +824,11 @@ fn the_all_delegates_frame_with_no_delegates_says_no_delegates() {
     let frame = all_delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Delegates");
     assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert!(frame.rows.is_empty());
-    assert_eq!(frame.below, ["No delegates"]);
+    assert_eq!(frame.below, ["No delegates."]);
 }

@@ -119,6 +119,34 @@ fn tool_reply(name: &str, arguments: Value) -> Scripted {
     }
 }
 
+fn tool_reply_pair(name: &str, first: Value, second: Value) -> Scripted {
+    let mut end = fakes::reply("");
+    let mut deltas = Vec::with_capacity(2);
+    for (index, arguments) in [first, second].into_iter().enumerate() {
+        end.actions.push(contract::provider::ReplyAction::ToolCall(
+            ToolCallRequested {
+                name: name.into(),
+                arguments: arguments.clone(),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            },
+        ));
+        deltas.push(Delta::ToolCallArguments(
+            contract::events::ToolCallArgumentsDelta {
+                index: u32::try_from(index).unwrap(),
+                name: Some(name.into()),
+                text: arguments.to_string(),
+            },
+        ));
+    }
+    Scripted {
+        deltas,
+        end: Ok(end),
+    }
+}
+
 fn no_wait() -> crate::Retry {
     crate::Retry {
         attempts: 3,
@@ -206,60 +234,28 @@ fn model(reference: &str) -> Model {
 }
 
 fn build(build: Build) -> World {
-    let home = fakes::TempDir::new("fiber-wire");
-    let workspace = home.path().join("workspace");
-    let credentials = home.path().join("credentials");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&credentials).unwrap();
-    let clock = fakes::clock::FakeClock::new();
-    let dyn_clock = Arc::clone(&clock) as Arc<dyn contract::clock::Clock>;
-    let log = Arc::new(
-        log::Log::create(
-            home.path(),
-            SessionId("s_test".into()),
-            Arc::clone(&dyn_clock),
-        )
-        .unwrap(),
-    );
     let provider = Arc::new(ScriptedProvider::new(build.script));
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let reviewer_attempts = Arc::new(Mutex::new(Vec::new()));
     let (inbox_tx, inbox_rx) = mpsc::channel();
     let cancel = Arc::new(crate::TurnCancel::default());
     let rules: Arc<dyn Rules> = Arc::new(EmptyRules);
-    let mut looped = Loop::start(
-        crate::Session {
-            log,
-            provider: Arc::clone(&provider) as Arc<dyn Provider>,
-            model: model("fake/model"),
-            prompt: crate::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&dyn_clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: inbox_rx,
-            tools: build
-                .tools
-                .into_iter()
-                .map(|tool| ("builtin".to_owned(), tool))
-                .collect(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials,
-                credential_files: Vec::new(),
-                rules,
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .cancelled_by(Arc::clone(&cancel))
-    .answerable(build.answerable);
+    let wire_cancel = Arc::clone(&cancel);
+    let started = crate::test_world::Builder::new(Vec::new())
+        .provider(Arc::clone(&provider) as Arc<dyn Provider>)
+        .tools(build.tools)
+        .rules(rules)
+        .inbox(inbox_tx.clone(), inbox_rx)
+        .wire(move |looped| {
+            looped
+                .cancelled_by(wire_cancel)
+                .answerable(build.answerable)
+        })
+        .build();
+    let home = started.home;
+    let clock = started.clock;
+    let inbox_tx = started.inbox;
+    let mut looped = started.looped;
     if build.observe {
         looped = looped.observed(Some(gated(
             &attempts,
@@ -347,7 +343,7 @@ fn turn(world: &mut World) -> Option<TurnOutcome> {
 }
 
 fn kinds(world: &World) -> Vec<EventKind> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .map(|line| line.kind())
@@ -443,6 +439,91 @@ fn a_cancel_during_the_backoff_invents_no_further_construction() {
     assert_eq!(*world.attempts.lock().unwrap(), vec![1]);
 }
 
+/// Encodes the request's input array up to its closing bracket, so a later
+/// array that appends inputs can still share this byte prefix.
+fn serialized_input_prefix(request: &ModelRequest) -> Vec<u8> {
+    let mut bytes = vec![b'['];
+    for (index, input) in request.conversation.iter().enumerate() {
+        if index > 0 {
+            bytes.push(b',');
+        }
+        bytes.extend(serde_json::to_vec(input).unwrap());
+    }
+    bytes
+}
+
+/// Consecutive stage-one requests share the input bytes promised by the reviewer cache rules
+/// (`docs/prompt-cache.md`, "Rules for other areas") and use the reviewer-visible history
+/// (`docs/permissions.md`, "What it is shown").
+#[test]
+fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply("shell", json!({"city": "Paris"})),
+            tool_reply("shell", json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![Scripted::text("allow"), Scripted::text("allow")]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2, "two calls were reviewed in this session");
+    let first = serialized_input_prefix(&requests[0]);
+    let second = serialized_input_prefix(&requests[1]);
+    assert!(
+        second.starts_with(&first),
+        "the second stage-one input array starts with the first request's full input"
+    );
+}
+
+/// Consecutive stage-two requests extend their serialized input without verdicts, as required
+/// by the reviewer cache rules (`docs/prompt-cache.md`, "Rules for other areas") and reviewer
+/// history (`docs/permissions.md`, "What it is shown").
+#[test]
+fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdicts() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply_pair("shell", json!({"city": "Paris"}), json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            Scripted::text("STAGE2_VERDICT_ONE\nallow"),
+            Scripted::text("STAGE2_VERDICT_TWO\nallow"),
+        ]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(
+        requests.len(),
+        4,
+        "two batched calls use both reviewer stages"
+    );
+    let first = &requests[2];
+    let second = &requests[3];
+    let first_input = serialized_input_prefix(first);
+    let second_input = serialized_input_prefix(second);
+    assert!(
+        second_input.starts_with(&first_input),
+        "the second stage-two Responses input starts with the first full input"
+    );
+    assert_eq!(second.previous_end, Some(first.conversation.len()));
+    let second_input = String::from_utf8(second_input).unwrap();
+    assert!(!second_input.contains("STAGE2_VERDICT_ONE"));
+    assert!(!second_input.contains("STAGE2_VERDICT_TWO"));
+}
+
 #[test]
 fn review_calls_use_the_reviewer_factory_at_the_first_attempt() {
     let (session_gate, session_entered, session_release) = gate();
@@ -502,14 +583,23 @@ fn review_calls_use_the_reviewer_factory_at_the_first_attempt() {
         .iter()
         .map(|request| request.cache_key.clone())
         .collect();
-    assert_eq!(session_keys, vec!["s_test".to_owned(), "s_test".to_owned()]);
+    assert_eq!(
+        session_keys,
+        vec![
+            "s_05c85dd431fb8428".to_owned(),
+            "s_05c85dd431fb8428".to_owned()
+        ]
+    );
     let reviewer = world.reviewer.expect("a reviewer provider");
     let reviewer_keys: Vec<String> = reviewer
         .requests()
         .iter()
         .map(|request| request.cache_key.clone())
         .collect();
-    assert_eq!(reviewer_keys, vec!["s_test:reviewer".to_owned()]);
+    assert_eq!(
+        reviewer_keys,
+        vec!["s_05c85dd431fb8428:reviewer".to_owned()]
+    );
 }
 
 #[test]
@@ -603,7 +693,7 @@ fn a_warming_refresh_honours_a_provider_that_never_warms() {
             log: Arc::new(
                 log::Log::create(
                     world.home.path(),
-                    SessionId("s_cold".into()),
+                    SessionId::parse("s_363ebe7f6a37d323").expect("canonical session ID"),
                     Arc::clone(&world.clock) as Arc<dyn contract::clock::Clock>,
                 )
                 .unwrap(),
@@ -804,7 +894,7 @@ fn minimal_request() -> ModelRequest {
         thinking: None,
         tool_choice: "auto".into(),
         cache_lifetime: CacheLifetime::OneHour,
-        cache_key: "s_test".into(),
+        cache_key: "s_05c85dd431fb8428".into(),
         conversation: (Vec::new()).into(),
         previous_end: None,
         sent_tools: None,

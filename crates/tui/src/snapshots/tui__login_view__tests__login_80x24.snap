@@ -7,17 +7,17 @@ expression: "drawn(&login, 80, 24)"
 
 
 
-                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+     ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-                      Log in                             ✕
+       Log in                                                           ✕
 
-                      Providers
-                      › acme          key
-                        codex         browser
+       Providers
+       › acme          key
+         codex         browser
 
-                      Secrets
-                        acme.api_key
+       Secrets
+         acme.api_key
 
-                      ↑↓ move · Enter log in · Esc close
+       ↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close
 
-                    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

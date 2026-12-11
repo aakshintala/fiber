@@ -368,9 +368,7 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
         grid.contents.contains(HOME_COUNTS)
     });
     assert!(
-        home.rows
-            .iter()
-            .any(|row| row.contains("→ or Esc back to the session")),
+        home.rows.iter().any(|row| row.contains("→ or Esc back")),
         "the back hint on home:\n{}",
         home.contents
     );

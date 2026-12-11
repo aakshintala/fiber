@@ -11,6 +11,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use support::pty::{Colour, Grid, Run, sgr_params};
@@ -24,12 +25,6 @@ const RULE: Colour = Colour::Rgb(58, 58, 74);
 const COMMENT: Colour = Colour::Rgb(122, 122, 138);
 /// Code blocks sit on the `code` slab.
 const CODE_BG: Colour = Colour::Rgb(24, 24, 33);
-
-/// The row's symbols, one per cell.
-#[track_caller]
-fn row_text(screen: &Grid, y: u16) -> String {
-    (0..160).map(|x| screen.cell(x, y).symbol).collect()
-}
 
 /// The symbols of `cols` on row `y`, cell by cell so a wide character
 /// never splits a byte range.

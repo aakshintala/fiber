@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/tools_view_tests.rs
+expression: "text.join(\"\\n\")"
+---
+ Tools  /tools
+
+    Built-in
+    read · full · 100 bytes
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Built-in tools are always on. Tools from MCP servers and extensions get swit
+↑↓/PgUp/PgDn move · Esc close

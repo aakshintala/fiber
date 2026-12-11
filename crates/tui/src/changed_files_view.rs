@@ -685,7 +685,10 @@ pub(crate) fn frame(
         Style::default()
     };
     Frame {
+        footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: Some(Chrome {
             top: Vec::new(),
             draft: None,
@@ -698,7 +701,8 @@ pub(crate) fn frame(
         gutter_mark,
         below: vec![below],
         field: None,
-        footer: "↑↓ file · Ctrl+G open in editor".to_owned(),
+        footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
+            .to_owned(),
     }
 }
 
@@ -751,7 +755,7 @@ fn file_row(
     let name_ink = if focused {
         Ink::Bold(crate::theme::Role::Accent)
     } else {
-        Ink::Heading
+        Ink::Strong
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
@@ -786,8 +790,14 @@ fn footer_spans() -> Vec<Span> {
     vec![
         ("↑↓".to_owned(), bold),
         (" file · ".to_owned(), Ink::Muted.style()),
+        ("PgUp/PgDn".to_owned(), bold),
+        (" page · ".to_owned(), Ink::Muted.style()),
+        ("Enter/Space".to_owned(), bold),
+        (" open · ".to_owned(), Ink::Muted.style()),
         ("Ctrl+G".to_owned(), bold),
-        (" open in editor".to_owned(), Ink::Muted.style()),
+        (" open in editor · ".to_owned(), Ink::Muted.style()),
+        ("Esc".to_owned(), bold),
+        (" close".to_owned(), Ink::Muted.style()),
     ]
 }
 
@@ -828,18 +838,19 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
             Vec::new(),
         ),
     };
-    // Right-align the target to the view width (`issue-4592.md:75`):
-    // the gap pads the path row to the width, with at least two spaces
-    // so a zero width (a metrics call, not a draw) keeps the old gap.
+    // Right-align the target to the body width (`issue-4592.md:75`):
+    // the gap pads the path row to the body's right edge, with at least two
+    // spaces so a zero width (a metrics call, not a draw) keeps the old gap.
     let target = "Open in editor ›";
     let gap = {
         let gap_w = usize::from(width)
+            .saturating_sub(crate::swapped::FRAME_INSET)
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)
     };
     let mut framed = vec![vec![
-        (safe_line(path), None, Ink::Heading),
+        (safe_line(path), None, Ink::Strong),
         (gap, None, Ink::Plain),
         (
             target.to_owned(),
@@ -849,7 +860,10 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     ]];
     framed.extend(rows);
     Frame {
+        footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
         command: "diff against HEAD".to_owned(),
@@ -858,7 +872,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓ scroll · Ctrl+G edits · ← files · Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close".to_owned(),
     }
 }
 

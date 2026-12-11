@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::super::{App, Link};
+use crate::app::testkit::home_rows as rows;
 use crate::app::testkit::{SESSION as S_A, hello, home_with};
 use crate::home::Launch;
 use crate::link::Line;
@@ -16,17 +17,24 @@ const S_B: &str = "s_bbbbbbbbbbbbbbbb";
 
 /// The home launch at 80x24.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        version: "0.0.1".to_owned(),
-        logo_glyph: "⌇".to_owned(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.version = "0.0.1".to_owned();
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     }
 }
 
@@ -42,15 +50,16 @@ fn hub(kind: &str, payload: Value) -> Line {
 
 /// A line from `session` of `kind` with `payload`.
 fn from(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -136,18 +145,6 @@ fn sessions_answer(id: &str, running: &[&str]) -> Line {
         "command_accepted",
         json!({"command_id": id, "result": {"live": live, "exited": []}}),
     )
-}
-
-/// The rows home draws.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 #[test]

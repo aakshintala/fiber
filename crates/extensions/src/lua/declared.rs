@@ -222,10 +222,15 @@ impl DeclaredWatchers {
 /// payload reads as a known event (or fails its payload), while an
 /// unknown kind reads as `None`. Probing the real `Event` keeps the
 /// check exact when a kind is added, with no second list to drift.
+#[allow(
+    clippy::expect_used,
+    reason = "the synthetic envelope uses a canonical session-id fixture"
+)]
 pub(crate) fn is_known_kind(kind: &str) -> bool {
+    let session_id = SessionId::parse("s_0000000000000000").expect("canonical session id fixture");
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId(String::new()),
+        session_id,
         ts: 0,
         schema_version: SCHEMA_VERSION,
         turn_id: None,

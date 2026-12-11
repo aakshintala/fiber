@@ -22,6 +22,8 @@ mod wire_tools;
 #[path = "support/harness.rs"]
 mod harness;
 
+use std::sync::LazyLock;
+
 use contract::events::{
     CallStatus, ReasoningCompleted, TextCompleted, TextDelta, ToolCallRequested,
 };
@@ -122,542 +124,316 @@ fn tool_search_results_send_the_same_bytes_as_successful_text_results() {
 /// Every probe recording compiled into this test, in the order the old
 /// directory walk read them: the raw directory sorted by file name.
 /// Names are repo-relative paths, used as parse labels.
-static RECORDINGS: &[(&str, &[u8])] = &[
-    (
-        "research/google-generative-ai-probe/raw/auth-badheader.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth-badheader.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth-both-badheader-goodquery.json",
-        include_bytes!(
+static RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth-badheader.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth-both-badheader-goodquery.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth-both.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth-both.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth-header.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth-header.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth-none.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth-none.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth-query.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth-query.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth2-badheader-goodquery.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth-both.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth-header.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth-none.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth-query.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth2-badheader-goodquery.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth2-header-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth2-header-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth2-query-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth2-query-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth2-query-stream.txt",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/auth2-query-stream.txt"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth3-header-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/auth2-query-stream.txt"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth3-header-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/auth3-query-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/auth3-query-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-bad-space-slash-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-bad-space-slash-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-bad-space-slash-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-bad-space-slash-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-emitted-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-emitted-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-emitted-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-emitted-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-good-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-good-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-good-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-good-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-long65-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-long65-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-long65-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-long65-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-none-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-none-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id-none-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id-none-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id2-bad-space-slash-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id2-bad-space-slash-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id2-emitted-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id2-emitted-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id2-good-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id2-good-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id2-long65-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id2-long65-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/id2-mismatch-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/id2-mismatch-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/img-plain-user-part-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/img-plain-user-part-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/imgparts-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/imgparts-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/imgparts-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/imgparts-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/imgparts2-blue-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/imgparts2-blue-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/imgparts2-none-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/imgparts2-none-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/lite-404-gemini-2.5-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/lite-404-gemini-2.5-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-ANY-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-ANY-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-ANY-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-ANY-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-AUTO-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-AUTO-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-AUTO-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-AUTO-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-NONE-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-NONE-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-NONE-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-NONE-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-VALIDATED-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-VALIDATED-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-VALIDATED-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-VALIDATED-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-lowercase-validated.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-lowercase-validated.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-tempt-AUTO-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-tempt-AUTO-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-tempt-AUTO-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-tempt-AUTO-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-tempt-VALIDATED-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-tempt-VALIDATED-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/mode-tempt-VALIDATED-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/mode-tempt-VALIDATED-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-anyof-only-in-parameters-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-anyof-only-in-parameters-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-json-schema-in-parameters-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-json-schema-in-parameters-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-json-schema-in-parameters-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-json-schema-in-parameters-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-json-schema-in-parametersJsonSchema-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-json-schema-in-parametersJsonSchema-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-json-schema-in-parametersJsonSchema-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-json-schema-in-parametersJsonSchema-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-openapi-subset-in-parameters-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-openapi-subset-in-parameters-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/schema-openapi-subset-in-parameters-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/schema-openapi-subset-in-parameters-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse-bad-mime.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse-bad-mime.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse-empty-contents.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse-empty-contents.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse-huge-maxoutput.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse-huge-maxoutput.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse-long-gen-cut.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse-long-gen-cut.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse-toolresponse-noname.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse-bad-mime.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse-empty-contents.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse-huge-maxoutput.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse-long-gen-cut.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sse-toolresponse-noname.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse2-huge-maxoutput.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse2-huge-maxoutput.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse2-long-gen.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse2-long-gen.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sse2-stream-ok.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/sse2-stream-ok.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-None-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse2-huge-maxoutput.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse2-long-gen.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/sse2-stream-ok.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-None-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-None-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-None-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-model-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-model-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-model-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-model-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-user-gemini-2.5-flash.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-user-gemini-2.5-flash.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole-user-gemini-3.1-flash-lite.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole-user-gemini-3.1-flash-lite.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole2-None-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole2-None-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole2-model-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole2-model-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/sysrole2-user-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/sysrole2-user-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/thought-signature-missing.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/thought-signature-missing.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-ANY-0.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-ANY-0.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-ANY-1.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-ANY-1.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-ANY-2.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-ANY-2.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-ANY-3.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-ANY-3.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-AUTO-0.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-AUTO-0.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-AUTO-1.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-AUTO-1.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-AUTO-2.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-AUTO-2.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-AUTO-3.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-AUTO-3.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-VALIDATED-0.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-VALIDATED-0.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-VALIDATED-1.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-VALIDATED-1.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-VALIDATED-2.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-VALIDATED-2.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-VALIDATED-3.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-VALIDATED-3.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val-allowed-names.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val-allowed-names.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-0.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-0.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-1.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-1.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-2.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-2.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-3.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-3.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-4.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-4.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-AUTO-5.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-AUTO-5.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-0.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-0.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-1.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-1.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-2.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-2.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-3.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-3.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-4.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-4.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/val2-VALIDATED-5.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/val2-VALIDATED-5.json"),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-computer-use-preview-10-2025.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-ANY-0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-ANY-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-ANY-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-ANY-3.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-AUTO-0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-AUTO-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-AUTO-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-AUTO-3.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-VALIDATED-0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-VALIDATED-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-VALIDATED-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-VALIDATED-3.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val-allowed-names.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-3.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-4.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-AUTO-5.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-3.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-4.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/val2-VALIDATED-5.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-computer-use-preview-10-2025.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-flash-image.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-flash-image.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-flash-preview-tts.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-flash-preview-tts.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-pro.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/x2-avail-gemini-2.5-pro.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-flash-image-imgparts.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/google-generative-ai-probe/raw/x2-flash-image-imgparts.json"
-        ),
-    ),
-    (
-        "research/google-generative-ai-probe/raw/x2-flash-image-tool.json",
-        include_bytes!("../../../research/google-generative-ai-probe/raw/x2-flash-image-tool.json"),
-    ),
-];
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/google-generative-ai-probe/raw/x2-flash-image-tool.json"
+        )),
+    ]
+});
 
 /// The compiled-in bytes of the raw-directory recording `name`.
 fn raw(name: &str) -> &'static [u8] {
@@ -693,6 +469,39 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
         key: Some(contract::Secret::new("AIza-secret".into())),
         ..harness::endpoint("gemini", server)
     }
+}
+
+#[test]
+fn wire_model_uses_override_and_id_fallback() {
+    const ID: &str = "stable-model";
+    const WIRE: &str = "system.ai.example";
+    let server =
+        ProviderServer::start([Response::stream(Vec::new()), Response::stream(Vec::new())])
+            .unwrap();
+    let base = Endpoint {
+        model: ID.into(),
+        ..endpoint(&server)
+    };
+    for wire_model in [Some(WIRE.to_owned()), None] {
+        let (reply, _) = run(Gemini::new(Endpoint {
+            wire_model,
+            ..base.clone()
+        })
+        .call(&request()));
+        assert!(
+            reply.is_err(),
+            "empty response stream should fail: {reply:?}"
+        );
+    }
+    let requests = server.requests();
+    assert_eq!(
+        requests[0].path,
+        format!("/v1beta/models/{WIRE}:streamGenerateContent?alt=sse")
+    );
+    assert_eq!(
+        requests[1].path,
+        format!("/v1beta/models/{ID}:streamGenerateContent?alt=sse")
+    );
 }
 
 fn weather_tool() -> ToolDefinition {
@@ -791,7 +600,7 @@ fn expected(bytes: &[u8]) -> Expected {
 #[test]
 fn every_probe_recording_decodes_into_the_actions_and_usage_it_holds() {
     let (mut streams, mut calls_seen, mut statuses) = (0, 0, 0);
-    for (name, bytes) in RECORDINGS {
+    for (name, bytes) in RECORDINGS.iter() {
         // `auth2-query-stream.txt` is the one stream saved as text, after a
         // `status 200` line.
         let exchanges: Vec<(String, Recorded)> = if name.ends_with(".txt") {

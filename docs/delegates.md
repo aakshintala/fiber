@@ -12,9 +12,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 ## What a delegate is
 
-- A delegate is an agent session a session starts to do part of the work. It
-  runs Fiber or another harness, such as Claude Code or cursor-agent.
-  Another harness is not built yet: see #545.
+- A delegate is a Fiber session a session starts to do part of the work.
+  Fiber starts no other harness as a delegate.
 - Every delegate is a job. It gets a receipt, an output file, a wake on
   completion, and is listed, waited for and stopped with `jobs`. A delegate
   always runs in the background; no call blocks until a delegate finishes. A
@@ -24,21 +23,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   is how any code tells a delegate from a top-level session.
 - The session that starts a delegate is its parent.
 
-## Harnesses
-
-- The Fiber harness is built in.
-- Every other harness is an extension: data plus Lua, as a provider is. What it
-  declares is [Harness extensions](#harness-extensions).
-- Fiber ships the Claude Code and cursor-agent harnesses. codex and others
-  follow, unless adding them is trivial. Not built yet: see #545 and #546.
-- A harness loads whatever the person configured for it: their hooks,
-  plugins, skills, MCP servers, instructions and memory. Fiber passes only the
-  flags that drive the program.
-- The delegate tools belong to Fiber. Another harness's own subagents stay
-  switched on, inside its process and under its own limits, and so does any
-  delegation tool the person configured for it. Fiber's depth cap and
-  concurrency limit do not reach inside another harness. Fiber serves no MCP
-  for delegating to Fiber
+- Fiber serves no MCP for delegating to Fiber
   ([ADR 0005](adr/0005-the-delegation-supervisor-is-external.md)). Any
   harness can run `fiber ask` from its shell.
 
@@ -49,7 +34,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 | `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms` | Starts a delegate. Returns a receipt with the delegate id and the output path. |
 | `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms` | Starts a Fiber delegate from the parent's conversation. No model or thinking level: see "Forks". |
 | `delegate_message` | `id`, `message` | Steers a running delegate, or resumes a finished one. |
-| `delegate_models` | `filter` (optional) | Returns the session's own model first, then the configured roles, what each maps to now, the references available grouped by provider with counts, and the quota of each provider credential label and harness (`docs/tools.md`, "Provider quota"). `filter` keeps only references containing it. |
+| `delegate_models` | `filter` (optional) | Returns the session's own model first, then the configured roles, what each maps to now, the references available grouped by provider with counts, and the quota of each provider credential label (`docs/tools.md`, "Provider quota"). `filter` keeps only references containing it. |
 | `jobs` | as `docs/tools.md` | Lists, waits for and stops delegates. |
 
 - `description` is a short label for people.
@@ -65,11 +50,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   byte-identical prefix. The delegate tools take no new argument for them.
 - `timeout_ms` is optional, with no default. At the deadline, the delegate is
   stopped like any job and ends `failed` with code `timeout`. A delegate has no
-  other deadline: a Fiber delegate's shell commands carry their own
-  `timeout_ms`, and another harness is bounded by `timeout_ms`, `jobs stop`,
-  `job_stop`, or the caller's SIGTERM.
-- The output path is the delegate's own `events.jsonl` for a Fiber delegate, and
-  the harness's raw stream in the parent's `artifacts/` for any other.
+  other deadline: its shell commands carry their own `timeout_ms`.
+- The output path is the delegate's own `events.jsonl`.
 - A Fiber delegate's final message is in its own session's `artifacts/final.md`,
   and the wake and `jobs wait` name that path.
 - If a Fiber delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
@@ -80,12 +62,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 ## Choosing a model
 
 - `model` is a configured role name, or a full reference
-  `harness:provider/model:level`, such as `claude:opus:high`,
-  `fiber:openai/gpt-5.6:xhigh` or `cursor-agent:composer-2.5`. The last part
-  is the harness's own word: for Fiber it is a thinking level
-  (`docs/model-routing.md`, "Thinking"), for another harness it is passed to
-  that harness's flag, such as Claude Code's `--effort` (cursor-agent writes
-  it inside its model name).
+  `fiber:provider/model:level`, such as `fiber:openai/gpt-5.6:xhigh`. The last
+  part is a thinking level (`docs/model-routing.md`, "Thinking").
 - A bare `provider/model` reference resolves to `fiber:provider/model`; only
   switched-on providers count.
 - It is required and checked when the call is made. The schema leaves it
@@ -111,7 +89,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   a model"): only switched-on providers count when a bare id resolves, and
   a delegate call applies the same narrowing to a full reference.
 - A role is a name for a model reference, for example `deep` for
-  `claude:opus:high`. A role may also name a credential label, so one
+  `fiber:openai/gpt-5.6:xhigh`. A role may also name a credential label, so one
   project's delegates can run on different subscriptions of one provider
   (`docs/model-routing.md`, "Which credential a session uses"). A delegate
   started with a full reference uses the provider's configured label. The
@@ -127,10 +105,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 ## Talking to a delegate
 
-- `delegate_message` to a running delegate whose harness takes messages while
-  running (Fiber and Claude Code) sends a steering message. It joins the delegate's turn at its next step boundary.
-- To a running delegate whose harness cannot take one, the message is queued and
-  delivered as a resume when the delegate finishes.
+- `delegate_message` to a running delegate sends a steering message. It joins
+  the delegate's turn at its next step boundary.
 - To a finished delegate, it resumes it. A Fiber delegate exits as soon as
   its run finishes ("Lifetime"), so most messages to a finished delegate are
   resumes.
@@ -143,9 +119,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   shows and steers delegates is `docs/tui.md`.
 - `delegate_message` acts only on the caller's own delegates, as `jobs` does.
 - Any session reaches any running delegate, a sibling included, with
-  `session_message` (`docs/tools.md`, "Messaging other sessions"). A Fiber
-  delegate takes it on its own socket. A delegate on another harness takes it
-  through its parent ("Delegates on another harness").
+  `session_message` (`docs/tools.md`, "Messaging other sessions"). The
+  delegate takes it on its own socket.
 
 ## Identity and resume
 
@@ -192,18 +167,15 @@ final message, any questions, usage totals and worktree state. Their keys are
   `job_completed`, and the resumed parent writes `delegate_finished` when it
   delivers the result.
 - The usage totals are output, never a source, as `fiber_exited`'s copy of the
-  final text is. For a Fiber delegate, the cost ledger is the fold over the
-  delegate's own `usage_recorded` lines, and a cost that settles after the
-  delegate finishes appears only in the delegate's log. Another harness has no
-  Fiber log, so the parent writes one `usage_recorded` per run in its own
-  log, naming the harness, from the usage the harness reports at the end of
-  the run.
+  final text is. The cost ledger is the fold over the delegate's own
+  `usage_recorded` lines, and a cost that settles after the delegate finishes
+  appears only in the delegate's log.
 - A delegate's `session_started` carries `parent { session_id, delegate_id }`
   and, for a fork, `forked_from { session_id, seq }`.
 
 ## Streams
 
-- Each delegate's stream is its own. A parent reads its Fiber delegate's
+- Each delegate's stream is its own. A parent reads its delegate's
   stream as an ordinary client of the delegate's socket. Nothing a delegate
   emits is relayed onto its parent's stream, and nothing is forwarded down
   the tree.
@@ -215,7 +187,6 @@ final message, any questions, usage totals and worktree state. Their keys are
 - A client shows a delegate's card from that delegate's `session_status`,
   read over a `summary` connection, and its conversation over a `full` one
   when the person opens it (`docs/tui.md`).
-- Another harness's raw stream goes to the job's output file.
 
 ## Permissions
 
@@ -226,13 +197,10 @@ final message, any questions, usage totals and worktree state. Their keys are
   standing allow skips them. The parent's reviewer judges what the parent's
   model tells a delegate against the parent's own person's messages, because
   the delegate's reviewer reads that prompt and those messages as the human's.
-- A Fiber delegate has its own reviewer. An escalation from it is a block, as
+- A delegate has its own reviewer. An escalation from it is a block, as
   for any unattended run, and the delegate carries on. No model answers a
   delegate's approval, its parent's included, and nothing relays it to a
   person.
-- Another harness runs in its own auto mode and is judged by its own rules
-  ("Harness extensions"). A harness and model are offered as a delegate only
-  when their auto mode is declared to work.
 
 ## Limits
 
@@ -265,11 +233,16 @@ final message, any questions, usage totals and worktree state. Their keys are
   session command ([ADR 0009](adr/0009-each-session-is-one-process.md)). Its
   parent is an ordinary client over its socket and drives it only through the
   driver commands and events, so no delegate has a path a supervisor lacks.
-- A Fiber delegate's stdin is a lifeline. The keeper holds it open and never
-  writes to it. End of file on it means the keeper is gone, however it died,
-  and the delegate shuts down within the bound (`docs/invocation.md`,
-  "Shutdown"). A dropped socket connection is only a client leaving: the
-  parent reconnects and the delegate carries on.
+- A Fiber delegate's stdin is a Unix socketpair lifeline created by the
+  keeper. The keeper holds its peer open and sends no delegate input on it.
+  It answers only the fixed lifeline query, and only while its session-control
+  connection is live; the reply carries the keeper's pid or `none`. The
+  delegate accepts the pid only from a valid bounded reply and only while
+  `getppid()` still matches. A timed-out or malformed reply grants no parent
+  exception. End of file or a read error means the keeper is gone and
+  takes the existing SIGHUP shutdown path (`docs/invocation.md`, "Shutdown").
+  A dropped socket connection is only a client leaving: the parent reconnects
+  and the delegate carries on.
 - After `fiber_exited`, the runner starts no further watch.
 - A Fiber delegate starts its own MCP servers and process extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a
@@ -282,15 +255,21 @@ final message, any questions, usage totals and worktree state. Their keys are
   on and finishes its task, as it would with its parent connected. When it
   exits, the parent's keeper writes its `job_completed` in the parent's log.
   A delegate still running when the keeper's 2 hours pass is stopped as a
-  shutdown stops it (`docs/tools.md`, "The keeper"). A delegate on another
-  harness carries on the same way, and the keeper records its end by the
-  rule in `docs/tools.md`, "The keeper".
-- A resumed parent connects to each delegate still running, as after a
-  dropped connection. For each delegate that ended while it was gone, it
-  writes the `delegate_finished` from the delegate's own log when it
-  delivers the result, and it reads each delegate's log for the
-  `usage_recorded` lines it is missing.
-- Before writing orphan completions, the resumed parent reads its session log. It matches the job's current `job_started` (the latest start for that job) against the delegate log's `fiber_started` count. Only when those counts match and that run has a `fiber_exited` does the parent settle the job from it: its exit code, outcome, final message and, for an isolated delegate, its worktree, as a live finish would. A missing matching start or exit leaves the job orphaned. The settled result is written on the resumed run's first step, after hooks are installed; shell jobs are unchanged.
+  shutdown stops it (`docs/tools.md`, "The keeper").
+- A resumed parent reconnects to each delegate still running, as after a
+  dropped connection. For each parent-log `delegate_started` without a matching
+  `delegate_finished`, it reads the delegate's own log and matches the parent's
+  current `job_started` count against the delegate's `fiber_started` count. It
+  settles the result only when those counts match and that run has a
+  `fiber_exited`. It reads the delegate log for missing `usage_recorded` lines.
+- If the keeper already wrote `job_completed`, the resumed parent stages only
+  the missing `delegate_finished` after it. Otherwise, it settles the job from
+  the delegate's exit code and outcome, final message and isolated-worktree
+  state, with `delegate_finished` immediately before `job_completed`. The
+  resumed run writes these results on its first step, after hooks are installed.
+  A second resume sees the finish and writes no duplicate.
+  A missing matching start or exit leaves an unsettled job orphaned. Shell jobs
+  and unfinished delegate runs are unchanged.
 - A crash of any kind in a delegate, in Rust or in Lua's C code, ends that
   delegate `failed` and nothing else.
 
@@ -354,6 +333,9 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   that `seq`. Nothing is copied: the parent's log is append-only, so the shared
   part is never written again. This is copy-on-write where the write never
   happens, as with a git branch or a ZFS clone.
+- A hub-started fork is the exception: it carries `forked_from { session_id,
+  seq }` with no `parent`. The hub starts it with `fork` (`docs/invocation.md`,
+  "The hub").
 - A session some fork points at cannot be deleted on its own. Deleting it is
   refused, as `zfs destroy` refuses a snapshot with clones, unless the person
   passes `--cascade`, which deletes its forks too (`docs/invocation.md`,
@@ -387,192 +369,13 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   Equal workspaces add no paragraph. The inherited prefix stays byte-identical.
   `session_start` context and other first-turn items keep their normal place
   between that prefix and the fork's first user message.
-- Other harnesses have no fork: a Fiber conversation cannot be handed to them.
-
-## Harness extensions
-
-**Not built yet: see #545.**
-
-Settled by
-[Harness extensions: running another agent as a delegate](https://github.com/aakshintala/fiber/issues/77);
-that ticket's resolution holds the probes and the rejected alternatives.
-
-A harness extension registers with `fiber.harness(name, { ... })`
-(`docs/extensions.md`, "Registering"). The name is the first part of every
-model reference on it, such as `claude` in `claude:opus:high`.
-
-### What it declares
-
-As data, for the harness:
-
-- the flags that run the harness in its own auto mode
-- whether it takes messages while running
-- whether SIGTERM stops it cleanly, so it gets the shutdown wait
-  (`docs/invocation.md`, "Shutdown")
-
-As data, for each model:
-
-- its price per token, where the harness reports no cost of its own
-- whether the harness's `auto` mode works on it, declared only after a probe
-
-As Lua, none of which runs on a model request:
-
-- `command(spec)` returns the program, arguments and environment for a start
-  or a resume. `spec` carries the prompt, the model reference, the
-  workspace, and the harness session id.
-- `line(text)` is called with each line the harness prints, and returns what
-  that line carries, if anything: the final answer, usage, quota, or a
-  failure.
-- `models()` returns the harness's model references. It is cached and
-  refreshed as a provider's model discovery is (`docs/model-routing.md`,
-  "Model discovery").
-- `quota()`, optional, returns quota in the provider shape
-  (`docs/model-routing.md`, "Quota").
-
-### How Fiber runs it
-
-- **Configuration.** The harness loads the person's configuration for it.
-  `command` passes only what drives the program: print mode, the JSON output
-  stream, the session id, the model and its effort flag, the auto-mode flags, resume, and where
-  the harness takes one per run, `fiber mcp serve` ("Delegates on another
-  harness").
-- **Session id.** Fiber fixes the harness's session id before the program
-  starts, so a delegate stopped before its first line can still be resumed.
-  It is the delegate's `session_id` on `delegate_started`.
-- **Worktree.** `isolation: worktree` is always Fiber's own worktree
-  ("Worktrees"), and the harness runs with it as its working directory. A
-  harness's own worktree option is never used.
-- **Output.** Every line goes to the job's output file. Fiber hands each line
-  to `line` and keeps the last final answer, usage and failure it returns.
-  The run ends when the program exits.
-- **Messages while running.** A harness that takes them gets each
-  `delegate_message` as a line on its input. Fiber closes its input after
-  the final answer, so the program exits. For any other harness the message
-  waits and is delivered as a resume ("Talking to a delegate").
-- **Usage.** The parent writes one `usage_recorded` per run, from the usage
-  `line` returned. Its cost is the harness's own where it reports one, or
-  computed from the declared prices. It carries `subscription` when the
-  harness ran on a subscription login, and the parent's budget then skips it
-  (`docs/loop.md`, "Spending budget").
-- **Quota.** `quota()` runs when `delegate_models` needs it, as a provider's
-  does (`docs/tools.md`, "Provider quota"). Quota that `line` returns from a
-  running delegate replaces the stored value, with no fetch.
-- **Program missing.** A harness whose program is not installed lists no
-  models in `delegate_models`.
-
-### Delegates on another harness
-
-**Not built yet: see #545 and #547.**
-
-A delegate on another harness has no socket of its own, so its parent stands
-in for it in session messaging (`docs/tools.md`, "Messaging other sessions"):
-
-- **The parent binds its socket.** It binds `~/.fiber/run/<session_id>` when
-  each of the delegate's runs starts and unlinks it when the run ends. It
-  removes a stale socket first, as a lock holder does (`docs/state.md`,
-  "What each part holds"). `session_list` lists the delegate like any other. The socket
-  accepts only `message` (`docs/invocation.md`). After the parent is sent
-  `close`, it is rejected `closing`.
-- **A message in is delivered as `delegate_message` delivers one.** A harness
-  that takes messages while running gets it as a line on its input. For any
-  other harness it waits and is delivered as a resume ("Talking to a
-  delegate"). The parent frames it with the sender's id and name.
-- **The delegate sends through `fiber mcp serve`.** It is a stdio MCP server
-  offering `session_list` and `session_message`, which work as the built-in
-  tools do, with the delegate's id as the sender. The server lists no tools
-  unless its environment names a Fiber delegate, so it is inert anywhere
-  else.
-- **The harness judges the send.** Calling `session_message` is a tool call
-  inside the harness, judged in the harness's own mode, as its other calls
-  are ("Permissions"). Fiber's reviewer and `before_message` do not reach
-  inside another harness. The target session applies both on its side.
-- **How each harness loads the server** is in its table below.
-
-Each tool's description says what it reaches. The harness's own tools stay
-switched on: Claude Code's `SendMessage` and `ListAgents` reach its own
-subagents and other Claude Code sessions, and `session_message` reaches the
-sessions `session_list` shows, by a Fiber session id.
-
-The parent stays on the receiving path because it holds the one input the harness
-documents. Probed on Claude Code 2.1.285, headless:
-
-- A message from another Claude Code session, sent with `SendMessage` to a
-  session started with `crossSessionInbound` `accept`, joined the running
-  turn. Its frame is one JSON line with `msgV`, `msg_id`, `type` `user`,
-  `message`, `priority` and `from`.
-- The same frame from a process that was not Claude Code was not delivered,
-  with no token, with the `CLAUDE_CODE_MESSAGING_TOKEN` value as a first line,
-  or with it as JSON. How the socket authenticates a sender is undocumented.
-- An MCP server declaring `claude/channel` pushed
-  `notifications/claude/channel` during a running tool call, under both
-  `--channels` and `--dangerously-load-development-channels`. The model never
-  saw it.
-
-If Claude Code documents its inbound socket, a Claude Code delegate could take
-session messages directly and the parent would drop out of the path.
-
-### Claude Code
-
-**Not built yet: see #545.**
-
-| What | How |
-|---|---|
-| Start | `claude -p --output-format stream-json --verbose --input-format stream-json --session-id <uuid> --model <model> --effort <effort> --permission-mode auto` |
-| Resume | the same, with `--resume <session-id>` in place of `--session-id` |
-| Auto mode | `--permission-mode auto`, declared per model |
-| Messages while running | yes, as a `user` line on its input; it joins the turn at the next step boundary |
-| Session messages out | `--mcp-config` naming `fiber mcp serve`, which adds it for the run and keeps the person's own servers |
-| Final answer, usage, cost | the `result` line: `result`, `usage` and `total_cost_usd` |
-| Subscription | the `system` `init` line's `apiKeySource`: `none` is the subscription login, and `total_cost_usd` is then an API-price estimate |
-| Quota | `rate_limit_event` lines while running, and `quota()` from `/api/oauth/usage` with Claude Code's own stored login |
-| SIGTERM | stops cleanly, so it gets the shutdown wait |
-
-Probed on Claude Code 2.1.284:
-
-- With no isolation flags, a delegate loaded the person's hooks, plugins, MCP
-  servers, user instructions, output style and auto-memory. That is what the
-  person configured, so it stays.
-- With no `--permission-mode`, a Sonnet delegate ran in the person's
-  configured `auto`. A Haiku delegate reported `default`, which is why `auto`
-  is declared per model.
-- A message sent while a Bash call was running joined the same turn, and
-  the run ended with one `result`.
-- `set_permission_mode` switched a running session to `plan`, confirmed by a
-  `status` line.
-- `--bare` and a clean `CLAUDE_CONFIG_DIR` both fail with "Not logged in",
-  because neither reads the subscription login.
-- On 2.1.285 with a Max login, the `init` line had `apiKeySource` `none` and
-  the `result` line still had `total_cost_usd`, 0.0228 for one Haiku reply.
-  The value with an API key was not probed.
-
-### cursor-agent
-
-**Not built yet: see #546.**
-
-| What | How |
-|---|---|
-| Start | `cursor-agent -p --output-format stream-json --trust --approve-mcps --model '<model>[effort=<effort>]' --auto-review` |
-| Resume | the same, with `--resume <chat-id>` |
-| Session id | `cursor-agent create-chat` before the first run |
-| Auto mode | `--auto-review` |
-| Messages while running | none: delivered as a resume |
-| Session messages out | an entry for `fiber mcp serve` in `~/.cursor/mcp.json`, which has no per-run flag. Fiber asks the person once, the first time a cursor-agent delegate starts, and remembers the answer. With no entry, a cursor-agent delegate receives session messages but cannot send them |
-| Final answer, usage | the `result` line: `result` and `usage`, which has tokens and no cost |
-| Cost | computed from the declared prices |
-| SIGTERM | not probed, so it gets SIGKILL at 800 ms like any command |
-
-Probed on cursor-agent 2026.09.26:
-
-- `--trust` and `--approve-mcps` answer prompts that would otherwise stop a
-  run with nobody to answer them.
-- It loads the person's skills, including `~/.claude/skills`, their plugins'
-  MCP servers and their user rules. Its `init` line names none of them.
-- It has no channel for approvals. With no mode flag it follows the person's
-  `approvalMode`.
-
-Not yet probed: `create-chat`, which is from `--help`; whether
-`--auto-review` overrides the person's `approvalMode`; what SIGTERM does; and
-where its quota comes from. Until its quota is known, the cursor-agent
-harness declares no `quota()`.
 
 Comparisons with other tools, and the owner's usage, behind this area's rules: [research/reference-comparisons/README.md](../research/reference-comparisons/README.md#from-docsdelegatesmd).
+
+## Delegates on another harness
+
+Withdrawn on 2026-12-07. A delegate is always a Fiber session. Fiber doesn't
+start Claude Code, cursor-agent or any other harness: the layer above Fiber
+picks a harness per job (ADR 0012, proposed in
+[#5733](https://github.com/aakshintala/fiber/pull/5733)). The withdrawn design
+is in this file's history before that date.

@@ -10,12 +10,11 @@ use super::super::{App, Effect};
 use crate::Configure;
 use crate::configure::{Shown, WriteScope};
 use crate::configure_fake::{Fake, row};
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use crate::mouse::TargetId;
 use crate::swapped::Spot;
-use contract::{HubEventKind, events::EventKind};
+use contract::HubEventKind;
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
@@ -45,14 +44,14 @@ fn fake() -> Arc<Fake> {
 /// An app on home at 80x24 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    app.set_home(launch);
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
     app
@@ -81,31 +80,14 @@ fn slash_skills(app: &mut App) -> Effect {
 
 /// The command lines an effect sends, parsed.
 fn sent(effect: Effect) -> Vec<serde_json::Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
-            .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| {
+            lines
+                .into_iter()
+                .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Opens `/skills` on a connected app and returns the sent command's id.
@@ -127,16 +109,9 @@ fn skills_answer() -> serde_json::Value {
 
 /// A session line of `kind` on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    let mut envelope = crate::app::testkit::envelope(SESSION, kind, payload);
+    envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+    Line::Session(envelope)
 }
 
 #[test]
@@ -173,7 +148,11 @@ fn the_answer_to_the_sent_id_fills_the_view() {
     ));
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
-        frame.rows.iter().any(|row| row[0].0.contains("tdd")),
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|(text, _, _)| text.contains("tdd")),
         "{frame:?}"
     );
 }
@@ -216,7 +195,11 @@ fn a_wrong_kind_or_older_answer_through_the_app_is_ignored() {
     ));
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
-        frame.rows.iter().any(|row| row[0].0.contains("tdd")),
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|(text, _, _)| text.contains("tdd")),
         "{frame:?}"
     );
 }
@@ -273,7 +256,11 @@ fn opening_skills_closes_the_open_view() {
 #[test]
 fn file_closed_rereads_the_lists_and_the_text() {
     let seam = fake();
+    if let Ok(mut texts) = seam.texts.lock() {
+        *texts = Ok("Original text.".to_owned());
+    }
     let mut app = connected(Arc::clone(&seam));
+    app.set_size(120, 24);
     let id = open_skills(&mut app);
     app.on_line(session_line(
         "command_accepted",
@@ -281,34 +268,60 @@ fn file_closed_rereads_the_lists_and_the_text() {
     ));
     app.on_key(Key::Down, now());
     app.on_key(Key::Enter, now());
-    assert_eq!(
-        app.config_view_screen().map(|frame| frame.title),
-        Some("Skill tdd".to_owned())
+    let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
+    assert!(
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Original text."))
+        }),
+        "{frame:?}"
     );
+
     if let Ok(mut texts) = seam.texts.lock() {
         *texts = Ok("Edited text.".to_owned());
     }
     app.config_file_closed(Ok(()));
     let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
     assert!(
-        frame.rows.iter().any(|row| row[0].0 == "Edited text."),
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Edited text."))
+        }),
         "{frame:?}"
     );
-    // Back on the rows, the lists the file holds show.
+
+    // Returning from the editor rereads the disabled list while preserving
+    // the selected skill and its refreshed text in the pane.
     if let Ok(mut lists) = seam.skills_off.lock() {
         *lists = Ok(crate::configure::SkillsDisabled {
             project: vec!["tdd".to_owned()],
             everywhere: Vec::new(),
         });
     }
-    app.on_key(Key::Esc, now());
     app.config_file_closed(Ok(()));
     let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
     assert!(
-        frame
-            .rows
-            .iter()
-            .any(|row| row.iter().any(|(text, _, _)| text.contains("hidden"))),
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_header
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text == "[off]")
+                && split
+                    .right_body
+                    .iter()
+                    .flatten()
+                    .any(|(text, _, _)| text.contains("Edited text."))
+        }),
         "{frame:?}"
     );
 }
@@ -320,18 +333,35 @@ fn row_click_opens_text_and_switch_click_toggles_through_the_app() {
         *texts = Ok("Test first.".to_owned());
     }
     let mut app = connected(Arc::clone(&seam));
+    app.set_size(120, 24);
     let id = open_skills(&mut app);
     app.on_line(session_line(
         "command_accepted",
         serde_json::json!({"command_id": id, "result": skills_answer()}),
     ));
-    app.on_click(TargetId::View(Spot::Row(0)));
-    assert_eq!(
-        app.config_view_screen().map(|frame| frame.title),
-        Some("Skill tdd".to_owned())
+    let frame = app.config_view_screen().expect("the view is open");
+    let skill_row = frame
+        .rows
+        .iter()
+        .position(|row| row.iter().any(|(text, _, _)| text.contains("tdd")))
+        .expect("the tdd action row");
+    app.on_click(TargetId::View(Spot::Row(skill_row)));
+    let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
+    assert!(
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Test first."))
+        }),
+        "{frame:?}"
     );
-    app.on_key(Key::Esc, now());
-    app.on_click(TargetId::View(Spot::Switch { row: 0, at: 0 }));
+    app.on_click(TargetId::View(Spot::Switch {
+        row: skill_row,
+        at: 0,
+    }));
     assert_eq!(seam.skill_switched.lock().unwrap().len(), 1);
 }
 

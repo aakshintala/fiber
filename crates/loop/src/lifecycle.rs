@@ -98,18 +98,6 @@ pub(crate) struct State {
     start_contexts: Vec<(ContextAdded, Vec<StateLine>)>,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            continued: Vec::new(),
-            reason: StartReason::Start,
-            session: SessionId(String::new()),
-            ran: false,
-            start_contexts: Vec::new(),
-        }
-    }
-}
-
 impl State {
     /// The state for a loop whose preamble builds for `reason`: a new
     /// session starts, anything resumed continues, whatever the build's
@@ -123,9 +111,11 @@ impl State {
             | PreambleReason::Sandbox => StartReason::Resume,
         };
         Self {
+            continued: Vec::new(),
             reason,
             session: session.clone(),
-            ..Self::default()
+            ran: false,
+            start_contexts: Vec::new(),
         }
     }
 }
@@ -554,6 +544,7 @@ impl Loop {
                             },
                             command_id: None,
                         },
+                        git: None,
                         changed_by: None,
                     }),
                     turn,

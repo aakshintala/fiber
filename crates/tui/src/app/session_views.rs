@@ -13,13 +13,13 @@ use crate::context_view::{self, ContextFold, Sized};
 use crate::keys::{Edit, Key};
 use crate::shell;
 use crate::swapped::{Frame, List, Spot};
-use crate::usage_view::UsageFold;
-use contract::Envelope;
+use crate::usage_view::{self, UsageFold};
 use contract::ErrorCode;
 use contract::commands::Command;
 use contract::events::{
     CommandAccepted, CommandRejected, DelegateStarted, JobStarted, ToolCallCompleted, UsageRecorded,
 };
+use contract::{Envelope, Seq, TurnId};
 
 /// A session view the person can open from a command or a click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub(crate) enum SessionView {
 
 /// The selected row in an open session view.
 #[derive(Debug)]
-pub(in crate::app) enum Open {
+pub(super) enum Open {
     /// `/usage`.
     Usage(List),
     /// `/quota`.
@@ -82,23 +82,24 @@ pub(in crate::app) enum Open {
 /// The session views' state, reset for each attachment.
 #[derive(Default)]
 pub(in crate::app) struct SessionViews {
-    open: Option<Open>,
-    usage: UsageFold,
-    rate: diag::RateFold,
-    context: ContextFold,
+    pub(super) open: Option<Open>,
+    pub(super) usage: UsageFold,
+    usage_turn_starts: Vec<(TurnId, Option<Seq>)>,
+    pub(super) rate: diag::RateFold,
+    pub(super) context: ContextFold,
     request: Option<(String, String)>,
-    diff: Option<(String, Diff)>,
-    diff_list: List,
-    figures_request: Option<String>,
-    figures: Option<changed_files_view::NumstatAnswer>,
+    pub(super) diff: Option<(String, Diff)>,
+    pub(super) diff_list: List,
+    pub(super) figures_request: Option<String>,
+    pub(super) figures: Option<changed_files_view::NumstatAnswer>,
     tracking_request: Option<String>,
-    tracking: Option<changed_files_view::Tracking>,
+    pub(super) tracking: Option<changed_files_view::Tracking>,
     /// Changed files paths whose latest diff answer read empty: the
     /// view learns a path is no-diff only from an `Empty` answer, so
     /// the set lives per view-open and its rows draw dim.
-    no_diff: BTreeSet<String>,
+    pub(super) no_diff: BTreeSet<String>,
     hooks_request: Option<String>,
-    hooks_rows: Option<Vec<contract::events::HookInfo>>,
+    pub(super) hooks_rows: Option<Vec<contract::events::HookInfo>>,
     /// The remote Changed files copy the editor holds: fetched from the
     /// hub file on Ctrl+G, written back when the editor returns.
     copy: Option<crate::remote::RemoteCopy>,
@@ -185,6 +186,15 @@ impl App {
             self.reseat_files_list();
             return self.send_figures_request();
         }
+        if matches!(
+            view,
+            SessionView::Delegates | SessionView::Jobs | SessionView::AllDelegates
+        ) {
+            self.reseat_running_list();
+        }
+        if matches!(view, SessionView::Context) {
+            self.reseat_context_list();
+        }
         Effect::None
     }
 
@@ -204,6 +214,127 @@ impl App {
         if let Some(Open::Files(list)) = self.session_views.open.as_mut() {
             list.rest_on(&takes, rows, height);
         }
+    }
+
+    /// Opens a running list with the first row that can open an item focused.
+    fn reseat_running_list(&mut self) {
+        let takes = self.session_view_list_takes();
+        let Some((rows, height)) = self.session_view_list_metrics() else {
+            return;
+        };
+        if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
+            self.session_views.open.as_mut()
+        {
+            list.rest_on(&takes, rows, height);
+        }
+    }
+
+    /// Opens a context breakdown with its first actionable category focused.
+    fn reseat_context_list(&mut self) {
+        let Some((rows, height)) = self.session_view_list_metrics() else {
+            return;
+        };
+        let takes = self.context_action_rows();
+        if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+            list.rest_on(&takes, rows, height);
+        }
+    }
+
+    fn open_context_row(&mut self, row: usize) -> bool {
+        let takes = self.context_action_rows();
+        let Some(action) = takes.iter().position(|at| *at == row) else {
+            return false;
+        };
+        let rate = self.session_views.rate.rate();
+        let width = self.column_width();
+        let sized = self.session().and_then(|session| {
+            let status = self.panel_state.status_for(session)?;
+            let context = status.context.as_ref()?;
+            Some(Sized {
+                total: context.tokens,
+                window: self.panel_state.window_for(session)?,
+                trigger: self.panel_state.compaction(),
+            })
+        });
+        if let Some(action) = self
+            .session_views
+            .context
+            .result_action_at_row(row, rate, sized, width)
+        {
+            let target =
+                crate::mouse::TargetId::Line(super::Target::Call(crate::turn::target_id(&action)));
+            let mut call_row = self
+                .pages()
+                .focus_items()
+                .into_iter()
+                .find_map(|(row, _, item)| (item == target).then_some(row));
+            if call_row.is_none() {
+                // Result events identify their call, not the ledger that contains it.
+                let groups: Vec<_> = self
+                    .pages()
+                    .focus_items()
+                    .into_iter()
+                    .filter_map(|(_, _, item)| {
+                        if let crate::mouse::TargetId::Line(super::Target::Group(id)) = item {
+                            Some(id)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                for group in groups {
+                    self.screen.force_open(&super::Target::Group(group));
+                }
+                call_row = self
+                    .pages()
+                    .focus_items()
+                    .into_iter()
+                    .find_map(|(row, _, item)| (item == target).then_some(row));
+            }
+            if let Some(row) = call_row {
+                self.close_session_view();
+                self.jump(row);
+                return true;
+            }
+        }
+        let next = match self.session_views.context.page {
+            context_view::Page::Breakdown => match action {
+                0 => Some(context_view::Page::SystemPrompt),
+                1 => Some(context_view::Page::ToolDefinitions),
+                2 => Some(context_view::Page::ToolResults),
+                _ => None,
+            },
+            context_view::Page::ToolDefinitions => self
+                .session_views
+                .context
+                .definition_at_action(action)
+                .map(context_view::Page::ToolDefinition),
+            context_view::Page::SystemPrompt
+            | context_view::Page::ToolResults
+            | context_view::Page::ToolDefinition(_) => None,
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        self.session_views.context.page = next;
+        if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+            *list = List::default();
+        }
+        self.reseat_context_list();
+        true
+    }
+
+    /// The context view's actionable rows in the current frame.
+    fn context_action_rows(&self) -> Vec<usize> {
+        self.session_view_screen(0)
+            .into_iter()
+            .flat_map(|frame| frame.rows.into_iter().enumerate())
+            .filter_map(|(at, row)| {
+                row.iter()
+                    .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(_))))
+                    .then_some(at)
+            })
+            .collect()
     }
 
     /// Opens Changed files and fetches `rank` from the displayed
@@ -341,25 +472,92 @@ impl App {
         if matches!(self.session_views.open, Some(Open::Rewind(_))) {
             return self.rewind_key(key);
         }
+        if *key == Key::Esc && matches!(self.session_views.open, Some(Open::Context(_))) {
+            let page = self.session_views.context.page;
+            let back = match page {
+                context_view::Page::Breakdown => None,
+                context_view::Page::ToolDefinition(_) => Some(context_view::Page::ToolDefinitions),
+                context_view::Page::SystemPrompt
+                | context_view::Page::ToolDefinitions
+                | context_view::Page::ToolResults => Some(context_view::Page::Breakdown),
+            };
+            if let Some(back) = back {
+                self.session_views.context.page = back;
+                if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                    *list = List::default();
+                }
+                self.reseat_context_list();
+                return Some(Effect::None);
+            }
+        }
         if *key == Key::Esc {
             self.close_session_view();
             return Some(Effect::None);
         }
+        if *key == Key::Enter
+            && let Some(Open::Usage(list)) = self.session_views.open.as_ref()
+        {
+            self.open_usage_turn(list.selected());
+            return Some(Effect::None);
+        }
         let (rows, height) = self.session_view_list_metrics()?;
+        if matches!(self.session_views.open, Some(Open::Usage(_))) {
+            let takes = self.session_view_usage_turn_rows();
+            if let Some(Open::Usage(list)) = self.session_views.open.as_mut() {
+                if *key == Key::PageUp || *key == Key::PageDown {
+                    list.key(key, rows, height);
+                    list.rest_on(&takes, rows, height);
+                } else {
+                    list.key_over(key, rows, height, &takes);
+                }
+            }
+            return Some(Effect::None);
+        }
         if matches!(
             self.session_views.open,
             Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
         ) {
             // Enter resolves the selected row to its serial at key time,
             // where no press/release race exists; opening the item's view
-            // closes the list.
+            // closes the list. Only item rows take focus, and the ends stay
+            // put rather than wrapping.
             if key.is_enter_or_space() {
                 return Some(self.session_view_open_selected());
             }
+            let takes = self.session_view_list_takes();
             if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
                 self.session_views.open.as_mut()
             {
-                list.key(key, rows, height);
+                let selected = list.selected();
+                let stays_at_end = (*key == Key::Up && takes.first() == Some(&selected))
+                    || (*key == Key::Down && takes.last() == Some(&selected));
+                if stays_at_end {
+                    list.rest_on(&takes, rows, height);
+                } else {
+                    list.key_over(key, rows, height, &takes);
+                    if *key == Key::PageUp || *key == Key::PageDown {
+                        list.rest_on(&takes, rows, height);
+                    }
+                }
+            }
+            return Some(Effect::None);
+        }
+        if matches!(self.session_views.open, Some(Open::Context(_))) {
+            if key.is_enter_or_space() {
+                let selected = match self.session_views.open.as_ref() {
+                    Some(Open::Context(list)) => list.selected(),
+                    _ => usize::MAX,
+                };
+                if self.open_context_row(selected) {
+                    return Some(Effect::None);
+                }
+            }
+            let takes = self.context_action_rows();
+            if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                list.key_over(key, rows, height, &takes);
+                if *key == Key::PageUp || *key == Key::PageDown {
+                    list.rest_on(&takes, rows, height);
+                }
             }
             return Some(Effect::None);
         }
@@ -402,11 +600,51 @@ impl App {
         Some(Effect::None)
     }
 
+    /// Closes `/usage` and scrolls to the selected turn's start when the
+    /// selected row is a turn row with a durable start event.
+    fn open_usage_turn(&mut self, row: usize) -> bool {
+        let Some(target) = self.usage_turn_target(row) else {
+            return false;
+        };
+        self.close_session_view();
+        self.jump(target);
+        true
+    }
+
+    /// The `/usage` turn rows that can take list focus.
+    fn session_view_usage_turn_rows(&self) -> Vec<usize> {
+        self.session_view_screen(0)
+            .map(|frame| {
+                frame
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, row)| {
+                        row.first()
+                            .and_then(|cell| usage_view::displayed_turn_number(&cell.0))
+                            .map(|_| at)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Resolves a frame row through its displayed turn number to the
+    /// conversation row where that turn started.
+    fn usage_turn_target(&self, row: usize) -> Option<usize> {
+        let frame = self.session_view_screen(0)?;
+        let label = frame.rows.get(row)?.first()?.0.trim();
+        let number = usage_view::displayed_turn_number(label)?;
+        let turn_index = number.checked_sub(1)?;
+        let seq = self.session_views.usage_turn_starts.get(turn_index)?.1?;
+        self.pages().seq_row(self.session()?, seq, 0)
+    }
+
     /// Shifts the open session view's window one wheel step through its
     /// own entry point: the call's viewport and the rewind list through
-    /// theirs, every other list three rows with its selection kept while
-    /// shown. `None` with no view open. Never an Up/Down step: the keys
-    /// keep their own path.
+    /// theirs; running lists settle onto an item row, while other lists
+    /// keep their selection while shown. `None` with no view open. Never
+    /// an Up/Down step: the keys keep their own path.
     pub(in crate::app) fn session_view_wheel(&mut self, up: bool) -> Option<Effect> {
         if matches!(self.session_views.open, Some(Open::Call(_))) {
             return Some(self.call_view_wheel(up));
@@ -419,11 +657,32 @@ impl App {
             self.session_views.diff_list.wheel(up, rows, height, 3);
             return Some(Effect::None);
         }
+        if matches!(self.session_views.open, Some(Open::Usage(_))) {
+            let takes = self.session_view_usage_turn_rows();
+            if let Some(Open::Usage(list)) = self.session_views.open.as_mut() {
+                list.wheel(up, rows, height, 3);
+                list.rest_on(&takes, rows, height);
+            }
+            return Some(Effect::None);
+        }
+        let takes = self.session_view_list_takes();
+        if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
+            self.session_views.open.as_mut()
+        {
+            list.wheel(up, rows, height, 3);
+            list.rest_on(&takes, rows, height);
+            return Some(Effect::None);
+        }
+        if matches!(self.session_views.open, Some(Open::Context(_))) {
+            let takes = self.context_action_rows();
+            if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                list.wheel(up, rows, height, 3);
+                list.rest_on(&takes, rows, height);
+            }
+            return Some(Effect::None);
+        }
         if let Some(
-            Open::Delegates(list)
-            | Open::Jobs(list)
-            | Open::AllDelegates(list)
-            | Open::Files(list)
+            Open::Files(list)
             | Open::Usage(list)
             | Open::Quota(list)
             | Open::Context(list)
@@ -465,20 +724,23 @@ impl App {
             Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
         ) {
             // A click on the text opens the row's serial, running or
-            // finished; a click on the blank tail only selects the row.
+            // finished; a row-area click settles focus on an item row.
             match spot {
                 Spot::Close => self.close_session_view(),
                 Spot::Item(serial) => return self.open_serial(serial),
                 Spot::Row(at) => {
-                    if let Some((rows, height)) = self.session_view_list_metrics()
-                        && let Some(
+                    if let Some((rows, height)) = self.session_view_list_metrics() {
+                        let takes = self.session_view_list_takes();
+                        if let Some(
                             Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list),
                         ) = self.session_views.open.as_mut()
-                    {
-                        list.select(at, rows, height);
+                        {
+                            list.select(at, rows, height);
+                            list.rest_on(&takes, rows, height);
+                        }
                     }
                 }
-                Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
+                Spot::Esc | Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
             }
             return Effect::None;
         }
@@ -491,11 +753,30 @@ impl App {
             }
             return self.call_view_click(&spot);
         }
+        if let Spot::Row(at) = spot
+            && matches!(self.session_views.open, Some(Open::Context(_)))
+        {
+            let takes = self.context_action_rows();
+            if takes.contains(&at)
+                && let Some((rows, height)) = self.session_view_list_metrics()
+                && let Some(Open::Context(list)) = self.session_views.open.as_mut()
+            {
+                list.select(at, rows, height);
+            }
+            self.open_context_row(at);
+            return Effect::None;
+        }
         if let Some(Open::Rewind(_)) = self.session_views.open {
             return self.rewind_click(spot);
         }
         if spot == Spot::Close {
             self.close_session_view();
+            return Effect::None;
+        }
+        if let Spot::Row(at) = spot
+            && matches!(self.session_views.open, Some(Open::Usage(_)))
+        {
+            self.open_usage_turn(at);
             return Effect::None;
         }
         let Some((rows, height)) = self.session_view_list_metrics() else {
@@ -508,7 +789,11 @@ impl App {
                     // A click on "Open in editor ›" runs the same editor
                     // path as Ctrl+G.
                     Spot::Cell(_, _) => return self.open_in_editor(),
-                    Spot::Close | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
+                    Spot::Esc
+                    | Spot::Close
+                    | Spot::Switch { .. }
+                    | Spot::Revoke(_)
+                    | Spot::Item(_) => {}
                 }
                 return Effect::None;
             }
@@ -606,6 +891,15 @@ impl App {
             | Some(Open::Hooks(_))
             | None => Vec::new(),
         }
+    }
+
+    /// Running-list row indices that can open an item.
+    fn session_view_list_takes(&self) -> Vec<usize> {
+        self.session_view_list_serials()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(at, serial)| serial.map(|_| at))
+            .collect()
     }
 
     /// The open session view's frame. Every view's row count except the
@@ -721,7 +1015,12 @@ impl App {
     }
 
     fn session_view_list_metrics(&self) -> Option<(usize, usize)> {
-        let frame = self.session_view_screen(0)?;
+        let width = if matches!(self.session_views.open, Some(Open::Context(_))) {
+            self.column_width()
+        } else {
+            0
+        };
+        let frame = self.session_view_screen(width)?;
         // The notes page the drawn height: the conversation's attached,
         // the whole screen's on home.
         let height = if matches!(self.session_views.open, Some(Open::ReleaseNotes(_))) {
@@ -1001,6 +1300,16 @@ impl App {
         let kind = envelope.kind();
         if kind == contract::events::EventKind::TurnStarted {
             if let Some(turn) = &envelope.turn_id {
+                if !self
+                    .session_views
+                    .usage_turn_starts
+                    .iter()
+                    .any(|(seen, _)| seen == turn)
+                {
+                    self.session_views
+                        .usage_turn_starts
+                        .push((turn.clone(), envelope.seq));
+                }
                 self.session_views.usage.turn_started(turn.clone());
             }
         } else if kind == contract::events::EventKind::JobStarted {
@@ -1315,7 +1624,7 @@ impl App {
 
     /// The local launch workspace, when the terminal has one: the
     /// root the Changed files paths read against.
-    fn workspace_root(&self) -> Option<&std::path::Path> {
+    pub(super) fn workspace_root(&self) -> Option<&std::path::Path> {
         match &self.home.launch.location {
             crate::LaunchLocation::Local { workspace, .. } => Some(workspace),
             crate::LaunchLocation::Remote { .. } => None,

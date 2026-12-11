@@ -8,6 +8,7 @@
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use contract::ErrorCode;
 use contract::SessionId;
@@ -272,34 +273,25 @@ pub(crate) fn ask_resume(
     };
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
-    // One memo serves the lookup and launch-project check below, so every
-    // session in one workspace runs the identity once.
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let id = match log::resolve_in(&candidates, &resuming.selector, &in_project) {
+    let id = match crate::open::resolve_project_sessions(
+        &home,
+        &project,
+        &resuming.selector,
+        &in_project,
+    ) {
         Ok(id) => id,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+        Err(error) => return ask_failed(error),
     };
     let Some(sessions) = candidates
         .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project))
+        .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir())
     else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
             format!("No session matches `{}`.", resuming.selector),
         ));
     };
-    // The recorded worktree may be gone: the lookup above reads the
-    // recorded repository, but a resume runs in the recorded workspace, so
-    // the launch project is re-applied to it here, unless the missing
-    // worktree is recreated from its repository first. A session outside
-    // this project is refused exactly as an unknown id: the log is
-    // untouched, no lock is taken and nothing attaches.
-    let dir = log::SessionDir::new(&sessions, &id);
-    let recorded = recorded_worktree(dir.path());
-    if resume_refused(recorded.as_ref(), dir.path(), &in_project) {
-        let e = log::Error::NotFound(sessions.clone());
-        return ask_failed(failed(e.code(), e));
-    }
     // A resume that attaches to a live session names the crash file by the
     // session it attaches to, as the TUI does.
     log::crash::attach(&id);
@@ -345,66 +337,8 @@ pub(crate) fn ask_resume(
     )
 }
 
-/// Whether the named session directory exists and records a workspace
-/// accepted by the launch-project predicate.
-fn recorded_session_matches(
-    sessions: &Path,
-    id: &SessionId,
-    in_project: &dyn Fn(&str) -> bool,
-) -> bool {
-    let dir = log::SessionDir::new(sessions, id);
-    dir.path().is_dir() && in_launch_project(dir.path(), in_project)
-}
-
-/// Whether the session in `dir` runs in the launch project: its recorded
-/// workspace passes the predicate the lookup applied, so both share one
-/// memo. A missing log, or a first line that fails to read or parse as
-/// `session_started`, is refused the same way; the lookup just accepted it,
-/// so that is unreachable short of a concurrent delete.
-fn in_launch_project(dir: &Path, in_project: &dyn Fn(&str) -> bool) -> bool {
-    let Ok(lines) = log::lines(dir) else {
-        return false;
-    };
-    let mut lines = lines;
-    let Some(Ok(line)) = lines.next() else {
-        return false;
-    };
-    let Ok(Some(Event::SessionStarted(started))) = Event::from_envelope(&line) else {
-        return false;
-    };
-    if let Some(recorded) = started.worktree.as_ref() {
-        let path = Path::new(&recorded.path);
-        match std::fs::symlink_metadata(path) {
-            Ok(_) => {
-                if let Some(repository) = recorded.repository.as_deref()
-                    && worktree::project(path) != worktree::project(Path::new(repository))
-                {
-                    return false;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return false,
-        }
-    }
-    let identity = started
-        .worktree
-        .as_ref()
-        .and_then(|worktree| worktree.repository.as_deref())
-        .unwrap_or(started.workspace.as_str());
-    in_project(identity)
-}
-
-/// Refuses only when the worktree cannot be recreated and its recorded
-/// workspace is outside the launch project. Recreation requires a recorded
-/// repository and a worktree path absent with `NotFound`.
-fn resume_refused(
-    recorded: Option<&Worktree>,
-    dir: &Path,
-    in_project: &dyn Fn(&str) -> bool,
-) -> bool {
-    !recreatable(recorded) && !in_launch_project(dir, in_project)
-}
-
+/// Returns success when the session's stdout failure was only a broken pipe;
+/// otherwise reports the underlying error.
 fn attach_stdout_exit_code(source: io::Error) -> i32 {
     match doors::stdout_write_outcome(source) {
         Ok(()) => 0,
@@ -445,23 +379,13 @@ pub(crate) fn session_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let sessions = candidates
-        .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project));
-    let sessions = sessions.or_else(|| {
-        if workspace.exists() {
-            return None;
-        }
-        log::find_logged_session_matching(&home, &id, &|started| {
-            started.workspace.as_deref().is_some_and(|recorded| {
-                crate::workspace_match::recorded_workspace_matches(
-                    recorded,
-                    &workspace.to_string_lossy(),
-                )
-            })
-        })
-        .and_then(|(_, dir)| dir.parent().map(Path::to_path_buf))
-    });
+    let sessions = match crate::open::resolve_project_sessions(&home, &project, &id.0, &in_project)
+    {
+        Ok(_) => candidates
+            .into_iter()
+            .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir()),
+        Err(_) => None,
+    };
     let Some(sessions) = sessions else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
@@ -520,30 +444,51 @@ fn resume_session(
         Ok(home) => home,
         Err(e) => return ask_failed(failed(e.code(), e)),
     };
-    let mut held = match enter_worktree(
-        recorded_worktree(dir.path()),
-        &home,
-        &id,
-        &clock,
-        signals,
-        &reads,
-        enter_present,
-    ) {
-        Ok(held) => held,
-        Err(error) => {
-            drop(log);
-            let isolation = error.isolation;
-            return finish(
-                move || {
-                    if let Some(isolation) = isolation {
-                        isolation.end();
-                    }
-                },
-                Err(Failure::from(error.failure)),
-                |failure| crate::session_command::report(signals, failure),
-            );
-        }
-    };
+    let recorded = recorded_worktree(dir.path());
+    let env = recorded_env(dir.path());
+    let recorded_workspace = recorded
+        .as_ref()
+        .map(|worktree| std::path::PathBuf::from(&worktree.path))
+        .or_else(|| {
+            log::started_first(dir.path())
+                .ok()
+                .and_then(|started| started.workspace)
+                .map(std::path::PathBuf::from)
+        });
+    if let Some(workspace) = recorded_workspace.as_ref()
+        && matches!(
+            std::fs::symlink_metadata(workspace),
+            Err(ref source) if source.kind() == io::ErrorKind::NotFound
+        )
+        && !recreatable(recorded.as_ref())
+    {
+        drop(log);
+        let error = doors::RecreateError {
+            failure: doors::SessionError::Forwarded(failed(
+                ErrorCode::IoFailed,
+                format!("{} no longer exists", workspace.display()),
+            )),
+            isolation: None,
+        };
+        return ask_failed(Failure::from(error.failure));
+    }
+    let mut held =
+        match enter_worktree(recorded, &home, &id, &clock, signals, &reads, enter_present) {
+            Ok(held) => held,
+            Err(error) => {
+                drop(log);
+                let isolation = error.isolation;
+                return finish(
+                    move || {
+                        if let Some(isolation) = isolation {
+                            isolation.end();
+                        }
+                    },
+                    Err(Failure::from(error.failure)),
+                    |failure| crate::session_command::report(signals, failure),
+                );
+            }
+        };
     // A recreated worktree is the session's workspace: configuration
     // reads from there, as a new session's does. A kept worktree keeps
     // the launch directory, as today.
@@ -566,6 +511,21 @@ fn resume_session(
         }
         held = Held::Made(isolation);
     }
+    let identity_check = match start_identity_check(dir, recorded_workspace.as_deref()) {
+        Ok(check) => check,
+        Err(source) => {
+            drop(log);
+            return finish(
+                move || {
+                    if let Held::Made(isolation) = held {
+                        isolation.end();
+                    }
+                },
+                Err(failed(ErrorCode::IoFailed, source)),
+                |failure| crate::session_command::report(signals, failure),
+            );
+        }
+    };
     // Every resume but a recreation keeps the session lock till the
     // process dies, as a resumed session always did: the hub sequences a
     // rewind's next start on the exiting process releasing it, so freeing
@@ -581,6 +541,7 @@ fn resume_session(
         sessions,
         dir,
         id,
+        env,
         overrides,
         credential,
         prompt,
@@ -590,6 +551,7 @@ fn resume_session(
         process,
         Arc::clone(&reads),
         opened,
+        identity_check,
     );
     finish(
         move || {
@@ -602,6 +564,43 @@ fn resume_session(
     )
 }
 
+fn start_identity_check(
+    dir: &log::SessionDir,
+    workspace: Option<&Path>,
+) -> io::Result<Option<JoinHandle<Result<(), worktree::IdentityError>>>> {
+    let Some(workspace) = workspace else {
+        return Ok(None);
+    };
+    let Some(recorded) = log::workspace_identified(dir.path()) else {
+        return Ok(None);
+    };
+    let workspace = workspace.to_path_buf();
+    std::thread::Builder::new()
+        .name("fiber-resume-identity".to_owned())
+        .spawn(move || worktree::check_identity(&workspace, &recorded))
+        .map(Some)
+}
+
+fn finish_identity_check(
+    identity: Option<JoinHandle<Result<(), worktree::IdentityError>>>,
+) -> Result<(), Failure> {
+    let Some(identity) = identity else {
+        return Ok(());
+    };
+    match identity.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(worktree::IdentityError::DifferentRepository { path })) => Err(failed(
+            ErrorCode::IoFailed,
+            format!("{} now holds a different repository", path.display()),
+        )),
+        Ok(Err(error)) => Err(failed(ErrorCode::IoFailed, error)),
+        Err(_) => Err(failed(
+            ErrorCode::IoFailed,
+            "the workspace identity check panicked",
+        )),
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "one resumed session needs its log, directory, id, mode, clock, signals and recorded executable"
@@ -612,6 +611,7 @@ fn resumed_session(
     sessions: &Path,
     dir: &log::SessionDir,
     id: SessionId,
+    env: Vec<String>,
     overrides: Vec<String>,
     credential: Option<String>,
     prompt: Option<String>,
@@ -621,8 +621,11 @@ fn resumed_session(
     process: &crate::startup::Process,
     reads: Arc<crate::switch::Reads>,
     opened: Option<doors::WorktreeOpener>,
+    identity_check: Option<JoinHandle<Result<(), worktree::IdentityError>>>,
 ) -> Result<i32, Failure> {
-    let folded = match r#loop::resumed(dir.path()) {
+    let folded = r#loop::resumed(dir.path());
+    finish_identity_check(identity_check)?;
+    let folded = match folded {
         Ok(folded) => folded,
         Err(e) => return Err(failed(e.code(), e)),
     };
@@ -669,6 +672,7 @@ fn resumed_session(
             id: id.clone(),
             reason: contract::events::ExtensionReason::Resume,
             event_cursor: log.count(),
+            env,
         },
         fiber_path.clone(),
     )?;
@@ -693,9 +697,8 @@ fn resumed_session(
 }
 
 /// The first line's `session_started` worktree, when it records one. Any
-/// read or parse failure is none: the lookup already matched this session
-/// into the launch project, so that is unreachable short of a concurrent
-/// delete.
+/// read or parse failure is none; the caller opens the selected session's
+/// log and lets resume startup report its own refusal.
 fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     let lines = log::lines(dir).ok()?;
     let mut lines = lines;
@@ -704,6 +707,18 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     match Event::from_envelope(&line) {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
+    }
+}
+
+/// The first line's client environment, when it records one. Old logs and
+/// unreadable or malformed first lines resume with no client overrides.
+fn recorded_env(dir: &Path) -> Vec<String> {
+    let Some(Ok(line)) = log::lines(dir).ok().and_then(|mut lines| lines.next()) else {
+        return Vec::new();
+    };
+    match Event::from_envelope(&line) {
+        Ok(Some(Event::SessionStarted(started))) => started.env,
+        Ok(_) | Err(_) => Vec::new(),
     }
 }
 
@@ -774,7 +789,7 @@ fn enter_worktree(
                     home,
                     id,
                     Arc::clone(clock),
-                    &|command| reads.command(command),
+                    &|command| reads.command(command, crate::switch::COMMAND_BOUND, &**clock),
                 ) {
                     Ok(doors::Recreated::Made(isolation)) => Ok(Held::Made(isolation)),
                     Ok(doors::Recreated::Present(shared)) => enter(path, shared, enter_present),
@@ -854,6 +869,77 @@ mod stdout_exit_tests {
         assert_eq!(
             attach_stdout_exit_code(io::Error::other("writer failed")),
             1
+        );
+    }
+}
+
+/// The identity-check join maps every completed handle into the resume's
+/// answer without waiting on a clock: each arm below fails when it flips,
+/// so replacing the body with `Ok(())` fails fast instead of timing out.
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code joins immediately-returning handles"
+)]
+mod finish_identity_check_tests {
+    use super::finish_identity_check;
+
+    #[test]
+    fn absent_and_matching_checks_pass() {
+        assert!(finish_identity_check(None).is_ok());
+        let handle = std::thread::spawn(|| Ok(()));
+        assert!(finish_identity_check(Some(handle)).is_ok());
+    }
+
+    #[test]
+    fn different_repository_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::DifferentRepository {
+                path: std::path::PathBuf::from("/wt"),
+            })
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a moved repository must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("different repository"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn failed_check_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::Failed(worktree::Error::GitMissing))
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a failed git check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("git is not installed"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn panicking_check_is_an_error() {
+        let handle = std::thread::spawn(|| -> Result<(), worktree::IdentityError> {
+            panic!("identity check exploded")
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a panicking check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("panicked"),
+            "unexpected message: {}",
+            failure.message
         );
     }
 }

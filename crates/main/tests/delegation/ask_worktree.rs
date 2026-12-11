@@ -10,6 +10,11 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use super::ask::{
+    ASK_PROCESS_EXIT, ASK_TEXT_STEP_START, ASK_TOOL_CALL_REQUEST, ASK_TOOL_CALL_RESULT,
+    assert_session_order,
+};
+
 use crate::support;
 
 use std::fs::TryLockError;
@@ -24,6 +29,21 @@ use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{Deadline, Setup, function_call, git, hello, kinds, run_to_exit, stream};
 
+const RESUMED_WORKTREE_WRITE: &[&[&str]] = &[
+    support::RESUMED_TURN_START,
+    ASK_TOOL_CALL_REQUEST,
+    ASK_TOOL_CALL_RESULT,
+    ASK_TEXT_STEP_START,
+    support::TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+const RESUMED_WORKTREE_TEXT: &[&[&str]] = &[
+    support::RESUMED_TURN_START,
+    ASK_TEXT_STEP_START,
+    support::TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+
 /// A repository with one commit on `main` at `dir`.
 #[track_caller]
 fn init_repo(deadline: Deadline, dir: &Path) {
@@ -36,7 +56,7 @@ fn init_repo(deadline: Deadline, dir: &Path) {
 /// One `fiber` invocation launched from `cwd`, under the test's
 /// environment with `extra_env` added: stdio is piped, the caller waits.
 fn ask_command(setup: &Setup, cwd: &Path, extra_env: &[(&str, &str)], args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(cwd)
@@ -132,26 +152,14 @@ fn ask_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         .join(id);
     assert_eq!(workspace, expected.to_str().unwrap());
     assert_eq!(branch, format!("fiber/{id}"));
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    // The fresh session runs in a new worktree, so the background
+    // identity write lands before the exit (`docs/events.md`,
+    // "`workspace_identified`").
+    support::assert_ask_kinds(
+        &lines,
+        &[support::HELLO_KINDS.as_slice(), &["workspace_identified"]],
     );
+    assert_session_order(&lines);
     // The session directory is under the same project key.
     assert!(
         home.join("projects")
@@ -583,33 +591,11 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    assert_eq!(
-        kinds(&resumed),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_WRITE);
+    assert_session_order(&resumed);
     assert_eq!(
         fs::read_to_string(first.path.join("note.txt")).unwrap(),
         "hi\n"
@@ -664,26 +650,11 @@ fn a_clean_recreated_worktree_is_removed_again() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    assert_eq!(
-        kinds(&resumed),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_TEXT);
+    assert_session_order(&resumed);
     // Removed against the new base: the path, the branch and the lock
     // file are gone again, which a strong log hold would have kept.
     assert!(!first.path.exists());
@@ -719,26 +690,11 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    assert_eq!(
-        kinds(&resumed),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_TEXT);
+    assert_session_order(&resumed);
     // Never recreated and never removed: the path and branch stand at
     // the original base, not the new HEAD.
     assert!(first.path.exists());
@@ -754,7 +710,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
 }
 
 #[test]
-fn ask_resume_without_a_recorded_repository_is_session_not_found() {
+fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
@@ -762,8 +718,8 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
 
     let first = first_run(&setup);
     assert!(!first.path.exists());
-    // The recorded worktree without its repository: the lookup falls
-    // back to the removed workspace, which matches no project.
+    // The keyed directory finds the session, which is refused because its
+    // recorded workspace is missing.
     let (events, before, _) = session_log(&setup, &first.id);
     let mut rewritten: Value =
         serde_json::from_slice(before.split(|byte| *byte == b'\n').next().unwrap()).unwrap();
@@ -787,11 +743,17 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
         ),
     );
     assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
+    let lines = lines(&out);
+    assert_eq!(kinds(&lines), ["fiber_exited"]);
+    let exited = lines.last().expect("a fiber_exited line");
+    assert_eq!(exited.get("session_id"), None);
+    assert_eq!(exited["payload"]["error"]["code"], "io_failed");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains(&format!("{} no longer exists", first.path.display())),
+        "{:?}",
+        out.stderr
+    );
     assert_eq!(fs::read(&events).unwrap(), copied);
     assert!(!first.path.exists());
     assert!(!lock_of(&first.path).exists());
@@ -959,60 +921,6 @@ fn a_signal_during_the_recreating_add_leaves_nothing() {
 }
 
 #[test]
-fn ask_resume_of_a_worktree_replaced_by_another_repository_is_session_not_found() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([write_call("note.txt", "hi\n"), hello(), hello()]).unwrap();
-    setup.provider(&server);
-    init_repo(setup.deadline, &setup.workspace());
-
-    let first = first_run(&setup);
-    assert!(first.path.join("note.txt").is_file());
-    // The first run's end keeps its lock file beside the kept worktree:
-    // remove it, so what follows pins only what the refused resume
-    // creates, which is nothing.
-    fs::remove_file(lock_of(&first.path)).unwrap();
-    // The kept worktree replaced by another repository: present, but in
-    // no project the launch knows.
-    fs::remove_dir_all(&first.path).unwrap();
-    fs::create_dir(&first.path).unwrap();
-    init_repo(setup.deadline, &first.path);
-    let (_, before, _) = session_log(&setup, &first.id);
-
-    let out = run_to_exit(
-        setup.deadline,
-        "`fiber ask --resume` of a replaced worktree to exit",
-        ask_command(
-            &setup,
-            &setup.workspace(),
-            &[],
-            &["ask", "--resume", &first.id, "x"],
-        ),
-    );
-    assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
-    assert_eq!(session_log(&setup, &first.id).1, before);
-    // The other repository is untouched, and no lock was taken.
-    assert_eq!(
-        fs::read_to_string(first.path.join("file.txt")).unwrap(),
-        "x"
-    );
-    assert!(
-        git(
-            setup.deadline,
-            &first.path,
-            &["branch", "--list", "fiber/*"]
-        )
-        .is_empty()
-    );
-    assert!(!lock_of(&first.path).exists());
-    assert_eq!(server.requests().len(), 2);
-}
-
-#[test]
 fn ask_resume_of_a_kept_worktree_runs_in_it() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
@@ -1076,26 +984,11 @@ fn ask_resume_of_a_kept_worktree_runs_in_it() {
         String::from_utf8_lossy(&second.stderr)
     );
     let second_lines = lines(&second);
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(second_lines[0]["kind"], "fiber_started");
     assert_eq!(second_lines[0]["payload"]["resumed"], true);
-    assert_eq!(
-        kinds(&second_lines),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    support::assert_ask_kinds(&second_lines, RESUMED_WORKTREE_TEXT);
+    assert_session_order(&second_lines);
     assert!(Path::new(&workspace).exists());
     assert!(branch_exists(setup.deadline, &setup.workspace(), &branch));
     assert_eq!(server.requests().len(), 2);

@@ -57,9 +57,9 @@ pub(crate) struct Held {
 
 /// Runs `start` (`command`) for `workspace`, with `model` and `content`
 /// when the client named them, each of `overrides` passed to the session
-/// as `-c`, in a new worktree of the workspace with
-/// `worktree` (`docs/invocation.md`, "Isolation"). `workspace` is
-/// absolute and an existing directory; anything else is
+/// as `-c`, and each `env` pair carried to the session in order, in a new
+/// worktree of the workspace with `worktree` (`docs/invocation.md`, "Isolation").
+/// `workspace` is absolute and an existing directory; anything else is
 /// `invalid_arguments`. With `continues` naming a session, the session
 /// runs in that session's recorded worktree instead: `continues` naming
 /// the new session itself, `continues` with `worktree` true, a session
@@ -68,34 +68,15 @@ pub(crate) struct Held {
 /// missing or unreadable log is `session_not_found` and an unreadable
 /// first line is `log_corrupt`. A `continues` start is a new session:
 /// its `supervised` comes only from the new request, never from the old
-/// session.
-/// With `content`, the
-/// prompt is held, not sent: the caller answers first, then sends it with
-/// [`prompt`].
-#[cfg(test)]
+/// session. With `content`, the prompt is held, not sent: the caller answers
+/// first, then sends it with [`prompt`].
 #[allow(
     clippy::too_many_arguments,
     reason = "the start call takes each launch option once"
 )]
-pub(crate) fn run(
-    hub: &Hub,
-    command: &CommandId,
-    workspace: &str,
-    model: Option<&str>,
-    overrides: &[&str],
-    worktree: bool,
-    content: Option<&Value>,
-    continues: Option<&SessionId>,
-    supervised: bool,
-) -> Outcome {
-    run_with_pre_session_exit(
-        hub, command, workspace, model, overrides, worktree, content, continues, supervised, None,
-    )
-}
-
 #[allow(
-    clippy::too_many_arguments,
-    reason = "the start call takes each launch option once"
+    clippy::expect_used,
+    reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
 )]
 pub(crate) fn run_with_pre_session_exit(
     hub: &Hub,
@@ -103,6 +84,7 @@ pub(crate) fn run_with_pre_session_exit(
     workspace: &str,
     model: Option<&str>,
     overrides: &[&str],
+    env: &[&str],
     worktree: bool,
     content: Option<&Value>,
     continues: Option<&SessionId>,
@@ -128,7 +110,7 @@ pub(crate) fn run_with_pre_session_exit(
     if !workspace_path.is_dir() {
         return invalid("The workspace is not an existing directory.");
     }
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&mint("s_")).expect("mint creates a valid session id");
     if let Some(old) = continues {
         if worktree {
             return invalid(
@@ -144,16 +126,17 @@ pub(crate) fn run_with_pre_session_exit(
         workspace_path,
         model,
         overrides,
+        env,
         worktree,
         continues,
         supervised,
     ) {
         Ok(started) => started,
         Err(error) => {
-            return io_failed(hub, &id, &format!("{error}."));
+            return io_failed(hub, &id, Cause::Spawn, &format!("{error}."), None);
         }
     };
-    let socket = hub.home.join("run").join(&id.0);
+    let socket = hub.home.join("run").join(id.as_str());
     let stream = match await_bind(hub, &socket, started.as_ref(), &|| {
         log::find_session(&hub.home, &id).is_some_and(|(_, dir)| crate::resume::keeper_holds(&dir))
     }) {
@@ -170,16 +153,25 @@ pub(crate) fn run_with_pre_session_exit(
             started.kill();
             return Outcome::Rejected(crate::connection::stopping());
         }
-        Bind::TimedOut => {
+        Bind::TimedOut {
+            child_alive,
+            elapsed_ms,
+        } => {
             // The guard releases after the kill below, as on every
             // other unsuccessful arm: a child that outlives the wait
             // must never bind after the stop's scans.
             started.kill();
-            return io_failed(hub, &id, "it did not bind its socket.");
+            return io_failed(
+                hub,
+                &id,
+                Cause::TimedOut,
+                "it did not bind its socket.",
+                Some((child_alive, elapsed_ms)),
+            );
         }
         Bind::Failed(detail) => {
             started.kill();
-            return io_failed(hub, &id, &detail);
+            return io_failed(hub, &id, Cause::BindFailed, &detail, None);
         }
     };
     if let Some(callback) = pre_session_exit {
@@ -212,14 +204,79 @@ pub(crate) fn run_with_pre_session_exit(
     }
 }
 
+/// Starts a hub fork in the selected workspace and waits for its socket.
+/// The source point is supplied by the connection router after it reads
+/// the source log's last complete durable line.
+pub(crate) fn run_fork(hub: &Hub, workspace: &str, from: &SessionId, seq: u64) -> Outcome {
+    let _admitted = match hub.admit() {
+        Ok(admitted) => admitted,
+        Err(refused) => return Outcome::Rejected(refused),
+    };
+    let workspace_path = Path::new(workspace);
+    if !workspace_path.is_absolute() {
+        return invalid("The workspace is not an absolute path.");
+    }
+    if !workspace_path.is_dir() {
+        return invalid("The workspace is not an existing directory.");
+    }
+    let id = SessionId(mint("s_"));
+    let started = match hub.starter.fork(&id, workspace_path, from, seq) {
+        Ok(started) => started,
+        Err(error) => return io_failed(hub, &id, Cause::Spawn, &format!("{error}."), None),
+    };
+    let socket = hub.home.join("run").join(&id.0);
+    match await_bind(hub, &socket, started.as_ref(), &|| {
+        log::find_session(&hub.home, &id).is_some_and(|(_, dir)| crate::resume::keeper_holds(&dir))
+    }) {
+        Bind::Connected(_stream) => {
+            hub.diag.line(
+                Severity::Info,
+                Some(&id),
+                "session_started",
+                "Hub fork started.",
+            );
+            Outcome::Accepted {
+                session_id: id,
+                first: None,
+            }
+        }
+        Bind::Exited => exited_or_io(hub, &id, started.as_ref()),
+        Bind::Stopping => {
+            started.kill();
+            Outcome::Rejected(crate::connection::stopping())
+        }
+        Bind::TimedOut {
+            child_alive,
+            elapsed_ms,
+        } => {
+            started.kill();
+            io_failed(
+                hub,
+                &id,
+                Cause::TimedOut,
+                "it did not bind its socket.",
+                Some((child_alive, elapsed_ms)),
+            )
+        }
+        Bind::Failed(detail) => {
+            started.kill();
+            io_failed(hub, &id, Cause::BindFailed, &detail, None)
+        }
+    }
+}
+
 /// How waiting for a started session process to bind its socket ended.
 pub(crate) enum Bind {
     /// `run/<id>` accepted a connection.
     Connected(UnixStream),
     /// The process exited before its socket accepted.
     Exited,
-    /// [`START_DEADLINE`] passed with the socket missing or refusing.
-    TimedOut,
+    TimedOut {
+        /// Whether the child was alive at the timeout observation.
+        child_alive: bool,
+        /// Elapsed injected-clock milliseconds at the timeout observation.
+        elapsed_ms: u128,
+    },
     /// A sessions stop landed while the socket was missing or refusing:
     /// the starter is killed, the bind refused. Only from the retry
     /// branch, never when the socket accepts.
@@ -238,7 +295,8 @@ pub(crate) fn await_bind(
     started: &dyn crate::Started,
     kept: &dyn Fn() -> bool,
 ) -> Bind {
-    let deadline = hub.clock.now() + START_DEADLINE;
+    let began = hub.clock.now();
+    let deadline = began + START_DEADLINE;
     loop {
         if started.exited().is_some() {
             return Bind::Exited;
@@ -255,7 +313,12 @@ pub(crate) fn await_bind(
                     return Bind::Stopping;
                 }
                 if hub.clock.now() >= deadline {
-                    return Bind::TimedOut;
+                    let child_alive = started.exited().is_none();
+                    let elapsed_ms = hub.clock.now().saturating_duration_since(began).as_millis();
+                    return Bind::TimedOut {
+                        child_alive,
+                        elapsed_ms,
+                    };
                 }
                 hub.clock.sleep(START_POLL);
             }
@@ -275,7 +338,13 @@ fn subscribe_summary(
     hub: &Hub,
 ) -> Result<(), Outcome> {
     if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err() {
-        return Err(io_failed(hub, id, "its acknowledgement could not be read."));
+        return Err(io_failed(
+            hub,
+            id,
+            Cause::Ack,
+            "its acknowledgement could not be read.",
+            None,
+        ));
     }
     let subscribe_id = mint("c_");
     let subscribe = serde_json::json!({
@@ -296,7 +365,7 @@ fn subscribe_summary(
                 Severity::Warn,
                 Some(id),
                 &code_name(&refused.code),
-                &format!("Session {} rejected the hub's subscription.", id.0),
+                &format!("Session {} rejected the hub's subscription.", id.as_str()),
             );
             Err(Outcome::Rejected(refused))
         }
@@ -334,7 +403,7 @@ pub(crate) fn prompt(held: Held, hub: &Hub) -> Result<(), Outcome> {
             Some(failure) => (failure.code, failure.message, "exited before it took"),
             None => (
                 ErrorCode::IoFailed,
-                format!("Session {} did not take its first prompt.", id.0),
+                format!("Session {} did not take its first prompt.", id.as_str()),
                 "did not take",
             ),
         },
@@ -345,7 +414,8 @@ pub(crate) fn prompt(held: Held, hub: &Hub) -> Result<(), Outcome> {
         &code_name(&code),
         &format!(
             "Session {} {sentence} the first prompt of command {}.",
-            id.0, command.0
+            id.as_str(),
+            command.0
         ),
     );
     Err(Outcome::Rejected(Refused { code, message }))
@@ -420,29 +490,82 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
                 Severity::Warn,
                 Some(id),
                 &code_name(&failure.code),
-                &format!("Session {} exited before it answered.", id.0),
+                &child_cause_log_line("exited before it answered", id.as_str(), &failure.code),
             );
             Outcome::Rejected(Refused {
                 code: failure.code,
                 message: failure.message,
             })
         }
-        None => io_failed(hub, id, "its acknowledgement could not be read."),
+        None => io_failed(
+            hub,
+            id,
+            Cause::Ack,
+            "its acknowledgement could not be read.",
+            None,
+        ),
     }
 }
 
-pub(crate) fn io_failed(hub: &Hub, id: &SessionId, detail: &str) -> Outcome {
-    // The log keeps the code and a fixed sentence: `detail` may hold an
-    // io error, a path, or model text. The rejection keeps what happened.
+pub(crate) fn child_cause_log_line(action: &str, id: &str, code: &ErrorCode) -> String {
+    format!("Session {id} {action}: cause=child_{}.", code_name(code))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Cause {
+    Spawn,
+    Lookup,
+    TimedOut,
+    BindFailed,
+    Ack,
+    FirstPromptHandoff,
+}
+
+impl Cause {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Spawn => "spawn",
+            Self::Lookup => "lookup",
+            Self::TimedOut => "timed_out",
+            Self::BindFailed => "bind_failed",
+            Self::Ack => "ack",
+            Self::FirstPromptHandoff => "first_prompt_handoff",
+        }
+    }
+}
+
+pub(crate) fn failure_log_line(
+    action: &str,
+    id: &SessionId,
+    cause: Cause,
+    timeout: Option<(bool, u128)>,
+) -> String {
+    let timeout = timeout.map_or_else(String::new, |(child_alive, elapsed_ms)| {
+        format!(" child_alive={child_alive} elapsed_ms={elapsed_ms}")
+    });
+    format!(
+        "Session {} could not {action}: cause={}{timeout}.",
+        id.as_str(),
+        cause.as_str()
+    )
+}
+
+pub(crate) fn io_failed(
+    hub: &Hub,
+    id: &SessionId,
+    cause: Cause,
+    detail: &str,
+    timeout: Option<(bool, u128)>,
+) -> Outcome {
     hub.diag.line(
         Severity::Warn,
         Some(id),
         "io_failed",
-        &format!("Session {} could not start.", id.0),
+        &failure_log_line("start", id, cause, timeout),
     );
     Outcome::Rejected(Refused {
         code: ErrorCode::IoFailed,
-        message: format!("Session {} could not start: {detail}", id.0),
+        message: format!("Session {} could not start: {detail}", id.as_str()),
     })
 }
 
@@ -464,7 +587,7 @@ fn check_continues(
     if old == new {
         return Err(invalid(&format!(
             "Session `{}` cannot continue itself.",
-            new.0
+            new.as_str()
         )));
     }
     let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, old) else {
@@ -480,13 +603,13 @@ fn check_continues(
                 Severity::Warn,
                 Some(old),
                 "log_corrupt",
-                &format!("Session {} has an unreadable log.", old.0),
+                &format!("Session {} has an unreadable log.", old.as_str()),
             );
             return Err(Outcome::Rejected(Refused {
                 code: ErrorCode::LogCorrupt,
                 message: format!(
                     "The log of session `{}` does not start with its workspace.",
-                    old.0
+                    old.as_str()
                 ),
             }));
         }
@@ -495,7 +618,7 @@ fn check_continues(
         Ok(None) => {
             return Err(invalid(&format!(
                 "Session `{}` runs in no worktree to continue.",
-                old.0
+                old.as_str()
             )));
         }
         Err(_) => {
@@ -503,13 +626,13 @@ fn check_continues(
                 Severity::Warn,
                 Some(old),
                 "log_corrupt",
-                &format!("Session {} has an unreadable log.", old.0),
+                &format!("Session {} has an unreadable log.", old.as_str()),
             );
             return Err(Outcome::Rejected(Refused {
                 code: ErrorCode::LogCorrupt,
                 message: format!(
                     "The log of session `{}` does not start with its workspace.",
-                    old.0
+                    old.as_str()
                 ),
             }));
         }
@@ -517,7 +640,7 @@ fn check_continues(
             if record.path != workspace {
                 return Err(invalid(&format!(
                     "Session `{}` runs in a worktree that is not the workspace.",
-                    old.0
+                    old.as_str()
                 )));
             }
         }

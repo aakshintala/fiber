@@ -2,12 +2,11 @@
 source: crates/tui/src/app/interrupt_tests.rs
 expression: next
 ---
-  Delegate  ◆ task j_1                                                                   Esc returns
+  Delegate  ◆ task j_1
  fix the parser › ◆ task j_1
  harness fiber · model test/model
  0 calls · elapsed 0s · session s_dddddddddddddddd
  ⏸ interrupt · ■ stop s_dddddddddddddddd
-
   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
    ▣ interrupted
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -16,17 +15,18 @@ expression: next
                                                                                     use the parser ▐
                                                                                    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                                                                                           you 00:00
-⋮
+
 ⋮                                                                                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ⋮                                                                                   then the tests ▐
-                                                                                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+⋮                                                                                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                                                                                           you 00:00
 
+ Esc close
    ● Working · ⌥I or click to interrupt
  ● task j_1
    fiber · test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- ▌ › █                                                                   steering goes to ◆ task j_1
+ ▌ ›                                                                     steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────────────────────────
  ▌auto                                                                           ctx ▆▆▆▆▆▆▆▆ — · —
  ▌0 waiting

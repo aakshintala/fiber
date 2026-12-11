@@ -13,6 +13,7 @@ use batch::batchable;
 use hub::Connection;
 use kitty_writer::{Item, KittyWriter, TtyLock};
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
@@ -27,17 +28,18 @@ use ratatui::backend::Backend;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH};
 use signal_hook::iterator::Signals;
 
-use crate::app::{App, Effect, Sent};
+use crate::app::{App, Effect, Kind, Sent};
 use crate::catalogue;
 use crate::graphics::logo;
 use crate::home::Launch;
-use crate::keys::{Event, MouseKind, Parser, Reply};
+use crate::keys::{Event, Key, MouseKind, Parser, Reply};
 use crate::link::{Feed, Line};
 use crate::look::Look;
 use crate::mouse::Pointer;
 use crate::retry::Retry;
 use crate::screen::Screen;
 use crate::sources::{Reader, spawn_hub, spawn_resize};
+use crate::stroke::Code;
 use crate::{Connect, Input, OnAttach, clipboard, editor, files, osc, term};
 
 /// What keeps the terminal from running.
@@ -68,6 +70,8 @@ impl ExitCause {
 }
 
 type LoopResult = Result<Option<i32>, ExitCause>;
+
+const CODE_FIELD: &str = "code";
 
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
     ExitCause::new(
@@ -308,7 +312,9 @@ pub(crate) fn run_with(
     app.set_home(launch);
     // The first-run import offer resolves once, through the same seam
     // the views read: no receipts means the home foot asks.
-    let pending = app.configure_seam().import_pending();
+    let pending = app
+        .configure_seam()
+        .is_some_and(|seam| seam.import_pending());
     app.set_import_offer(pending);
     app.set_launch_overrides(launch_overrides);
     if first_run_at_start {
@@ -542,6 +548,15 @@ struct Programs {
     images_dir: PathBuf,
 }
 
+struct EnterSnapshot {
+    pending: HashMap<String, Kind>,
+    empty_draft: bool,
+    has_image: bool,
+    slash_prefix: bool,
+    link_up: bool,
+    session: Option<SessionId>,
+}
+
 /// The loop's state.
 struct Loop<B: Backend> {
     #[cfg(test)]
@@ -749,7 +764,7 @@ impl<B: Backend> Loop<B> {
     fn settle_and_send(&mut self, result: Option<i32>) -> LoopResult {
         let lines = self.app.settle_and_find_outgoing_if_up();
         if result.is_none()
-            && let Some(unsent) = self.hub.send(&lines, &mut self.app)
+            && let Some(unsent) = self.send_lines(&lines)
         {
             return self.handle(Input::WriteFailed(unsent));
         }
@@ -758,9 +773,202 @@ impl<B: Backend> Loop<B> {
 
     /// Sends lines during an input route, before that input's settlement.
     fn send_inner(&mut self, lines: &[String]) {
-        if let Some(unsent) = self.hub.send(lines, &mut self.app) {
+        if let Some(unsent) = self.send_lines(lines) {
             self.app.write_failed_inner(&unsent);
         }
+    }
+
+    /// Sends command lines and records the TUI's steering writes. The
+    /// pre-write connection state and returned unsent suffix distinguish
+    /// a completed write from a command held for a later connection.
+    fn send_lines(&mut self, lines: &[String]) -> Option<Vec<String>> {
+        #[derive(serde::Deserialize)]
+        struct SteerIdentity<'a> {
+            #[serde(borrow)]
+            id: &'a str,
+            #[serde(borrow)]
+            session_id: &'a str,
+        }
+
+        let steering = lines
+            .iter()
+            .filter_map(|line| {
+                let steer: SteerIdentity<'_> = serde_json::from_str(line).ok()?;
+                if !matches!(
+                    self.app.outbox.pending.get(steer.id),
+                    Some((Kind::Steer, _))
+                ) {
+                    return None;
+                }
+                Some((steer.id, steer.session_id, line))
+            })
+            .collect::<Vec<_>>();
+        let connected = self.hub.has_stream();
+        let unsent = self.hub.send(lines, &mut self.app);
+        for (command_id, session, line) in steering {
+            let written = connected
+                && !unsent
+                    .as_ref()
+                    .is_some_and(|unsent| unsent.iter().any(|failed| failed == line));
+            self.diag
+                .for_session(&SessionId(session.to_owned()))
+                .debug_event(
+                    "steer_sent",
+                    "The TUI attempted to write a steering command to the hub.",
+                    &serde_json::json!({"command_id":command_id,"written":written}),
+                );
+        }
+        unsent
+    }
+
+    /// The pending TUI steer answered by this session line, if any.
+    fn steer_answer(
+        &self,
+        line: &Line,
+    ) -> Option<(SessionId, String, &'static str, Option<ErrorCode>)> {
+        let Line::Session(envelope) = line else {
+            return None;
+        };
+        let kind = envelope.kind();
+        let accepted = kind == contract::events::EventKind::CommandAccepted;
+        let rejected = kind == contract::events::EventKind::CommandRejected;
+        if !accepted && !rejected {
+            return None;
+        }
+        let outcome = if accepted { "accepted" } else { "rejected" };
+        let code = if rejected {
+            let value = envelope.payload.get(CODE_FIELD)?.clone();
+            Some(serde_json::from_value(value).ok()?)
+        } else {
+            None
+        };
+        let command_id = envelope
+            .payload
+            .get("command_id")
+            .and_then(serde_json::Value::as_str)?;
+        if !matches!(
+            self.app.outbox.pending.get(command_id),
+            Some((Kind::Steer, _))
+        ) {
+            return None;
+        }
+        Some((
+            envelope.session_id.clone(),
+            command_id.to_owned(),
+            outcome,
+            code,
+        ))
+    }
+
+    /// Records a steer answer only after the app has consumed it.
+    fn log_steer_answer(
+        &self,
+        (session, command_id, outcome, code): (SessionId, String, &'static str, Option<ErrorCode>),
+    ) {
+        let data = match code {
+            Some(code) => serde_json::json!({
+                "command_id": command_id,
+                "outcome": outcome,
+                "code": code.name(),
+            }),
+            None => serde_json::json!({
+                "command_id": command_id,
+                "outcome": outcome,
+            }),
+        };
+        self.diag.for_session(&session).debug_event(
+            "steer_answered",
+            "The TUI consumed a steering command answer.",
+            &data,
+        );
+    }
+
+    /// Logs an Enter diagnostic on its attached session, or at process level on home.
+    fn debug_enter_event(
+        &self,
+        code: &'static str,
+        message: &'static str,
+        data: &serde_json::Value,
+    ) {
+        if let Some(session) = self.app.session() {
+            self.diag
+                .for_session(session)
+                .debug_event(code, message, data);
+        } else {
+            self.diag.debug_event(code, message, data);
+        }
+    }
+
+    /// Captures the state used to explain what Enter queues.
+    fn enter_snapshot(&self) -> EnterSnapshot {
+        EnterSnapshot {
+            pending: self
+                .app
+                .outbox
+                .pending
+                .iter()
+                .map(|(id, (kind, _))| (id.clone(), *kind))
+                .collect(),
+            empty_draft: self.app.input().is_empty(),
+            has_image: self.app.input().has_image(),
+            slash_prefix: self.app.input().expand().starts_with('/'),
+            link_up: self.app.outbox.is_up(),
+            session: self.app.session().cloned(),
+        }
+    }
+
+    /// Records what Enter queued, or why the input box took it without a steer.
+    fn log_enter_diagnostics(&self, before: EnterSnapshot) {
+        let mut command_ids = self
+            .app
+            .outbox
+            .pending
+            .iter()
+            .filter_map(|(id, (kind, _))| {
+                (*kind == Kind::Steer && before.pending.get(id) != Some(kind)).then_some(id.clone())
+            })
+            .collect::<Vec<_>>();
+        command_ids.sort();
+        if !command_ids.is_empty() {
+            for command_id in command_ids {
+                let data = serde_json::json!({"command_id":command_id});
+                self.debug_enter_event(
+                    "steer_queued",
+                    "The TUI queued a pending steering command.",
+                    &data,
+                );
+            }
+            return;
+        }
+        let has_new_pending =
+            |expected| {
+                self.app.outbox.pending.iter().any(|(id, (kind, _))| {
+                    *kind == expected && before.pending.get(id) != Some(kind)
+                })
+            };
+        let reason = if before.slash_prefix {
+            "slash-command"
+        } else if !before.link_up {
+            "link-down"
+        } else if before.empty_draft && !before.has_image {
+            "empty-draft"
+        } else if has_new_pending(Kind::Prompt) {
+            "prompt-queued"
+        } else if has_new_pending(Kind::Shell) {
+            "shell-command"
+        } else if has_new_pending(Kind::Start) {
+            "session-start"
+        } else if before.session.is_none() {
+            "no-session"
+        } else {
+            "consumed"
+        };
+        let data = serde_json::json!({"reason":reason});
+        self.debug_enter_event(
+            "steer_not_queued",
+            "The TUI took Enter without queueing a steering command.",
+            &data,
+        );
     }
 
     /// Sends tracked lines during an input route, before that input's
@@ -790,8 +998,22 @@ impl<B: Backend> Loop<B> {
                 self.send_inner(&[line]);
             }
             let effect = match event {
-                Event::Stroke(stroke) => self.app.on_press_inner(stroke, self.clock.now()).0,
-                Event::Key(key) => self.app.on_key_inner(key, self.clock.now()),
+                Event::Stroke(stroke) => {
+                    let before = (stroke.code == Code::Enter).then(|| self.enter_snapshot());
+                    let effect = self.app.on_press_inner(stroke, self.clock.now()).0;
+                    if let Some(before) = before {
+                        self.log_enter_diagnostics(before);
+                    }
+                    effect
+                }
+                Event::Key(key) => {
+                    let before = matches!(&key, Key::Enter).then(|| self.enter_snapshot());
+                    let effect = self.app.on_key_inner(key, self.clock.now());
+                    if let Some(before) = before {
+                        self.log_enter_diagnostics(before);
+                    }
+                    effect
+                }
                 Event::Edit(edit) => self.app.on_edit_inner(edit),
                 Event::Mouse(mouse) => self.app.on_mouse_inner(
                     &mouse,
@@ -1031,7 +1253,36 @@ impl<B: Backend> Loop<B> {
                 return self.handle_events_inner(events);
             }
             Input::Hub(line) => {
+                let steer_answer = self.steer_answer(&line);
+                let queue_fold = if let Line::Session(envelope) = &line
+                    && envelope.kind() == contract::events::EventKind::SteeringQueue
+                {
+                    Some((
+                        envelope.session_id.clone(),
+                        self.app.steering_messages().len(),
+                    ))
+                } else {
+                    None
+                };
                 let lines = self.app.on_line_inner(line);
+                if let Some(answer) = steer_answer
+                    && !self.app.outbox.pending.contains_key(&answer.1)
+                {
+                    self.log_steer_answer(answer);
+                }
+                if let Some((session, before)) = queue_fold {
+                    let count = self.app.steering_messages().len();
+                    let message = if before == count {
+                        "The TUI folded a steering queue with no count change."
+                    } else {
+                        "The TUI folded a steering queue with a count change."
+                    };
+                    self.diag.for_session(&session).debug_event(
+                        "steering_queue_folded",
+                        message,
+                        &serde_json::json!({"count":count}),
+                    );
+                }
                 self.send_inner(&lines);
             }
             Input::Connected(stream, hello) => {
@@ -1462,7 +1713,14 @@ impl<B: Backend> Loop<B> {
                 );
                 continue;
             };
-            crate::convert::spawn(&argv, convert, &self.files_out, crate::convert::OUTPUT_CAP);
+            crate::convert::spawn(
+                &argv,
+                convert,
+                &self.files_out,
+                crate::convert::OUTPUT_CAP,
+                crate::convert::CONVERTER_READ_BOUND,
+                &self.clock,
+            );
             return;
         }
     }
@@ -1698,7 +1956,14 @@ impl<B: Backend> Loop<B> {
         };
         let roots = files::Roots::new(workspace.clone(), std::env::var_os("HOME"));
         let search = files::Search::spawn(
-            move || files::list(&workspace),
+            move || {
+                files::list(
+                    &workspace,
+                    "git",
+                    files::FILES_LIST_BOUND,
+                    &support::clock::System,
+                )
+            },
             roots,
             self.files_out.clone(),
         );
@@ -2147,3 +2412,509 @@ mod reconnect_tests;
 #[cfg(test)]
 #[path = "remote_run_tests.rs"]
 mod remote_run_tests;
+
+#[cfg(test)]
+mod steer_diagnostic_tests {
+    use super::{CODE_FIELD, Input, tests};
+    use crate::app::{Kind, Link, testkit};
+    use crate::keys::{Event, Key};
+    use crate::link::Line;
+    use contract::SessionId;
+    use diag::diag::{Diag, Level, Process};
+    use fakes::clock::FakeClock;
+    use ratatui::backend::TestBackend;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    #[test]
+    fn steer_debug_records_match_ids_and_are_absent_at_info() {
+        for level in [Level::Debug, Level::Info] {
+            let home = fakes::TempDir::new("tui-steer-diagnostics");
+            let session = SessionId("s_steer_diagnostics".to_owned());
+            let (mut lp, _) = tests::new_loop(TestBackend::new(60, 12), None);
+            lp.diag = Arc::new(Diag::new(
+                home.path(),
+                Process::Tui,
+                level,
+                FakeClock::new(),
+            ));
+            lp.app.attach(session.clone());
+            let ids = [
+                "c_steer_accepted",
+                "c_steer_rejected",
+                "c_steer_unwritten",
+                "c_steer_write_failed",
+            ];
+            for id in ids {
+                lp.app
+                    .outbox
+                    .insert(id.to_owned(), Kind::Steer, Default::default());
+            }
+            let (stream, peer) = UnixStream::pair().expect("hub stream pair");
+            lp.hub.store(stream);
+            let lines = ids[..2]
+                .iter()
+                .map(|id| steer_line(id, &session))
+                .collect::<Vec<_>>();
+            lp.send_inner(&lines);
+            let mut reader = BufReader::new(peer);
+            for _ in 0..2 {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("steer line was written");
+                assert!(!line.is_empty());
+            }
+            lp.hub.hang_up();
+            lp.send_inner(&[steer_line(ids[2], &session)]);
+            if level == Level::Debug {
+                let (failed_stream, failed_peer) = UnixStream::pair().expect("failed write pair");
+                lp.hub.store(failed_stream);
+                drop(failed_peer);
+                lp.send_inner(&[steer_line(ids[3], &session)]);
+            }
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "command_accepted",
+                serde_json::json!({"command_id": ids[0]}),
+            ))))
+            .expect("accepted steer answer folds");
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "command_rejected",
+                serde_json::json!({
+                    "command_id": ids[1],
+                    "code": contract::ErrorCode::Busy,
+                    "message": "private rejection text",
+                }),
+            ))))
+            .expect("rejected steer answer folds");
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "steering_queue",
+                serde_json::json!({"messages": [{
+                    "content": [{"type": "text", "text": "private queue text"}],
+                    "source": "driver",
+                    "command_id": ids[0],
+                }]}),
+            ))))
+            .expect("steering queue folds");
+
+            let path = home
+                .path()
+                .join("logs")
+                .join(format!("tui-{}.log", session.0));
+            if level == Level::Info {
+                assert!(!path.exists(), "info does not write steer debug lines");
+                continue;
+            }
+            let text = std::fs::read_to_string(path).expect("debug steer log exists");
+            let records = text
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .collect::<Vec<_>>();
+            for (id, written) in [
+                (ids[0], true),
+                (ids[1], true),
+                (ids[2], false),
+                (ids[3], false),
+            ] {
+                let sent = records
+                    .iter()
+                    .find(|line| {
+                        line[CODE_FIELD] == "steer_sent" && line["data"]["command_id"] == id
+                    })
+                    .expect("steer write is recorded");
+                assert_eq!(
+                    sent["data"],
+                    serde_json::json!({
+                        "command_id": id,
+                        "written": written,
+                    })
+                );
+                assert_eq!(sent["session_id"], session.0);
+            }
+            for (id, outcome) in [(ids[0], "accepted"), (ids[1], "rejected")] {
+                let answered = records
+                    .iter()
+                    .find(|line| {
+                        line[CODE_FIELD] == "steer_answered" && line["data"]["command_id"] == id
+                    })
+                    .expect("matching steer answer is recorded");
+                let data = if outcome == "rejected" {
+                    serde_json::json!({
+                        "command_id": id,
+                        "outcome": outcome,
+                        "code": "busy",
+                    })
+                } else {
+                    serde_json::json!({"command_id": id, "outcome": outcome})
+                };
+                assert_eq!(answered["data"], data);
+                assert_eq!(answered["session_id"], session.0);
+            }
+            let folded = records
+                .iter()
+                .find(|line| line[CODE_FIELD] == "steering_queue_folded")
+                .expect("queue fold is recorded");
+            assert_eq!(folded["data"], serde_json::json!({"count": 1}));
+            assert_eq!(
+                folded["message"],
+                "The TUI folded a steering queue with a count change."
+            );
+            assert_eq!(folded["session_id"], session.0);
+            assert!(!text.contains("private"), "steer content stays out");
+        }
+    }
+
+    fn debug_loop(
+        attached: bool,
+        busy: bool,
+    ) -> (
+        super::Loop<TestBackend>,
+        fakes::TempDir,
+        SessionId,
+        UnixStream,
+    ) {
+        let home = fakes::TempDir::new("tui-enter-diagnostics");
+        let session = SessionId("s_enter_diagnostics".to_owned());
+        let (mut lp, _) = tests::new_loop(TestBackend::new(60, 12), None);
+        lp.diag = Arc::new(Diag::new(
+            home.path(),
+            Process::Tui,
+            Level::Debug,
+            FakeClock::new(),
+        ));
+        let (stream, peer) = UnixStream::pair().expect("hub stream pair");
+        lp.hub.store(stream);
+        lp.app.outbox.link = Link::Up;
+        if attached {
+            lp.app.attach(session.clone());
+            if busy {
+                lp.app.on_line_inner(Line::Session(testkit::envelope(
+                    &session.0,
+                    "turn_started",
+                    serde_json::json!({
+                        "input": [{"type": "message", "source": "driver",
+                            "content": [{"type": "text", "text": "running"}]}]
+                    }),
+                )));
+            }
+        }
+        (lp, home, session, peer)
+    }
+
+    fn type_text(lp: &mut super::Loop<TestBackend>, text: &str) {
+        lp.handle_events_inner(text.chars().map(|ch| Event::Key(Key::Char(ch))).collect())
+            .expect("typed input is handled");
+    }
+
+    fn enter(lp: &mut super::Loop<TestBackend>, text: &str) {
+        let mut events = text
+            .chars()
+            .map(|ch| Event::Key(Key::Char(ch)))
+            .collect::<Vec<_>>();
+        events.push(Event::Key(Key::Enter));
+        lp.handle_events_inner(events)
+            .expect("Enter input is handled");
+    }
+
+    fn records(home: &Path) -> Vec<serde_json::Value> {
+        let mut records = Vec::new();
+        let entries = match std::fs::read_dir(home.join("logs")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return records,
+            Err(error) => panic!("diagnostic directory is readable: {error}"),
+        };
+        for entry in entries {
+            let entry = entry.expect("diagnostic entry is readable");
+            let text = std::fs::read_to_string(entry.path()).expect("diagnostic file is readable");
+            for line in text.lines() {
+                records.push(serde_json::from_str(line).expect("diagnostic line is JSON"));
+            }
+        }
+        records
+    }
+
+    fn assert_not_queued_reason(home: &Path, expected: &str) {
+        let records = records(home);
+        let skipped = records
+            .iter()
+            .filter(|record| {
+                record[CODE_FIELD] == "steer_not_queued" && record["data"]["reason"] == expected
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(skipped.len(), 1, "{records:?}");
+        assert_eq!(skipped[0]["data"], serde_json::json!({"reason":expected}));
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_queued")
+        );
+    }
+
+    #[test]
+    fn enter_records_the_id_of_a_new_pending_steer() {
+        let (mut lp, home, session, _peer) = debug_loop(true, true);
+        assert!(
+            lp.app.working_line().is_none(),
+            "this fixture has a busy attached session without a drawn working line"
+        );
+        enter(&mut lp, "steer me");
+
+        let records = records(home.path());
+        let queued = records
+            .iter()
+            .filter(|record| record[CODE_FIELD] == "steer_queued")
+            .collect::<Vec<_>>();
+        assert_eq!(queued.len(), 1, "{records:?}");
+        let command_id = queued[0]["data"]["command_id"]
+            .as_str()
+            .expect("steer command id is recorded");
+        assert!(matches!(
+            lp.app.outbox.pending.get(command_id),
+            Some((Kind::Steer, _))
+        ));
+        assert_eq!(queued[0]["session_id"], session.0);
+        assert_eq!(
+            queued[0]["data"],
+            serde_json::json!({"command_id":command_id})
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_not_queued")
+        );
+    }
+
+    #[test]
+    fn stroke_enter_from_parser_records_new_pending_steer() {
+        for bytes in [&b"\r"[..], &b"\x1b[13u"[..]] {
+            let (mut lp, home, session, _peer) = debug_loop(true, true);
+            type_text(&mut lp, "steer me");
+            let events = lp.parser.feed(bytes);
+            assert!(matches!(
+                events.as_slice(),
+                [Event::Stroke(stroke)] if stroke.code == crate::stroke::Code::Enter
+            ));
+            lp.handle_events_inner(events)
+                .expect("parser Enter stroke is handled");
+
+            let records = records(home.path());
+            let queued = records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_queued")
+                .collect::<Vec<_>>();
+            assert_eq!(queued.len(), 1, "{records:?}");
+            let command_id = queued[0]["data"]["command_id"]
+                .as_str()
+                .expect("steer command id is recorded");
+            assert!(matches!(
+                lp.app.outbox.pending.get(command_id),
+                Some((Kind::Steer, _))
+            ));
+            assert_eq!(queued[0]["session_id"], session.0);
+            assert_eq!(
+                queued[0]["data"],
+                serde_json::json!({"command_id":command_id})
+            );
+            assert!(
+                !records
+                    .iter()
+                    .any(|record| record[CODE_FIELD] == "steer_not_queued")
+            );
+        }
+    }
+
+    #[test]
+    fn each_enter_in_a_batch_records_its_new_steer() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        lp.handle_events_inner(vec![
+            Event::Key(Key::Char('a')),
+            Event::Key(Key::Enter),
+            Event::Key(Key::Char('b')),
+            Event::Key(Key::Enter),
+        ])
+        .expect("each batched Enter is handled");
+
+        let records = records(home.path());
+        let queued = records
+            .iter()
+            .filter(|record| record[CODE_FIELD] == "steer_queued")
+            .collect::<Vec<_>>();
+        assert_eq!(queued.len(), 2, "{records:?}");
+        let command_ids = queued
+            .iter()
+            .map(|record| {
+                record["data"]["command_id"]
+                    .as_str()
+                    .expect("steer command id is recorded")
+            })
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(command_ids.len(), 2, "{queued:?}");
+        assert!(
+            command_ids
+                .iter()
+                .all(|id| matches!(lp.app.outbox.pending.get(*id), Some((Kind::Steer, _))))
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_not_queued")
+        );
+    }
+
+    #[test]
+    fn enter_without_a_draft_records_empty_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "x");
+        lp.handle_events_inner(vec![Event::Key(Key::Backspace), Event::Key(Key::Enter)])
+            .expect("empty draft Enter is handled");
+
+        assert_not_queued_reason(home.path(), "empty-draft");
+    }
+
+    #[test]
+    fn enter_with_a_down_link_records_link_down_before_empty_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "x");
+        lp.app.outbox.link = Link::Down;
+        lp.handle_events_inner(vec![Event::Key(Key::Backspace), Event::Key(Key::Enter)])
+            .expect("empty draft with a down link is handled");
+
+        assert_not_queued_reason(home.path(), "link-down");
+    }
+
+    #[test]
+    fn slash_command_reason_precedes_the_down_link_reason() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        lp.app.outbox.link = Link::Down;
+        enter(&mut lp, "/unknown");
+
+        assert_not_queued_reason(home.path(), "slash-command");
+    }
+
+    #[test]
+    fn enter_while_idle_records_prompt_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(true, false);
+        enter(&mut lp, "a prompt");
+
+        assert_not_queued_reason(home.path(), "prompt-queued");
+    }
+
+    #[test]
+    fn enter_while_turn_runs_queues_steer() {
+        let (mut lp, _, session, _peer) = debug_loop(false, false);
+        lp.app.set_now(testkit::now(), 0);
+        enter(&mut lp, "go");
+        let start_id = lp
+            .app
+            .outbox
+            .pending
+            .iter()
+            .find_map(|(id, (kind, _))| (*kind == Kind::Start).then_some(id.clone()))
+            .expect("the first Enter starts a session");
+        lp.app.on_line_inner(Line::Hub(contract::HubLine {
+            kind: contract::HubEventKind::CommandAccepted,
+            ts: 0,
+            schema_version: contract::SCHEMA_VERSION,
+            payload: serde_json::json!({
+                "command_id": start_id,
+                "result": {"session_id": session.0},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        }));
+        let mcp_id = lp
+            .app
+            .outbox
+            .startup_mcp
+            .as_ref()
+            .and_then(|progress| progress.request.clone())
+            .expect("session startup requests MCP progress");
+        lp.app.on_line_inner(Line::Session(testkit::envelope(
+            &session.0,
+            "command_accepted",
+            serde_json::json!({
+                "command_id": mcp_id,
+                "result": {"servers": []},
+            }),
+        )));
+
+        let screen = testkit::rendered_rows(&lp.app).join("\n");
+        assert!(screen.contains("Esc to interrupt"), "{screen}");
+        enter(&mut lp, "steer me");
+
+        assert!(
+            lp.app
+                .outbox
+                .pending
+                .values()
+                .any(|(kind, _)| *kind == Kind::Steer),
+            "Enter while the interrupt line is visible queues a steer"
+        );
+    }
+
+    #[test]
+    fn enter_with_a_shell_draft_records_shell_command_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        enter(&mut lp, "!echo hi");
+
+        assert_not_queued_reason(home.path(), "shell-command");
+    }
+
+    #[test]
+    fn enter_on_home_records_session_start_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(false, false);
+        enter(&mut lp, "start a session");
+
+        assert_not_queued_reason(home.path(), "session-start");
+    }
+
+    #[test]
+    fn enter_while_start_is_pending_records_no_session() {
+        let (mut lp, home, _, _peer) = debug_loop(false, false);
+        enter(&mut lp, "start a session");
+        enter(&mut lp, "still waiting");
+
+        let records = records(home.path());
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_not_queued")
+                .count(),
+            2,
+            "{records:?}"
+        );
+        assert_not_queued_reason(home.path(), "session-start");
+        assert_not_queued_reason(home.path(), "no-session");
+        assert!(
+            records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_not_queued")
+                .all(|record| record.get("session_id").is_none())
+        );
+    }
+
+    #[test]
+    fn enter_taken_by_keymap_records_consumed_and_keeps_the_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "draft");
+        lp.handle_events_inner(vec![Event::Key(Key::F1), Event::Key(Key::Enter)])
+            .expect("keymap Enter is handled");
+
+        assert_eq!(lp.app.input().expand(), "draft");
+        assert_not_queued_reason(home.path(), "consumed");
+    }
+
+    fn steer_line(id: &str, session: &SessionId) -> String {
+        serde_json::json!({
+            "id": id,
+            "session_id": session.0,
+            "command": "steer",
+            "args": {"content": [{"type": "text", "text": "private steer text"}]},
+        })
+        .to_string()
+    }
+}

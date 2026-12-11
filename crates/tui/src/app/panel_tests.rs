@@ -2,7 +2,7 @@
 
 use super::super::{App, Effect};
 use super::Spot;
-use crate::home::{Launch, Spot as HomeSpot};
+use crate::home::Spot as HomeSpot;
 use crate::link::Line;
 use contract::{HubEventKind, clock::Clock, events::EventKind};
 use serde_json::{Value, json};
@@ -26,15 +26,16 @@ fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
 
 /// One envelope of `session` at `ts`.
 fn ts_line(session: &str, kind: &str, ts: u64, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -736,16 +737,23 @@ fn clicking_jobs_expands_and_collapses() {
 /// An app on home, drawing the default card list.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -798,15 +806,16 @@ fn live(session: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -872,15 +881,16 @@ fn session_accepted_with(session: &str, id: &str, result: Value) -> Line {
     if !result.is_null() {
         payload.insert("result".to_owned(), result);
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     })
 }
 
@@ -905,24 +915,25 @@ fn refused(id: &str) -> Line {
 
 /// A session `command_rejected` for `id` from `session`.
 fn session_refused(session: &str, id: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            (
-                "code".to_owned(),
-                Value::String("invalid_arguments".to_owned()),
-            ),
-            ("message".to_owned(), Value::String("no".to_owned())),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(id.to_owned())),
+                (
+                    "code".to_owned(),
+                    Value::String("invalid_arguments".to_owned()),
+                ),
+                ("message".to_owned(), Value::String("no".to_owned())),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -1458,16 +1469,23 @@ fn clicking_the_branch_with_the_link_down_sends_nothing() {
 /// An app with home state at 160x40, attached.
 fn panel_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(160, 40);
@@ -2053,9 +2071,9 @@ const DELEGATE: &str = "s_dddddddddddddddd";
 /// A second delegate session id, for the open-A-open-B interleaving.
 const DELEGATE_B: &str = "s_eeeeeeeeeeeeeeee";
 
-/// Folds job `job` as a `harness` delegate with session `delegate` on the
+/// Folds job `job` as a delegate with session `delegate` on the
 /// attached session.
-fn delegate_job(app: &mut App, job: &str, delegate: &str, harness: &str) {
+fn delegate_job(app: &mut App, job: &str, delegate: &str) {
     app.on_line(session_line(
         SESSION,
         "job_started",
@@ -2066,7 +2084,7 @@ fn delegate_job(app: &mut App, job: &str, delegate: &str, harness: &str) {
         SESSION,
         "delegate_started",
         json!({"job_id": job, "delegate_session_id": delegate,
-            "harness": harness, "model": "delegate/model",
+            "harness": "fiber", "model": "delegate/model",
             "workspace": "/w/delegate"}),
     ));
 }
@@ -2156,7 +2174,7 @@ fn delegate_fold_status_routes_to_the_open_fiber_delegate() {
     let mut app = attached();
     app.set_size(80, 24);
     app.on_line(status_line("/one", "one/model"));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     assert_eq!(followed(&app), Some(delegate_id()));
     app.on_line(delegate_status(DELEGATE, "/two", "two/model"));
@@ -2204,7 +2222,7 @@ fn delegate_fold_preamble_supplies_window_trigger_and_budget() {
     let mut app = attached();
     app.set_size(80, 24);
     app.on_line(preamble_line("one/model", "low", 1000, 800));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     let session = delegate_id();
     assert_eq!(app.panel_state().delegate_window_for(&session), None);
@@ -2234,7 +2252,7 @@ fn delegate_fold_leaves_unknown_forms_without_delegate_lines() {
     app.on_line(preamble_line("one/model", "low", 1000, 800));
     reply(&mut app, 1000);
     app.on_line(usage_line(500, 3000));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     let session = delegate_id();
     assert_eq!(followed(&app), Some(session.clone()));
@@ -2258,7 +2276,7 @@ fn delegate_fold_model_changed_updates_model_and_thinking() {
     let mut app = attached();
     app.set_size(80, 24);
     app.on_line(changed_line("one/model", "low"));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     app.on_line(ts_line(
         DELEGATE,
@@ -2290,7 +2308,7 @@ fn delegate_fold_model_changed_updates_model_and_thinking() {
 fn delegate_fold_thinking_marker_follows_the_delegate_stream() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     let session = delegate_id();
     assert!(!app.panel_state().delegate_thinking_now_for(&session));
@@ -2321,7 +2339,7 @@ fn delegate_fold_thinking_marker_follows_the_delegate_stream() {
 fn delegate_fold_turns_and_speed_use_the_delegate_span() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     let session = delegate_id();
     delegate_reply(&mut app, DELEGATE, 1000);
@@ -2344,7 +2362,7 @@ fn delegate_fold_turns_and_speed_use_the_delegate_span() {
 fn delegate_fold_zero_span_leaves_speed_out() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     delegate_reply(&mut app, DELEGATE, 1000);
     app.on_line(delegate_usage(DELEGATE, 500, 1000));
@@ -2357,7 +2375,7 @@ fn delegate_fold_zero_span_leaves_speed_out() {
 fn delegate_fold_copied_or_extension_usage_is_not_the_last_reply() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     delegate_reply(&mut app, DELEGATE, 1000);
     app.on_line(delegate_usage(DELEGATE, 500, 3000));
@@ -2394,7 +2412,7 @@ fn delegate_fold_copied_or_extension_usage_is_not_the_last_reply() {
 fn delegate_fold_mcp_down_and_ready_stay_delegate_scoped() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     app.on_line(failed_line("parent-down"));
     app.on_line(ts_line(
@@ -2430,21 +2448,14 @@ fn delegate_fold_mcp_down_and_ready_stay_delegate_scoped() {
     assert_eq!(app.panel_state().down().len(), 1);
 }
 
-/// Another harness's delegate, a plain job, or any other session never
-/// touches the delegate fold: the parent's figures stay selected.
+/// A plain job or any other session never touches the delegate fold:
+/// the parent's figures stay selected.
 #[test]
-fn delegate_fold_ignores_other_harness_job_and_other_session_views() {
+fn delegate_fold_ignores_job_and_other_session_views() {
     let mut app = attached();
     app.set_size(80, 24);
-    // Another harness's delegate view is open: its lines do not fold.
-    delegate_job(&mut app, "j_1", DELEGATE, "claude");
-    open_job(&mut app, "j_1");
-    assert_eq!(followed(&app), None);
-    app.on_line(delegate_status(DELEGATE, "/other", "other/model"));
-    assert_eq!(app.panel_state().delegate_status_for(&delegate_id()), None);
-    app.close_item();
     // A plain job's view is open: another session's lines do not fold.
-    delegate_job(&mut app, "j_2", DELEGATE_B, "fiber");
+    delegate_job(&mut app, "j_2", DELEGATE_B);
     app.on_line(session_line(
         SESSION,
         "job_started",
@@ -2462,7 +2473,7 @@ fn delegate_fold_ignores_other_harness_job_and_other_session_views() {
     app.close_item();
     // A Fiber delegate's view is open, but another session's lines do
     // not fold into it.
-    delegate_job(&mut app, "j_4", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_4", DELEGATE);
     open_job(&mut app, "j_4");
     app.on_line(delegate_status(OTHER, "/other", "other/model"));
     assert_eq!(app.panel_state().delegate_status_for(&delegate_id()), None);
@@ -2475,7 +2486,7 @@ fn delegate_fold_close_keeps_figures_but_restores_the_parent() {
     let mut app = attached();
     app.set_size(80, 24);
     app.on_line(status_line("/one", "one/model"));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     app.on_line(delegate_status(DELEGATE, "/two", "two/model"));
     app.close_item();
@@ -2506,12 +2517,12 @@ fn delegate_fold_close_keeps_figures_but_restores_the_parent() {
 fn delegate_fold_second_session_starts_from_unknown() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     app.on_line(delegate_status(DELEGATE, "/two", "two/model"));
     app.on_line(delegate_preamble(DELEGATE, "two/model"));
     app.close_item();
-    delegate_job(&mut app, "j_2", DELEGATE_B, "fiber");
+    delegate_job(&mut app, "j_2", DELEGATE_B);
     open_job(&mut app, "j_2");
     let other = contract::SessionId(DELEGATE_B.to_owned());
     assert_eq!(followed(&app), Some(other.clone()));
@@ -2539,7 +2550,7 @@ fn delegate_fold_second_session_starts_from_unknown() {
 fn delegate_fold_resume_clears_the_open_run_and_spares_another_view() {
     let mut app = attached();
     app.set_size(80, 24);
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber");
+    delegate_job(&mut app, "j_1", DELEGATE);
     open_job(&mut app, "j_1");
     app.on_line(delegate_status(DELEGATE, "/two", "two/model"));
     app.on_line(delegate_preamble(DELEGATE, "two/model"));
@@ -2565,7 +2576,7 @@ fn delegate_fold_resume_clears_the_open_run_and_spares_another_view() {
     );
     // Another delegate opens; resuming the first while the second is
     // open leaves the second's figures intact.
-    delegate_job(&mut app, "j_2", DELEGATE_B, "fiber");
+    delegate_job(&mut app, "j_2", DELEGATE_B);
     app.close_item();
     open_job(&mut app, "j_2");
     let other = contract::SessionId(DELEGATE_B.to_owned());

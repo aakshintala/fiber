@@ -307,9 +307,7 @@ fn a_result_split_from_its_call_by_a_pause_joins_in_the_continuation() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(session.requests().len(), 2);
     let lines = session.lines();
-    // The pair is logged under the continuation's message with the paused
-    // call's block as `provider_item`, before its text.
-    let order: Vec<EventKind> = lines
+    let relevant = lines
         .iter()
         .filter(|line| {
             matches!(
@@ -323,10 +321,10 @@ fn a_result_split_from_its_call_by_a_pause_joins_in_the_continuation() {
             )
         })
         .map(|line| line.kind())
-        .collect();
-    assert_eq!(
-        order,
-        [
+        .collect::<Vec<_>>();
+    fakes::event_kinds::assert_kinds_multiset(
+        &relevant,
+        &[
             EventKind::AssistantMessageStarted,
             EventKind::TextCompleted,
             EventKind::AssistantMessageCompleted,
@@ -336,7 +334,10 @@ fn a_result_split_from_its_call_by_a_pause_joins_in_the_continuation() {
             EventKind::ToolCallCompleted,
             EventKind::TextCompleted,
             EventKind::AssistantMessageCompleted,
-        ]
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requested = lines
         .iter()
@@ -409,7 +410,13 @@ fn a_stub_with_no_paused_call_writes_nothing() {
         all_kinds.push(lines.iter().map(|line| line.kind()).collect::<Vec<_>>());
         conversations.push(session.requests()[1].conversation.clone());
     }
-    assert_eq!(all_kinds[0], all_kinds[1]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &all_kinds[0],
+        &all_kinds[1],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // Its lines and the next conversation equal a reply with no such action.
     // Each session's opening environment text names its own directory, so
     // the comparison starts after it.

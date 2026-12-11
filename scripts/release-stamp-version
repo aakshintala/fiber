@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=${1:-}
+[ -n "$version" ] || {
+  printf 'release: %s\n' "no nightly version was supplied." >&2
+  exit 1
+}
+[ "$#" -eq 1 ] || {
+  printf 'release: %s\n' "expected exactly one nightly version." >&2
+  exit 1
+}
+
+# The checkout edit is never committed: it sets the version the nightly
+# binary and the gate's test binaries report before their locked builds.
+VERSION=$version perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/' crates/main/Cargo.toml
+VERSION=$version perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/ if $last; $last = /^name = "main"$/' Cargo.lock
+
+toml_version=$(awk '
+  /^\[package\]/{ package = 1; next }
+  /^\[/{ package = 0 }
+  package && /^version = "/{ gsub(/"/, ""); print $3; exit }
+' crates/main/Cargo.toml)
+[ "$toml_version" = "$version" ] || {
+  printf 'release: %s\n' "crates/main/Cargo.toml holds $toml_version, not $version; refusing to build 0.0.0." >&2
+  exit 1
+}
+
+lock_version=$(awk '
+  /^name = "main"$/ {
+    if (found) {
+      duplicate = 1
+      next
+    }
+    found = 1
+    if (getline <= 0 || $0 !~ /^version = "/) {
+      invalid = 1
+      next
+    }
+    gsub(/"/, "")
+    version = $3
+  }
+  END {
+    if (found != 1 || duplicate || invalid) {
+      print "invalid-main-package-entry"
+    } else {
+      print version
+    }
+  }
+' Cargo.lock)
+[ "$lock_version" = "$version" ] || {
+  printf 'release: %s\n' "Cargo.lock holds $lock_version for package main, not $version; refusing to build 0.0.0." >&2
+  exit 1
+}

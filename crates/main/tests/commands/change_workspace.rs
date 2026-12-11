@@ -608,6 +608,59 @@ fn moving_between_two_real_projects_records_the_parent_project() {
     hubbed.finish();
 }
 
+#[test]
+fn a_moved_session_records_the_target_workspace_identity() {
+    let setup = Setup::new();
+    let layout = Layout::new(&setup);
+    let roots = |repo: &Path, content: &str| {
+        fs::write(repo.join("root.txt"), content).unwrap();
+        fakes::git::git(repo, &["add", "root.txt"]);
+        fakes::git::git(repo, &["commit", "--quiet", "-m", "root"]);
+        fakes::git::git(repo, &["rev-list", "--max-parents=0", "HEAD"])
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let parent_roots = roots(&layout.repo_a, "parent");
+    let target_roots = roots(&layout.repo_b, "target");
+    assert_ne!(
+        parent_roots, target_roots,
+        "the fixture has different roots"
+    );
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup, &[layout.repo_a.clone(), layout.repo_b.clone()]);
+    let (old, _) = hubbed.start_in("c_identity_start", "c_identity_sub", &layout.repo_a, "one");
+    let child = hubbed.move_to("c_identity_move", &old, &layout.repo_b);
+    let started = until_child_started(hubbed.client(), &child);
+    assert_eq!(
+        started["payload"]["workspace"],
+        fs::canonicalize(&layout.repo_b)
+            .unwrap()
+            .to_string_lossy()
+            .as_ref()
+    );
+    support::workspace_identity::await_workspace_identity(
+        hubbed.client(),
+        &child,
+        "the moved session's workspace identity",
+        &target_roots,
+        || session_log(&setup, &child),
+    );
+    let child_log = session_log(&setup, &child);
+    assert_eq!(child_log[0]["payload"]["forked_from"]["session_id"], old);
+    assert_ne!(
+        child_log
+            .iter()
+            .find(|line| line["kind"] == "workspace_identified")
+            .unwrap()["payload"]["root_commits"],
+        json!(parent_roots),
+        "the child did not copy the parent's identity"
+    );
+    hubbed.close("c_identity_close", &child, None);
+    hubbed.finish();
+}
+
 /// A finished `function_call` for `name_session` with `arguments`.
 fn name_call(call_id: &str, arguments: &Value) -> Value {
     function_call(call_id, "name_session", arguments)
@@ -784,7 +837,15 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
     let (old, _sub) = hubbed.start_in("c_start", "c_sub", &layout.repo_a, "one");
     let child = hubbed.move_to("c_mv", &old, &layout.repo_b);
     until_child_started(hubbed.client(), &child);
-    hubbed.prompt("c_two", &child, "two");
+    hubbed.client().send(&prompt("c_two", &child, "two"));
+    let ack = until(hubbed.client(), "the prompt acknowledgement", |line| {
+        line["payload"].get("command_id").and_then(Value::as_str) == Some("c_two")
+    });
+    let answer = ack.last().unwrap();
+    assert_eq!(answer["kind"], "command_accepted", "{ack:?}");
+    until(hubbed.client(), "the c_two turn_completed", |line| {
+        line["kind"] == "turn_completed" && line["session_id"] == child
+    });
     hubbed.prompt("c_three", &child, "three");
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
@@ -794,6 +855,26 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
     assert_eq!(first["tools"], second["tools"]);
     hubbed.close("c_close", &child, None);
     hubbed.finish();
+}
+
+/// Waits for the leaf's session-lock flock to be released after exit evidence:
+/// `fiber_exited` only proves the exit, and the Hub dry run reads only the
+/// lock label, never the flock (`docs/invocation.md`, "Deleting and pruning").
+/// A second writer may retain the lock after exit evidence, so the delete
+/// needs the lock released after it: the test waits for the release, not the
+/// event. Takes the leaf's log path and derives its session directory, as the
+/// sibling delete site does since #3787.
+#[track_caller]
+fn wait_for_leaf_lock_released(deadline: Deadline, log: &Path, leaf: &str) {
+    let dir = log
+        .parent()
+        .expect("the leaf log lives in its session directory")
+        .to_path_buf();
+    wait_for_lock_released(
+        deadline,
+        &dir,
+        &format!("the leaf {leaf}'s session lock to become available"),
+    );
 }
 
 /// Exit evidence precedes lock release: only an empty Hub `held` answer
@@ -1203,10 +1284,18 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     // Resume works on the rewind child, and the leaf deletes clean.
     hubbed.prompt("c_three", &next, "three");
     hubbed.close("c_close_next", &next, None);
-    wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let log = session_log_path(&setup, &next);
+    wait_for_leaf_lock_released(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &log, &next);
+    wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &next);
-    assert!(output.status.success(), "delete the leaf: {output:?}");
+    assert!(
+        output.status.success(),
+        "delete the leaf: {output:?}\nlock label: {:?}\nlast log line: {:?}",
+        log.parent().and_then(log::lock_label),
+        fs::read_to_string(&log)
+            .ok()
+            .and_then(|text| text.lines().last().map(str::to_owned))
+    );
     assert!(!log.exists(), "the leaf's log is gone");
     hubbed.finish();
 }
@@ -1274,7 +1363,7 @@ fn a_rewind_names_the_ancestor_project_after_its_workspace_moves_away() {
     // `fiber_exited` only proves the exit: the delete needs the lock
     // released after it, so the test waits for the release, not the event.
     wait_for_lock_released(
-        setup.deadline,
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         &dir,
         &format!("the leaf {next}'s session lock to become available"),
     );
@@ -1378,32 +1467,33 @@ fn until_moved(setup: &Setup) -> (String, String) {
     let deadline = setup.deadline;
     loop {
         let mut found = None;
-        if let Ok(keys) = fs::read_dir(&projects) {
-            for key in keys.flatten() {
-                let sessions = key.path().join("sessions");
-                let Ok(ids) = fs::read_dir(&sessions) else {
+        let keys =
+            support::read_dir_entries(&projects, fs::read_dir(&projects), true).unwrap_or_default();
+        for key in keys {
+            let sessions = key.path().join("sessions");
+            let ids = support::read_dir_entries(&sessions, fs::read_dir(&sessions), true);
+            let Some(ids) = ids else {
+                continue;
+            };
+            for id in ids {
+                let log = id.path().join("events.jsonl");
+                let Ok(text) = fs::read_to_string(&log) else {
                     continue;
                 };
-                for id in ids.flatten() {
-                    let log = id.path().join("events.jsonl");
-                    let Ok(text) = fs::read_to_string(&log) else {
-                        continue;
-                    };
-                    let Some(last) = text.lines().last() else {
-                        continue;
-                    };
-                    let Ok(line): Result<Value, _> = serde_json::from_str(last) else {
-                        continue;
-                    };
-                    if line["kind"] == "moved" {
-                        found = Some((
-                            id.file_name().to_string_lossy().into_owned(),
-                            line["payload"]["new_session_id"]
-                                .as_str()
-                                .unwrap_or_default()
-                                .to_owned(),
-                        ));
-                    }
+                let Some(last) = text.lines().last() else {
+                    continue;
+                };
+                let Ok(line): Result<Value, _> = serde_json::from_str(last) else {
+                    continue;
+                };
+                if line["kind"] == "moved" {
+                    found = Some((
+                        id.file_name().to_string_lossy().into_owned(),
+                        line["payload"]["new_session_id"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ));
                 }
             }
         }
@@ -1561,6 +1651,8 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     // worktree under the unchanged shared-lock and dirty rules, while the
     // plain target workspace and the young old log stay.
     hubbed.close("c_close", &child, None);
+    let log = session_log_path(&setup, &child);
+    wait_for_leaf_lock_released(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &log, &child);
     wait_for_leaf_unheld(&mut hubbed, &child, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &child);
     assert!(output.status.success(), "delete the leaf: {output:?}");

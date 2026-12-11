@@ -134,7 +134,7 @@ pub(crate) fn append(
     content: &[ContentPart],
 ) -> io::Result<()> {
     let invalid = |e| io::Error::new(io::ErrorKind::InvalidData, e);
-    let session = serde_json::to_string(&session.0).map_err(invalid)?;
+    let session = serde_json::to_string(session.as_str()).map_err(invalid)?;
     let content = serde_json::to_string(content).map_err(invalid)?;
     // Built whole before the write, keys in the order the doc gives them.
     let line = format!("{{\"ts\":{ts_ms},\"session_id\":{session},\"content\":{content}}}\n");

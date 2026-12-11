@@ -15,6 +15,7 @@ use serde_json::Value;
 use contract::CommandId;
 use contract::tool::Cancel;
 
+use crate::host::state::HookStateCall;
 use crate::lua::CredentialFor;
 use crate::{Error, LuaExtension};
 
@@ -26,8 +27,8 @@ use crate::{Error, LuaExtension};
 pub(crate) struct FunctionRef {
     /// The `call` command that registered the function.
     pub(crate) command: CommandId,
-    /// The function's key: `run`, `effects`, a provider or harness
-    /// function name, or a positional `"1"`.
+    /// The function's key: `run`, `effects`, a provider function name,
+    /// or a positional `"1"`.
     pub(crate) key: String,
     /// The owner's generation that registered it.
     pub(crate) generation: u64,
@@ -46,7 +47,8 @@ pub(crate) type ProcessInvoke = Arc<
             Option<CredentialFor>,
             &dyn Cancel,
             Option<Arc<dyn contract::tool::InnerCalls>>,
-        ) -> Result<Option<Value>, Error>
+            Option<u64>,
+        ) -> Result<(Option<Value>, Option<HookStateCall>), Error>
         + Send
         + Sync,
 >;
@@ -74,10 +76,6 @@ pub(crate) struct LuaBinding {
 }
 
 /// Which Lua function a reference names.
-#[allow(
-    dead_code,
-    reason = "constructed as each family wires its dispatch through references; asserted by tests"
-)]
 #[derive(Clone, Debug)]
 pub(crate) enum LuaKind {
     /// One hook at `point`, by its place among the extension's hooks there.
@@ -93,21 +91,37 @@ pub(crate) enum LuaKind {
         index: usize,
     },
     /// One tool's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua tool dispatch kind"
+    )]
     Tool {
         /// The tool's name.
         name: String,
     },
     /// One tool's computed `effects`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua effects dispatch kind"
+    )]
     Effects {
         /// The tool's name.
         name: String,
     },
     /// One search backend's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua search dispatch kind"
+    )]
     Search {
         /// The backend's name.
         name: String,
     },
     /// One command's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua command dispatch kind"
+    )]
     Command {
         /// The registered command name.
         name: String,

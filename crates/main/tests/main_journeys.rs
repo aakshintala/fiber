@@ -1038,13 +1038,13 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             // `10%` alone could match the panel card, which the default
             // cards include (`crates/config/src/keys.rs`,
             // `tui.panel.cards`), before the view opens: the wait names
-            // the view's own top row (`/quota` and `Esc returns`,
-            // `swapped.rs`, `draw_top_row`), so only the open view's
-            // fetched value passes. No wall-clock read or sleep of its own.
+            // the view's title and footer (`/quota` and `Esc close`), so
+            // only the open view's fetched value passes. No wall-clock
+            // read or sleep of its own.
             run.write(b"/quota\r");
             run.wait_screen("the fetched quota value", |grid| {
                 grid.contents.contains("/quota")
-                    && grid.contents.contains("Esc returns")
+                    && grid.contents.contains("Esc close")
                     && grid.contents.contains("10%")
                     && !grid.contents.contains("fetching")
             });
@@ -1138,8 +1138,8 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
 
 /// Installs a provider `fake` with five models in distinct states: `m-ok`
 /// is valid and configured, `m-nocontext` and `m-nocontext2` declare no
-/// `context_window` (`model_invalid`, first message naming `m-nocontext`),
-/// and `m-host` and `m-host2` name the `workspace` placeholder whose
+/// `context_window` (`model_invalid`, combined into one counted notice naming
+/// both models), and `m-host` and `m-host2` name the `workspace` placeholder whose
 /// setting value is not a host (`model_unconfigured`, first message naming
 /// `m-host`). Each pair groups into one notice row with its count, which
 /// is what the journey asserts (`docs/tui.md`, "Notices").
@@ -1269,10 +1269,8 @@ fn each_model_picker_notice_code_shown_as_itself() {
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            // Each wait names its code and its first model, which survive
-            // the 120-column truncation that cuts the message's tail. Each
-            // pair groups into one row: the bulk lead counts both, and the
-            // first item names the first model (`docs/tui.md`, "Notices").
+            // The two rejected models share one counted discovery notice;
+            // the wider picker keeps both ids visible in its single row.
             let screen = run.wait_screen("the model_unconfigured notice", |grid| {
                 shows(grid, "model_unconfigured") && shows(grid, "fake/m-host")
             });
@@ -1315,13 +1313,13 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 .collect();
             assert_eq!(flagged.len(), 1, "one model_invalid row: {:?}", screen.rows);
             assert!(
-                flagged[0].contains("2 `model_invalid` notices"),
+                flagged[0].contains("2 invalid models"),
                 "the pair's count: {:?}",
                 screen.rows
             );
             assert!(
-                flagged[0].contains("fake/m-nocontext"),
-                "the first model: {:?}",
+                flagged[0].contains("fake/m-nocontext") && flagged[0].contains("fake/m-nocontext2"),
+                "both rejected ids: {:?}",
                 screen.rows
             );
             assert!(
@@ -1457,7 +1455,7 @@ fn wheel_read_call(n: usize, path: &str) -> fakes::Response {
 /// under the wheel, never the hidden conversation. Evidence for #3578,
 /// whose parent let the wheel reach the wrong surface.
 #[test]
-fn wheel_over_each_swapped_view_scrolls_that_view() {
+fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps_to_call() {
     const SWAPPED_HEADER_ROWS: u16 = 1;
     const OVERLAY_TOP_EDGE_AND_PAD_ROWS: u16 = 2;
     const PICKER_CONTROL_ROWS: u16 = 2;
@@ -1697,9 +1695,7 @@ fn wheel_over_each_swapped_view_scrolls_that_view() {
             run.write(b"/context\r");
             run.wait_bytes(context_frame, FRAME_END, "the open context frame");
             let pre = run.wait_screen("the open context", |grid| {
-                shows(grid, "Context")
-                    && shows(grid, "system prompt")
-                    && shows(grid, "tool results")
+                shows(grid, "Context") && shows(grid, "system prompt")
             });
             let first = find_grid_row(&pre.rows, "tokens ·").expect("the sizes row");
             run.write(&wheel_down(at));
@@ -1720,6 +1716,43 @@ fn wheel_over_each_swapped_view_scrolls_that_view() {
                 grid.rows[usize::from(mark_row)],
                 mark_text,
                 "the context wheel left the conversation's scroll"
+            );
+            // Reopen the view to exercise Enter on its largest-result row.
+            let context_frame = run.output().len();
+            run.write(b"/context\r");
+            run.wait_bytes(context_frame, FRAME_END, "the reopened context frame");
+            run.wait_screen("the reopened context", |grid| {
+                shows(grid, "Context") && shows(grid, "system prompt")
+            });
+            // The first focus stop is system prompt, then definitions, results,
+            // and the largest result. Enter must reveal the originating call.
+            for _ in 0..3 {
+                run.write(b"\x1b[B");
+            }
+            let selected = run.wait_screen("the largest context result selected", |grid| {
+                grid.text_at("read c5.txt")
+                    .is_some_and(|(_, row)| (0..120).any(|column| grid.cell(column, row).inverse))
+            });
+            assert!(
+                selected.text_at("read c5.txt").is_some_and(|(_, row)| {
+                    (0..120).any(|column| selected.cell(column, row).inverse)
+                }),
+                "the largest result is selected: {:?}",
+                selected.rows
+            );
+            run.write(b"\r");
+            let grid = run.wait_screen("the originating call after context closes", |grid| {
+                grid.rows
+                    .iter()
+                    .any(|row| row.contains("read") && row.contains("c5.txt"))
+                    && grid.rows.iter().all(|row| !row.contains("/context"))
+            });
+            assert!(
+                grid.rows
+                    .iter()
+                    .any(|row| row.contains("read") && row.contains("c5.txt")),
+                "the originating call is visible: {:?}",
+                grid.rows
             );
             quit_journey(run);
         }),
@@ -3138,14 +3171,14 @@ fn wrapped_rows(line: &str, room: usize) -> usize {
     rows
 }
 
-/// One shadow pair's overlay paths with the lengths discovery logs:
-/// `/.agents/skills/<name>/SKILL.md` beside the home copy under
-/// `/h/skills/<name>/SKILL.md`, both under the canonical root.
+/// One shadow pair's overlay paths with the lengths discovery logs: the
+/// personal `/.agents/skills/<name>/SKILL.md` beside the Repository copy
+/// under `/w/.agents/skills/<name>/SKILL.md`, both under the canonical root.
 fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
     let root = "r".repeat(root_len);
     (
         format!("{root}/.agents/skills/{name}/SKILL.md"),
-        format!("{root}/h/skills/{name}/SKILL.md"),
+        format!("{root}/w/.agents/skills/{name}/SKILL.md"),
     )
 }
 
@@ -3157,8 +3190,8 @@ fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
 fn overlay_text(root_len: usize) -> String {
     let message = |index: usize| {
         let name = format!("dup{index:02}");
-        let (agents, home) = shadowed_paths(&name, root_len);
-        format!("Skill {name} at {agents} is shadowed by {home}, which is used.")
+        let (personal, repository) = shadowed_paths(&name, root_len);
+        format!("Skill {name} at {personal} is shadowed by {repository}, which is used.")
     };
     let bullets: Vec<String> = (0..25)
         .map(|index| format!("- {}", message(index)))
@@ -3339,7 +3372,17 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                 !grid.contents.contains("skills are shadowed")
             });
             run.write(b"\x1b[27u");
-            run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+            run.wait_screen("the input box back", |grid| {
+                let mut inverse = reversed_cells(grid).into_iter();
+                let Some((x, y)) = inverse.next() else {
+                    return false;
+                };
+                inverse.next().is_none()
+                    && x >= 2
+                    && grid.cell(x - 2, y).symbol == "›"
+                    && grid.cell(x - 1, y).symbol == " "
+                    && grid.cell(x, y).symbol == " "
+            });
             // `/new` returns home with the cursor in the input box; the
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run
@@ -3427,12 +3470,22 @@ fn lived_home_import_leaves_already_read_skills() {
                 server.requests().is_empty(),
                 "import makes no provider calls"
             );
-            // Nothing is written to `skills/` in Fiber home but the two
-            // copied skills.
-            assert!(!setup.home().join("skills/review").exists());
-            assert!(!setup.home().join("skills/mine").exists());
-            assert!(setup.home().join("skills/lint/SKILL.md").is_file());
-            assert!(setup.home().join("skills/solo/SKILL.md").is_file());
+            // Nothing is written to Fiber home's `skills/` directory.
+            assert!(!setup.home().join("skills").exists());
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/lint/SKILL.md")
+                    .is_file()
+            );
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/solo/SKILL.md")
+                    .is_file()
+            );
             // A follow-up start raises no `skill_shadowed`: the copied
             // skills stand alone, with no Fiber-home copy to shadow the
             // agents-side skills. The import wrote the receipt, so no

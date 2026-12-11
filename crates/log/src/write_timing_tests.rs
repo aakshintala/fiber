@@ -67,7 +67,7 @@ fn timed(name: &str) -> (fakes::TempDir, Arc<FakeClock>, Arc<Log>) {
     ));
     let log = Log::create(
         dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         Arc::clone(&clock) as Arc<dyn Clock>,
     )
     .unwrap();
@@ -319,7 +319,7 @@ fn child_oversized_write_reports_io() {
     ));
     let log = Log::open(
         Path::new(&sessions),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         Arc::clone(&clock) as Arc<dyn Clock>,
     )
     .unwrap();
@@ -343,7 +343,7 @@ fn a_short_write_emits_its_append_and_no_fsync() {
     let dir = fakes::TempDir::new("log-write-short");
     let log = Log::create(
         dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         FakeClock::new() as Arc<dyn Clock>,
     )
     .unwrap();
@@ -407,7 +407,7 @@ fn timing_changes_no_durable_byte_and_no_fsync_count() {
     let plain_dir = fakes::TempDir::new("log-write-plain");
     let plain = Log::create(
         plain_dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         FakeClock::new() as Arc<dyn Clock>,
     )
     .unwrap();
@@ -419,8 +419,20 @@ fn timing_changes_no_durable_byte_and_no_fsync_count() {
         plain.append(event, None, None).unwrap();
         timed.append(event, None, None).unwrap();
     }
-    let plain_bytes = std::fs::read(plain_dir.path().join("s_1").join("events.jsonl")).unwrap();
-    let timed_bytes = std::fs::read(timed_dir.path().join("s_1").join("events.jsonl")).unwrap();
+    let plain_bytes = std::fs::read(
+        plain_dir
+            .path()
+            .join("s_77ceec1a9c3f6d4a")
+            .join("events.jsonl"),
+    )
+    .unwrap();
+    let timed_bytes = std::fs::read(
+        timed_dir
+            .path()
+            .join("s_77ceec1a9c3f6d4a")
+            .join("events.jsonl"),
+    )
+    .unwrap();
     assert_eq!(plain_bytes, timed_bytes);
     assert_eq!(plain.fsyncs(), timed.fsyncs());
     reset_hooks();
@@ -432,7 +444,7 @@ fn untimed_and_info_logs_write_no_diagnostic_file() {
     let dir = fakes::TempDir::new("log-write-untimed");
     let plain = Log::create(
         dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         FakeClock::new() as Arc<dyn Clock>,
     )
     .unwrap();
@@ -454,7 +466,7 @@ fn an_info_install_writes_no_diagnostic_file() {
     ));
     let log = Log::create(
         dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         Arc::clone(&clock) as Arc<dyn Clock>,
     )
     .unwrap();
@@ -484,7 +496,7 @@ fn the_first_install_wins() {
     ));
     let log = Log::create(
         dir.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         Arc::clone(&clock) as Arc<dyn Clock>,
     )
     .unwrap();

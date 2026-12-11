@@ -37,6 +37,48 @@ impl contract::tool::Ask for TestNoAsk {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches the shell execution inputs"
+)]
+fn execute_for_test(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn contract::clock::Clock,
+    cancel: &dyn contract::tool::Cancel,
+    emit: &dyn contract::emit::Emit,
+    policy: super::command::MovePolicy,
+    jobs: Option<&dyn contract::jobs::Jobs>,
+    spill: Option<super::command::SpillConfig>,
+    matches: Option<&Path>,
+    sandbox_settings: &super::sandbox::Settings,
+    sandbox_workspace: &Path,
+    protection: Option<&super::sandbox::protected::ProtectedPaths>,
+) -> Result<super::command::Ran, std::io::Error> {
+    super::command::execute_inner_with_session(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        sandbox_settings,
+        sandbox_workspace,
+        protection,
+        None,
+        support::group::alive,
+        Path::new("ps"),
+        super::sandbox::install,
+    )
+}
+
 fn shell() -> Shell {
     Shell::new(std::env::temp_dir(), FakeClock::new())
 }
@@ -1076,7 +1118,7 @@ fn execute_fails_when_the_program_does_not_exist() {
         fiber_home: std::path::PathBuf::new(),
     };
     let workspace = dir.path().to_path_buf();
-    let err = super::command::execute(
+    let err = execute_for_test(
         Path::new("/no/such/fiber-shell"),
         "true",
         dir.path(),
@@ -2661,8 +2703,14 @@ fn a_detached_call_takes_no_protected_path_transaction() {
     let workspace = dir.path().join("workspace");
     let fiber_home = dir.path().join("fiber-home");
     std::fs::create_dir_all(&workspace).unwrap();
-    let (protection, _) =
-        super::sandbox::protected::ProtectedPaths::open(&fiber_home, &workspace).unwrap();
+    let (protection, _) = super::sandbox::protected::ProtectedPaths::open(
+        &fiber_home,
+        &workspace,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .unwrap();
     let sandbox = std::sync::Arc::new(std::sync::Mutex::new(super::sandbox::Settings {
         enabled: true,
         allow_write: Vec::new(),

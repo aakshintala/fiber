@@ -38,11 +38,9 @@ pub struct RepositorySet {
     /// Each declared hook's current outcome: approved with its pinned
     /// mapping, unapproved with its hash, or skipped. Copy failures are
     /// in `hook_failures`, classified by the repository's `required`.
-    #[allow(dead_code, reason = "the session snapshot reads the hook outcomes")]
     pub(crate) hooks: BTreeMap<String, super::hooks::HookState>,
     /// Each approved hook whose copy could not be made, with the
     /// repository's `required`.
-    #[allow(dead_code, reason = "the session gate reads required copy failures")]
     pub(crate) hook_failures: Vec<super::hooks::HookFailure>,
     /// Hook gathering failed, so the repository contribution stays withheld:
     /// `hooks` and `hook_failures` are empty, but the session still filters

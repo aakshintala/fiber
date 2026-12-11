@@ -105,6 +105,16 @@ fn rebuild_with_cut(
     cut: usize,
 ) -> Result<Rebuilt, Error> {
     let completed = completed_actions(lines)?;
+    let coverage_boundaries: HashSet<u64> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::CompactionCompleted)
+        .filter_map(|line| {
+            line.payload
+                .get("tail")
+                .and_then(|tail| tail.get("covered_through"))
+                .and_then(serde_json::Value::as_u64)
+        })
+        .collect();
     // Live and rebuilt `Input`s carry the model in force at their line:
     // from the first `model_changed`'s `before`, each switch stamping
     // what follows with its `after`.
@@ -145,6 +155,16 @@ fn rebuild_with_cut(
                 &completed,
                 open,
             );
+            if let Some(seq) = line
+                .seq
+                .map(|seq| seq.0)
+                .filter(|seq| coverage_boundaries.contains(seq))
+            {
+                rendered
+                    .carry
+                    .coverage_positions
+                    .insert(seq, rendered.conversation.len());
+            }
             if let Event::ModelChanged(changed) = &event {
                 stamped = changed.after.model.clone();
             }
@@ -305,6 +325,7 @@ impl Rendered {
             | Event::JobsPendingNotified(_)
             | Event::KeeperStarted(_)
             | Event::KeeperBound(_)
+            | Event::WorkspaceIdentified(_)
             | Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -504,9 +525,11 @@ pub(crate) fn render(
                 return;
             }
             carry.input.clear();
+            carry.input_positions.clear();
             for item in &started.input {
                 match item {
                     InputItem::Message { content, .. } => {
+                        carry.input_positions.push(conversation.len());
                         conversation.push(user(content));
                         carry.input.push(user(content));
                     }
@@ -521,6 +544,7 @@ pub(crate) fn render(
                     InputItem::ShellCommand { seq } => {
                         if let Some(held) = carry.release(seq.0) {
                             let text = shell_text(&held);
+                            carry.input_positions.push(conversation.len());
                             conversation.push(Input::User {
                                 text: text.clone(),
                                 images: Vec::new(),
@@ -536,6 +560,7 @@ pub(crate) fn render(
             }
         }
         Event::SteeringApplied(steering) => {
+            carry.input_positions.push(conversation.len());
             conversation.push(user(&steering.content));
             carry.input.push(user(&steering.content));
         }
@@ -553,7 +578,11 @@ pub(crate) fn render(
                 images: Vec::new(),
             };
             match carry.place_context(slot, &added.hook) {
-                Some(at) => conversation.insert(at.min(conversation.len()), context),
+                Some(at) => {
+                    let at = at.min(conversation.len());
+                    carry.inserted(at);
+                    conversation.insert(at, context);
+                }
                 None => conversation.push(context),
             }
         }
@@ -583,8 +612,9 @@ pub(crate) fn render(
         }
         Event::CompactionCompleted(done) => {
             if done.outcome == Outcome::Completed {
-                carry.window = None;
-                *conversation = carry.restart(done);
+                let window_end = carry.window.take();
+                let previous = std::mem::take(conversation);
+                *conversation = carry.restart_from(done, &previous, window_end);
             } else {
                 carry.close_window(conversation);
             }
@@ -661,7 +691,7 @@ pub(crate) fn render(
                     text: crate::opening::render(message),
                  images: Vec::new(),},
             );
-            carry.opened();
+            carry.open_with_tail(conversation);
             // A pinned continuation keeps the seed's own log: a parent
             // opening must not move it back to the parent's.
             if !carry.session_log_pinned {
@@ -810,6 +840,7 @@ pub(crate) fn render(
         | Event::JobCompleted(_)
         | Event::KeeperStarted(_)
         | Event::KeeperBound(_)
+        | Event::WorkspaceIdentified(_)
         | Event::CommandAccepted(_)
         | Event::CommandRejected(_) => {}
     }

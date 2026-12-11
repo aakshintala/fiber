@@ -8,6 +8,7 @@
     reason = "test code; a failure is the test's"
 )]
 
+use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -16,7 +17,10 @@ use std::time::{Duration, Instant};
 use contract::ErrorCode;
 use contract::clock::Clock;
 
-use super::{CancelOnDrop, Reads, deadline_due};
+use super::{
+    COMMAND_BOUND, CancelOnDrop, CommandOutputFiles, Reads, deadline_due, stdout_has_writer,
+    stdout_recheck_timeout,
+};
 use fakes::Deadline;
 use fakes::children::Ready;
 use fakes::clock::{FakeClock, Mark, Miss, SystemClock};
@@ -37,6 +41,68 @@ fn sh(script: &str) -> Command {
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
     command
+}
+
+/// Keeps existing command tests independent of the worktree-add bound.
+fn test_command(reads: &Reads, command: &mut Command) -> std::io::Result<std::process::Output> {
+    reads.command(command, Duration::from_secs(600), &SystemClock)
+}
+
+#[test]
+fn command_output_files_are_removed_when_dropped() {
+    let (files, stdout, stderr) = CommandOutputFiles::create().unwrap();
+    let stdout_path = files.stdout.clone();
+    let stderr_path = files.stderr.clone();
+    assert!(stdout_path.exists());
+    assert!(stderr_path.exists());
+    drop(stdout);
+    drop(stderr);
+
+    drop(files);
+
+    assert!(!stdout_path.exists(), "stdout output file was removed");
+    assert!(!stderr_path.exists(), "stderr output file was removed");
+}
+
+/// A fake `git worktree add` that starts a session-escaped stdout holder,
+/// then leaves its own process running until the test stops it.
+fn fake_git_holding_stdout(root: &std::path::Path, ready: &Ready, marker: &str) -> Command {
+    let escaped = root.join("escaped");
+    let git = root.join("git");
+    let script = format!(
+        "#!/bin/sh\n\
+         perl -MPOSIX -e 'POSIX::setsid() or die $!; open(my $F, \">\", $ARGV[0]) or die $!; print $F \"ready\\n\"; close $F; sleep 600; # {marker}' '{}' &\n\
+         while [ ! -e '{}' ]; do :; done\n\
+         echo $$ > '{}'\n\
+         exec sleep 600\n",
+        escaped.display(),
+        escaped.display(),
+        ready.path().display()
+    );
+    std::fs::write(&git, script).unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut command = Command::new(git);
+    command
+        .args(["worktree", "add"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Starts a bounded `Reads::command`, returning the result channel.
+fn command_on_thread(
+    reads: &Arc<Reads>,
+    mut command: Command,
+    timeout: Duration,
+    clock: Arc<FakeClock>,
+) -> mpsc::Receiver<std::io::Result<std::process::Output>> {
+    let (done, finished) = mpsc::channel();
+    let reads = Arc::clone(reads);
+    std::thread::spawn(move || {
+        let _sent = done.send(reads.command(&mut command, timeout, &*clock));
+    });
+    finished
 }
 
 /// The groups `reads` lists now.
@@ -234,7 +300,7 @@ fn a_command_leads_its_own_group_and_is_listed_until_the_group_empties() {
     let pre = fakes::Watchdog::matching(&go.display().to_string());
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let ids = ready.wait(fakes::Deadline::after(DEADLINE));
     let (pid, pgid) = (ids[0], ids[1]);
@@ -253,7 +319,7 @@ fn a_command_leads_its_own_group_and_is_listed_until_the_group_empties() {
     let pruned = fakes::within(
         "the pruning command",
         Deadline::after(DEADLINE),
-        move || probe.command(&mut sh("true")),
+        move || test_command(&probe, &mut sh("true")),
     );
     pruned.unwrap();
     assert!(!listed(&reads).contains(&pid), "{:?}", listed(&reads));
@@ -272,7 +338,7 @@ fn cancel_kills_a_running_command_and_it_errs() {
     let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let pid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pid);
@@ -285,6 +351,81 @@ fn cancel_kills_a_running_command_and_it_errs() {
     assert!(fakes::group_empties(pid, fakes::Deadline::after(DEADLINE)));
     watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+/// Cancelling a running worktree add does not wait for a process that left
+/// its group while keeping stdout open.
+#[test]
+fn command_cancel_returns_interrupted() {
+    let root = fakes::TempDir::new("fiber-read-command-cancel");
+    let ready = Ready::new(root.path());
+    let marker = "fiber-read-command-cancel-foreign-stdout";
+    let foreign = fakes::Watchdog::matching(marker);
+    let reads = Arc::new(Reads::default());
+    let clock = FakeClock::new();
+    let finished = command_on_thread(
+        &reads,
+        fake_git_holding_stdout(root.path(), &ready, marker),
+        COMMAND_BOUND,
+        Arc::clone(&clock),
+    );
+    let pid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
+    let group = fakes::Watchdog::group(pid);
+    reads.cancel();
+    let error = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "the cancelled worktree add")
+        .expect_err("cancelling the command returns an error");
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    assert!(fakes::group_empties(pid, fakes::Deadline::after(DEADLINE)));
+    group.stand_down(fakes::Deadline::after(DEADLINE));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, fakes::Deadline::after(DEADLINE)),
+        "the foreign stdout holder is gone"
+    );
+}
+
+/// A command past the fake-clock deadline is killed and returns `TimedOut`.
+#[test]
+fn command_past_bound_returns_timed_out() {
+    let root = fakes::TempDir::new("fiber-read-command-timeout");
+    let ready = Ready::new(root.path());
+    let marker = "fiber-read-command-timeout-foreign-stdout";
+    let foreign = fakes::Watchdog::matching(marker);
+    let reads = Arc::new(Reads::default());
+    let clock = FakeClock::new();
+    let deadline = clock.origin() + COMMAND_BOUND;
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    reads.pause_at_command_reap(reached_tx, release_rx);
+    let finished = command_on_thread(
+        &reads,
+        fake_git_holding_stdout(root.path(), &ready, marker),
+        COMMAND_BOUND,
+        Arc::clone(&clock),
+    );
+    let pid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&reached_rx, "the command to reach its reap pause");
+    release_tx.send(()).unwrap();
+    clock.advance_when_parked(
+        Some(deadline),
+        None,
+        COMMAND_BOUND,
+        &Deadline::after(DEADLINE),
+    );
+    let error = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "the timed-out worktree add")
+        .expect_err("a command past its bound returns an error");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(fakes::group_empties(pid, fakes::Deadline::after(DEADLINE)));
+    group.stand_down(fakes::Deadline::after(DEADLINE));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, fakes::Deadline::after(DEADLINE)),
+        "the foreign stdout holder is gone"
+    );
 }
 
 #[test]
@@ -301,7 +442,7 @@ fn a_descendant_keeps_its_group_listed_and_cancel_kills_it() {
     let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
     let first = Arc::clone(&reads);
     let output = fakes::within("the first command", Deadline::after(DEADLINE), move || {
-        first.command(&mut sh(&script)).unwrap()
+        test_command(&first, &mut sh(&script)).unwrap()
     });
     assert_eq!(String::from_utf8_lossy(&output.stdout), "key\n");
     let group: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
@@ -311,7 +452,7 @@ fn a_descendant_keeps_its_group_listed_and_cancel_kills_it() {
     fakes::within(
         "the pruning command",
         Deadline::after(DEADLINE),
-        move || probe.command(&mut sh("true")).unwrap(),
+        move || test_command(&probe, &mut sh("true")).unwrap(),
     );
     assert!(listed(&reads).contains(&group), "{:?}", listed(&reads));
     reads.cancel();
@@ -338,7 +479,7 @@ fn a_cancel_between_a_read_starting_and_its_spawn_starts_no_command() {
         std::thread::spawn(move || {
             started.send(()).unwrap();
             gate.recv().unwrap();
-            reads.command(&mut sh(&script))
+            test_command(&reads, &mut sh(&script))
         })
     };
     Deadline::after(DEADLINE)
@@ -586,6 +727,196 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
     );
     watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+#[test]
+fn stdout_recheck_timeout_is_bounded_by_the_credential_deadline() {
+    let below = GROUP_POLL.checked_sub(Duration::from_nanos(1)).unwrap();
+    let above = GROUP_POLL + Duration::from_nanos(1);
+
+    assert_eq!(stdout_recheck_timeout(below), below);
+    assert_eq!(stdout_recheck_timeout(GROUP_POLL), GROUP_POLL);
+    assert_eq!(stdout_recheck_timeout(above), GROUP_POLL);
+}
+
+#[test]
+fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Write;
+
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    let stdout = rustix::io::dup(&reader).unwrap();
+    drop(reader);
+
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "an open empty pipe has a writer"
+    );
+    writer.write_all(b"held output").unwrap();
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "readable data without hangup still has a writer"
+    );
+    drop(writer);
+    let mut fds = [PollFd::new(&stdout, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+    let revents = fds[0].revents();
+    assert!(
+        revents.contains(PollFlags::IN),
+        "poll reports unread data: {revents:?}"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(
+        revents.contains(PollFlags::HUP),
+        "macOS poll reports hangup while anonymous pipe data remains: {revents:?}"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
+        revents.contains(PollFlags::HUP),
+        "Linux poll reports hangup with unread pipe data: {revents:?}"
+    );
+    assert!(
+        !stdout_has_writer(&stdout).unwrap(),
+        "unread data with hangup has no writer; poll revents: {revents:?}"
+    );
+}
+
+#[test]
+fn a_transient_stdout_writer_after_the_leader_exits_does_not_fail_credential_read() {
+    let root = fakes::TempDir::new("fiber-read-transient-stdout-writer");
+    let ready = ready_in(root.path(), "leader");
+    let outside_ready = ready_in(root.path(), "outside-writer");
+    let timeout = Duration::from_secs(30);
+    let clock = Arc::new(FakeClock::new());
+    let reads = Arc::new(Reads::default());
+    let (noted, is_noted) = mpsc::channel();
+    reads.note_completions(noted);
+
+    let (reaper_entered, reaper_waiting) = mpsc::channel();
+    let (release_reaper, reaper_gate) = mpsc::channel();
+    reads.pause_at_reaper(reaper_entered, reaper_gate);
+    let (first_checked, first_check) = mpsc::channel();
+    let (release_first, first_gate) = mpsc::channel();
+    reads.pause_at_checks(first_checked, first_gate);
+
+    let script = format!(
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $ready, \">\", $ARGV[0] or die $!; print {{$ready}} \"$$\\n\"; close $ready; print STDOUT \"key\"; exec \"sleep\", \"600\"' '{}' & exit 0",
+        ready.path().display(),
+        outside_ready.path().display()
+    );
+    let pre = fakes::Watchdog::matching(&outside_ready.path().display().to_string());
+    let finished = credential_on_thread(&reads, sh(&script), timeout, &clock);
+    let leader_group = ready.wait(Deadline::after(DEADLINE))[0];
+    let outside_group = outside_ready.wait(Deadline::after(DEADLINE))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader_group);
+    let outside_watchdog = fakes::Watchdog::group(outside_group);
+    assert_ne!(
+        leader_group, outside_group,
+        "the writer escaped its leader's group"
+    );
+    assert!(
+        fakes::kill_group(outside_group, "0").unwrap(),
+        "the outside writer still holds stdout"
+    );
+    Deadline::after(DEADLINE).recv_or_fail(&reaper_waiting, "the credential reaper pause");
+    Deadline::after(DEADLINE).recv_or_fail(&first_check, "the first credential checks");
+
+    let (second_checked, second_check) = mpsc::channel();
+    let (release_second, second_gate) = mpsc::channel();
+    reads.pause_at_checks(second_checked, second_gate);
+    release_reaper.send(()).unwrap();
+    Deadline::after(DEADLINE).recv_or_fail(&is_noted, "the credential leader reaper");
+    release_first.send(()).unwrap();
+
+    // The next checkpoint proves the leader is reaped while the reader is
+    // still waiting on the outside writer. The old fast-fail returns before
+    // reaching this checkpoint; the fix rechecks the pipe first.
+    Deadline::after(DEADLINE).recv_or_fail(&second_check, "the transient-writer recheck");
+    assert!(
+        matches!(finished.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the credential read waits for the reader's EOF"
+    );
+    match fakes::kill_group(outside_group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    assert!(
+        fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
+        "the transient outside writer is gone"
+    );
+    Deadline::after(DEADLINE).recv_or_fail(&is_noted, "the credential stdout reader");
+    release_second.send(()).unwrap();
+
+    let output = Deadline::after(DEADLINE)
+        .recv_or_fail(&finished, "the credential read after stdout EOF")
+        .unwrap();
+    assert_eq!(output.stdout, b"key");
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "the test did not advance its fake clock"
+    );
+    leader_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+#[test]
+fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() {
+    let root = fakes::TempDir::new("fiber-read-credential-escaped-stdout");
+    let ready = Ready::new(root.path());
+    let token = root.path().join("credential-stdout-holder");
+    let timeout = Duration::from_secs(30);
+    let clock = Arc::new(FakeClock::new());
+    let deadline = clock.origin() + timeout;
+    let reads = Arc::new(Reads::default());
+    let (noted, is_noted) = mpsc::channel();
+    reads.note_completions(noted);
+    let script = format!(
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; print STDOUT \"held output\\n\"; sleep 600' '{}' '{}' & wait",
+        ready.path().display(),
+        ready.path().display(),
+        token.display()
+    );
+    let pre = fakes::Watchdog::matching(&token.display().to_string());
+    let finished = credential_on_thread(&reads, sh(&script), timeout, &clock);
+    let pgid = ready.wait(Deadline::after(DEADLINE))[0];
+    let outside_group = ready.wait(Deadline::after(DEADLINE))[0];
+    let group_watchdog = fakes::Watchdog::group(pgid);
+    let outside_watchdog = fakes::Watchdog::group(outside_group);
+    clock
+        .mark_parked(deadline, fakes::Deadline::after(DEADLINE))
+        .expect("the credential read waits at its deadline");
+
+    assert!(
+        fakes::kill_group(pgid, "KILL").unwrap(),
+        "the child group was killed"
+    );
+    assert!(
+        fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
+        "the credential group is gone"
+    );
+    let result = Deadline::after(DEADLINE)
+        .recv_or_fail(&finished, "the credential read after its group died");
+
+    match fakes::kill_group(outside_group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    assert!(
+        fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
+        "the outside stdout holder is gone"
+    );
+    let notes = Deadline::after(DEADLINE);
+    notes.recv_or_fail(&is_noted, "the credential leader reaper");
+    notes.recv_or_fail(&is_noted, "the credential stdout reader");
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "the test did not advance its fake clock"
+    );
+    group_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+    assert!(result.is_err(), "group death with a held pipe is an error");
 }
 
 /// The timeout kill re-kills a group that survives the first SIGKILL until
@@ -1241,7 +1572,7 @@ fn cancel_passes_a_blocked_spawn_and_the_late_child_is_killed() {
     reads.pause_at_listed(listed_tx, listed_release_rx);
     let running_a = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script_a)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script_a)))
     };
     let pid_a: u32 = ready_a.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog_a = fakes::Watchdog::group(pid_a);
@@ -1259,7 +1590,7 @@ fn cancel_passes_a_blocked_spawn_and_the_late_child_is_killed() {
     let script_b = format!("sleep 30 # {marker}");
     let running_b = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script_b)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script_b)))
     };
     Deadline::after(DEADLINE)
         .recv(&entered_rx)
@@ -1354,7 +1685,7 @@ fn a_spawn_prune_keeps_a_group_whose_probe_says_perm_and_retires_it_on_srch() {
     let running_a = {
         let reads = Arc::clone(&reads);
         let script = format!("echo $$ > '{}'; exec sleep 600", ready_a.path().display());
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let pid_a: u32 = ready_a.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog_a = fakes::Watchdog::group(pid_a);
@@ -1373,7 +1704,7 @@ fn a_spawn_prune_keeps_a_group_whose_probe_says_perm_and_retires_it_on_srch() {
         let running = {
             let reads = Arc::clone(reads);
             let script = format!("echo $$ > '{}'; exec sleep 600", ready.path().display());
-            std::thread::spawn(move || reads.command(&mut sh(&script)))
+            std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
         };
         let pid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
         Deadline::after(DEADLINE)
@@ -1671,7 +2002,7 @@ fn settle_rekills_a_cancelled_survivor_before_answering_true() {
     reads.pause_at_command_reap(held_tx, freed_rx);
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let pgid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pgid);
@@ -1747,7 +2078,7 @@ fn settle_withheld_reap_spends_the_bound_with_the_group_listed() {
     reads.pause_at_command_reap(held_tx, freed_rx);
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let pgid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pgid);
@@ -1864,7 +2195,7 @@ fn settle_sends_again_until_srch_then_never_again() {
     reads.pause_at_listed(listed_tx, release_rx);
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || reads.spawn(&mut sh(&script)))
     };
     let pgid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pgid);
@@ -1872,6 +2203,11 @@ fn settle_sends_again_until_srch_then_never_again() {
         .recv(&listed_rx)
         .expect("the group listed");
     release_tx.send(()).unwrap();
+    let mut child = fakes::within(
+        "the registered spawn",
+        Deadline::after(DEADLINE),
+        move || running.join().unwrap().unwrap(),
+    );
     // Alive through the cancel and the settle's first pass, gone on the
     // second: an accepted send never retires the group, only SRCH does.
     reads.script_group(
@@ -1904,12 +2240,12 @@ fn settle_sends_again_until_srch_then_never_again() {
         "no send after SRCH retired the group"
     );
     // The scripted sends never touched the real group: kill it for real
-    // and reap the command thread on every path.
+    // and reap the child on every path.
     match fakes::kill_group(pgid, "KILL") {
         Ok(_) | Err(_) => {}
     }
-    let _finished = fakes::within("the killed command", Deadline::after(DEADLINE), move || {
-        running.join().unwrap()
+    let _reaped = fakes::within("the killed command", Deadline::after(DEADLINE), move || {
+        child.wait()
     });
     assert!(
         fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
@@ -1937,7 +2273,7 @@ fn settle_drains_two_groups_together_within_one_bound() {
     let start = |reads: &Arc<Reads>, ready: &Ready| {
         let reads = Arc::clone(reads);
         let script = format!("echo $$ > '{}'; exec sleep 600", ready.path().display());
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     // Each spawn pauses after it lists its group: the acknowledgements
     // prove both groups are listed before the assertion below. A ready
@@ -2055,7 +2391,7 @@ fn settle_retries_a_perm_group_until_the_bound_then_fails() {
     reads.pause_at_listed(listed_tx, release_rx);
     let running = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&script)))
     };
     let pgid: u32 = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pgid);
@@ -2230,7 +2566,7 @@ fn repeat_shutdowns_reuse_the_first_end() {
     reads.pause_at_spawn(entered, freed);
     let held = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&format!("sleep 30 # {marker}"))))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&format!("sleep 30 # {marker}"))))
     };
     Deadline::after(DEADLINE)
         .recv(&is_entered)
@@ -2316,7 +2652,7 @@ fn an_overflowing_shutdown_end_expires_at_once() {
     reads.pause_at_spawn(entered, freed);
     let held = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&format!("sleep 30 # {marker}"))))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&format!("sleep 30 # {marker}"))))
     };
     Deadline::after(DEADLINE)
         .recv(&is_entered)
@@ -2758,7 +3094,7 @@ fn a_failed_spawn_does_not_leave_the_count_raised() {
     // here instead of running out the settle below.
     let error = fakes::within("the failed spawn", Deadline::after(DEADLINE), {
         let reads = Arc::clone(&reads);
-        move || reads.command(&mut missing)
+        move || test_command(&reads, &mut missing)
     })
     .expect_err("a command that cannot start");
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
@@ -2794,7 +3130,7 @@ fn settle_gives_up_at_the_bound() {
     reads.pause_at_spawn(entered, freed);
     let held = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&format!("sleep 30 # {marker}"))))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&format!("sleep 30 # {marker}"))))
     };
     Deadline::after(DEADLINE)
         .recv(&is_entered)
@@ -2863,7 +3199,7 @@ fn settle_wakes_on_a_clock_advance_with_no_earlier_subscription() {
     reads.pause_at_spawn(entered, freed);
     let held = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&format!("sleep 30 # {marker}"))))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&format!("sleep 30 # {marker}"))))
     };
     Deadline::after(DEADLINE)
         .recv(&is_entered)
@@ -2933,7 +3269,7 @@ fn settle_pins_zero_true_and_held_false_at_once() {
     reads.pause_at_spawn(entered, freed);
     let held = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&format!("sleep 30 # {marker}"))))
+        std::thread::spawn(move || test_command(&reads, &mut sh(&format!("sleep 30 # {marker}"))))
     };
     Deadline::after(DEADLINE)
         .recv(&is_entered)

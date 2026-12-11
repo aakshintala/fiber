@@ -458,8 +458,14 @@ fn a_move_writes_moved_at_the_tip_with_no_summary() {
     assert_eq!(lines.len() as u64, moved_seq + 1);
     assert_eq!(&log_bytes(&dir)[..before.len()], &before[..]);
     let last = lines.last().unwrap();
-    assert_eq!(last.kind(), EventKind::Moved);
-    assert_eq!(last.payload["new_session_id"], child.0.as_str());
+    fakes::event_kinds::assert_kinds_multiset(
+        &[last.kind()],
+        &[EventKind::Moved],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(last.payload["new_session_id"], child.as_str());
     assert_eq!(last.payload["seq"], moved_seq - 1);
     assert_eq!(
         last.payload["workspace"],
@@ -682,10 +688,24 @@ fn a_second_transition_during_the_stop_is_busy_then_the_move_is_terminal() {
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(*kinds.last().unwrap(), EventKind::Moved);
-    assert!(
-        !kinds[..kinds.len() - 1].contains(&EventKind::Moved),
-        "moved is the last line"
+    let moved: Vec<EventKind> = kinds
+        .iter()
+        .filter(|&kind| *kind == EventKind::Moved)
+        .cloned()
+        .collect();
+    fakes::event_kinds::assert_kinds_multiset(
+        &moved,
+        &[EventKind::Moved],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_kinds_multiset(
+        &[kinds.last().unwrap().clone()],
+        &[EventKind::Moved],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -751,16 +771,41 @@ fn job_ends_are_written_before_moved_in_order() {
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(3).map(|line| line.kind()).collect();
-    // `docs/events.md`, "Change workspace": each running job ends before `moved`.
-    assert_eq!(
-        tail,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[
             EventKind::Moved,
             EventKind::JobCompleted,
-            EventKind::JobCompleted
-        ]
+            EventKind::JobCompleted,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
+    for job in ["j_1", "j_2"] {
+        let related: Vec<EventKind> = lines
+            .iter()
+            .filter(|line| {
+                line.kind() == EventKind::Moved
+                    || (line.kind() == EventKind::JobCompleted && line.payload["job_id"] == job)
+            })
+            .map(|line| line.kind())
+            .collect();
+        fakes::event_kinds::assert_order(
+            &related,
+            ("job_completed", "moved"),
+            fakes::event_kinds::Relation::After,
+            "While the process still holds the old session's lock, each job still running ends as the normal stop ends it, `cancelled` or `failed` with `indeterminate`, before `moved`. (`docs/events.md`, \"Change workspace\")",
+        );
+    }
     let moved = lines.last().unwrap();
+    fakes::event_kinds::assert_kinds_multiset(
+        &[moved.kind()],
+        &[EventKind::Moved],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(moved.payload["seq"], (lines.len() - 2) as u64);
 }
 
@@ -850,8 +895,14 @@ fn a_move_on_a_delegate_is_refused() {
     let session = Session::new(vec![Scripted::text("Done.")], None);
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock: Arc<dyn contract::clock::Clock> = session.clock.clone();
-    let log =
-        Arc::new(log::Log::create(&home, SessionId("s_delegate".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        log::Log::create(
+            &home,
+            SessionId::parse("s_f125528fc986c5e5").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let (tx, rx) = mpsc::channel();
     let mut prompt = PromptInputs::new(
@@ -883,7 +934,7 @@ fn a_move_on_a_delegate_is_refused() {
             },
         },
         Parent {
-            session_id: SessionId("s_parent".into()),
+            session_id: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             delegate_id: contract::JobId("d_1".into()),
         },
         None,

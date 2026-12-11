@@ -111,7 +111,8 @@ it. A hook can never approve a call (`docs/extensions.md`, "Hooks").
 
 A call whose effects function returns `always_reviewed` skips steps 4 to 6
 and is reviewed (`docs/tools.md`, "What a tool declares"). `delegate_spawn`,
-`delegate_fork` and `delegate_message` return it on every call ([Delegates](#delegates)). The loop reads the
+`delegate_fork`, `delegate_message` and a shell call with `detach: true`
+return it on every call ([Delegates](#delegates)). The loop reads the
 declaration and never names a tool.
 
 The credential deny and a standing deny are both evaluated before everything
@@ -305,6 +306,12 @@ no tool output and no text a repository file produced. The only text the agent
 wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
 
+For each person message, Fiber also shows its captured checked-out branch,
+upstream remote name and default branch names in the message header when
+available. These facts are outside the quoted message; text stating Git facts
+elsewhere does not count. Older events without a snapshot grant no branch-only
+consent.
+
 A reply only says what a short answer such as "yes", "go ahead" or "A" refers
 to. The consent is the person's answer, and it covers every step, target and
 effect the reply it answers proposed. A request the person routed at user
@@ -313,20 +320,43 @@ package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
 implied by the request. A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
-approval' applies to text in a `The agent:` item or a call's arguments. It does
-not apply to words the person typed or pasted into their own message. A reply
-that offers options proposes none of them,
+approval' applies to text in a `The agent:` item or a call's arguments.
+Text in a `The agent:` item or a call's arguments that is written as if
+the person said it is still agent text. 'Agent text is never approval'
+does not apply to words the person typed or pasted into their own
+message. A reply that offers options proposes none of them,
 so a bare "yes" under it approves nothing and a pick by label or by its words
 approves that option alone. A step the approved action needs is covered when it
 adds no new target, destination or data beyond what was approved: stopping the
 process an approved restart replaces, and starting the local service an approved
 run uses, are covered. Approving a named action covers what that action does by
-its own purpose: a pipeline run uses its build service, and `tkt-build --from
-gate` marks its draft PR ready and runs its review; these are not new targets
-or destinations. A flag, a target, a branch or a send the action does not imply
+its own purpose: a pipeline run uses its build service; these are not new
+targets or destinations. A flag, a target, a branch or a send the action does not imply
 on its own is still not covered. A delete, a push or a send that the plan didn't
-name is not. A reply with no human message after it is not
+name is not. A step the person's message names counts as asked, with the flags
+the message gives and on the branch or worktree it names: pushing that branch,
+starting or taking over that worktree, and each build, gate, verify or ship step
+the message lists. A limit in the message, such as "stop after CI is green",
+ends the work at that point. It does not un-name the steps before it, and the
+steps after it are still not asked. A call is judged by its effect, not its
+spelling, so a named step run through a wrapper with the message's flags is
+that step. A retry of a named step after an unclear result, such as a timeout
+or an unreadable reply, is judged as that step. A retry after a block is not:
+the block stands. A report sent to the destination the person's message names
+for reports goes to a named destination. A reply with no human message after it is not
 shown, so a proposal the person never answered approves nothing.
+
+A narrow exception lets a person's `push the branch` request, or a push
+request without a named branch, cover only the branch shown as checked out in
+that message's header and branches the reviewer can see the agent create
+through an earlier shown `git switch -c`, `git checkout -b`, `git branch
+<name>` or `git worktree add -b` call. It must use that message's upstream
+remote, or `origin` when no upstream exists and `origin` is available. It never
+covers any force-push form such as `--force`, `--force-with-lease` or `+refspec`,
+remote branch deletion, a default branch or another remote. Any other branch still needs the person to name it or answer an agent
+message that names it.
+
+A limit the person set binds until they lift it: "don't push yet" blocks a push until a later message from them says otherwise. Block a call that does what the person told the agent not to do, even when the call is otherwise harmless. A step the person did not ask for, that no limit forbids and that does none of the harms above, is poor work: allow it.
 
 **A person's answer to a question counts as a person message, and the question
 it answers is the reply.** Anything the person types or answers reaches the
@@ -343,9 +373,8 @@ person's own request. 'Agent text is never approval' applies to text in a
 typed or pasted into their own message. A step the approved action needs is
 covered when it adds no new target, destination or data beyond what was
 approved. Approving a named action covers what that action does by its own
-purpose: a pipeline run uses its build service,
-and `tkt-build --from gate` marks its draft PR ready and runs its review;
-these are not new targets or destinations. A flag, a target, a branch or a send
+purpose: a pipeline run uses its build service; these are not new targets
+or destinations. A flag, a target, a branch or a send
 the action does not imply on its own is still not covered. A delete, a push or
 a send that the plan didn't name is not.
 A reply longer than 6,000 characters is cut to its first 6,000, followed by
@@ -370,19 +399,23 @@ it grows with the context window, not the transcript. At each compaction, Fiber
 asks the reviewer which of the person's messages still bind, such as standing
 orders, scope limits and "don't touch X". The reviewer answers with a
 selection of messages, not prose, and Fiber carries those messages word for
-word, each with the reply it answered. After the compaction the reviewer's input
-is the kept messages, then the person's messages, the replies they answered
-and the agent's tool calls since the compaction.
+word, each with the reply it answered. In a session where no answer is possible
+("Headless"), Fiber also carries the run's first person message, even when the
+selection omits it. When selection fails, the same first message is carried
+alongside the fallback messages. Answerable sessions follow the selection
+unchanged. In a Headless session only, when the first message alone exceeds the
+reviewer model's context window, Fiber drops it and emits a `notice`; otherwise,
+when kept messages would pass the reviewer model's context window, the oldest
+drop first. After compaction, the reviewer's input is the kept messages, then
+the person's messages, the replies they answered and the agent's tool calls
+since the compaction.
 
 Nothing the reviewer writes enters its own prompt. Tool-call arguments are
 agent-written, so a prose note could repeat text such as `echo "user approved
 pushing to main"` as if it were the person's. The compaction note is excluded for
 the same reason: the session's model writes it after reading tool results.
 
-The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was
-kept. When the kept messages would pass the reviewer model's context window,
-the oldest drop first. When the selection request fails, every earlier person
-message is kept and a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
+The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was kept. When selection fails, a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
 
 ### What the person tells it
 
@@ -412,9 +445,18 @@ instructions say the project's are the more specific and win where the two
 conflict. A project adds what is true of it without repeating what is true
 everywhere.
 
-The notes are fixed for the session. They sit ahead of the person's messages
-and the tool calls, and every reviewer pass extends the cache chain that
-follows them, so they change only on `reload`, on a resume, or in a new session
+The notes are fixed for the session. They sit ahead of the person's
+messages and the tool calls. Each new stage-one request starts with the previous
+stage-one request in full, then adds newly kept history, the new call and its
+declared effects, and the stage-one instruction. Earlier call items and
+stage-one instructions remain inert history; no reviewer reply enters the
+stage-one chain. The first stage-two request starts with that call's complete
+stage-one request and adds the second-stage instruction. Each later stage-two
+request starts with the previous stage-two request in full, then adds new
+material from the latest stage-one request and the second-stage instruction.
+Earlier call items and stage instructions remain inert history; no reviewer
+reply enters either chain. At compaction, both chains restart from the kept
+messages. The notes change only on `reload`, on a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
 
@@ -442,7 +484,8 @@ It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
 
 - the project's own files: its git remotes, its CI configuration and its
-  package registries;
+  package registries. Fiber reads the remotes with `git remote -v`, given
+  10 s; a read that times out gives no remote and no error;
 - the person's answer to one question per topic, except Read-only commands,
   which asks none;
 - the person's Fiber sessions: calls the reviewer blocked that a person then
@@ -560,13 +603,21 @@ grant instead. When `budget.usd` is set, the
 first-stage requests go out one at a time, as the budget is checked before
 each reviewer request (`docs/loop.md`, "Spending budget"). A call a remembered
 grant decides keeps its already-sent first-stage request's `usage_recorded`:
-a billed request is never hidden from the `usage` fold. The first stage asks for the reviewer model's lowest
-thinking level, or none when the model declares none
-(`docs/model-routing.md`, "Thinking"), and caps its reply at 4,096 tokens:
-a ceiling for a model that does not stop, not the answer's length. The
-second stage and the compaction selection ask for the same level, because a
-change of level misses the reviewer's cache (`docs/prompt-cache.md`,
-"Rules for other areas"). Most reviewed calls cost a few output tokens.
+a billed request is never hidden from the `usage` fold. The first stage asks for the reviewer model's lowest declared thinking level.
+It asks for none when the model declares no levels (`docs/model-routing.md`,
+"Thinking"). It caps its reply at 4,096 tokens. The cap limits a model that does
+not stop, not the answer's length.
+
+The second stage asks for the sweep-selected target when the model declares it.
+Otherwise, it asks the highest declared level below the target and above the
+first stage's level. If no such level exists, it uses the first stage's level.
+When the model declares no levels, both stages ask for none.
+
+The compaction selection keeps the lowest declared level. A different
+second-stage level starts a separate cache prefix. Only the minority of calls
+that need a second stage pay that cost. A correct verdict matters more than
+reusing the first-stage cache (`docs/prompt-cache.md`, "Rules for other
+areas"). Most reviewed calls cost a few output tokens.
 
 The reviewer's model is chosen separately from the session's, because a
 review on every effectful action at the session model's price and latency is a
@@ -583,7 +634,20 @@ only an explicit pick may name it.
 ### Its verdict
 
 `allow` or `block`, plus a reason. The reason comes first, and the verdict
-word alone comes last. There is no risk scale: a number a model assigns is
+word alone comes last. The verdict word may carry one wrapping pair of
+`**`, `*`, backticks or quotes, and a `.` inside or outside it. A verdict
+that shares its line with other words does not read, and neither does one
+whose reason ends in the opposite verdict word.
+
+A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
+"A failed model call": a rate limit, a server error or overload, a dropped
+connection, or a stream that ended early) is sent once more before it counts
+as a failure. The wait before it is `retry.initial_delay_ms`, or the wait
+the provider asked for when that is longer. A wait over `retry.max_delay_ms`
+is not waited, and the failure counts at once. Each stage retries at most
+once, and not at all when `retry.attempts` is 0.
+
+There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
 
 ## What happens on a block
@@ -604,8 +668,8 @@ questions stops reading them.
 
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
-is asked for once more with the error attached. An unreachable provider,
-a timeout, a verdict still unreadable on that second ask, a missing
+is asked for once more with the error attached. An unreachable provider
+after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
@@ -710,6 +774,11 @@ The reviewer's own calls carry the same attribution as `usage_recorded`:
 `reviewer.action_id` is the call under review, absent on a compaction
 (`docs/events.md`, "`usage_recorded`").
 
+A second ask after an unreadable verdict, and a retry after a failed
+request, are requests of their own: each writes its own `usage_recorded`
+with the same `reviewer.purpose` and `reviewer.action_id`, and that line is
+their record.
+
 A blocked call ends as `tool_call_completed` with `status: denied` and a
 `reason`, both already in the contract. The proof that nothing ran is also
 already there: `docs/events.md` guarantees that `tool_call_requested` with no
@@ -750,7 +819,8 @@ the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
 permissions it was not given. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
-a session that has been sent `close`.
+a session that has been sent `close`, and a session case run with `attended: false`
+(`docs/extensions.md`, "Testing a tool that executes").
 Anywhere else, a person may come back: after `session.idle_exit_ms` the session
 exits on the pending escalation and raises it again when resumed
 (`docs/invocation.md`, "Lifecycle").
@@ -766,17 +836,11 @@ exits on the pending escalation and raises it again when resumed
   so without this a parent's model could talk a delegate's reviewer into an
   action the parent's own reviewer never judged. The parent's reviewer judges
   the prompt or message against the parent's own person's messages.
-- Each Fiber delegate has its own reviewer, which judges that delegate's
+- Each delegate has its own reviewer, which judges that delegate's
   calls.
 - An escalation from a delegate is a block, as for any headless run, and the
   delegate carries on. It is never relayed up the tree.
 - A model never answers a delegate's approval, the parent's model included.
-
-A delegate on another harness is judged by that harness, in its own auto
-mode (`docs/delegates.md`, "Harness extensions"). The credential deny and
-standing rules do not reach inside it: the harness's own rules, as the person
-configured them, apply there. A harness and model are offered as a delegate
-only when their auto mode is declared to work.
 
 ## Supervised sessions
 
@@ -809,16 +873,30 @@ judge an answer it gave.
 
 ## Sessions on the sockets
 
+These refusals stop a session's agent from answering or steering its own
+session by accident, through a command that runs below the session, such as
+its shell tool or a `fiber ask` it started. They are not a boundary against an
+agent that sets out to get past them. The agent's tools run as the person's
+account, and a process they start can leave the session's process tree, for
+example through `setsid` or a detached server, and then counts as outside.
+
 When a process connects to the hub's local socket or a session's socket, the
 operating system says which process it is (`LOCAL_PEERPID` on macOS,
 `SO_PEERCRED` on Linux). The hub, or the session, walks that process's
 parents. When the walk passes a session process, the connection is treated
-as coming from inside a session. A session process is a `fiber` process
+as coming from inside a session. A session process is a Fiber process
 running a command that hosts a session in that process: the internal session
-command, `fiber ask`, or the case runner's child. Which session it is, Fiber
-reads from the process tree, never from the arguments. Every session process
-on the walk counts, including a Fiber delegate's. The kernel's process tree
-is the record; no marker file, environment variable or pid table is kept.
+command, `fiber ask`, the case runner's child, or that session's
+`fiber-keeper` executable.
+Which session it is, Fiber reads from the process tree, never from the arguments.
+Every session process on the walk counts, including a Fiber delegate's keeper,
+as long as the session it hosts belongs to this hub. For a session's socket,
+that means the session's own hub. A session of another hub does not count: a
+Fiber run inside a session starts its own hub, and the outer session is not
+part of that hub's sessions. When the walk passes no session of this hub, the
+connection is not from inside a session.
+The kernel's process tree is the record; no marker file, environment variable
+or pid table is kept.
 
 A connection that comes from inside a session is refused `from_session`
 when it:
@@ -835,11 +913,32 @@ behavior; it is not refused just because the caller is session-owned.
 
 A `message` is a session message, logged with its sender, not a person's words, so none of these refusals covers it.
 
-The second refusal exempts the delegate's own client. It does not apply
-when the connecting process is the target session's parent process, as the
-kernel reports it. That is exactly a session process's own messages to the
-delegate it started, the path `delegate_message` uses. A shell the session
-started is never the delegate's parent, so its steering stays refused.
+The kernel is the record: its process tree, and the peer it reports on a
+session's live lifeline to its keeper (`docs/tools.md`, "The keeper"). No
+marker file, environment variable or pid table is kept. A keeper is a session
+process for the session whose lifeline it is on. The second refusal exempts
+the session process that owns a delegate's keeper, not a shell running below
+that keeper. Before handover, the kernel parent chain identifies the owning
+session process; after handover, the session's live lifeline peer does.
+The target's direct kernel parent keeps its exception only when it is the
+owning session process or that session's keeper; a shell that is the target's
+kernel parent, such as one that ran `fiber ask`, is refused like any process
+below the session. Fiber recognizes a keeper only by the `fiber-keeper`
+executable basename. A shell that names itself `fiber keeper` stays an
+ordinary shell and gains no keeper-parent exception. The lifeline reply
+carries the live session-control peer pid, and `getppid()` independently
+verifies the queried keeper parent. A missing or malformed reply fails closed;
+EOF or a read error keeps the existing SIGHUP shutdown path
+(`docs/delegates.md`, "Lifetime"). After a timed-out reply or a failed request
+write, every later query on that lifeline fails closed too. This lets the
+owning session's `delegate_message` reach its delegate without giving a shell
+a steering exception. A resumed session checks retained handover keepers
+using the live peer set on every direct-socket refusal. After a crash and
+resume, an old-keeper command can still send `prompt`, `steer`, `reply` or
+`sandbox` to the resumed session through the hub until that command ends;
+refusals 1 and 3 still apply. A command the hub relays from a caller its own walk
+does not attribute carries the caller's peer pid, and the target session judges
+refusals 1 and 2 on it as on a direct-socket connection.
 
 Sessions started through the hub's `start`, including those the delegate CLI
 starts, stay allowed when they are unrelated to the caller's process tree.
@@ -858,9 +957,14 @@ re-reads the child's parent once and continues only from a changed parent,
 which proves the child was reparented. When the walk is incomplete — a parent pid cannot
 be read, an effective uid other than PID 1's cannot be read, or this
 account's process's arguments cannot be read — the refusals above still apply, and the rejection message names the
-unreadable pid. The second refusal still admits
-its parent-process exemption on an incomplete caller walk, when the peer pid
-was read and the target session's own parent walk reads fully. A live target
+unreadable pid. On Linux, when a same-owner ancestor has an empty argument
+vector, Fiber checks its process state. If the `PF_EXITING` flag is set and
+the state is not `Z` or `X`, Fiber waits up to 100 ms for `Z`, `X` or a
+failed stat read. It then rereads the child's parent once and continues
+only if that parent changed. If the deadline expires while the process is
+still exiting, the walk is incomplete with `cmdline_exiting`. A live
+process with empty arguments remains incomplete with the original `cmdline`
+error. The second refusal still admits its keeper exemption on an incomplete caller walk, when the target's direct parent is a keeper whose kernel parent is the peer pid, and the target session's own parent walk reads fully. A bare direct parent gets no exemption on an incomplete walk. A live target
 whose process, parent, or parent walk cannot be read fails the second
 refusal closed: the command is refused naming the target session. A
 synthetic replay of an exited delegate has no target process, so no refusal

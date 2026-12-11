@@ -926,8 +926,14 @@ mod loop_record_tests {
         std::fs::create_dir_all(&workspace).unwrap();
         std::fs::create_dir_all(&credentials).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+        let session_id = "s_0000000000000001";
         let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+            Log::create(
+                home.path(),
+                SessionId::parse(session_id).unwrap(),
+                Arc::clone(&clock),
+            )
+            .unwrap(),
         );
         let (_inbox, rx) = mpsc::channel::<Delivery>();
         let looped = Loop::start(
@@ -943,7 +949,8 @@ mod loop_record_tests {
                     home.path().to_path_buf(),
                     "/bin/sh".into(),
                     home.path()
-                        .join("s_test/events.jsonl")
+                        .join(session_id)
+                        .join("events.jsonl")
                         .display()
                         .to_string(),
                     Arc::clone(&clock),

@@ -13,30 +13,7 @@
 use crate::support;
 
 use fakes::ProviderServer;
-use serde_json::json;
 use support::hello;
-
-/// Spawns the terminal at 120 by 32 with the fake provider installed,
-/// so `say hi` starts a session in the setup workspace. The hub exits a
-/// second after its last client leaves, so `wait` never outlasts the
-/// test's deadline.
-fn terminal(setup: &support::Setup, server: &ProviderServer) -> support::pty::Run {
-    setup.provider(server);
-    support::write_json(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
-    );
-    support::pty::Run::spawn(
-        setup,
-        120,
-        32,
-        &[],
-        &[
-            ("FIBER_TEST_FAKE_KEY", "sk-test"),
-            ("TERM", "xterm-256color"),
-        ],
-    )
-}
 
 /// Starts a session with `say hi` and waits for the reply's first
 /// delta: the turn ran, so its `session_started` folded before it.
@@ -50,12 +27,13 @@ fn start_session(run: &mut support::pty::Run) {
 /// Quits with the session left running and waits for a clean exit: the
 /// primary screen is back, one resume line per live session is on it,
 /// and the process ends 0.
-fn quit_with_session(mut run: support::pty::Run) {
+fn quit_with_session(mut run: support::DetachedTerminal) {
     run.write(b"\x03\x03\r");
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
 
@@ -66,7 +44,7 @@ fn workspace_notice(command: &str) {
     let server = ProviderServer::start([hello()]).unwrap();
     let workspace = std::fs::canonicalize(setup.workspace()).unwrap();
     let workspace = workspace.to_string_lossy().into_owned();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     start_session(&mut run);
     run.write(format!("{command}\r").as_bytes());
     run.wait_screen("the workspace notice", |grid| {
@@ -91,7 +69,7 @@ fn cwd_shows_the_session_workspace() {
 fn pwd_on_home_shows_no_session() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run.write(b"/pwd\r");
@@ -102,6 +80,7 @@ fn pwd_on_home_shows_no_session() {
     run.wait_screen("the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

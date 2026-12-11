@@ -1,6 +1,10 @@
 //! Tests for prompt recall, paging and the Ctrl+R panel.
 
 use super::super::{App, Effect};
+use crate::ext::{
+    Decision, FocusedInput, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx,
+    SessionVersion,
+};
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::clock::Clock;
@@ -14,13 +18,20 @@ const KEY: &str = "-Users-me-work-fiber-.git";
 #[test]
 fn sync_project_with_an_unchanged_project_keeps_the_history_tag_and_paging_still_waits() {
     let mut app = connected();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: KEY.to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     with_own(&mut app, &[]);
     let request = asks(&mut app, Key::Up);
@@ -39,13 +50,20 @@ fn sync_project_with_a_changed_project_forgets_the_history_tag() {
     let request = asks(&mut app, Key::Up);
     let id = request["id"].as_str().unwrap();
     assert_eq!(app.outbox.waiting(id), Some(crate::app::Waiting::History));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/other"),
             project: "-other".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     assert_eq!(app.outbox.waiting(id), None);
     with_own(&mut app, &[]);
@@ -112,31 +130,14 @@ fn type_text(app: &mut App, text: &str) {
 
 /// The lines an effect sends, parsed; none for any other effect.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
-            .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_)
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. } => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| {
+            lines
+                .into_iter()
+                .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The one `prompt_history` line in `lines`.
@@ -183,18 +184,19 @@ fn turn(session: &str, text: &str, source: &str) -> Line {
         "session" => message["from_session_id"] = json!(S_B),
         _ => {}
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({ "input": [message] })
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({ "input": [message] })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     })
 }
 
@@ -208,23 +210,36 @@ fn with_own(app: &mut App, prompts: &[&str]) {
 
 fn remote_history() -> App {
     let mut app = connected();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app
 }
 
 fn remote_history_row(app: &mut App, id: &str, project: &str, workspace: &str, since: u64) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus, session_id: contract::SessionId(id.to_owned()), ts:0,
-        schema_version: contract::SCHEMA_VERSION, turn_id:None, action_id:None, seq:None,
-        payload: json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
-            "started":0,"calls":0,"delegates":0,"jobs":0,"clients":0,"model":"test/model",
-            "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone()
-    }));
+    app.on_line(Line::Session({
+    crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::SessionStatus,
+        contract::SessionId(id.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
+                    "started":0,"calls":0,"delegates":0,"jobs":0,"clients":0,"model":"test/model",
+                    "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone(),
+    )
+}));
 }
 
 #[test]
@@ -806,6 +821,77 @@ fn emptying_a_recalled_draft_by_hand_ends_the_wait() {
     assert_eq!(app.draft(), "");
 }
 
+#[test]
+fn a_handled_focused_input_clears_recall_and_copy_state() {
+    let mut app = connected();
+    app.history.waiting = true;
+    app.copied = true;
+    app.copy_owed = true;
+    app.install_renderer(std::rc::Rc::new(HandledFocusedInput));
+
+    app.on_key(Key::Char('x'), fakes::clock::FakeClock::new().now());
+
+    assert!(!app.history.waiting);
+    assert!(!app.copied);
+    assert!(!app.copy_owed);
+    assert_eq!(app.draft(), "");
+}
+
+#[test]
+fn focused_input_cancels_recall_only_when_it_is_not_navigation() {
+    let mut app = connected();
+    for key in ["up", "down", "pageup", "pagedown", "end", "ctrl+o"] {
+        app.history.waiting = true;
+        app.focused_key_handled(FocusedInput::Key(key));
+        assert!(app.history.waiting, "{key} keeps the recall wait");
+    }
+    for key in ["left", "ctrl+c", "esc"] {
+        app.history.waiting = true;
+        app.focused_key_handled(FocusedInput::Key(key));
+        assert!(!app.history.waiting, "{key} cancels the recall wait");
+    }
+    for input in [FocusedInput::Text("x"), FocusedInput::Paste("x")] {
+        app.history.waiting = true;
+        app.focused_key_handled(input);
+        assert!(
+            !app.history.waiting,
+            "typed or pasted input cancels the recall wait"
+        );
+    }
+}
+
+#[derive(Debug)]
+struct HandledFocusedInput;
+
+impl Renderer for HandledFocusedInput {
+    fn name(&self) -> &str {
+        "focused-input"
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        false
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: &RendererInput<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        Decision::NotForSession {
+            extension: String::new(),
+            tui_version: String::new(),
+            half: SessionVersion::Unseen,
+        }
+    }
+
+    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
+        KeyOutcome::Handled
+    }
+}
+
 /// An app attached to `S_A` with `x` recalled, the oldest entry loaded,
 /// and an ↑ waiting for the first page; that page's request.
 fn waiting() -> (App, Value) {
@@ -867,15 +953,16 @@ fn a_page_after_any_edit_ctrl_g_send_or_clear_leaves_the_draft() {
 
 /// A line of `kind` from `S_A` with `payload`.
 fn from_a(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

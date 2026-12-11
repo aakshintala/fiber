@@ -2,27 +2,27 @@
 source: crates/tui/src/view/../home_view_tests.rs
 expression: "screen(&app, 80, 24)"
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
-▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
-▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    9 working · $0.00 live
-▀▄ █     ▄▄█▄▄ █▀▀█ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-
-repo0 +  9 live · $0  Workspaces
-⌥1 ● fix the parser                                                WORKING  0s ✕
-    s_00000000000000  › /w
-⌥2 ● fix the parser     /repo0                                     WORKING  0s ✕
-    s_00000000000000    /repo1
-⌥3 ● fix the parser     /repo2                                     WORKING  0s ✕
-    s_00000000000000    /repo3
-⌥4 ● fix the parser     /repo4                                     WORKING  0s ✕
-    s_00000000000000    /repo5
-⌥5 ● fix the parser     /repo6                                     WORKING  0s ✕
-    s_00000000000000    /repo7
-⌥6 ● fix the parser     /repo8                                     WORKING  0s ✕
-    s_00000000000000
-▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ↑↓ move · Enter open · Esc closes     ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › █? for shortcuts
-▌                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+▀▄ █▄▄▄    █   █▀▀█
+▀▄ █       █   ████   Workspaces
+▀▄ █     ▄▄█▄▄ █▀▀█
+                      › /w
+repo0 +  9 live · $0    /repo0
+⌥1 ● fix the parser     /repo1                                     WORKING  0s ✕
+    s_00000000000000    /repo2
+⌥2 ● fix the parser     /repo3                                     WORKING  0s ✕
+    s_00000000000000    /repo4
+⌥3 ● fix the parser     /repo5                                     WORKING  0s ✕
+    s_00000000000000    /repo6
+⌥4 ● fix the parser     /repo7                                     WORKING  0s ✕
+    s_00000000000000    /repo8
+⌥5 ● fix the parser                                                WORKING  0s ✕
+    s_00000000000000  ↑↓ move · Enter open · Esc closes
+⌥6 ● fix the parser                                                WORKING  0s ✕
+    s_00000000000000▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+▌ ›  ? for shortcuts
+▌
 ▌ [w]  [no model]  [thinking: default]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                     F1 the key map · Ctrl+C twice to quit
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

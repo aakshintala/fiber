@@ -15,7 +15,7 @@
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use contract::clock::{Clock, Wake};
@@ -170,7 +170,7 @@ pub(crate) fn take_fail_restarted() -> bool {
 /// The `Error::Log` a faulted write returns: the file system refused.
 pub(crate) fn log_io_error() -> Error {
     Error::Log(log::Error::Io {
-        path: std::path::PathBuf::from("logs/session-s_test.log"),
+        path: std::path::PathBuf::from("logs/session-s_05c85dd431fb8428.log"),
         source: std::io::Error::other("fiber-test write fault"),
     })
 }
@@ -698,22 +698,9 @@ fn count_op(path: &std::path::Path, op: &str) -> usize {
 }
 
 fn build(mut opts: Build) -> World {
-    let home = fakes::TempDir::new("fiber-timing");
-    let workspace = home.path().join("workspace");
-    let credentials = home.path().join("credentials");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&credentials).unwrap();
     let clock = FakeClock::new();
     let origin = clock.origin();
     let dyn_clock = Arc::clone(&clock) as Arc<dyn Clock>;
-    let log = Arc::new(
-        Log::create(
-            home.path(),
-            SessionId("s_test".into()),
-            Arc::clone(&dyn_clock),
-        )
-        .unwrap(),
-    );
     let (entered_tx, _) = mpsc::channel();
     let cancel = Arc::new(crate::TurnCancel::default());
     let mut world_attempts = Arc::new(Mutex::new(Vec::new()));
@@ -738,39 +725,19 @@ fn build(mut opts: Build) -> World {
     };
     let (inbox_tx, inbox_rx) = mpsc::channel();
     let rules: Arc<dyn Rules> = Arc::new(EmptyRules);
-    let mut looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider: provider_for_loop,
-            model: model(),
-            prompt: crate::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&dyn_clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: inbox_rx,
-            tools: opts
-                .tools
-                .into_iter()
-                .map(|tool| ("builtin".to_owned(), tool))
-                .collect(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials,
-                credential_files: Vec::new(),
-                rules,
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .cancelled_by(Arc::clone(&cancel))
-    .answerable(opts.answerable);
+    let wire_cancel = Arc::clone(&cancel);
+    let started = crate::test_world::Builder::new(Vec::new())
+        .clock(Arc::clone(&clock))
+        .provider(provider_for_loop)
+        .tools(opts.tools)
+        .rules(rules)
+        .inbox(inbox_tx.clone(), inbox_rx)
+        .wire(move |looped| looped.cancelled_by(wire_cancel).answerable(opts.answerable))
+        .build();
+    let home = started.home;
+    let log = started.log;
+    let inbox_tx = started.inbox;
+    let mut looped = started.looped;
     if opts.debug {
         let diag = log::diag::Diag::new(
             home.path(),
@@ -778,7 +745,7 @@ fn build(mut opts: Build) -> World {
             log::diag::Level::Debug,
             Arc::clone(&dyn_clock) as Arc<dyn Clock>,
         );
-        diag.attach(&SessionId("s_test".into()));
+        diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         looped = looped.diagnostics(Arc::new(diag));
     }
     if let Some(retry) = opts.retry {
@@ -800,7 +767,10 @@ fn build(mut opts: Build) -> World {
         let saw = Arc::clone(&factory_saw);
         let cancel_at = opts.cancel_at_attempt;
         let cancel_signal = Arc::clone(&cancel);
-        let diag_path = home.path().join("logs").join("session-s_test.log");
+        let diag_path = home
+            .path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log");
         let observe: Observe = Arc::new(move |request: &ModelRequest, attempt: NonZeroU32| {
             seen.lock().unwrap().push(attempt.get());
             saw.lock().unwrap().push((
@@ -937,7 +907,11 @@ fn turn(world: &mut World) -> Option<TurnOutcome> {
 
 /// Every `op_timing` record in the session's diagnostic file, in order.
 fn op_records(world: &World) -> Vec<OpRecord> {
-    let path = world.home.path().join("logs").join("session-s_test.log");
+    let path = world
+        .home
+        .path()
+        .join("logs")
+        .join("session-s_05c85dd431fb8428.log");
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -1008,7 +982,7 @@ fn assert_wire(records: &[OpRecord]) {
         assert_eq!(record.code, "op_timing", "{:?}", record.raw);
         assert_eq!(record.level, "debug", "{:?}", record.raw);
         assert_eq!(record.process, "session", "{:?}", record.raw);
-        assert_eq!(record.session, "s_test", "{:?}", record.raw);
+        assert_eq!(record.session, "s_05c85dd431fb8428", "{:?}", record.raw);
         assert_eq!(record.message, "An operation ended.", "{:?}", record.raw);
         assert_eq!(
             record.keys,
@@ -1020,7 +994,7 @@ fn assert_wire(records: &[OpRecord]) {
 }
 
 fn kinds(world: &World) -> Vec<EventKind> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .map(|line| line.kind())
@@ -1105,7 +1079,7 @@ fn a_resumed_process_builds_once_more() {
     let log = Arc::new(
         Log::open(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1118,7 +1092,7 @@ fn a_resumed_process_builds_once_more() {
         log::diag::Level::Debug,
         Arc::clone(&dyn_clock),
     );
-    diag.attach(&SessionId("s_test".into()));
+    diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
     let looped = Loop::resume(
         crate::Session {
             log: Arc::clone(&log),
@@ -1135,7 +1109,7 @@ fn a_resumed_process_builds_once_more() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1211,7 +1185,7 @@ fn a_rewound_loop_reuses_its_logged_preamble_silently() {
                 world
                     .home
                     .path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -1233,7 +1207,7 @@ fn a_rewound_loop_reuses_its_logged_preamble_silently() {
         crate::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: contract::Seq(1),
                 project: None,
             },
@@ -1334,32 +1308,16 @@ fn a_failed_preamble_write_times_once_and_installs_nothing() {
 
 /// A clock counting its monotonic reads: at `info` the build contributes
 /// none, while ordinary product reads would still count.
-struct SpyClock {
-    inner: Arc<FakeClock>,
-    reads: std::sync::atomic::AtomicU64,
-}
-
-impl Clock for SpyClock {
-    fn now(&self) -> Instant {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.now()
-    }
-
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn spy_clock() -> (Arc<fakes::Overridden>, Arc<std::sync::atomic::AtomicU64>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let reads = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 #[test]
@@ -1390,15 +1348,12 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
     let credentials = home.path().join("credentials");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
-    let spy = Arc::new(SpyClock {
-        inner: FakeClock::new(),
-        reads: 0.into(),
-    });
+    let (spy, reads) = spy_clock();
     let dyn_clock = Arc::clone(&spy) as Arc<dyn Clock>;
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1420,7 +1375,7 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1439,10 +1394,10 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
     )
     .unwrap();
     let _ = inbox_tx;
-    spy.reads.store(0, Ordering::SeqCst);
+    reads.store(0, Ordering::SeqCst);
     looped.ensure_preamble().unwrap();
     assert_eq!(
-        spy.reads.load(Ordering::SeqCst),
+        reads.load(Ordering::SeqCst),
         0,
         "at info the timer takes no monotonic read"
     );
@@ -1967,7 +1922,7 @@ fn a_partial_failure_after_deltas_times_its_hold() {
     assert!(kinds.contains(&EventKind::UsageRecorded), "{kinds:?}");
     // The partial usage names the generation the deltas streamed under:
     // the failure arrived after streamed fragments, not before any.
-    let generations: Vec<String> = log::read(&world.home.path().join("s_test"))
+    let generations: Vec<String> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .filter(|line| line.kind() == EventKind::UsageRecorded)
@@ -2579,7 +2534,7 @@ fn two_tool_notes_join_one_compaction_in_call_order() {
         kinds(&world)
     );
     assert_eq!(ops(&world, "turn.compaction").len(), 1);
-    let completed: Vec<Value> = log::read(&world.home.path().join("s_test"))
+    let completed: Vec<Value> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::CompactionCompleted)
@@ -2692,7 +2647,7 @@ fn a_refused_note_fails_the_compaction_and_blocks() {
         kinds(&world)
     );
     assert_eq!(ops(&world, "turn.compaction").len(), 1);
-    let completed: Vec<Value> = log::read(&world.home.path().join("s_test"))
+    let completed: Vec<Value> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::CompactionCompleted)
@@ -2778,7 +2733,11 @@ fn a_cancel_before_note_admission_times_compaction_but_no_note_model() {
     world.looped = Some(parked.observed({
         let provider = Arc::clone(&world.provider);
         let saw = Arc::clone(&world.factory_saw);
-        let diag_path = world.home.path().join("logs").join("session-s_test.log");
+        let diag_path = world
+            .home
+            .path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log");
         let cancel = Arc::clone(&world.cancel);
         let attempts = Arc::clone(&world.attempts);
         let observe: Observe = Arc::new(move |request: &ModelRequest, attempt: NonZeroU32| {
@@ -2883,7 +2842,7 @@ fn an_artifact_write_failure() {
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "io_failed");
-    let action = log::read(&world.home.path().join("s_test"))
+    let action = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::ToolCallRequested)

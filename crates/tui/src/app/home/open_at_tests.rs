@@ -7,12 +7,11 @@ use crate::OpenAt;
 use crate::app::testkit::{hello, home_with};
 use crate::home::Spot;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::commands::{HistoryArgs, SubscribeLevel};
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 fn id(session: &str) -> SessionId {
     SessionId(session.to_owned())
@@ -20,28 +19,17 @@ fn id(session: &str) -> SessionId {
 
 /// An app on home at 80x24, launched to open `open_at`.
 fn home_at(open_at: OpenAt) -> App {
-    home_with(
-        80,
-        24,
-        crate::home::Launch {
-            location: crate::LaunchLocation::Local {
-                workspace: PathBuf::from("/w"),
-                project: "-w".to_owned(),
-                git: false,
-            },
-            hover: true,
-            version: "0.0.1".to_owned(),
-            model: None,
-            thinking: None,
-            logo_glyph: "⌇".to_owned(),
-            keys: crate::KeysSetup::default(),
-            rail_share: 15.0,
-            panel_share: 21.0,
-            panel_cards: Vec::new(),
-            open_at,
-            ..Default::default()
-        },
-    )
+    home_with(80, 24, {
+        let mut launch = crate::app::testkit::launch();
+        launch.hover = false;
+        launch.version = String::new();
+        launch.logo_glyph = String::new();
+        launch.rail_share = 0.0;
+        launch.panel_share = 0.0;
+        launch.model = None;
+        launch.open_at = open_at;
+        launch
+    })
 }
 
 /// Whether the launch's open is spent: back to home.
@@ -87,29 +75,7 @@ fn refused_code(id: &str, code: &str, message: &str) -> Line {
 
 /// A `session_status` for `session`, idle and named.
 fn status(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    })
+    crate::app::testkit::status(session)
 }
 
 /// One exited `recent` row for `session`.
@@ -350,24 +316,17 @@ fn a_later_recent_page_never_focuses_the_list() {
 
 /// A session `notice` line, as the hub forwards a refused switch.
 fn notice(session: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::Notice,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            (
-                "code".to_owned(),
-                Value::String("credential_missing".to_owned()),
-            ),
-            ("message".to_owned(), Value::String(message.to_owned())),
-        ]
-        .into_iter()
-        .collect(),
-    })
+    let mut payload = serde_json::Map::new();
+    payload.insert(
+        "code".to_owned(),
+        Value::String("credential_missing".to_owned()),
+    );
+    payload.insert("message".to_owned(), Value::String(message.to_owned()));
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "notice",
+        Value::Object(payload),
+    ))
 }
 
 /// One durable tail line numbered `seq`, for the open's tail read.
@@ -377,16 +336,10 @@ fn tail_line(
     action: Option<contract::ActionId>,
     payload: Value,
 ) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: id("s_aaaaaaaaaaaaaaaa"),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action,
-        seq: Some(seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+    let mut envelope = crate::app::testkit::envelope("s_aaaaaaaaaaaaaaaa", kind, payload);
+    envelope.action_id = action;
+    envelope.seq = Some(seq);
+    envelope
 }
 
 /// One turn of durable lines from the log's start: a single tail
@@ -468,18 +421,11 @@ fn a_history_answer_after_the_last_draw_still_raises_full() {
 
 /// A session `command_accepted` line for `id`.
 fn session_accepted(session: &str, command: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: id(session),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(command.to_owned()))]
-            .into_iter()
-            .collect(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        json!({"command_id": command}),
+    ))
 }
 
 #[test]
@@ -1204,6 +1150,8 @@ fn enter_on_a_read_only_session_sends_nothing_and_keeps_the_draft() {
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(crate::keys::Key::Char('h'), now), Effect::None);
     assert_eq!(app.on_key(crate::keys::Key::Char('i'), now), Effect::None);
+    // With the link down, Enter cannot start the fork picker.
+    app.disconnected();
     assert_eq!(
         app.on_key(crate::keys::Key::Enter, now),
         Effect::None,
@@ -1474,20 +1422,12 @@ fn an_openings_commands_answer_fills_the_slash_list_while_its_replay_is_gated() 
     let send = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", first)));
     assert_eq!(send.len(), 1, "the ack releases commands, got {send:?}");
     assert_eq!(send[0]["command"], "commands");
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: id("s_aaaaaaaaaaaaaaaa"),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": send[0]["id"], "result": {"commands": [
-            {"name": "tdd", "description": "Runs tdd.", "tag": "skill"}]}})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    });
+    let answer = Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "command_accepted",
+        json!({"command_id": send[0]["id"], "result": {"commands": [
+            {"name": "tdd", "description": "Runs tdd.", "tag": "skill"}]}}),
+    ));
     assert!(app.on_line(answer).is_empty());
     // The replay stays gated, and the skill is on the list already.
     assert!(app.gated(&id("s_aaaaaaaaaaaaaaaa")));

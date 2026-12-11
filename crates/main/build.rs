@@ -45,6 +45,10 @@ fn main() {
 }
 
 fn git_line(args: &[&str]) -> Option<String> {
+    // Cargo captures and reaps this build script. Unlike a session observer,
+    // this build has no hub-style sibling outside git's group to inherit git's
+    // stdout pipe, so `.output()` cannot be held open after git exits. A bound
+    // would require a `support` build-dependency, an edge #5455 forbids.
     let output = std::process::Command::new("git").args(args).output().ok()?;
     if !output.status.success() {
         return None;

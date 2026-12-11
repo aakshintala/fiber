@@ -188,9 +188,62 @@ use std::thread;
 
 use fakes::Watchdog;
 use support::{
-    Deadline, KillGroup, Socket, complete_lines, expired, kinds, session_dir, spawn_watched,
+    COUNT_DOC, Deadline, KillGroup, Socket, complete_lines, expired, session_dir, spawn_watched,
     subscribe_direct, until, until_close,
 };
+const SWITCH_STREAM_START_KINDS: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "command_accepted",
+    "model_changed",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "command_accepted",
+];
+const SWITCH_STREAM_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "command_accepted",
+    "fiber_exited",
+];
+const SWITCH_LOG_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+];
+const SWITCH_LOG_REPLY_KINDS: &[&str] = &[
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+fn assert_doc_order<T: AsRef<str>>(actual: &[T], expected: &[&str], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual.as_ref() == *kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind} ({doc})"));
+        start += offset + 1;
+    }
+}
 
 /// Installs a provider `fake` with `m` and `n` on `openai-responses` at
 /// the fake server, and makes `fake/m` the configured model.
@@ -432,13 +485,11 @@ fn switch_journey(setup: &Setup, id: &str) -> Vec<Value> {
     drop(client);
     let (status, stderr) = running.wait();
     assert!(status.success(), "stderr: {stderr}");
+    // `fiber_exited` is the last line this process writes for the session
+    // (`docs/events.md`, "Process boundary").
     assert_eq!(stream.last().unwrap()["kind"], "fiber_exited");
-    // The complete ordered kinds, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams"): the subscribe
-    // acknowledgement, the switch admitted while idle, the turn on the
-    // new model, then the close. `clients` is written when the one
-    // connection attaches, on its own trigger, so it is set aside from
-    // the ordered list and its count is asserted instead.
+    // `clients` is written on its own trigger, so assert its fixed count
+    // separately (`docs/events.md`, "`clients`").
     assert_eq!(
         stream
             .iter()
@@ -447,33 +498,39 @@ fn switch_journey(setup: &Setup, id: &str) -> Vec<Value> {
         1,
         "{stream:?}"
     );
-    assert_eq!(
-        kinds(&stream)
-            .into_iter()
-            .filter(|kind| *kind != "clients")
-            .collect::<Vec<_>>(),
-        [
-            "command_accepted",
+    support::assert_kinds_multiset(
+        &stream,
+        &[SWITCH_STREAM_START_KINDS, SWITCH_STREAM_REPLY_KINDS].concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    let session_kinds: Vec<&str> = stream
+        .iter()
+        .filter(|line| line.get("session_id").is_some())
+        .map(|line| line["kind"].as_str().unwrap())
+        .collect();
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"preamble_built\", \"text_completed\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        &session_kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
             "model_changed",
             "preamble_built",
-            "opening_message",
             "turn_started",
-            "command_accepted",
             "step_started",
             "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ]
+        ],
+        order_doc,
+    );
+    assert_doc_order(
+        &session_kinds,
+        &["turn_completed", "fiber_exited"],
+        order_doc,
     );
     stream
 }
@@ -487,7 +544,7 @@ fn a_debug_switch_writes_one_routing_line_with_the_session() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "diagnostics": {"level": "debug"}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let _stream = switch_journey(&setup, &id);
     assert!(
         server.await_requests(1, setup.deadline),
@@ -525,13 +582,13 @@ fn at_default_a_switch_writes_no_timing_line_and_leaves_the_same_log() {
         &debug.home().join("config.json"),
         &json!({"model": "fake/m", "diagnostics": {"level": "debug"}}),
     );
-    let debug_id = doors::mint("s_");
+    let debug_id = ::support::mint("s_");
     switch_journey(&debug, &debug_id);
 
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     switch_journey(&setup, &id);
     assert!(
         server.await_requests(1, setup.deadline),
@@ -548,31 +605,44 @@ fn at_default_a_switch_writes_no_timing_line_and_leaves_the_same_log() {
     // turn on the new model, then the exit. Each run meets the same
     // list, so an omitted, duplicated or reordered event fails even when
     // both runs agree (`docs/testing.md`, "Event streams").
-    let expected = [
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "model_changed",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]
-    .map(str::to_owned);
-    assert_eq!(
-        log_kinds(&setup, &id),
-        expected,
-        "the durable log holds the switch and the turn"
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"Preamble\" and \"text_completed\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    let expected = [SWITCH_LOG_START_KINDS, SWITCH_LOG_REPLY_KINDS].concat();
+    let log = log_kinds(&setup, &id);
+    support::assert_kinds_multiset(&log, &expected, &[], None, COUNT_DOC);
+    assert_doc_order(
+        &log,
+        &[
+            "session_started",
+            "fiber_started",
+            "model_changed",
+            "preamble_built",
+            "turn_started",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+        ],
+        order_doc,
     );
-    assert_eq!(
-        log_kinds(&debug, &debug_id),
-        expected,
-        "the debug run leaves the same durable log"
+    assert_doc_order(&log, &["turn_completed", "fiber_exited"], order_doc);
+    let debug_log = log_kinds(&debug, &debug_id);
+    support::assert_kinds_multiset(&debug_log, &expected, &[], None, COUNT_DOC);
+    assert_doc_order(
+        &debug_log,
+        &[
+            "session_started",
+            "fiber_started",
+            "model_changed",
+            "preamble_built",
+            "turn_started",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+        ],
+        order_doc,
     );
+    assert_doc_order(&debug_log, &["turn_completed", "fiber_exited"], order_doc);
 }

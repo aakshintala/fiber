@@ -23,20 +23,9 @@ use serde_json::{Value, json};
 /// timeouts").
 const JIG_DEADLINE: Duration = Duration::from_secs(20);
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/call`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("call"), &[], 2)
-}
-
 #[track_caller]
 fn call(tool: &str, arguments: &str) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("call", &[], 2);
     let child = Command::new(warmed.path())
         .args([tool, arguments])
         .stdout(Stdio::piped())

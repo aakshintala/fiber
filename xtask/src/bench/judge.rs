@@ -31,12 +31,14 @@ const WITHIN: &str = "within the busy session's ";
 const FAST_CPU: &str = "AMD EPYC 9V45 96-Core Processor";
 const MIDDLE_CPU: &str = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz";
 const SLOW_7763_CPU: &str = "AMD EPYC 7763 64-Core Processor";
+const SLOW_6975P_CPU: &str = "Intel(R) Xeon(R) 6975P-C";
 const SLOW_9V74_CPU: &str = "AMD EPYC 9V74 80-Core Processor";
 /// A recorded model with no speed class: one stored file, advisory.
 const UNCLASSIFIED_8573C_CPU: &str = "INTEL(R) XEON(R) PLATINUM 8573C";
 const FAST_STORED: usize = 6;
 const MIDDLE_STORED: usize = 2;
 const SLOW_7763_STORED: usize = 13;
+const SLOW_6975P_STORED: usize = 44;
 const SLOW_9V74_STORED: usize = 4;
 const UNCLASSIFIED_8573C_STORED: usize = 1;
 /// A CPU model gates only with at least this many stored result files.
@@ -46,6 +48,17 @@ const NO_BASE_REASON: &str = "advisory: no comparable same-job base timing";
 /// Why the attach rows stay advisory on a middle model: middle never
 /// gates them, even with enough stored files to gate scalar rows.
 const MIDDLE_ATTACH_REASON: &str = "advisory: the middle speed class never gates the attach rows";
+/// Why the 6975P-C's attach rows remain advisory while #5132 is open.
+const SLOW_6975P_ATTACH_REASON: &str =
+    "advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132";
+/// Timing rows that keep 6975P-C advisory until the ruled remeasurement.
+const MODEL_TIMING_ADVISORIES: &[&str] = &[
+    "Session start, the internal session command to its first line, no hub",
+    "Terminal to its first frame, new session",
+];
+/// Why 6975P-C's two timing rows wait for their follow-up issues.
+const SLOW_6975P_TIMING_REASON: &str =
+    "advisory: Intel(R) Xeon(R) 6975P-C waits for #5169 and #5170; #5125 will remeasure these rows";
 
 /// A runner speed class for the timing gates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,19 +89,19 @@ fn model_info(cpu: Option<&str>) -> ModelInfo {
     let Some(model) = cpu.map(str::trim).filter(|m| !m.is_empty()) else {
         return ModelInfo::Advisory { stored: None };
     };
-    let evidence = if model.eq_ignore_ascii_case(FAST_CPU) {
-        (Some(SpeedClass::Fast), Some(FAST_STORED))
-    } else if model.eq_ignore_ascii_case(MIDDLE_CPU) {
-        (Some(SpeedClass::Middle), Some(MIDDLE_STORED))
-    } else if model.eq_ignore_ascii_case(SLOW_7763_CPU) {
-        (Some(SpeedClass::Slow), Some(SLOW_7763_STORED))
-    } else if model.eq_ignore_ascii_case(SLOW_9V74_CPU) {
-        (Some(SpeedClass::Slow), Some(SLOW_9V74_STORED))
-    } else if model.eq_ignore_ascii_case(UNCLASSIFIED_8573C_CPU) {
-        (None, Some(UNCLASSIFIED_8573C_STORED))
-    } else {
-        (None, None)
-    };
+    const MODELS: &[(&str, Option<SpeedClass>, usize)] = &[
+        (FAST_CPU, Some(SpeedClass::Fast), FAST_STORED),
+        (MIDDLE_CPU, Some(SpeedClass::Middle), MIDDLE_STORED),
+        (SLOW_7763_CPU, Some(SpeedClass::Slow), SLOW_7763_STORED),
+        (SLOW_6975P_CPU, Some(SpeedClass::Slow), SLOW_6975P_STORED),
+        (SLOW_9V74_CPU, Some(SpeedClass::Slow), SLOW_9V74_STORED),
+        (UNCLASSIFIED_8573C_CPU, None, UNCLASSIFIED_8573C_STORED),
+    ];
+    let evidence = MODELS
+        .iter()
+        .find(|(cpu, _, _)| model.eq_ignore_ascii_case(cpu))
+        .map(|(_, class, stored)| (*class, Some(*stored)))
+        .unwrap_or((None, None));
     match evidence {
         (Some(class), Some(stored)) if stored >= MIN_STORED_RUNS => ModelInfo::Eligible { class },
         (Some(class), Some(stored)) => ModelInfo::FewRuns { class, stored },
@@ -120,6 +133,27 @@ fn model_advisory(cpu: Option<&str>, info: &ModelInfo) -> String {
         }
         _ => "advisory: CPU model is unknown or not recorded".to_owned(),
     }
+}
+
+/// Whether `cpu` is the new model whose attach rows await the regression fix.
+fn is_6975p_cpu(cpu: Option<&str>) -> bool {
+    cpu.is_some_and(|model| model.trim().eq_ignore_ascii_case(SLOW_6975P_CPU))
+}
+
+/// Why an otherwise eligible or unknown model's attach rows stay advisory.
+// Middle is never eligible while its stored count is below `MIN_STORED_RUNS`, so the middle arm is unreachable.
+// Remove this exemption when middle has five stored runs (`MIN_STORED_RUNS`).
+#[cfg_attr(false, mutants::skip)]
+fn attach_advisory_reason(is_6975p: bool, cpu: Option<&str>, info: &ModelInfo) -> String {
+    match info {
+        ModelInfo::Eligible { .. } if is_6975p => SLOW_6975P_ATTACH_REASON.to_owned(),
+        ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
+        ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => model_advisory(cpu, info),
+    }
+}
+
+fn timing_advisory_reason(is_6975p: bool, budget: &str) -> Option<&'static str> {
+    (is_6975p && MODEL_TIMING_ADVISORIES.contains(&budget)).then_some(SLOW_6975P_TIMING_REASON)
 }
 
 /// The class ceilings and tolerances from a budget row's appended cells:
@@ -514,6 +548,10 @@ pub(super) const MEASURED: &[(&str, Check)] = &[
         Check::Memory(&["keeper_rss_kib"]),
     ),
     (
+        "Keeper, one running job, private dirty",
+        Check::Memory(&["keeper_private_dirty_kib"]),
+    ),
+    (
         "`web_fetch` converting a 10 MiB HTML page, the download cap",
         Check::Within {
             row: BUSY,
@@ -658,6 +696,30 @@ pub(super) const MEASURED: &[(&str, Check)] = &[
     ),
 ];
 
+/// The recorded class column that this report's CPU can gate for `budget`.
+pub(super) fn release_class_column(budget: &str, check: Check, cpu: Option<&str>) -> Option<usize> {
+    let ModelInfo::Eligible { class } = model_info(cpu) else {
+        return None;
+    };
+    let is_6975p = is_6975p_cpu(cpu);
+    let gates = match check {
+        Check::Timing(_) => timing_advisory_reason(is_6975p, budget).is_none(),
+        Check::FirstFrame { .. } | Check::FoldPerMib { .. } => {
+            !is_6975p && matches!(class, SpeedClass::Fast | SpeedClass::Slow)
+        }
+        Check::Memory(_)
+        | Check::Within { .. }
+        | Check::PassEnd { .. }
+        | Check::Ratio { .. }
+        | Check::Exact { .. } => false,
+    };
+    gates.then_some(match class {
+        SpeedClass::Fast => 4,
+        SpeedClass::Middle => 5,
+        SpeedClass::Slow => 6,
+    })
+}
+
 /// Each selectable timing row with the result-file metric ids its budgets
 /// read, in `BASE_ROWS` order (`xtask/src/select/plan.rs`): a head file
 /// that skips one of these rows leaves those budgets unmeasured. Memory
@@ -751,6 +813,10 @@ const RSS_SPLIT: &[(&str, (&str, &str))] = &[
     (
         "Terminal, idle",
         ("terminal_idle_rss_anon_kib", "terminal_idle_rss_file_kib"),
+    ),
+    (
+        "Keeper, one running job",
+        ("keeper_rss_anon_kib", "keeper_rss_file_kib"),
     ),
 ];
 
@@ -1236,6 +1302,7 @@ pub(super) fn judge(
     base: &Base,
     rows: &[Vec<String>],
 ) -> (Vec<String>, Line) {
+    let is_6975p = is_6975p_cpu(head.and_then(|results| results.cpu.as_deref()));
     let mut measured = Vec::new();
     let mut within = None;
     let mut failures = Vec::new();
@@ -1268,7 +1335,25 @@ pub(super) fn judge(
     }
     match check {
         Check::Memory(ids) => {
-            line.head = memory(cell, ids, head, &mut measured);
+            let attach_rss_advisory = is_6975p
+                && matches!(
+                    budget,
+                    "Terminal, attaching a 10 MiB session"
+                        | "Terminal, memory kept after attaching a 10 MiB session"
+                );
+            if attach_rss_advisory {
+                let mut memory_failures = Vec::new();
+                line.head = memory(cell, ids, head, &mut memory_failures);
+                measured.extend(
+                    memory_failures
+                        .into_iter()
+                        .filter(|failure| !failure.starts_with(OVER)),
+                );
+                line.result = "advisory";
+                line.head.push_str(&format!("; {SLOW_6975P_ATTACH_REASON}"));
+            } else {
+                line.head = memory(cell, ids, head, &mut measured);
+            }
             if let Some((anon, file)) = RSS_SPLIT
                 .iter()
                 .find(|(row, _)| *row == budget)
@@ -1337,7 +1422,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } => match attach_limit(&gates, class) {
+                    } if !is_6975p => match attach_limit(&gates, class) {
                         (None, _) => failures.push(format!(
                             "{budget}: {} ceiling is `—`: the first-frame row carries its flat ceiling in every class cell",
                             class_name(class)
@@ -1428,16 +1513,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        // No stored-count combination yields an eligible
-                        // middle model today (middle holds 2 stored files),
-                        // so the middle arm below is defensive: it names the
-                        // ruling until middle holds 5 stored files.
-                        let why = match &info {
-                            ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
-                            ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => {
-                                model_advisory(head_cpu, &info)
-                            }
-                        };
+                        let why = attach_advisory_reason(is_6975p, head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms ({why}); 10 MiB: {:.1} ms ({why})",
                             medians.one_mib, medians.ten_mib
@@ -1515,7 +1591,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } => {
+                    } if !is_6975p => {
                         let (bound, _) = match attach_limit(&gates, class) {
                             (Some(bound), tolerance) => (bound, tolerance),
                             (None, _) => {
@@ -1564,16 +1640,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        // No stored-count combination yields an eligible
-                        // middle model today (middle holds 2 stored files),
-                        // so the middle arm below is defensive: it names the
-                        // ruling until middle holds 5 stored files.
-                        let why = match &info {
-                            ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
-                            ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => {
-                                model_advisory(head_cpu, &info)
-                            }
-                        };
+                        let why = attach_advisory_reason(is_6975p, head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms per MiB ({why}); 10 MiB: {:.1} ms per MiB ({why})",
                             rates.one_mib, rates.ten_mib
@@ -1642,6 +1709,12 @@ pub(super) fn judge(
                             line.result = "advisory";
                             let why = model_advisory(head_cpu, &info);
                             line.head = format!("{head_value:.1} ms ({why})");
+                        }
+                        ModelInfo::Eligible { .. }
+                            if let Some(reason) = timing_advisory_reason(is_6975p, budget) =>
+                        {
+                            line.result = "advisory";
+                            line.head = format!("{head_value:.1} ms ({reason})");
                         }
                         ModelInfo::Eligible { class } => {
                             let (recorded, tolerance) = class_limit(&gates, class);

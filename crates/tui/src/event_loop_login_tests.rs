@@ -62,13 +62,20 @@ fn loop_with(
 ) {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
     lp.app.set_configure(Arc::clone(seam) as Arc<dyn Configure>);
-    lp.app.set_home(crate::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     lp.app.set_size(60, 12);
     let (tx, rx) = mpsc::channel();

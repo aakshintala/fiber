@@ -62,6 +62,8 @@ pub(in crate::app::home) struct State {
     ticket: u64,
     /// The offer's stage: what shows and what input may do.
     stage: Stage,
+    /// The first body row shown in the offer's shared frame.
+    top: usize,
     /// The original refusal, for the decline and query-error paths.
     code: ErrorCode,
     message: String,
@@ -124,6 +126,25 @@ impl App {
         }
     }
 
+    /// The hooks offer's shared-frame body offset.
+    pub(crate) fn hooks_offer_top(&self) -> usize {
+        match self.home.questions.prompt() {
+            Some(Prompt::HooksOffer(state)) => state.top,
+            _ => 0,
+        }
+    }
+
+    /// Scrolls the hooks offer by `rows`, or by one displayed page.
+    pub(crate) fn scroll_hooks_offer(&mut self, down: bool, rows: Option<usize>) {
+        let top = self.hooks_offer_top();
+        let (width, height) = self.screen_size();
+        let area = ratatui::layout::Rect::new(0, 0, width, height);
+        let next = crate::view::hooks_offer::scroll_top(self, area, top, rows, down);
+        if let Some(Prompt::HooksOffer(state)) = self.home.questions.prompt.as_mut() {
+            state.top = next;
+        }
+    }
+
     /// Takes the offer's state, closing the prompt: settling the
     /// refused start never reopens it. `None` when no offer is open.
     fn take_hooks_offer(&mut self) -> Option<State> {
@@ -178,7 +199,9 @@ impl App {
         if self.home.questions.prompt().is_some() {
             return false;
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return false;
+        };
         let Some(line) = self.outbox.start_line(id) else {
             return false;
         };
@@ -206,6 +229,7 @@ impl App {
             refused_id: id.to_owned(),
             ticket,
             stage: Stage::Querying,
+            top: 0,
             code: ErrorCode::from_name(code),
             message: message.to_owned(),
             args,
@@ -224,14 +248,22 @@ impl App {
         if self.hooks_offer_installing() {
             return Some(Effect::None);
         }
-        if matches!(key, Key::Enter) {
-            Some(self.commit_hooks_offer())
-        } else {
-            if matches!(key, Key::Esc) {
-                self.decline_hooks_offer();
-            }
-            Some(Effect::None)
+        if key == &Key::Enter {
+            return Some(self.commit_hooks_offer());
         }
+        if key == &Key::Esc {
+            self.decline_hooks_offer();
+            return Some(Effect::None);
+        }
+        if key == &Key::PageUp {
+            self.scroll_hooks_offer(false, None);
+            return Some(Effect::None);
+        }
+        if key == &Key::PageDown {
+            self.scroll_hooks_offer(true, None);
+            return Some(Effect::None);
+        }
+        Some(Effect::None)
     }
 
     /// The offer's choice: installing commits the install and the
@@ -265,7 +297,9 @@ impl App {
             }
             _ => return Effect::None,
         };
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         // A remote without a hub link fails at once, with no job: the
         // worker would only repeat the hub's own refusal to route.
         if self.remote().is_some() && !self.outbox.is_up() {

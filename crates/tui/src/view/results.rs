@@ -22,14 +22,7 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
     if area.is_empty() {
         return;
     }
-    crate::swapped::draw_top_row(
-        buf,
-        area,
-        "Search",
-        &format!("⌕ {}", view.query),
-        TargetId::CloseOverlay,
-        targets,
-    );
+    crate::swapped::draw_top_row_title_only(buf, area, "Search", &format!("⌕ {}", view.query));
     let dim = Style::new().add_modifier(Modifier::DIM);
     if area.height > 1 {
         buf.set_stringn(
@@ -40,7 +33,29 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             dim,
         );
     }
-    let height = usize::from(area.height).saturating_sub(4) / 3;
+    let footer_parts = [
+        ("↑↓/j/k", Style::new().add_modifier(Modifier::BOLD)),
+        (", ", dim),
+        ("PageUp/PageDown", Style::new().add_modifier(Modifier::BOLD)),
+        (" move", dim),
+        (" · ", dim),
+        ("Enter", Style::new().add_modifier(Modifier::BOLD)),
+        (" jump", dim),
+        (" · ", dim),
+        ("Ctrl+F", Style::new().add_modifier(Modifier::BOLD)),
+        (" close", dim),
+        (" · ", dim),
+        ("Esc", Style::new().add_modifier(Modifier::BOLD)),
+        (" close", dim),
+    ]
+    .map(|(text, style)| (text.to_owned(), style));
+    let footer_extra = crate::swapped::wrapped_footer_rows(&footer_parts, area.width)
+        .len()
+        .saturating_sub(1);
+    let height = usize::from(area.height)
+        .saturating_sub(4)
+        .saturating_sub(footer_extra)
+        / 3;
     let (matched, current) = super::marks::hit_styles();
     for (row, (at, entry)) in view
         .entries
@@ -55,6 +70,13 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             .saturating_add(3)
             .saturating_add(to_u16(row.saturating_mul(3)));
         path_row(entry, Rect::new(area.x, y, area.width, 1), buf);
+        let path_width = drawn_width(&entry.path, area.width);
+        if path_width > 0 {
+            targets.push(Target {
+                id: TargetId::FindResult(at),
+                rect: Rect::new(area.x, y, path_width, 1),
+            });
+        }
         let (text, hit) = entry_row(entry, area.width);
         buf.set_stringn(
             area.x,
@@ -63,41 +85,56 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             usize::from(area.width),
             Style::default(),
         );
-        let rect = Rect::new(
+        let hit_rect = Rect::new(
             area.x.saturating_add(hit.start),
             y + 1,
             hit.end.saturating_sub(hit.start),
             1,
         );
         buf.set_style(
-            rect.intersection(area),
+            hit_rect.intersection(area),
             if Some(at) == view.current {
                 current
             } else {
                 matched
             },
         );
-        for y in [y, y + 1] {
-            let rect = Rect::new(area.x, y, area.width, 1);
+        for row in [y, y + 1] {
+            let rect = Rect::new(area.x, row, area.width, 1);
             if at == view.selected {
                 buf.set_style(rect, SELECTED);
             }
+        }
+        let text_width = drawn_width(&text, area.width);
+        if text_width > 0 {
             targets.push(Target {
                 id: TargetId::FindResult(at),
-                rect,
+                rect: Rect::new(area.x, y + 1, text_width, 1),
             });
         }
     }
     // At one row the return target takes precedence over the hint.
     if area.height > 1 {
-        buf.set_stringn(
-            area.x,
-            area.bottom() - 1,
-            "Enter jumps to the match",
-            usize::from(area.width),
-            dim,
+        crate::swapped::draw_footer(
+            buf,
+            area,
+            footer_parts
+                .iter()
+                .map(|(text, style)| (text.as_str(), *style)),
+            TargetId::View(crate::swapped::Spot::Esc),
+            targets,
         );
     }
+}
+
+/// The text's drawn width, clipped to its row.
+fn drawn_width(text: &str, width: u16) -> u16 {
+    to_u16(
+        drawn(text)
+            .last()
+            .map_or(0, |cell| cell.col.saturating_add(cell.width))
+            .min(usize::from(width)),
+    )
 }
 
 fn path_row(entry: &Snippet, area: Rect, buf: &mut Buffer) {

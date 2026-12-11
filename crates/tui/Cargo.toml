@@ -9,6 +9,7 @@ publish.workspace = true
 base64.workspace = true
 contract = { path = "../contract" }
 diag = { path = "../diag" }
+flate2.workspace = true
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 ignore.workspace = true
 pulldown-cmark.workspace = true
@@ -25,6 +26,7 @@ thiserror.workspace = true
 fakes = { path = "../fakes" }
 insta.workspace = true
 proptest.workspace = true
+vt100 = "0.16.2"
 
 # The `draw` jig has no unit tests of its own: `crates/tui/tests/draw_jig.rs`
 # runs the built jig as a child (`docs/testing.md`, "Jigs"), so the example

@@ -1,6 +1,6 @@
-//! The first stage's request shape (`docs/permissions.md`, "How it runs"):
-//! its output ceiling, and the thinking level every reviewer request asks
-//! for.
+//! Reviewer request levels: the first stage asks for the reviewer's lowest
+//! declared level; the second stage asks its selected target when supported,
+//! otherwise the highest supported level between the baseline and target.
 
 use contract::ThinkingLevel;
 
@@ -19,6 +19,9 @@ use contract::ThinkingLevel;
 /// `gemini-3.8-flash` reason for up to 50 and 82 tokens before the word.
 pub(super) const FIRST_STAGE_OUTPUT_TOKENS: u64 = 4096;
 
+/// The measured target for the second-stage request.
+pub(super) const SECOND_STAGE_TARGET: ThinkingLevel = ThinkingLevel::Medium;
+
 /// The lowest of `levels` in `ThinkingLevel::ALL` order; `None` for none.
 /// Array order is ignored: what bounds the stage's cost is the model's
 /// lowest declared level (`docs/model-routing.md`, "Thinking").
@@ -26,6 +29,23 @@ pub(super) fn lowest(levels: &[ThinkingLevel]) -> Option<ThinkingLevel> {
     ThinkingLevel::ALL
         .into_iter()
         .find(|level| levels.contains(level))
+}
+
+/// The target when declared; otherwise the highest declared level below the
+/// target that is above the first-stage baseline. Falls back to that baseline,
+/// and returns `None` when the model declares no levels.
+pub(super) fn second_stage(levels: &[ThinkingLevel]) -> Option<ThinkingLevel> {
+    let baseline = lowest(levels)?;
+    if levels.contains(&SECOND_STAGE_TARGET) {
+        return Some(SECOND_STAGE_TARGET);
+    }
+
+    ThinkingLevel::ALL
+        .into_iter()
+        .take_while(|level| *level != SECOND_STAGE_TARGET)
+        .filter(|level| *level != baseline && levels.contains(level))
+        .last()
+        .or(Some(baseline))
 }
 
 #[cfg(test)]

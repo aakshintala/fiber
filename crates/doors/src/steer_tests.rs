@@ -21,7 +21,7 @@ use contract::{SCHEMA_VERSION, SessionId};
 use fakes::Deadline;
 
 use super::{AckWait, Steered, hold_ack_read_for_test, hold_ack_wait_for_test, steer};
-use crate::mint;
+use ::support::mint;
 
 #[allow(
     clippy::duplicate_mod,
@@ -46,10 +46,10 @@ fn accepted(command: &str) -> Vec<u8> {
 fn the_tools_probe_carries_no_args_key() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let listener = UnixListener::bind(run.join(&id.0)).unwrap();
+    let listener = UnixListener::bind(run.join(id.as_str())).unwrap();
     let (served_tx, served_rx) = mpsc::channel::<()>();
     let _served = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -112,10 +112,10 @@ fn the_tools_probe_carries_no_args_key() {
 fn commit_runs_only_after_the_subscribe_is_answered() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let listener = UnixListener::bind(run.join(&id.0)).unwrap();
+    let listener = UnixListener::bind(run.join(id.as_str())).unwrap();
     // The acknowledgement is held until the client reaches its wait: the
     // pause point below fires after the subscribe write and before the
     // answer is read, so nothing may commit before the answer is written.

@@ -33,6 +33,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-step"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         setup.extension_step_source("one\n", "v1.0.0");
@@ -65,7 +66,7 @@ impl Setup {
     /// ask.
     #[track_caller]
     fn extension_step_extension(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["extension"])
             .args(args)

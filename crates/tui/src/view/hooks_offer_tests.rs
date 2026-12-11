@@ -2,10 +2,10 @@
 //! line, the choices with Enter's focused, and their clicks.
 
 use super::draw;
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
-use crate::home::Launch;
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Pointer, TargetId};
@@ -25,22 +25,29 @@ const MISSING: &str =
 fn home(width: u16, height: u16) -> (App, Arc<Fake>) {
     let seam = Arc::new(Fake::new(Vec::new()));
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app.set_configure(Arc::clone(&seam) as Arc<dyn Configure>);
@@ -102,13 +109,6 @@ fn offer(app: &mut App, names: Vec<String>) {
     assert!(app.hooks_offer_open());
 }
 
-/// The drawn rows of `buf`.
-fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
-    (0..width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// The offer shows its title, its sorted sanitized names, both choices
 /// and what the mouse does.
 #[test]
@@ -133,52 +133,51 @@ fn offer_names_the_sorted_blocking_hooks() {
     assert!(shown.contains("click a choice"), "{shown}");
     // The names line stays dim.
     let y = (0..24)
-        .find(|y| row_text(&buf, *y, 80).contains("blocking hooks:"))
+        .find(|y| row_text(&buf, *y).contains("blocking hooks:"))
         .expect("the names line draws");
     assert!(
         (0..80)
             .filter(|x| buf[(*x, y)].symbol() != " ")
             .all(|x| buf[(x, y)].modifier.contains(Modifier::DIM)),
         "{}",
-        row_text(&buf, y, 80)
+        row_text(&buf, y)
     );
 }
 
-/// Enter is the single focused choice: barred, bold, and the only › row.
+/// Enter is the focused choice: accented and bold, with Esc left dim.
 #[test]
-fn enter_is_the_single_barred_focus() {
+fn enter_is_the_single_focused_choice() {
     let (mut app, _) = home(80, 24);
     enter(&mut app, "hi");
     offer(&mut app, vec!["fmt".to_owned()]);
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     draw(&app, area, &mut buf, &mut Vec::new());
-    let mut barred = 0;
+    let mut focused = 0;
     for y in 0..24 {
-        let row = row_text(&buf, y, 80);
-        if row.contains("› ") {
-            barred += 1;
-            assert!(row.contains("Enter"), "{row}");
+        let row = row_text(&buf, y);
+        if row.contains("› Enter") {
+            focused += 1;
             assert!(row.contains("install and start"), "{row}");
-            assert!(
-                (0..80)
-                    .filter(|x| buf[(*x, y)].symbol() != " ")
-                    .all(|x| buf[(x, y)].modifier.contains(Modifier::BOLD)),
-                "{row}"
-            );
+            let arrow = (0..80)
+                .find(|x| buf[(*x, y)].symbol() == "›")
+                .expect("the focused marker");
+            for x in arrow..arrow.saturating_add(26) {
+                assert_eq!(buf[(x, y)].bg, crate::theme::Role::Accent.color(), "{row}");
+                assert!(buf[(x, y)].modifier.contains(Modifier::BOLD), "{row}");
+            }
         }
         if row.contains("Esc") && row.contains("cancel") {
-            assert!(!row.contains("› "), "{row}");
             let at = row.find("cancel").expect("the cancel label");
+            let start = u16::try_from(crate::format::width(&row[..at])).unwrap_or(u16::MAX);
             assert!(
-                (u16::try_from(at).unwrap_or(u16::MAX)
-                    ..u16::try_from(at + "cancel".len()).unwrap_or(0))
+                (start..start.saturating_add(6))
                     .all(|x| buf[(x, y)].modifier.contains(Modifier::DIM)),
                 "{row}"
             );
         }
     }
-    assert_eq!(barred, 1);
+    assert_eq!(focused, 1);
 }
 
 /// With the names still on the worker the offer draws nothing.
@@ -309,5 +308,81 @@ fn offer_choice_clicks_use_the_drawn_screen_targets() {
         } else {
             assert!(!app.hooks_offer_open(), "the cancel closes the offer");
         }
+    }
+}
+
+#[test]
+fn long_hook_names_scroll_while_the_choices_and_footer_stay_visible() {
+    let (mut app, _) = home(80, 24);
+    enter(&mut app, "hi");
+    let long = format!("FIRST-HOOK {} LAST-HOOK", "hook-name ".repeat(400));
+    offer(&mut app, vec![long]);
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, &mut Vec::new());
+    let top = crate::view::text(&buf);
+    assert!(top.contains("Install hooks?"), "{top}");
+    assert!(top.contains("FIRST-HOOK"), "{top}");
+    assert!(top.contains("PgUp/PgDn page"), "{top}");
+    assert!(!top.contains("LAST-HOOK"), "{top}");
+
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let slab = app
+        .frames()
+        .slab_of(crate::app::Surface::HooksOffer)
+        .expect("the offer frame is noted");
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let wheeled = crate::view::text(&buf);
+    assert!(!wheeled.contains("FIRST-HOOK"), "{wheeled}");
+    assert!(wheeled.contains("Install hooks?"), "{wheeled}");
+    assert!(wheeled.contains("Esc"), "{wheeled}");
+    assert!(!wheeled.contains("↑↓ scroll"), "{wheeled}");
+
+    for _ in 0..40 {
+        assert_eq!(
+            app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+            Effect::None
+        );
+    }
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, &mut Vec::new());
+    let bottom = crate::view::text(&buf);
+    assert!(bottom.contains("LAST-HOOK"), "{bottom}");
+    assert!(bottom.contains("Enter"), "{bottom}");
+    assert!(bottom.contains("Esc"), "{bottom}");
+    assert!(bottom.contains("Install hooks?"), "{bottom}");
+}
+
+#[test]
+fn wrapped_choice_footer_restores_both_click_targets() {
+    let (mut app, _) = home(40, 24);
+    enter(&mut app, "hi");
+    offer(&mut app, vec!["fmt".to_owned()]);
+
+    let area = Rect::new(0, 0, 40, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab = draw(&app, area, &mut buf, &mut targets);
+    assert!(!slab.is_empty());
+
+    for choice in [
+        crate::home::HooksChoice::Install,
+        crate::home::HooksChoice::Cancel,
+    ] {
+        let id = TargetId::Home(crate::home::Spot::HooksOffer(choice));
+        let target = targets
+            .iter()
+            .find(|target| target.id == id)
+            .unwrap_or_else(|| panic!("wrapped footer restores {id:?}"));
+        assert!(!target.rect.is_empty());
+        assert_eq!(target.rect.intersection(slab), target.rect);
     }
 }

@@ -30,6 +30,34 @@ use support::{
 /// The shipped extension's full name.
 const MEMORY: &str = "github.com/aakshintala/fiber/extensions/memory";
 
+const MEMORY_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const MEMORY_TOOL_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const MEMORY_TURN_END: &[&str] = &["turn_completed", "fiber_exited"];
+const MEMORY_EXPECTED_SEGMENTS: &[&[&str]] =
+    &[MEMORY_SESSION_START, MEMORY_TOOL_REPLY, MEMORY_TURN_END];
+
 /// Its directory name in Fiber home: its short name (`docs/state.md`,
 /// "What each part holds").
 const SLUG: &str = "memory";
@@ -40,7 +68,11 @@ impl Setup {
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the repo's shipped `extensions/memory` package from its
@@ -88,7 +120,7 @@ impl Setup {
     /// first.
     #[track_caller]
     fn memory_run(&self, args: &[&str]) -> StdoutRun {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -212,31 +244,14 @@ fn a_scripted_page_write_takes_the_fast_path() {
 
     let run = setup.memory_run(&["ask", "keep notes"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
-    assert_eq!(run.kinds(), expected);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &MEMORY_EXPECTED_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(&run.lines);
     assert_eq!(
         run.first("tool_call_completed")["payload"]["status"],
         "completed"

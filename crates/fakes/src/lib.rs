@@ -21,8 +21,10 @@ pub(crate) mod http_server;
 mod jig_start;
 mod models_dev;
 mod oauth_server;
+mod overridden_clock;
 mod process_extension;
 mod process_group;
+pub mod process_read;
 mod provider_server;
 pub mod pty;
 mod raw_http_server;
@@ -48,6 +50,7 @@ pub use fifo::fifo;
 pub use finished::finished;
 pub use gated_http::GatedHttp;
 pub use jig_start::{START_BOUND, WarmedJig, warm_up};
+pub use overridden_clock::Overridden;
 pub use support::cancel::Token as CancelToken;
 pub mod git;
 pub use hold::Hold;
@@ -55,14 +58,14 @@ pub use hold::Hold;
 /// for integration tests, which reach only the public wrappers.
 #[doc(hidden)]
 pub use http_server::server::DropProbe;
-pub use models_dev::models_dev_url;
+pub use models_dev::{models_dev_url, write_models_dev};
 pub use oauth_server::{OauthReply, OauthRequest, OauthServer, jwt};
 pub use process_extension::ProcessFixture;
 pub use process_group::{
     POLL, ProcessRow, WATCHDOG_SCRIPT, group_alive, group_empties, kill_group, kill_matching,
     kill_pid, matching, matching_exits, pid_alive, pids_exit, process_row, try_matching_exits,
 };
-pub use provider_server::{ProviderServer, Request, Response, fingerprint};
+pub use provider_server::{ProviderServer, Request, RequestMark, Response, fingerprint};
 pub use raw_http_server::RawHttpServer;
 pub use record::write_record;
 pub use rerun::{rerun, rerun_prepared, rerun_within};
@@ -70,7 +73,35 @@ pub use temp_dir::TempDir;
 pub use wait_output::wait_output;
 pub use wait_until::wait_until;
 pub use watchdog::Watchdog;
-pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within};
+pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within, within_with_diagnostics};
+
+/// Finds a built example beside the current test binary, warms it with
+/// `args`, and returns its path after it exits with `expected_status`.
+///
+/// Every example jig test derives its binary from the same `target/<profile>/examples`
+/// directory as the test executable, so it never starts cargo or waits on a build lock.
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn example_path(name: &str, args: &[&str], expected_status: i32) -> WarmedJig {
+    let mut path = std::env::current_exe().expect("the test binary knows its path");
+    path.pop();
+    path.pop();
+    WarmedJig::warm(path.join("examples").join(name), args, expected_status)
+}
+
+/// Sets Unix permission bits on a test path.
+#[cfg(unix)]
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut perms = std::fs::metadata(path)
+        .expect("the test path exists")
+        .permissions();
+    perms.set_mode(mode);
+    std::fs::set_permissions(path, perms).expect("the test path permissions change");
+}
 
 /// Single-quotes a path for use in a shell command.
 pub fn shell_quote(path: &Path) -> String {

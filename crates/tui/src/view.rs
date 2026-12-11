@@ -10,6 +10,20 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    static PLACEMENT_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The number of placed-layout computations since the last test read.
+#[cfg(test)]
+pub(crate) fn take_placement_calls() -> usize {
+    PLACEMENT_CALLS.with(|calls| calls.replace(0))
+}
+
 use crate::app::{App, Frame, Surface};
 use crate::completion_rows::Rows;
 use crate::mouse::{self, Target, TargetId};
@@ -24,8 +38,8 @@ mod conversation;
 pub(crate) mod cursor;
 mod drag;
 mod history;
-mod home;
-mod hooks_offer;
+pub(crate) mod home;
+pub(crate) mod hooks_offer;
 mod input_box;
 pub(crate) mod item;
 mod key_map;
@@ -43,6 +57,7 @@ mod results;
 pub(crate) mod scroll_bar;
 pub(crate) mod status_rows;
 pub(crate) mod steering_queue;
+pub(crate) mod view_slot;
 pub(crate) mod working_line;
 
 pub(crate) use home::list_window;
@@ -124,6 +139,8 @@ impl crate::layout::Layout {
 /// includes its notice rows, badge and hint; `conversation` leaves them
 /// out for text drawing and hit-testing.
 pub(crate) fn placement(app: &App) -> Option<crate::layout::Layout> {
+    #[cfg(test)]
+    PLACEMENT_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
     let split = app.chrome().layout()?;
     let (width, height) = app.screen_size();
     let area = Rect::new(0, 0, width, height);
@@ -347,9 +364,11 @@ fn draw_frame(
 ) -> Rect {
     match frame {
         Frame::Report => report(targets, buf),
+        Frame::ExtensionOverlay => draw_extension_overlay(app, area, buf, targets),
         Frame::Quit => quit::draw(app, area, buf, targets),
         Frame::Clear => clear::draw(app, area, buf, targets),
         Frame::HooksOffer => hooks_offer::draw(app, area, buf, targets),
+        Frame::Feedback => crate::feedback_view::draw(app, area, buf, targets),
         Frame::DeleteQuestion => {
             // This frame exists only while a command delete question is open.
             let Some((question, scroll)) = app.delete_command_frame() else {
@@ -358,6 +377,121 @@ fn draw_frame(
             home::question::draw_command_delete_question(app, &question, scroll, area, buf, targets)
         }
     }
+}
+
+/// Draws an extension-owned view through the shared swapped frame.
+fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    let Some(active) = app.extension_surface() else {
+        return;
+    };
+    let slot = active.slot.clone();
+    let title = slot.strip_prefix("view:").unwrap_or(&slot).to_owned();
+    let mut frame = crate::swapped::Frame {
+        title: title.clone(),
+        command: format!("/{title}"),
+        rows: Vec::new(),
+        joins: Vec::new(),
+        list: crate::swapped::List::default().blur(),
+        gutter_mark: Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: "Esc close".to_owned(),
+        footer_action: false,
+        split_body: None,
+        title_accessory: None,
+        chrome: None,
+    };
+    let bound = notice_rows::frame_bound(app);
+    let Some((_, projected)) = app.extension_view_input(bound.flat) else {
+        return;
+    };
+    let input = crate::ext::Input::View(projected);
+    let builtin = |_: &crate::ext::Input<'_>, _| Vec::new();
+    let fitted = bound.slot_lines(
+        crate::ext::SlotDraw::Paint,
+        &slot,
+        &input,
+        view_slot::body_width(&frame, area),
+        &builtin,
+    );
+    if let Some(lines) = &fitted {
+        frame.rows = vec![Vec::new(); lines.len()];
+    }
+    let view = fitted
+        .as_deref()
+        .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
+    let mut frame_targets = Vec::new();
+    crate::swapped::render_with_view(&frame, view, area, buf, &mut frame_targets);
+    targets.extend(
+        frame_targets
+            .into_iter()
+            .filter(|target| !matches!(target.id, TargetId::View(crate::swapped::Spot::Row(_)))),
+    );
+    crate::swapped::select_frame_with_view(
+        app,
+        &frame,
+        area,
+        buf,
+        fitted.as_deref().map(Vec::as_slice),
+    );
+}
+
+/// Draws an extension-owned overlay through the shared floating frame.
+fn draw_extension_overlay(
+    app: &App,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) -> Rect {
+    if area.is_empty() {
+        return Rect::default();
+    }
+    let Some(active) = app.extension_surface() else {
+        return Rect::default();
+    };
+    let slot = active.slot.clone();
+    let title = slot.strip_prefix("overlay:").unwrap_or(&slot).to_owned();
+    let bound = notice_rows::frame_bound(app);
+    let input = crate::ext::Input::View(crate::ext::ValueInput::new(
+        serde_json::json!({"value": active.value.clone(), "flat": bound.flat}),
+        bound.flat,
+    ));
+    let width = to_u16(overlay::question_inner(area.width));
+    let lines = bound.slot_lines(
+        crate::ext::SlotDraw::Paint,
+        &slot,
+        &input,
+        width,
+        &|_, _| Vec::new(),
+    );
+    let body = lines
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .map(|line| overlay::Row {
+            spans: line.line.spans.clone(),
+            right: Vec::new(),
+            targets: line
+                .clicks
+                .iter()
+                .map(|(range, key)| (range.start, range.end, TargetId::Extension(*key)))
+                .collect(),
+            barred: false,
+        })
+        .collect();
+    let frame = overlay::Overlay {
+        title: Some((title, None)),
+        close: None,
+        body,
+        footer: Some(overlay::Row {
+            spans: vec![Span::raw("Esc close")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }),
+        prefer: 71,
+    };
+    overlay::draw(buf, area, &frame, overlay::Place::Centre, targets)
 }
 
 /// Draws the open framed surfaces, bottom first, so the one on top draws
@@ -501,7 +635,12 @@ fn render_frame(
     // "Notices").
     if app.swapped_view_open() && app.on_home() {
         let mut targets = Vec::new();
-        let slab = crate::swapped::draw(app, area, buf, &mut targets);
+        let slab = if app.extension_view_open() {
+            draw_extension_view(app, area, buf, &mut targets);
+            None
+        } else {
+            crate::swapped::draw(app, area, buf, &mut targets)
+        };
         note_swapped(app, slab);
         let slab =
             notice_rows::overlay(app, area, buf, &mut targets, &notice_rows::frame_bound(app));
@@ -560,6 +699,9 @@ fn render_frame(
             bottom = request::draw_noted(app, &panel, input_area, bottom, buf, &mut targets);
         } else {
             box_top = input_box::draw(app, input_area, &mut bottom, buf, &mut targets);
+            if app.unwritable().is_some() {
+                draw_read_only_fork_action(input_area, box_top, buf, &mut targets);
+            }
         }
         status_rows::draw_widget(app, input_area, buf, &mut bottom, &mut targets);
     }
@@ -628,7 +770,12 @@ fn render_frame(
         // The notice rows sit below it in the reserved rows, and the
         // overlay draws over it (`docs/tui.md`, "Notices").
         None if app.swapped_view_open() => {
-            let slab = crate::swapped::draw(app, conversation, buf, &mut targets);
+            let slab = if app.extension_view_open() {
+                draw_extension_view(app, conversation, buf, &mut targets);
+                None
+            } else {
+                crate::swapped::draw(app, conversation, buf, &mut targets)
+            };
             note_swapped(app, slab);
             // The call's view keeps the find bar over its rows: the
             // bar's state opens through Ctrl+F while the view is open
@@ -648,23 +795,26 @@ fn render_frame(
             );
             app.frames().note(Surface::Notice, slab);
         }
-        // An item view swaps into the conversation area and takes all of
-        // it: its header on the top rows, then the delegate's transcript
-        // or the item's body (`docs/tui.md`, "Swapped views").
+        // An item view fills the conversation area with its header, the
+        // delegate's transcript or item's body, and the footer on the
+        // final row (`docs/tui.md`, "Swapped views").
         None if app.item_open() => {
-            let height = usize::from(conversation.height);
-            let header_rows = item::ITEM_HEADER_ROWS.min(height);
-            let header_height = to_u16(header_rows);
-            let header = Rect::new(
+            let footer_rows = to_u16(item::ITEM_FOOTER_ROWS).min(conversation.height);
+            let content_height = conversation.height.saturating_sub(footer_rows);
+            let content = Rect::new(
                 conversation.x,
                 conversation.y,
                 conversation.width,
-                header_height,
+                content_height,
             );
+            let height = usize::from(content.height);
+            let header_rows = item::ITEM_HEADER_ROWS.min(height);
+            let header_height = to_u16(header_rows);
+            let header = Rect::new(content.x, content.y, content.width, header_height);
             item::draw_header(app, header, buf, &mut targets);
-            let body_y = conversation.y.saturating_add(header_height);
-            let body_height = conversation.height.saturating_sub(header_height);
-            let body = Rect::new(conversation.x, body_y, conversation.width, body_height);
+            let body_y = content.y.saturating_add(header_height);
+            let body_height = content.height.saturating_sub(header_height);
+            let body = Rect::new(content.x, body_y, content.width, body_height);
             if app.item_view().is_some_and(|view| view.has_transcript) {
                 let inset = crate::layout::past_gutter(body, app.chrome().gutter());
                 let keys = conversation::draw(app, inset, buf, &mut targets);
@@ -672,9 +822,16 @@ fn render_frame(
             } else {
                 item::draw_body(app, body, buf);
             }
+            let footer = Rect::new(
+                conversation.x,
+                conversation.y.saturating_add(content_height),
+                conversation.width,
+                footer_rows,
+            );
+            item::draw_footer(footer, buf, &mut targets);
             let slab = notice_rows::overlay(
                 app,
-                conversation,
+                content,
                 buf,
                 &mut targets,
                 &notice_rows::frame_bound(app),
@@ -685,14 +842,15 @@ fn render_frame(
             // The repository offer swaps in for the conversation.
             match app.offer_rows(conversation.width) {
                 Some((rows, top)) => {
-                    offer::render(&rows, top, conversation, buf, &mut targets);
+                    let noted =
+                        offer::render_frame(app, &rows, top, conversation, buf, &mut targets);
                     // The offer reads as its own surface over the
                     // conversation's rows: the body's drawn rows, the
                     // title never copying
                     // (`docs/tui.md`, "Selection and copy").
                     app.note_surface(crate::app::NotedSurface {
                         surface: crate::app::SurfaceId::Swapped,
-                        rows: offer::selection_rows(&rows, top, conversation),
+                        rows: noted,
                     });
                     marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, conversation);
                 }
@@ -772,6 +930,12 @@ fn render_frame(
             slab,
         );
     }
+    if app.unwritable().is_some()
+        && let Some(slab) = home::draw_read_only_picker(app, area, buf, &mut targets)
+    {
+        drop_conversation_targets(&mut targets);
+        app.frames().note(Surface::WorkspacePicker, slab);
+    }
     // The surfaces that draw a frame of their own go up bottom first, so
     // the one on top draws last. The import report draws over the
     // conversation: one overlay with both counts, no notices
@@ -823,6 +987,27 @@ fn put_spans(buf: &mut Buffer, area: Rect, bottom: &mut u16, spans: Vec<Span<'_>
     }
     *bottom = row;
     Some(Rect::new(area.x, row, x.saturating_sub(area.x), 1))
+}
+
+/// Draws the read-only fork action over the right edge of its bar.
+fn draw_read_only_fork_action(area: Rect, row: u16, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    const LABEL: &str = "Fork to continue ›";
+    if row < area.y || row >= area.bottom() || area.is_empty() {
+        return;
+    }
+    let width = to_u16(crate::text::width(LABEL)).min(area.width);
+    let rect = Rect::new(area.right().saturating_sub(width), row, width, 1);
+    buf.set_stringn(
+        rect.x,
+        rect.y,
+        LABEL,
+        usize::from(rect.width),
+        Style::new().fg(Role::Secondary.color()),
+    );
+    targets.push(Target {
+        id: TargetId::Home(crate::home::Spot::Workspace),
+        rect,
+    });
 }
 
 /// Puts `text` on the row above `bottom` and moves `bottom` up to it,
@@ -982,3 +1167,7 @@ mod tool_group_nesting_tests;
 #[cfg(test)]
 #[path = "hook_rewrite_tests.rs"]
 mod hook_rewrite_tests;
+
+#[cfg(test)]
+#[path = "view/read_only_fork_action_tests.rs"]
+mod read_only_fork_action_tests;

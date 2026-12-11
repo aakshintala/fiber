@@ -2,10 +2,11 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen
 ---
- Sandbox writable paths  /settings                                   Esc returns
-› .hidden
-  alpha
-  zeta
+ Sandbox writable paths  /settings
+
+  › .hidden
+    alpha
+    zeta
 
 
 
@@ -23,6 +24,5 @@ expression: screen
 
 
 
-
-home
-↑↓ move · → open · ← up · Enter pick · Esc cancel
+  home
+↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc back

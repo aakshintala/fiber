@@ -17,7 +17,7 @@ Protocols are native Rust in the `provider` module. Five speak to vendors:
 
 | Protocol | Used by |
 |---|---|
-| `anthropic-messages` | Anthropic, OpenCode, OpenRouter, Databricks, muse, AWS Bedrock (Claude), Google Vertex (Claude), Azure (Foundry Claude) |
+| `anthropic-messages` | Anthropic, OpenCode, Databricks, muse, AWS Bedrock (Claude), Google Vertex (Claude), Azure (Foundry Claude) |
 | `openai-completions` | OpenCode, OpenRouter, Databricks, muse, Azure |
 | `openai-responses` | OpenAI, ChatGPT/codex, OpenCode, Databricks, muse, Azure |
 | `google-generative-ai` | the Gemini API, Google Vertex (Gemini) |
@@ -385,9 +385,10 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `opencode-zen` is billed per token at `https://opencode.ai/zen`, and its
   models carry prices only.
 - Both serve `openai-responses` at `/v1/responses`, `openai-completions` at
-  `/v1/chat/completions` and `anthropic-messages` at `/v1/messages`. Zen also serves
-  `google-generative-ai` at `/v1/models/<model>:generateContent`: one request
-  each to `gemini-3.5-flash-lite` and `gemini-3.8-flash` answered 200
+  `/v1/chat/completions` and `anthropic-messages` at `/v1/messages`.
+- Go's `gemini-4-argon` also uses `google-generative-ai` at
+  `/v1/models/<model>:generateContent`. Zen uses the same endpoint: one
+  request each to `gemini-3.5-flash-lite` and `gemini-3.8-flash` answered 200
   (`research/opencode-zen-gemini-probe`).
 - A model speaks one protocol. `muse-spark-1.3-contributor` on Go answered on
   `/v1/responses`, and on the other two it answered 400 with
@@ -406,7 +407,16 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `openai-completions` requests, as the OpenAI provider does on every
   request; its `anthropic-messages` requests carry no `store` key.
 
-Which thinking level each Go and Zen model takes is probed in [research/opencode-thinking](../research/opencode-thinking/README.md).
+Most OpenCode Go and Zen thinking rows are backed by probes in
+[research/opencode-thinking](../research/opencode-thinking/README.md). The Go
+rows for `beam-contributor`, `hy4-flash`, `glm-5.4`, `minimax-m4`,
+`muse-ember-1.1-free`, `subq-savant-1.4-free` and `step-5` instead follow the
+models.dev catalog because there is no probe measurement for them: the first
+four, `muse-ember-1.1-free` and `subq-savant-1.4-free` use its advertised
+reasoning options, while `step-5` has none in its own OpenCode Go entry. A
+catalogued OpenCode Go or Zen model with no own, inherited or checked-in
+thinking row is left out until a row is added; the nightly workflow lists it in
+the open issue `Model catalog: models without a thinking row`.
 
 ### Bedrock Invoke wire facts
 
@@ -633,6 +643,9 @@ Most of a provider is data. For the provider:
 For each model:
 
 - its id, as the vendor spells it
+- `wire_model`, optional: the model name used in provider requests; when
+  absent, requests use the `id`. This changes only the request name: model
+  references and durable events keep the stable `id`.
 - `name`, optional: its display name, such as `Claude Opus 5.5`, which the
   model picker's filter matches beside the provider and id (`docs/tui.md`,
   "Swapped views"); a model with no name is matched on provider and id only
@@ -673,7 +686,7 @@ changes it (`docs/configuration.md`, "When Fiber reads configuration"). The key,
 its layers and its handling of an invalid value are in `docs/configuration.md`,
 "A provider's data".
 
-A first-party package's `models` list is generated, except `openrouter`'s and `databricks`'s, which their `models()` functions read from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential` and `reviewer_model`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model names its own `thinking` row, with levels and a default, or an explicit empty row for a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is the ChatGPT backend's 272000, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run. It applies `providers/models-corrections.toml` last: each entry names a package, a model and the fields it overrides, with the vendor page that says so and the models.dev pull request that fixes the same data upstream. An entry exists only while models.dev is wrong, and the run that finds models.dev agreeing with it deletes it. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs.
+A first-party package's `models` list is generated, except `openrouter`'s and `databricks`'s, which their `models()` functions read from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential` and `reviewer_model`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model names its own `thinking` row, with levels and a default, or an explicit empty row for a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is the ChatGPT backend's 272000, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs. `cargo xtask models-dev` takes each generated field from its package table or models.dev first, then falls back to the checked-in provider file when that field is missing; it skips a gateway model only when neither source has a thinking row.
 
 This generated list is each package's fallback. A package whose vendor has a listing endpoint also lists its models live ("Model discovery").
 
@@ -857,22 +870,38 @@ cache-warming request reported 2,347 input with 2,344 written, and the next
 reported 2,347 with 2,344 cached (`research/openai-responses-probe`).
 
 Here is the Databricks gateway as an example. It serves about 53 models. Claude
-models work only through its Anthropic route, because its default route rejects
-`reasoning_effort`. So the extension declares each Claude model with
-`anthropic-messages`, the `/ai-gateway/anthropic/v1` base URL and `compat.bearer`. Models that
-support the Responses API get `openai-responses`, and the rest get
-`openai-completions`. It also sends one custom header on every request. A
-`gemini-` service, or one whose catalog row names `GEMINI_ENTERPRISE`,
-carries `compat.gemini` on the protocol already chosen. A service whose
-catalog row's `provider_type` is neither `OPENAI` nor `GEMINI_ENTERPRISE`
-carries `compat.max_tokens`, so its output limit goes in `max_tokens`.
-Two Claude rows differ per model, as probed through the gateway: the
-`claude-sonnet-4-5` rows carry no `deferred_tools`, because the gateway
-rejects their deferred load; and `claude-opus-4-1` carries
-`compat.no_strict`, because the gateway rejects the `strict` key on it,
-even as `false`, so its tools are sent with no `strict` key at all. The
-returned list holds one entry per service, sorted by id. All of that is
-data.
+models with Anthropic Messages support use that route because the default route
+rejects `reasoning_effort`. So the extension declares each Claude model with
+`anthropic-messages`, the `/ai-gateway/anthropic/v1` base URL and
+`compat.bearer`. Models backed by a serving endpoint that support the Responses
+API (`openai/v1/responses`) get `openai-responses` at `/ai-gateway/codex/v1`;
+Gemini 4 models that advertise `mlflow/v1/responses` get `openai-responses` at
+`/ai-gateway/mlflow/v1`, because the chat-completions path drops
+`reasoning_effort`; and the rest get `openai-completions`. It also sends one
+custom header on every request. A `gemini-` service, or one whose catalog row
+names `GEMINI_ENTERPRISE`, carries `compat.gemini` on the protocol already
+chosen. A service whose catalog row's `provider_type` is neither `OPENAI` nor
+`GEMINI_ENTERPRISE` carries `compat.max_tokens`, so its output limit goes in
+`max_tokens`.
+
+A callable Gateway-only service has no matching serving endpoint but advertises
+a chat surface. The extension lists it with the stable id `databricks-<service>`
+and sets `wire_model` to `system.ai.<service>` for requests. It uses Anthropic
+Messages when a Claude service advertises `anthropic/v1/messages`; Open Responses
+at the MLflow route when a Gemini 4 service advertises `mlflow/v1/responses`; and
+chat completions for every other callable service. A Claude service routed to
+chat drops Claude-only compatibility flags, deferred tools and thinking levels
+because the chat route does not support them. The returned list holds one entry
+per service, sorted by id. A service with no callable surface, such as one that
+supports only Responses and has no serving endpoint, remains in the returned
+list with `omit_reason` and is named in the diagnostic log. Two Claude rows
+differ per model, as probed through the gateway: the `claude-sonnet-4-5` rows
+carry no `deferred_tools`, because the gateway rejects their deferred load; and
+`claude-opus-4-1` carries `compat.no_strict`, because the gateway rejects the
+`strict` key on it, even as `false`, so its tools are sent with no `strict` key
+at all, and `compat.thinking_budget`, because the gateway rejects adaptive
+thinking on it and accepts only token-budget thinking (`enabled`/`disabled`).
+All of that is data.
 
 ### Model discovery
 
@@ -918,18 +947,21 @@ A refresh never changes the tool definitions a session has sent: an agent sees
 a new list only through a tool result (`docs/prompt-cache.md`).
 
 The function can ask the vendor's own listing endpoint, read a file, or look up
-metadata anywhere, models.dev included. A service the vendor lists but backs with no serving
-endpoint is deliberately left out of discovery: its entry keeps its place in
-the returned list and carries `omit_reason` with the provider's reason, and
-Fiber drains each marked entry into one `model_omitted` notice naming the
-model and the reason, the way `model_invalid` names a defective declaration.
+metadata anywhere, models.dev included. A provider may also leave a service
+out on purpose when it has no callable surface: its entry stays in the returned
+list and carries `omit_reason` with the provider's reason. The absence of a
+matching serving endpoint alone does not make a service uncallable; a
+Gateway-only chat service can still be called through its advertised route
+("Protocols and providers"). Fiber drains each marked entry into one
+`model_omitted` notice naming the model and the reason, the way `model_invalid`
+names a defective declaration.
 Each omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
-The load reports each `model_invalid` once per reason and each
-`model_omitted` once per marked entry; a later admission on the same registry
+The load reports at most one counted `model_invalid` notice per discovery pass
+and each `model_omitted` once per marked entry; a later admission on the same registry
 reports only what the registry has not already reported.
 
 #### Which models exist, and what Fiber knows about them
@@ -939,9 +971,11 @@ package whose vendor has a listing endpoint declares a `models()` that calls it
 with the person's credential, except OpenRouter, whose models endpoint needs no
 key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
-exposure. It keeps the models that output text and call
-tools, judged by the vendor's fields where it has them and by models.dev
-otherwise. A package whose vendor has no listing endpoint, and every package
+exposure. It keeps the models that output text and call tools, judged by the
+vendor's fields where it has them and by models.dev otherwise. For Muse, the
+`models()` list leaves out these three known non-chat model ids:
+`muse-voice-transcribe-1.0`, `muse-image-1.0` and `sam-3.1`.
+A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
 
@@ -955,7 +989,7 @@ generated values stand in for it. A failed fetch keeps the cached copy.
 
 Each field of a listed model takes the first of these that names it:
 
-1. The package's table pins and `providers/models-corrections.toml`.
+1. The package's table pins.
 2. The fetched models.dev catalog.
 3. The generated list.
 
@@ -963,10 +997,12 @@ Fields only Fiber keeps, such as `thinking_levels`, `compat`, `base_url` and
 `web_search`, come from the package's table alone.
 
 A model the vendor lists that none of the three knows is shown and usable,
-marked new (`docs/tui.md`, "The model picker"). It takes cautious values: text
-input only, no thinking levels, a context window of 128000 tokens and an output
-limit of 8192, and no price, so its cost reads as unknown. The mark and the
-cautious values go once any of the three names the model.
+marked new (`docs/tui.md`, "The model picker"). It keeps the thinking levels
+and default the provider declared; when the provider declared no levels, it has
+no thinking levels or default. It takes cautious values for the fields Fiber
+guessed: text input only, a context window of 128000 tokens, an output limit
+of 8192, and no price, so its cost reads as unknown. The mark and the cautious
+values go once any of the three names the model.
 
 A model models.dev marks `status = "deprecated"` is left out of every list. A
 session or setting that names it by id still runs it, and Fiber shows a
@@ -1154,9 +1190,8 @@ When a person types a model:
 The exact match comes first because OpenRouter model ids contain colons.
 
 A delegate's model is named with its harness first:
-`harness:provider/model:level`, such as `fiber:openai/gpt-5.6:xhigh`,
-`claude:opus:high` or `cursor-agent:composer-2.5`. The rules for it are
-`docs/delegates.md` ("Choosing a model").
+`fiber:provider/model:level`, such as `fiber:openai/gpt-5.6:xhigh`. The rules
+for it are `docs/delegates.md` ("Choosing a model").
 
 ## Thinking
 
@@ -1400,8 +1435,6 @@ claim `chatgpt_account_id`, and the email from the `id_token`'s `email` claim.
 
 ChatGPT/codex is the only subscription login Fiber ships. A subscription login
 ships when its vendor permits use from other harnesses and Fiber can probe it.
-The Claude subscription is reachable only by running Claude Code, as a harness
-extension (`docs/delegates.md`).
 
 The refresh lock is native. A refresh takes a lock on the credential file,
 re-reads it, and refreshes once, so two sessions never refresh the same token

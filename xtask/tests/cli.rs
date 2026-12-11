@@ -379,7 +379,7 @@ fn plan_prints_the_jobs_and_shards() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "jobs={\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
+        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\ntest_runners=[\"ubuntu-24.04-arm\",\"macos-26\"]\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
     );
     let bad = [
         "plan",
@@ -547,7 +547,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     let (code, out) = xtask(&dir, &args, &[("GITHUB_STEP_SUMMARY", summary_path)], "");
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("budget_breach=true\n"), "{out}");
-    assert!(out.contains("jobs={\"bug_red\":false"), "{out}");
+    assert!(
+        out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":false"),
+        "{out}"
+    );
     assert!(out.contains("\"scripts_self_test_macos\":true"), "{out}");
     assert!(out.contains("\"mutants\":true"), "{out}");
     // `docs/ci.md`, "On every pull request that changes code": CI plans one
@@ -567,7 +570,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     );
     assert_eq!(code, 0, "{ordinary}");
     assert!(!ordinary.contains("budget_breach="), "{ordinary}");
-    assert!(ordinary.contains("jobs={\"bug_red\":true"), "{ordinary}");
+    assert!(
+        ordinary.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":true"),
+        "{ordinary}"
+    );
     assert_eq!(std::fs::read_to_string(&summary).unwrap(), "");
 
     std::fs::write(&summary, "").unwrap();
@@ -577,7 +583,7 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     assert_eq!(code, 0, "{non_bug_out}");
     assert!(!non_bug_out.contains("budget_breach="), "{non_bug_out}");
     assert!(
-        non_bug_out.contains("jobs={\"bug_red\":false"),
+        non_bug_out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":false"),
         "{non_bug_out}"
     );
     assert!(non_bug_out.contains("\"mutants\":true"), "{non_bug_out}");
@@ -600,7 +606,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
         push_out.contains("\"scripts_self_test_macos\":false"),
         "{push_out}"
     );
-    assert!(!push_out.contains("jobs={\"bug_red\":true"), "{push_out}");
+    assert!(
+        !push_out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":true"),
+        "{push_out}"
+    );
     assert_eq!(std::fs::read_to_string(&summary).unwrap(), "");
 }
 
@@ -2285,6 +2294,21 @@ fn crate_edges_cli_filters_dev_build_and_nonmember_edges_but_keeps_target_normal
 }
 
 #[test]
+fn crate_edges_cli_rejects_a_changed_architecture_quote() {
+    let dir = crate_edges_workspace();
+    dir.write(
+        "docs/architecture.md",
+        "## The call rules\n`support` depends on nothing.\n",
+    );
+    let (code, out) = xtask(&dir, &["crate-edges"], &[], "");
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("table quote not in docs/architecture.md"),
+        "{out}"
+    );
+}
+
+#[test]
 fn crate_edges_cli_requires_architecture_doc() {
     let dir = workspace();
     let (code, out) = xtask(&dir, &["crate-edges"], &[], "");
@@ -2400,6 +2424,186 @@ fn a_check_without_its_doc_is_an_error() {
     let dir = workspace();
     std::fs::remove_file(dir.path().join("docs/code-quality.md")).unwrap();
     assert_eq!(xtask(&dir, &["unsafe-table"], &[], "").0, 2);
+}
+
+// `docs/performance.md`, "When a budget is exceeded": no exact backstop
+// report means no release-time ceiling change.
+#[test]
+fn release_lower_cli_leaves_the_document_unchanged_without_a_report() {
+    let dir = TempDir::new("xtask-release-lower-no-report");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no backstop report for release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
+#[test]
+fn release_lower_cli_treats_a_missing_report_file_as_no_evidence() {
+    let dir = TempDir::new("xtask-release-lower-missing-report-file");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no backstop report for release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
+#[test]
+fn release_lower_cli_reports_errors_reading_the_report_file() {
+    let dir = TempDir::new("xtask-release-lower-unreadable-report");
+    dir.write("performance.md", include_str!("../../docs/performance.md"));
+    std::fs::create_dir(dir.path().join("report")).unwrap();
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("report:"), "{out}");
+}
+
+#[test]
+fn release_lower_cli_reports_errors_reading_the_commit_sidecar() {
+    let dir = TempDir::new("xtask-release-lower-unreadable-sidecar");
+    dir.write("performance.md", include_str!("../../docs/performance.md"));
+    dir.write("report/head.json", "{}");
+    std::fs::create_dir(dir.path().join("report/commit")).unwrap();
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("report/commit:"), "{out}");
+}
+
+// `docs/performance.md`, "When a budget is exceeded": the report must
+// identify the backstop run at the exact release commit.
+#[test]
+fn release_lower_cli_requires_the_adjacent_commit_sidecar_for_evidence() {
+    let dir = TempDir::new("xtask-release-lower-no-sidecar");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+    dir.write("report/head.json", "{}");
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no backstop report for release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
+// `docs/performance.md`, "When a budget is exceeded": a report for another
+// commit cannot lower the release's ceilings.
+#[test]
+fn release_lower_cli_ignores_a_report_for_another_commit() {
+    let dir = TempDir::new("xtask-release-lower-mismatched-commit");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+    dir.write("report/head.json", "{}");
+    dir.write("report/commit", "different-sha\n");
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("not release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
 }
 
 #[test]

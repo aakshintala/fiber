@@ -38,8 +38,8 @@ use r#loop::{Error, Loop};
 use serde_json::{Map, Value, json};
 
 use support::{
-    DEADLINE, Gate, OPENING, STEP, Session, Tap, TestTool, answer_value, assert_kinds, calls_reply,
-    delivery, kinds, of_kind,
+    DEADLINE, Gate, OPENING, STEP, Session, Tap, TestTool, answer_value, calls_reply, delivery,
+    kinds, of_kind,
 };
 
 /// The idle delay every test but the no-timeout one sets.
@@ -415,14 +415,18 @@ fn the_idle_delay_exits_on_a_form_that_is_the_steps_only_call() {
 
     assert_eq!(finish(&mut session, &finished), None);
     let lines = exit(&mut session, None);
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
             FIRST_CALL,
             &["tool_call_started", "interaction_requested", "fiber_exited"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let exited = of_kind(&lines, "fiber_exited")[0];
     assert_eq!(exited.payload["suspended_on"], request_id(&requested));
@@ -456,14 +460,18 @@ fn a_rejected_reply_does_not_move_the_idle_deadline() {
 
     assert_eq!(finish(&mut session, &finished), None);
     let lines = exit(&mut session, None);
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
             FIRST_CALL,
             &["tool_call_started", "interaction_requested", "fiber_exited"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "fiber_exited")[0].payload["suspended_on"],
@@ -513,7 +521,13 @@ fn waits_past_the_idle_delay(later: &'static str) {
         "tool_call_completed",
         "tool_call_completed",
     ]);
-    assert_kinds(&lines, &[OPENING, STEP, TWO_CALLS, &middle, DONE]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[OPENING, STEP, TWO_CALLS, &middle, DONE].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let requested = of_kind(&lines, "tool_call_requested");
     let completed: Vec<_> = of_kind(&lines, "tool_call_completed")
         .iter()
@@ -561,8 +575,8 @@ fn the_idle_delay_counts_from_when_the_earlier_call_completes() {
     assert_eq!(finish(&mut session, &finished), None);
     gate.check("waits");
     let lines = exit(&mut session, None);
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -574,7 +588,11 @@ fn the_idle_delay_counts_from_when_the_earlier_call_completes() {
                 "tool_call_completed",
                 "fiber_exited",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "fiber_exited")[0].payload["suspended_on"],
@@ -615,14 +633,18 @@ fn a_running_job_keeps_a_pending_form_from_going_idle() {
 
     assert_eq!(finish(&mut session, &finished), None);
     let lines = exit(&mut session, None);
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
             FIRST_CALL,
             &["tool_call_started", "interaction_requested", "fiber_exited"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "fiber_exited")[0].payload["suspended_on"],
@@ -648,8 +670,8 @@ fn a_shutdown_leaves_a_form_pending_when_it_is_the_last_call_without_a_result() 
     assert_eq!(finish(&mut session, &finished), None);
     gate.check("waits");
     let lines = exit(&mut session, Some(143));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -661,7 +683,11 @@ fn a_shutdown_leaves_a_form_pending_when_it_is_the_last_call_without_a_result() 
                 "tool_call_completed",
                 "fiber_exited",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "tool_call_completed")[0].payload["status"],
@@ -693,8 +719,8 @@ fn a_shutdown_resolves_a_form_with_a_later_call_without_a_result() {
     );
     gate.check("waits");
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -708,7 +734,11 @@ fn a_shutdown_resolves_a_form_with_a_later_call_without_a_result() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = of_kind(&lines, "tool_call_completed");
     assert_eq!(completed[0].payload["status"], "cancelled");
@@ -735,8 +765,8 @@ fn a_cancel_resolves_a_form_that_is_the_last_call_without_a_result() {
     );
     gate.check("waits");
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -750,7 +780,11 @@ fn a_cancel_resolves_a_form_that_is_the_last_call_without_a_result() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let completed = of_kind(&lines, "tool_call_completed");
     assert_eq!(completed[1].payload["status"], "cancelled");
@@ -773,8 +807,8 @@ fn a_cancel_resolves_a_form_that_is_the_steps_only_call() {
         Some(TurnOutcome::Interrupted)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -786,7 +820,11 @@ fn a_cancel_resolves_a_form_that_is_the_steps_only_call() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "interaction_resolved")[0].payload["by"],
@@ -815,8 +853,8 @@ fn without_an_idle_delay_a_form_waits_a_day_for_its_answer() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -828,7 +866,11 @@ fn without_an_idle_delay_a_form_waits_a_day_for_its_answer() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "tool_call_completed")[0].payload["content"],
@@ -860,8 +902,8 @@ fn an_ask_that_does_not_suspend_keeps_the_session_past_the_idle_delay() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -873,7 +915,11 @@ fn an_ask_that_does_not_suspend_keeps_the_session_past_the_idle_delay() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -910,14 +956,18 @@ fn shut_down_on_form(former: &Arc<Former>) -> ShutDown {
 fn a_shutdown_leaves_a_form_that_is_the_steps_only_call_pending() {
     let former = Arc::new(Former::new());
     let (_session, requested, lines) = shut_down_on_form(&former);
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
             FIRST_CALL,
             &["tool_call_started", "interaction_requested", "fiber_exited"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(
         of_kind(&lines, "interaction_resolved").is_empty(),
@@ -950,13 +1000,17 @@ fn a_reply_after_a_shutdown_answers_the_form_raised_again() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             RERAISED,
             &["interaction_resolved", "tool_call_completed"],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "interaction_resolved")[0].payload["by"],
@@ -1028,13 +1082,17 @@ fn a_reply_held_before_the_resume_answers_the_form_raised_again() {
     );
     assert_eq!(Deadline::after(DEADLINE).recv(&replied).unwrap(), Ok(None));
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             RERAISED,
             &["interaction_resolved", "tool_call_completed"],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let raised = of_kind(&lines, "interaction_requested")[0];
     assert_eq!(raised.payload, requested.payload, "the same request");
@@ -1099,13 +1157,17 @@ fn a_reply_after_the_form_is_raised_again_answers_it() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             RERAISED,
             &["interaction_resolved", "tool_call_completed"],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(former.runs().len(), 2);
 }
@@ -1134,7 +1196,13 @@ fn the_idle_delay_in_the_finishing_turn_suspends_on_the_same_request() {
 
     assert_eq!(finish(&mut session, &finished), None);
     let lines = exit(&mut session, None);
-    assert_kinds(&lines, &[RERAISED, &["fiber_exited"]]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[RERAISED, &["fiber_exited"]].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         of_kind(&lines, "fiber_exited")[0].payload["suspended_on"],
         request_id(&requested)
@@ -1165,7 +1233,13 @@ fn a_shutdown_in_the_finishing_turn_suspends_on_the_same_request() {
     session.cancel.shutdown(143);
     assert_eq!(finish(&mut session, &finished), None);
     let lines = exit(&mut session, Some(143));
-    assert_kinds(&lines, &[RERAISED, &["fiber_exited"]]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[RERAISED, &["fiber_exited"]].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         of_kind(&lines, "interaction_resolved").is_empty(),
         "the form stays pending"
@@ -1200,8 +1274,8 @@ fn a_close_held_before_the_resume_ends_the_finishing_turn_with_the_questions() {
 /// Asserts the finishing turn raised the request again, Fiber declined it,
 /// and the turn ended on the call's questions.
 fn ends_on_the_questions(lines: &[Envelope]) {
-    assert_kinds(
-        lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(lines),
         &[
             RERAISED,
             &[
@@ -1209,7 +1283,11 @@ fn ends_on_the_questions(lines: &[Envelope]) {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = of_kind(lines, "interaction_resolved")[0];
     assert_eq!(resolved.payload["by"], "fiber");
@@ -1245,13 +1323,23 @@ fn a_headless_resume_declines_the_form_and_runs_its_prompt_next() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_eq!(kinds(&lines)[0], EventKind::TurnStarted);
-    assert_eq!(
-        kinds(&lines)[1..]
+    let event_kinds = kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds[..1],
+        &[EventKind::TurnStarted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_kinds_multiset(
+        &(event_kinds[1..]
             .iter()
             .map(|kind| kind.name())
-            .collect::<Vec<_>>(),
-        DONE
+            .collect::<Vec<_>>()),
+        DONE,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(former.runs().len(), 2);
 }
@@ -1270,8 +1358,8 @@ fn a_cancel_in_the_finishing_turn_declines_the_form() {
         Some(TurnOutcome::Interrupted)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             RERAISED,
             &[
@@ -1279,7 +1367,11 @@ fn a_cancel_in_the_finishing_turn_declines_the_form() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         of_kind(&lines, "interaction_resolved")[0].payload["by"],
@@ -1331,9 +1423,12 @@ fn resumes_as_cut_short(edit: impl FnOnce(&Session, &Envelope) -> String) {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
-        &[&["fiber_started", "preamble_built", "turn_started"], DONE],
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[&["fiber_started", "preamble_built", "turn_started"], DONE].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(
         of_kind(&lines, "interaction_requested").is_empty(),
@@ -1488,7 +1583,10 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
     let delegate_start = Taken {
         record: JobRecord::DelegateStarted(DelegateStarted {
             job_id: JobId(job.into()),
-            delegate_session_id: contract::SessionId("s_d000000000000002".into()),
+            delegate_session_id: contract::SessionId::parse(
+                ("s_d000000000000002".to_owned()).as_str(),
+            )
+            .expect("canonical session ID"),
             harness: "fiber".into(),
             model: "fiber:fake/m".into(),
             workspace: "/w".into(),
@@ -1552,8 +1650,8 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
     r#loop::fiber_exited(&session.log, &run.summary, Ok(()), false, Some(143)).unwrap();
     let lines = session.events_until("fiber_exited", |line| line.kind() == EventKind::FiberExited);
     // No `tool_call_completed`: the output was dropped.
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1567,7 +1665,11 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
                 "job_completed",
                 "fiber_exited",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(claims.load(Ordering::SeqCst), 1, "the claim ran once");
     assert!(

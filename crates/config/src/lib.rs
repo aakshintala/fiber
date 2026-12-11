@@ -47,7 +47,7 @@ use serde_json::{Map, Value};
 pub use cache::{
     cached_model_lists, model_cache_age, model_cache_file, model_cache_lock_file, models_dev_age,
     models_dev_cache_file, models_dev_lock_file, open_models_dev, read_model_cache,
-    read_models_dev, write_model_cache, write_models_dev,
+    read_models_dev, write_model_cache,
 };
 pub use contract::Secret;
 pub use contract::provider::{Cost, Tier};
@@ -66,17 +66,17 @@ pub use extension::{ManifestCommand, SessionVersions, TuiManifest};
 pub use extension_settings::{ExtensionSettings, settings_key};
 pub use home::{
     ProjectKey, create_fiber_home, fiber_home, fiber_home_from_env, fiber_home_path,
-    fiber_home_path_from_env,
+    fiber_home_path_from_env, has_project_state,
 };
 pub use import::{
-    ImportReport, ImportSource, Imported, LeftBehind, import_pending, import_source,
-    no_personal_sources, source_home,
+    ImportReport, ImportSource, Imported, LeftBehind, agents_skills_dir, import_pending,
+    import_source, no_personal_sources, source_home,
 };
 pub use layout::{
     crashes_dir, docs_dir, extension_data_dir, extensions_dir, global_config_file,
     images_cache_dir, logs_dir, machine_approvals_dir, mcp_cache_dir, pinned_dir,
     project_approvals_dir, project_config_file, project_data_dir, project_protected_paths_dir,
-    project_worktrees_dir, projects_dir, repository_config_file, run_dir,
+    project_worktrees_dir, projects_dir, repository_config_file, run_dir, skills_dir,
 };
 pub use layout::{ensure_project_layout, project_servers_dir};
 pub use mcp_tokens::McpTokenFiles;

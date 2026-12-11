@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/login_view_tests.rs
-assertion_line: 1195
 expression: "text_of(&buf, 80, 24).join(\"\\n\")"
 ---
 
@@ -12,13 +11,13 @@ expression: "text_of(&buf, 80, 24).join(\"\\n\")"
 
                    acme                                     ✕
 
-                   Label (--as): work█
+                   Label (--as): work
                    Key for acme:
                    ••••••
 
 
 
 
-                   Tab key or label · Enter submit · Esc back
+                   Tab/Shift+Tab move · Enter save · Esc back
 
                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

@@ -93,8 +93,18 @@ pub(crate) fn running_step(
     if cancelled {
         return Step::Stop(StopKind::Cancel);
     }
+    // A Background, Terminal or Monitor start moves even when the group is
+    // already empty: the receipt names the job, and the job's end goes
+    // through the normal job path (RULING-4430-3). Foreground and Stay keep
+    // the drain: a foreground shell ends with its own result, and a Stay
+    // call never moves.
     if seen_empty {
-        return Step::Drain;
+        return match policy {
+            MovePolicy::Background | MovePolicy::Terminal | MovePolicy::Monitor => {
+                Step::Move(MoveReason::StartedInBackground)
+            }
+            MovePolicy::Foreground | MovePolicy::Stay => Step::Drain,
+        };
     }
     match policy {
         MovePolicy::Stay => Step::Park,
@@ -704,14 +714,28 @@ pub(super) fn group_members(program: &Path, pgid: u32, clock: &dyn Clock) -> Gro
     }
 }
 
+/// Retries the read-only member query once after a spawn error, so a transient
+/// host resource failure does not discard a valid listing.
+fn retry_spawn_once<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    match spawn() {
+        Ok(value) => Ok(value),
+        Err(_) => {
+            thread::yield_now();
+            spawn()
+        }
+    }
+}
+
 fn listed(program: &Path, pgid: u32, clock: &dyn Clock) -> Option<Vec<(u32, String)>> {
-    let mut child = Command::new(program)
-        .args(["-A", "-o", "pid=,pgid=,comm="])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut child = retry_spawn_once(|| {
+        Command::new(program)
+            .args(["-A", "-o", "pid=,pgid=,comm="])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    })
+    .ok()?;
     let (tx, rx) = mpsc::channel();
     let tick: Arc<dyn Wake> = Arc::new(Tick(tx.clone()));
     clock.subscribe(Arc::downgrade(&tick));

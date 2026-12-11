@@ -18,7 +18,7 @@ use crate::app::session_views::SessionView;
 use crate::app::{App, Effect, NoticeLine};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::keyset::Context;
 use crate::link::Line;
@@ -30,19 +30,22 @@ use contract::{JobId, SessionId};
 
 pub(in crate::app) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
-/// The 19 surfaces, top first, as the ticket orders them. The hooks
+/// The 22 surfaces, top first, as the ticket orders them. The hooks
 /// offer asserts apart below: see #3000's `overlay integration` ruling
 /// (the offer takes precedence over background questions) for its place
 /// above the delete question and the input box; `docs/tui.md`, "Keys",
-/// "Rules" names the Overlay context but promises no order past that.
-const ORDER: [Surface; 19] = [
+/// "Rules" names the Overlay context. `docs/tui.md`, "Feedback report"
+/// specifies Feedback above Notice and below Picker and ConfigView.
+const ORDER: [Surface; 22] = [
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
     Surface::Panel,
@@ -53,20 +56,23 @@ const ORDER: [Surface; 19] = [
     Surface::Focus,
     Surface::Completion,
     Surface::Job,
+    Surface::Feedback,
     Surface::Notice,
     Surface::Draft,
 ];
 
 /// The surfaces [`open`] can open on a session.
-pub(in crate::app) const ON_SESSION: [Surface; 17] = [
+pub(in crate::app) const ON_SESSION: [Surface; 20] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::Panel,
     Surface::Offer,
     Surface::Search,
@@ -75,20 +81,24 @@ pub(in crate::app) const ON_SESSION: [Surface; 17] = [
     Surface::Focus,
     Surface::Completion,
     Surface::Job,
+    Surface::Feedback,
     Surface::Notice,
 ];
 
 /// The surfaces [`open`] can open on home.
-pub(in crate::app) const ON_HOME: [Surface; 10] = [
+pub(in crate::app) const ON_HOME: [Surface; 13] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
+    Surface::Feedback,
     Surface::Notice,
 ];
 
@@ -131,24 +141,25 @@ fn hello() -> Line {
 /// A working session's status, so the quit question has someone to ask
 /// about.
 fn working() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
-            "name": "fix the parser", "workspace": "/w", "project": "-w",
-            "state": "streaming", "since": 0, "started": 0, "calls": 0,
-            "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
-            "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
-                "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({
+                "name": "fix the parser", "workspace": "/w", "project": "-w",
+                "state": "streaming", "since": 0, "started": 0, "calls": 0,
+                "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
+                "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
+                    "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -156,16 +167,24 @@ fn working() -> Line {
 /// working.
 pub(in crate::app) fn home_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.set_size(80, 24);
     let lines = app.on_line(hello());
@@ -211,15 +230,16 @@ pub(in crate::app) fn long_names() -> ImportedNames {
 
 /// A session line of `kind` from the attached session.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -241,17 +261,7 @@ fn open_hooks_offer(app: &mut App) {
     // itself, so the fake's canned answer never runs.
     app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     if app.session().is_some() {
-        app.on_line(session_line(
-            "session_status",
-            json!({
-                "name": "fix the parser", "workspace": "/w", "project": "-w",
-                "state": "idle", "started": 0, "calls": 0, "since": 0,
-                "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
-                    "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-            }),
-            None,
-        ));
+        app.on_line(crate::app::testkit::status(SESSION));
     }
     if app.refuse_start_for_offer("hi").is_none() {
         return;
@@ -291,6 +301,20 @@ fn launch(app: &mut App, surface: Surface) {
             let _ = app.clear();
         }
         Surface::Report => app.open_import_report(None, long_names(), Vec::new()),
+        Surface::ExtensionOverlay => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "overlay:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
+        Surface::ExtensionView => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "view:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
         Surface::Keymap => {
             app.open_keymap();
         }
@@ -348,6 +372,11 @@ fn launch(app: &mut App, surface: Surface) {
             job_started(app, "j_9", "run the editor", 0, "a_1");
             app.open_item(&JobId("j_9".to_owned()));
         }
+        Surface::Feedback => app.open_feedback_overlay(crate::FeedbackDone {
+            path: PathBuf::from("/w/report.md"),
+            link: "https://example.test/new".to_owned(),
+            attach: false,
+        }),
         Surface::Notice => {
             app.notices.push(
                 ErrorCode::ExtensionFailed,
@@ -416,11 +445,12 @@ fn two_surfaces_list_in_the_declared_order_whichever_opened_first() {
     }
 }
 
-/// The pairs `docs/tui.md` lets co-occur, from the ticket's pair table;
+/// The pairs `docs/tui.md`, "Feedback report" lets co-occur, alongside
+/// the other documented surface pairs, from the ticket's pair table;
 /// the table's pairs with the draft are single surfaces and the panel
 /// hides a tty job, so neither is a pair here. Opening the import
 /// report closes the completion panels, so the report pairs with none.
-const PLAN_PAIRS: [(Surface, Surface); 34] = [
+const PLAN_PAIRS: [(Surface, Surface); 37] = [
     (Surface::HooksOffer, Surface::Notice),
     (Surface::Quit, Surface::Report),
     (Surface::Quit, Surface::Notice),
@@ -444,6 +474,7 @@ const PLAN_PAIRS: [(Surface, Surface); 34] = [
     (Surface::Keymap, Surface::Picker),
     (Surface::KeysScreen, Surface::Notice),
     (Surface::ConfigView, Surface::Notice),
+    (Surface::ConfigView, Surface::Feedback),
     (Surface::SessionView, Surface::Notice),
     (Surface::DeleteQuestion, Surface::Notice),
     (Surface::WorkspacePicker, Surface::Notice),
@@ -454,6 +485,8 @@ const PLAN_PAIRS: [(Surface, Surface); 34] = [
     (Surface::Results, Surface::Notice),
     (Surface::Find, Surface::Notice),
     (Surface::Focus, Surface::Notice),
+    (Surface::Picker, Surface::Feedback),
+    (Surface::Feedback, Surface::Notice),
     (Surface::Completion, Surface::Focus),
 ];
 
@@ -623,8 +656,8 @@ pub(in crate::app) fn press_at(
     )
 }
 
-/// The first screen corner outside `slab` that is no model-picker header
-/// cell: the header's whole top row closes the picker outright instead.
+/// The first screen corner outside `slab` that is not a model-picker
+/// footer action.
 #[track_caller]
 pub(in crate::app) fn outside_corner(
     label: &str,
@@ -644,7 +677,7 @@ pub(in crate::app) fn outside_corner(
         !slab.contains(Position::new(col, row))
             && !matches!(
                 mouse::hit(targets, col, row),
-                Some(TargetId::View(crate::swapped::Spot::Close))
+                Some(TargetId::View(crate::swapped::Spot::Esc))
             )
     })
     .unwrap_or_else(|| panic!("{label}: no screen corner outside {slab:?}"))
@@ -1183,12 +1216,19 @@ fn hub_hello() -> Line {
 /// and Esc cannot close it.
 fn remote_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -1242,7 +1282,7 @@ fn the_workspace_picker_without_a_workspace_swallows_the_press() {
 }
 
 #[test]
-fn a_press_on_a_picker_header_cell_closes_it_outright() {
+fn a_press_on_a_picker_header_cell_does_not_close_it() {
     let mut app = session_app();
     open(&mut app, Surface::Picker);
     app.on_key(Key::Char('m'), now());
@@ -1250,8 +1290,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     let (_, targets) = drawn(&app);
     assert_eq!(
         mouse::hit(&targets, 40, 0),
-        Some(TargetId::View(crate::swapped::Spot::Close)),
-        "the header cell closes the picker"
+        None,
+        "the header is not clickable"
     );
     let mut pointer = Pointer::default();
     app.on_mouse(
@@ -1277,8 +1317,12 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
         now(),
     );
     assert!(
-        !app.top_surfaces().contains(&Surface::Picker),
-        "the picker closed outright, where Esc would only clear the query"
+        app.top_surfaces().contains(&Surface::Picker),
+        "a title-row click leaves the picker open"
+    );
+    assert!(
+        app.model_picker.query().is_empty(),
+        "the outside click routes Esc"
     );
     // With the quit question on top over the open picker the same
     // header press is outside its frame and closes the question.

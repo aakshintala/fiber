@@ -139,6 +139,15 @@ struct Job {
     queue: VecDeque<Pending>,
     /// The final state of every run a resume superseded, never removed.
     ends: Vec<RunEnd>,
+    /// Admitted delegate usage callbacks that have not yet sent to the parent.
+    usage_in_flight: usize,
+    /// The end held until every admitted parent-copy callback has sent.
+    pending_end: Option<PendingEnd>,
+}
+
+struct PendingEnd {
+    completed: JobCompleted,
+    delegate: Option<DelegateFinished>,
 }
 
 impl Inner {
@@ -184,6 +193,8 @@ impl Job {
             run: 1,
             queue: VecDeque::new(),
             ends: Vec::new(),
+            usage_in_flight: 0,
+            pending_end: None,
         }
     }
 }
@@ -603,29 +614,89 @@ impl Registry {
     }
 
     /// The forwarding callback the delegate runner taps each well-formed
-    /// `usage_recorded` envelope with: the loop's budget update first, on
-    /// the watcher thread, then the inbox offer. Cloned taps and senders
-    /// run after the lock is released; a registry without a tap or inbox
-    /// keeps the existing unwired behavior. Never retains a strong
-    /// registry reference in the callback the registry stores.
+    /// `usage_recorded` envelope with. Reserves a parent copy under `inner`
+    /// before running the tap without the lock, then sends that copy under
+    /// the lock before any pending end. A callback with no matching job still
+    /// runs the tap and reaches the inbox, but does not hold any job's end.
+    /// A registry without a tap or inbox keeps the existing unwired behavior.
+    /// Never retains a strong registry reference in the callback the registry
+    /// stores.
     pub(crate) fn usage_forward(self: &Arc<Self>) -> super::delegate::run::UsageForward {
         let weak = Arc::downgrade(self);
         Arc::new(move |session, line| {
             let Some(registry) = weak.upgrade() else {
                 return;
             };
-            let (tap, inbox) = {
-                let inner = lock(&registry.inner);
-                (inner.usage_tap.clone(), inner.inbox.clone())
+            let (tap, inbox, associated, reservation) = {
+                let mut inner = lock(&registry.inner);
+                let tap = inner.usage_tap.clone();
+                let inbox = inner.inbox.clone();
+                let mut associated = false;
+                let reservation = if let Some(inbox) = inbox.clone() {
+                    if let Some(job) = inner.jobs.iter_mut().find(|job| {
+                        job.delegate
+                            .as_ref()
+                            .is_some_and(|delegate| delegate.delegate_session_id == session)
+                    }) {
+                        associated = true;
+                        if matches!(job.phase, Phase::Running) && job.pending_end.is_none() {
+                            job.usage_in_flight += 1;
+                            Some((job.started.job_id.clone(), job.run, inbox))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (tap, inbox, associated, reservation)
             };
             if let Some(tap) = tap {
                 tap(line.clone());
             }
-            if let Some(inbox) = inbox {
-                let _sent = inbox.send(Delivery::DelegateUsage {
-                    session: session.clone(),
-                    line,
-                });
+            if let Some((job_id, run, inbox)) = reservation {
+                let queued_end = {
+                    let mut inner = lock(&registry.inner);
+                    let end_inbox = inner.inbox.clone();
+                    let Some(job) = inner
+                        .jobs
+                        .iter_mut()
+                        .find(|job| job.started.job_id == job_id && job.run == run)
+                    else {
+                        return;
+                    };
+                    // Send before retiring the slot: a deferred end can
+                    // only be queued after this delivery reaches the inbox.
+                    let _sent = inbox.send(Delivery::DelegateUsage {
+                        session: session.clone(),
+                        line,
+                    });
+                    job.usage_in_flight -= 1;
+                    if job.usage_in_flight == 0
+                        && let Some(pending) = job.pending_end.take()
+                    {
+                        runs::queue_end(
+                            job,
+                            run,
+                            pending.completed,
+                            pending.delegate,
+                            end_inbox,
+                            &registry.me,
+                        );
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if queued_end {
+                    registry.park.bump();
+                }
+            } else if !associated && let Some(inbox) = inbox {
+                // This callback has no job whose end can be held. Keep its
+                // delivery, but never make an unrelated completion wait on it.
+                let _sent = inbox.send(Delivery::DelegateUsage { session, line });
             }
         })
     }
@@ -1054,9 +1125,7 @@ fn entry_text(job: &Job) -> String {
         )
     };
     let failure = match (&job.phase, &job.delegate) {
-        (Phase::Ended(completed), Some(started)) if started.harness == "fiber" => {
-            completed.error.as_ref()
-        }
+        (Phase::Ended(completed), Some(_)) => completed.error.as_ref(),
         _ => None,
     };
     let missing = failure.is_some() && log_missing(&job.path);

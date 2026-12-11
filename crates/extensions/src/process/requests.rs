@@ -23,10 +23,10 @@ use std::time::{Duration, Instant};
 use contract::RequestId;
 use contract::clock::Clock;
 use contract::tool::{Cancel, InnerCalls};
+use serde_json::Value;
 
 use crate::Error;
-use crate::runtime::FunctionRef;
-use serde_json::Value;
+use crate::host::state::HookStateCall;
 
 use super::{Shared, envelope_line, hang_guard, lifecycle, line::ProcessLineKind, transport};
 
@@ -34,7 +34,6 @@ use super::super::host::admission::CallbackContext;
 
 /// What one pending request asks the child to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum RequestKind {
     /// One stream item: ordered behind the stream gate.
     Stream,
@@ -47,7 +46,6 @@ pub(crate) enum RequestKind {
 
 /// How one request ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Outcome {
     /// The child's answer, as the Lua function would return it.
     Answered(Answer),
@@ -61,7 +59,6 @@ pub(crate) enum Outcome {
 
 /// The child's answer to one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Answer {
     /// What the Lua function returns; any JSON value, null included.
     Value(serde_json::Value),
@@ -76,7 +73,6 @@ pub(crate) enum Answer {
 
 /// What settling a request reports: whether this settler won.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Settled {
     /// This settler completed the request; the outcome is delivered.
     Completed,
@@ -87,8 +83,11 @@ pub(crate) enum Settled {
 
 /// One pending request: its kind, its callback context, its cancel signal
 /// and its waiter.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Pending {
+    #[allow(
+        dead_code,
+        reason = "request tests inspect the pending request's kind through Table::kind"
+    )]
     kind: RequestKind,
     context: CallbackContext,
     cancel: support::cancel::Token,
@@ -118,13 +117,11 @@ impl WaitCell {
 
 /// Fires one request's cancel when its dispatching caller cancels: the
 /// dispatching callback ended, so its request ends with it.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Fire {
     table: std::sync::Weak<Table>,
     id: RequestId,
 }
 
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 impl support::clock::Wake for Fire {
     fn wake(&self) {
         if let Some(table) = self.table.upgrade() {
@@ -134,7 +131,6 @@ impl support::clock::Wake for Fire {
 }
 
 /// What minting one request hands back.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Minted {
     /// The request's id, unique within the generation.
     pub id: RequestId,
@@ -145,7 +141,6 @@ pub(crate) struct Minted {
 }
 
 /// One generation of pending requests, with the stream gate.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Inner {
     /// The current generation: minted ids resolve only here.
     generation: u64,
@@ -208,7 +203,6 @@ pub(crate) struct DelegateRoute {
 /// gate. Its lock is a leaf except for `settle_with_before_wake`: that
 /// callback may only queue one outbound line and must never block or
 /// re-enter the table.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Table {
     inner: Mutex<Inner>,
     stream_gate: Condvar,
@@ -417,7 +411,10 @@ impl Table {
 
     /// Whether `id` names a live request of this generation: answered,
     /// timed out, cancelled or retired ids read stale.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(
+        dead_code,
+        reason = "request tests assert whether pending ids remain live"
+    )]
     pub(crate) fn is_live(&self, id: &RequestId) -> bool {
         let inner = support::lock(&self.inner);
         inner.pending.get(id).is_some_and(|pending| !pending.done)
@@ -483,7 +480,7 @@ impl Table {
     }
 
     /// The live request's kind. A stale id names none.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(dead_code, reason = "request tests assert the kind of a pending id")]
     pub(crate) fn kind(&self, id: &RequestId) -> Option<RequestKind> {
         let inner = support::lock(&self.inner);
         let pending = inner.pending.get(id)?;
@@ -547,7 +544,10 @@ impl Table {
     /// Times `id` out: completes it without firing its cancel signal — a
     /// missed hook timeout stops nothing, the hook has failed and a late
     /// reply is dropped. The first settler wins.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(
+        dead_code,
+        reason = "request tests assert that timeout settles the pending id"
+    )]
     pub(crate) fn timeout(&self, id: &RequestId) -> Settled {
         self.settle(id, Outcome::TimedOut)
     }
@@ -703,7 +703,6 @@ impl Table {
 /// Stops the dispatch: cancellation and a gone or finishing owner end
 /// the callback this way, before anything mints and mid-request alike.
 /// One constructor shares the owner's clone across every stop.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn stopped(shared: &Shared) -> Error {
     Error::Stopped {
         extension: shared.owner.clone(),
@@ -714,7 +713,6 @@ fn stopped(shared: &Shared) -> Error {
 /// and a missed reply alike read as the callback's timeout, never the
 /// restart's. One constructor shares the owner's clone and the
 /// timeout's narrowing across both.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn timed_out(shared: &Shared, key: &str, timeout: Duration) -> Error {
     Error::Timeout {
         extension: shared.owner.clone(),
@@ -726,7 +724,6 @@ fn timed_out(shared: &Shared, key: &str, timeout: Duration) -> Error {
 /// Refuses the dispatch before any line leaves: what never serialized
 /// or never fit the wire cap fails here, with the caller's words. One
 /// constructor shares the owner's and callback's clones across both.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn bad_request(shared: &Shared, key: &str, why: String) -> Error {
     Error::BadReturn {
         extension: shared.owner.clone(),
@@ -738,104 +735,114 @@ fn bad_request(shared: &Shared, key: &str, why: String) -> Error {
 /// Sends one request and waits for its answer: the stream gate first
 /// for stream items, then the line, then the reply, the deadline, the
 /// cancel or the hang guard, whichever is first. The request settles
-/// exactly once on every path, releasing the stream gate. A free function
-/// over the shared owner, so installed handlers own it beside the
-/// dispatches.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+/// exactly once on every path, releasing the stream gate. A successful
+/// hook returns its open state call to the runtime, which commits only
+/// after the hook result is accepted; dropping it discards the writes.
+/// A free function over the shared owner, so installed handlers own it
+/// beside the dispatches.
 pub(crate) fn run_request(
     shared: &Shared,
     dispatch: Dispatch,
     caller: &dyn contract::tool::Cancel,
-) -> Result<Option<Value>, Error> {
-    // The callback's clock starts when Fiber asks, so time spent waiting
-    // behind earlier stream items counts against it.
-    let clock = shared.clock.as_ref();
-    let deadline = clock.now().checked_add(dispatch.timeout);
-    // A dead child restarts under the dispatch before anything mints: the
-    // one restart runs on the next caller, the others await it, and a
-    // gone or finishing owner stops. The restart waits under this same
-    // deadline, so the callback never outlives its own timeout.
-    if let Err((code, _message)) = lifecycle::ensure_running(shared, deadline, caller) {
-        // A missed restart deadline fails as the callback's own timeout;
-        // cancellation and a gone owner stop it, as they do mid-request.
-        if code == contract::ErrorCode::Timeout {
-            return Err(timed_out(shared, &dispatch.key, dispatch.timeout));
-        }
-        return Err(stopped(shared));
-    }
-    // Only the dispatcher that runs a provider's `credential()` sets a
-    // scope: every other dispatch carries `None`, and a
-    // `host.oauth.refresh` under it is refused.
-    let minted = shared.table.mint_with_inner_calls(MintSpec {
-        kind: dispatch.kind,
-        extension: &shared.owner,
-        ran_by: dispatch.ran_by,
-        deadline,
-        state_call: dispatch.state_call,
-        credential: dispatch.credential,
-        inner_calls: dispatch.inner_calls,
-    });
-    let id = minted.id;
-    if dispatch.kind == RequestKind::Stream {
-        let generation = shared.table.generation();
-        if !shared.table.acquire_stream(&id, generation) {
-            shared.table.cancel(&id);
+) -> Result<(Option<Value>, Option<HookStateCall>), Error> {
+    let transaction = dispatch
+        .state_call
+        .map(|call| HookStateCall::begin(shared.state.clone(), call));
+    let outcome = (|| {
+        // The callback's clock starts when Fiber asks, so time spent waiting
+        // behind earlier stream items counts against it.
+        let clock = shared.clock.as_ref();
+        let deadline = clock.now().checked_add(dispatch.timeout);
+        // A dead child restarts under the dispatch before anything mints: the
+        // one restart runs on the next caller, the others await it, and a
+        // gone or finishing owner stops. The restart waits under this same
+        // deadline, so the callback never outlives its own timeout.
+        if let Err((code, _message)) = lifecycle::ensure_running(shared, deadline, caller) {
+            // A missed restart deadline fails as the callback's own timeout;
+            // cancellation and a gone owner stop it, as they do mid-request.
+            if code == contract::ErrorCode::Timeout {
+                return Err(timed_out(shared, &dispatch.key, dispatch.timeout));
+            }
             return Err(stopped(shared));
         }
-    }
-    shared.table.watch_caller(caller, &id);
-    let payload = serde_json::to_value(&contract::events::ExtensionRequest {
-        request_id: id.clone(),
-        registration: dispatch.registration,
-        key: dispatch.key.clone(),
-        args: dispatch.args,
-    })
-    .map_err(|error| {
-        bad_request(
-            shared,
-            &dispatch.key,
-            format!("the request never serialized: {error}"),
-        )
-    })?;
-    let line = envelope_line(
-        shared,
-        ProcessLineKind::ExtensionRequest,
-        payload.as_object().cloned().unwrap_or_default(),
-    );
-    match support::lock(&shared.transport).send(line) {
-        Ok(()) => {}
-        Err(transport::SendError::TooLarge) => {
-            shared.table.cancel(&id);
-            return Err(bad_request(
+        // Only the dispatcher that runs a provider's `credential()` sets a
+        // scope: every other dispatch carries `None`, and a
+        // `host.oauth.refresh` under it is refused.
+        let minted = shared.table.mint_with_inner_calls(MintSpec {
+            kind: dispatch.kind,
+            extension: &shared.owner,
+            ran_by: dispatch.ran_by,
+            deadline,
+            state_call: dispatch.state_call,
+            credential: dispatch.credential,
+            inner_calls: dispatch.inner_calls,
+        });
+        let id = minted.id;
+        if dispatch.kind == RequestKind::Stream {
+            let generation = shared.table.generation();
+            if !shared.table.acquire_stream(&id, generation) {
+                shared.table.cancel(&id);
+                return Err(stopped(shared));
+            }
+        }
+        shared.table.watch_caller(caller, &id);
+        let payload = serde_json::to_value(&contract::events::ExtensionRequest {
+            request_id: id.clone(),
+            registration: dispatch.registration,
+            key: dispatch.key.clone(),
+            args: dispatch.args,
+        })
+        .map_err(|error| {
+            bad_request(
                 shared,
                 &dispatch.key,
-                "the request does not fit the 64 MiB wire cap".to_owned(),
-            ));
+                format!("the request never serialized: {error}"),
+            )
+        })?;
+        let line = envelope_line(
+            shared,
+            ProcessLineKind::ExtensionRequest,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
+        match support::lock(&shared.transport).send(line) {
+            Ok(()) => {}
+            Err(transport::SendError::TooLarge) => {
+                shared.table.cancel(&id);
+                return Err(bad_request(
+                    shared,
+                    &dispatch.key,
+                    "the request does not fit the 64 MiB wire cap".to_owned(),
+                ));
+            }
+            Err(transport::SendError::Gone) => {
+                shared.table.cancel(&id);
+                return Err(stopped(shared));
+            }
         }
-        Err(transport::SendError::Gone) => {
-            shared.table.cancel(&id);
-            return Err(stopped(shared));
+        let hang = hang_guard(clock, deadline);
+        let outcome = match Table::wait_for(&minted.wait, deadline, &minted.cancel, clock, hang) {
+            Some(Outcome::Answered(answer)) => Outcome::Answered(answer),
+            Some(Outcome::TimedOut) => shared.table.end_race(&id, &minted.wait, Outcome::TimedOut),
+            Some(Outcome::Cancelled) | None => {
+                shared.table.end_race(&id, &minted.wait, Outcome::Cancelled)
+            }
+        };
+        match outcome {
+            Outcome::Answered(Answer::Value(value)) => Ok(Some(value)),
+            Outcome::Answered(Answer::Failure { code, message }) => Err(Error::Lua {
+                extension: shared.owner.clone(),
+                message: format!(
+                    "`{key}` failed with {code:?}: {message}",
+                    key = dispatch.key
+                ),
+            }),
+            Outcome::TimedOut => Err(timed_out(shared, &dispatch.key, dispatch.timeout)),
+            Outcome::Cancelled => Err(stopped(shared)),
         }
-    }
-    let hang = hang_guard(clock, deadline);
-    let outcome = match Table::wait_for(&minted.wait, deadline, &minted.cancel, clock, hang) {
-        Some(Outcome::Answered(answer)) => Outcome::Answered(answer),
-        Some(Outcome::TimedOut) => shared.table.end_race(&id, &minted.wait, Outcome::TimedOut),
-        Some(Outcome::Cancelled) | None => {
-            shared.table.end_race(&id, &minted.wait, Outcome::Cancelled)
-        }
-    };
+    })();
     match outcome {
-        Outcome::Answered(Answer::Value(value)) => Ok(Some(value)),
-        Outcome::Answered(Answer::Failure { code, message }) => Err(Error::Lua {
-            extension: shared.owner.clone(),
-            message: format!(
-                "`{key}` failed with {code:?}: {message}",
-                key = dispatch.key
-            ),
-        }),
-        Outcome::TimedOut => Err(timed_out(shared, &dispatch.key, dispatch.timeout)),
-        Outcome::Cancelled => Err(stopped(shared)),
+        Ok(answer) => Ok((answer, transaction)),
+        Err(error) => Err(error),
     }
 }
 
@@ -867,56 +874,9 @@ pub(crate) struct Dispatch {
     pub inner_calls: Option<Arc<dyn InnerCalls>>,
 }
 
-impl Dispatch {
-    /// One ordered stream item: a hook, a watcher delivery or a command.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    pub(crate) fn stream(
-        func: &FunctionRef,
-        ran_by: String,
-        args: Value,
-        timeout: Duration,
-        state_call: Option<u64>,
-    ) -> Self {
-        Self {
-            kind: RequestKind::Stream,
-            registration: func.command.clone(),
-            key: func.key.clone(),
-            ran_by,
-            args: wire_args(args),
-            timeout,
-            state_call,
-            credential: None,
-            inner_calls: None,
-        }
-    }
-
-    /// One tool call: concurrent with everything.
-    #[allow(
-        dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
-    )]
-    pub(crate) fn tool(func: &FunctionRef, ran_by: String, args: Value, timeout: Duration) -> Self {
-        Self {
-            kind: RequestKind::Tool,
-            registration: func.command.clone(),
-            key: func.key.clone(),
-            ran_by,
-            args: wire_args(args),
-            timeout,
-            state_call: None,
-            credential: None,
-            inner_calls: None,
-        }
-    }
-}
-
 /// The arguments the Lua function receives, as a JSON array: a function
 /// taking one value receives it alone, and an array value spreads, so a
 /// multi-argument function receives each element.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn wire_args(value: Value) -> Vec<Value> {
     match value {
         Value::Array(items) => items,

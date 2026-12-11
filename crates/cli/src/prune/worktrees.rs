@@ -466,7 +466,11 @@ pub(super) fn scope_keys_scoped(home: &Path, scope: super::Scope<'_>) -> Vec<Str
     if let super::Scope::Project(workspace) = scope {
         let resolved = worktree::resolve_project(workspace);
         if resolved.in_repository {
-            return vec![log::project_key(&resolved.path)];
+            return vec![
+                config::ProjectKey::for_project(&resolved.path)
+                    .as_str()
+                    .to_owned(),
+            ];
         }
     }
     let mut keys = Vec::new();
@@ -504,12 +508,12 @@ fn hold_users(
         if !is_user(&started.workspace, canonical) {
             continue;
         }
-        if planned.held.contains(&started.id.0) {
+        if planned.held.contains(started.id.as_str()) {
             continue;
         }
         match log::try_hold(&started.dir) {
             Ok(log::Hold::Held(lock)) => {
-                planned.held.insert(started.id.0.clone());
+                planned.held.insert(started.id.as_str().to_owned());
                 if !dry_run {
                     planned.locks.push(lock);
                 }
@@ -579,13 +583,13 @@ fn revalidate(home: &Path, planned: &mut Planned, removal: &PlannedRemoval) -> R
         if !is_user(&started.workspace, &canonical) {
             continue;
         }
-        if planned.held.contains(&started.id.0) {
+        if planned.held.contains(started.id.as_str()) {
             continue;
         }
         match log::try_hold(&started.dir) {
             Ok(log::Hold::Held(lock)) => {
                 planned.locks.push(lock);
-                planned.held.insert(started.id.0.clone());
+                planned.held.insert(started.id.as_str().to_owned());
             }
             Ok(log::Hold::Busy) | Err(_) => {
                 return Err("a running session works in it".to_owned());

@@ -99,8 +99,7 @@ pub(crate) const TUI: Isolation = Isolation {
     why: "only the terminal links terminal UI code",
 };
 
-const CONTRACT_QUOTE: &str =
-    "`contract` depends on nothing and everything but `picture` depends on it.";
+const CONTRACT_QUOTE: &str = "`contract` depends only on `support`. Every crate except `picture`, `support`, `fakes`, `bench` and `xtask` depends on it.";
 const PICTURE_QUOTE: &str = "`picture` depends on nothing in the workspace.";
 const CONTRACT_ONLY_QUOTE: &str = "`config` depends only on `contract`.";
 const DIAG_CONTRACT_QUOTE: &str = "`diag` depends only on `contract`.";
@@ -1252,12 +1251,17 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn list|root:hub.home", "join:run", "#2959"),
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn connect_now|root:hub.home", "join:run", "#2959"),
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn connect_session|root:hub.home", "join:run", "#2959"),
-    source_allowance!("crates/hub/src/start.rs", "fn run|root:hub.home", "join:run", "#1720"),
     source_allowance!(
         "crates/hub/src/start.rs",
         "fn run_with_pre_session_exit|root:hub.home",
         "join:run",
         "#4897"
+    ),
+    source_allowance!(
+        "crates/hub/src/start.rs",
+        "fn run_fork|root:hub.home",
+        "join:run",
+        "#4597"
     ),
     source_allowance!("crates/diag/src/diag.rs", "fn new|root:home", "join:logs", "#1720"),
     source_allowance!("crates/log/src/lib.rs", "fn session_dir|root:home", "join:projects", "#1720"),
@@ -1270,7 +1274,6 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
     source_allowance!("crates/log/src/scan.rs", "fn started_sessions|root:home", "join:projects", "#1720"),
     source_allowance!("crates/log/src/escalations/place.rs", "fn sessions|root:home", "join:projects", "#2481"),
     source_allowance!("crates/log/src/search.rs", "fn projects|root:self.home", "join:projects", "#1720"),
-    source_allowance!("crates/loop/src/skills.rs", "fn places|root:inputs.home", "join:skills", "#1720"),
     source_allowance!("crates/loop/src/skills.rs", "fn places|root:inputs.home", "join:docs/skills", "#1720"),
     source_allowance!("crates/extensions/src/case/call.rs", "fn provider_extension|root:home|scope:let extension_for = | package : & extensions : : Installed |::let dir = home . join ( extensions ) . join ( config : : dir_name ( & package . name ) )", "join:extensions", "#1720"),
     source_allowance!("crates/extensions/src/case/call.rs", "fn provider_extension|root:home|scope:installed . iter ( ) . find_map ( | package |::let dir = home . join ( extensions ) . join ( config : : dir_name ( & package . name ) )", "join:extensions", "#1720"),
@@ -1311,7 +1314,7 @@ const LABEL_ALLOWANCES: &[LabelAllowance] = &[
     },
     LabelAllowance {
         path: "crates/loop/src/compaction/carry.rs",
-        function: "restart",
+        function: "restart_from",
         context: "template-key",
         name: "jobs",
         reason: "fills the compaction template",
@@ -2622,7 +2625,7 @@ fn label_context(
         return Some(("commands", "labels a listed command"));
     }
     if path == "crates/loop/src/compaction/carry.rs"
-        && context == "fn restart"
+        && context == "fn restart_from"
         && name == "jobs"
         && previous_punct(tokens, i, 1, '(')
         && next_punct(tokens, i, 1, ',')
@@ -2630,7 +2633,7 @@ fn label_context(
         && next_punct(tokens, i, 3, '.')
         && next_ident(tokens, i, 4, "join")
     {
-        return Some(("restart", "fills the compaction template"));
+        return Some(("restart_from", "fills the compaction template"));
     }
     None
 }

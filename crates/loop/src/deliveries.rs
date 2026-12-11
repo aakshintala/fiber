@@ -32,7 +32,7 @@ pub(crate) struct Started {
     pub(crate) tool: String,
     /// The job's output file, as `job_started` recorded it.
     pub(crate) output_path: PathBuf,
-    /// Whether a `delegate_started` with harness `fiber` named this job:
+    /// Whether a `delegate_started` named this job:
     /// its output file is another session's log and skips the
     /// `output_file` pass.
     pub(crate) fiber: bool,
@@ -46,9 +46,8 @@ pub(crate) struct Starts {
 }
 
 impl Starts {
-    /// Folds `job_started` (`tool`, `output_path`) and the Fiber flag from
-    /// a `delegate_started` whose harness is `fiber` into the cache.
-    /// Anything else leaves it.
+    /// Folds `job_started` (`tool`, `output_path`) and `delegate_started`
+    /// into the cache.
     pub(crate) fn fold(&mut self, event: &Event) {
         match event {
             Event::JobStarted(started)
@@ -58,12 +57,12 @@ impl Starts {
                 entry.tool = started.tool.clone().unwrap_or_default();
                 entry.output_path = PathBuf::from(&started.output_path);
             }
-            Event::DelegateStarted(started) if started.harness == "fiber" => {
+            Event::DelegateStarted(started) => {
                 self.jobs.entry(started.job_id.clone()).or_default().fiber = true;
             }
-            Event::DelegateStarted(_)
-            | Event::FiberStarted(_)
+            Event::FiberStarted(_)
             | Event::FiberExited(_)
+            | Event::WorkspaceIdentified(_)
             | Event::SessionStarted(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -166,7 +165,7 @@ struct AskedDelivery {
 /// result: the file written, `artifact_absolute` stays and `artifact` names
 /// the file, unless a hook's own artifact file already holds that name
 /// (`hook_file`); the file not written, neither names it. A finish naming
-/// no file (another harness) is left alone. The delegate's session
+/// no file is left alone. The delegate's session
 /// directory must exist: nothing here creates one.
 fn write_final_file(finished: &mut DelegateFinished, hook_file: bool) {
     let Some(file) = finished.artifact_absolute.as_deref().map(Path::new) else {

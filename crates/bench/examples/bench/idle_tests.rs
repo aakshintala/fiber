@@ -9,11 +9,11 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::process::Stdio;
-use std::sync::{Arc, Weak, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use fakes::{Deadline, clock::FakeClock};
 use support::clock::Sleep;
 
@@ -34,38 +34,6 @@ enum RefreshEvent {
     Done(Result<(), String>),
 }
 
-/// The wait's clock: parks the worker for each poll pause; `step` proves
-/// the named worker is parked before advancing the fake clock.
-struct RefreshClock {
-    inner: Arc<FakeClock>,
-    tx: mpsc::Sender<RefreshEvent>,
-}
-
-impl Clock for RefreshClock {
-    fn now(&self) -> Instant {
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: Duration) {
-        // This signal proves the worker passed its expiry check and is
-        // waiting on this clock before the test advances fake time.
-        self.tx.send(RefreshEvent::Slept).unwrap_or(());
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
-}
-
 fn refresh_wait(
     within: Duration,
     mut reader: impl FnMut() -> Result<bool, String> + Send + 'static,
@@ -76,10 +44,16 @@ fn refresh_wait(
 ) {
     let clock = FakeClock::with_sleep(Sleep::Waits);
     let (tx, rx) = mpsc::channel();
-    let worker_clock = RefreshClock {
-        inner: Arc::clone(&clock),
-        tx: tx.clone(),
-    };
+    // The wait's clock: parks the worker for each poll pause; `step` proves
+    // the named worker is parked before advancing the fake clock.
+    let worker_clock = fakes::Overridden::wrap(&clock);
+    let slept = tx.clone();
+    *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        // This signal proves the worker passed its expiry check and is
+        // waiting on this clock before the test advances fake time.
+        slept.send(RefreshEvent::Slept).unwrap_or(());
+        sleep(duration);
+    }));
     let worker = thread::spawn(move || {
         let result = crate::run::poll(
             &worker_clock,

@@ -5,16 +5,20 @@
 //! binary contains it (`docs/architecture.md`, "The call rules").
 
 mod blocking;
+mod command_host;
 mod compaction;
 pub mod emit;
+pub mod event_kinds;
 pub mod jobs;
 mod locks;
+pub mod models_dev_catalog;
 mod rules;
 mod scripted_provider;
 mod skills;
 mod tool_io;
 
 pub use blocking::BlockingProvider;
+pub use command_host::CommandHost;
 pub use compaction::no_note;
 pub use emit::{EventLog, Recorder};
 pub use fakes::*;

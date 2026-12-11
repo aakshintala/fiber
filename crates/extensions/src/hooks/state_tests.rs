@@ -551,7 +551,8 @@ fn dispatch(session: &SessionExtensions, point: &str) -> Vec<Context> {
         "session_start" => {
             return contexts(session.session_start(&SessionStart {
                 reason: StartReason::Resume,
-                session_id: &contract::SessionId("s".into()),
+                session_id:
+                    &contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
                 workspace: "/work",
                 cancel: &cancel,
             }));

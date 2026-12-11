@@ -2862,23 +2862,31 @@ fn the_raise_is_written_after_the_frame_draws() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "\u{2318}".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "\u{2318}".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
+        test_value
     });
     app.set_size(60, 12);
     let (events_tx, events) = mpsc::channel();
@@ -2974,17 +2982,18 @@ fn the_raise_is_written_after_the_frame_draws() {
     // Acking the summary makes the raise due; the worker parks in the
     // next frame's flush, before `draw` returns.
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect(),
+        )
     });
     let (tx, rx) = mpsc::channel();
     let worker = std::thread::Builder::new()
@@ -3164,23 +3173,31 @@ fn tail_open_prepared(
 ) -> TailOpen {
     use std::sync::Mutex;
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
+        test_value
     });
     app.set_size(60, 12);
     prepare(&mut app);
@@ -3524,6 +3541,12 @@ fn startup_loader_completes_before_the_first_draw_observes_its_result() {
     let observer = trace_tx.clone();
     let (done, finished) = mpsc::channel();
     let mut launch = crate::event_loop::tests::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.extensions = Some(Arc::new(TracedLoad(trace_tx)));
     std::thread::spawn(move || {
         let result = crate::event_loop::run_with(
@@ -4731,23 +4754,30 @@ fn a_failed_read_installs_nothing_and_keeps_the_notice() {
 /// fold straight in, with no open in flight.
 fn live_app() -> crate::app::App {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Home,
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = crate::OpenAt::Home;
+        test_value
     });
     app.set_size(60, 12);
     app.on_line(Line::Hub(hello()));
@@ -4757,36 +4787,38 @@ fn live_app() -> crate::app::App {
 
 /// A session `command_accepted` carrying the command's id.
 fn session_accepted(session: &str, command: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), json!(command))]
-            .into_iter()
-            .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), json!(command))]
+                .into_iter()
+                .collect(),
+        )
     })
 }
 
 /// The raise's acceptance with the pass ending at `last`.
 fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), json!(command)),
-            ("result".to_owned(), json!({"last_seq": last})),
-        ]
-        .into_iter()
-        .collect(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), json!(command)),
+                ("result".to_owned(), json!({"last_seq": last})),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -5222,15 +5254,16 @@ fn started(session: &str, parent: Option<(&str, u64)>) -> contract::Envelope {
     if let Some((parent_session, point)) = parent {
         payload = json!({"forked_from": {"session_id": parent_session, "seq": point}});
     }
-    contract::Envelope {
-        kind: contract::events::EventKind::SessionStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::SessionStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -5412,23 +5445,30 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
         "the crossed run fills the display"
     );
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None);
+        test_value
     });
     app.set_size(60, 14);
     let (events_tx, events) = mpsc::channel();
@@ -5477,17 +5517,18 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
         .to_owned();
     while events.try_recv().is_ok() {}
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(CHILD.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(CHILD.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect(),
+        )
     });
     let worker = std::thread::Builder::new()
         .name("short-child-root".to_owned())
@@ -5646,23 +5687,30 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
     child.extend(segment_turns(CHILD, "child reply", 200, 30, &mut child_seq));
     assert!(child.len() <= 256, "the own run fits one window");
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None);
+        test_value
     });
     app.set_size(60, 12);
     let (events_tx, events) = mpsc::channel();
@@ -5725,17 +5773,18 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
     // Acking the summary starts the tail read on a worker; the first
     // frame parks in its flush once the preview installs.
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(CHILD.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(CHILD.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect(),
+        )
     });
     let worker = std::thread::Builder::new()
         .name("first-frame".to_owned())
@@ -6490,16 +6539,23 @@ fn attach_spans_are_discarded_when_the_due_tail_has_no_stream() {
     let session = "s_aaaaaaaaaaaaaaaa";
     let mut app = super::super::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        test_value
     });
     let hello = contract::HubLine {
         kind: contract::HubEventKind::HubHello,
@@ -6517,18 +6573,19 @@ fn attach_spans_are_discarded_when_the_due_tail_has_no_stream() {
                 .flatten()
         })
         .unwrap_or_else(|| panic!("a summary subscribe among {sent:?}"));
-    let accepted = contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": summary})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let accepted = {
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": summary})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
     app.on_line_inner(Line::Session(accepted));
 
@@ -6576,16 +6633,23 @@ fn attach_spans_are_emitted_at_a_reopened_install_draw() {
     let session = "s_aaaaaaaaaaaaaaaa";
     let mut app = super::super::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        test_value
     });
     let sent = app.on_line_inner(crate::app::testkit::hello());
     let summary = sent
@@ -6597,18 +6661,19 @@ fn attach_spans_are_emitted_at_a_reopened_install_draw() {
                 .flatten()
         })
         .unwrap_or_else(|| panic!("a summary subscribe among {sent:?}"));
-    let accepted = contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": summary})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let accepted = {
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": summary})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
     app.on_line_inner(Line::Session(accepted));
 
@@ -6829,23 +6894,30 @@ mod attach_span_tests {
     /// home test already builds.
     fn launch_app() -> crate::app::App {
         let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Local {
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = crate::LaunchLocation::Local {
                 workspace: std::path::PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
-            },
-            hover: true,
-            version: "0.0.1".to_owned(),
-            model: None,
-            thinking: None,
-            logo_glyph: "⌇".to_owned(),
-            keys: crate::KeysSetup::default(),
-            rail_share: 15.0,
-            panel_share: 21.0,
-            panel_cards: Vec::new(),
-            open_at: crate::OpenAt::Session(SessionId(SESSION.to_owned()), None),
-            ..Default::default()
+            };
+            test_value.hover = true;
+            test_value.version = "0.0.1".to_owned();
+            test_value.model = None;
+            test_value.thinking = None;
+            test_value.logo_glyph = "⌇".to_owned();
+            test_value.keys = crate::KeysSetup::default();
+            test_value.rail_share = 15.0;
+            test_value.panel_share = 21.0;
+            test_value.panel_cards = Vec::new();
+            test_value.open_at = crate::OpenAt::Session(SessionId(SESSION.to_owned()), None);
+            test_value
         });
         app.set_size(60, 12);
         app
@@ -6866,18 +6938,19 @@ mod attach_span_tests {
                 parsed["id"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| panic!("a summary subscribe among {lines:?}"));
-        let accepted = contract::Envelope {
-            kind: contract::events::EventKind::CommandAccepted,
-            session_id: SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: serde_json::json!({"command_id": summary})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+        let accepted = {
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::CommandAccepted,
+                SessionId(SESSION.to_owned()),
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({"command_id": summary})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            )
         };
         let sent = app.on_line_inner(Line::Session(accepted));
         assert_eq!(sent.len(), 1, "the acceptance queues one line: {sent:?}");
@@ -7034,18 +7107,19 @@ mod attach_span_tests {
             let id = history["id"]
                 .as_str()
                 .unwrap_or_else(|| panic!("an id: {history}"));
-            tx.send(Input::Hub(Line::Session(contract::Envelope {
-                kind: contract::events::EventKind::CommandRejected,
-                session_id: SessionId(SESSION.to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: None,
-                seq: None,
-                payload: serde_json::json!({"command_id": id, "message": "gone"})
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default(),
+            tx.send(Input::Hub(Line::Session({
+                crate::app::testkit::envelope_with_metadata(
+                    contract::events::EventKind::CommandRejected,
+                    SessionId(SESSION.to_owned()),
+                    0,
+                    None,
+                    None,
+                    None,
+                    serde_json::json!({"command_id": id, "message": "gone"})
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default(),
+                )
             })))
             .unwrap_or_else(|err| panic!("answer the waited command: {err}"));
             // The frame's later count read sees the closed channel and
@@ -7350,23 +7424,31 @@ fn opened_exited(
     String,
 ) {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(super::SESSION.to_owned()), None),
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(super::SESSION.to_owned()), None);
+        test_value
     });
     app.set_size(60, 24);
     let hello = contract::HubLine {
@@ -7782,4 +7864,81 @@ fn failed_resume_keeps_draft_and_loop() {
         "a refusal for another session's id settles nothing locally"
     );
     drop(lp);
+}
+
+/// The launch's subscribe is the gate for opening its session. A late
+/// refusal for that exact command stays visible on home instead of
+/// leaving the open unresolved or falling back silently.
+#[test]
+fn late_resume_refusal_is_rendered_on_screen() {
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
+    app.set_size(60, 24);
+    app.set_home({
+        let mut built = crate::app::testkit::launch();
+        built.version = String::new();
+        built.logo_glyph = String::new();
+        built.rail_share = 0.0;
+        built.panel_share = 0.0;
+        built.hover = false;
+        built.model = None;
+        built.open_at = crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        built
+    });
+    let screen = super::super::Screen::new(ratatui::backend::TestBackend::new(60, 24), 60, 24)
+        .unwrap_or_else(|err| panic!("screen: {err}"));
+    let mut lp = super::super::Loop::for_test(app, screen);
+    let (ours, theirs) = pair();
+    theirs
+        .set_read_timeout(Some(DEADLINE))
+        .unwrap_or_else(|err| panic!("timeout: {err}"));
+    let (_tx, rx) = mpsc::channel();
+    lp.step(Input::Connected(ours, hello()), &rx)
+        .expect("the connection starts the launch open");
+
+    // Hold the refusal until the request that gates this exact open is
+    // observed on the hub wire. It cannot be matched to feed/recent or
+    // another command.
+    let mut reader = std::io::BufReader::new(theirs);
+    let mut subscribe_id = None;
+    let wait = Deadline::after(DEADLINE);
+    while subscribe_id.is_none() {
+        let (line_tx, line_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut line = String::new();
+                let result = std::io::BufRead::read_line(&mut reader, &mut line);
+                line_tx.send((result, line)).unwrap_or(());
+            });
+            let (result, line) = wait.recv_or_fail(&line_rx, "the launch subscribe request");
+            assert!(
+                result.is_ok_and(|read| read > 0),
+                "the hub connection stays open"
+            );
+            let command: Value = serde_json::from_str(&line).expect("a hub command is JSON");
+            if command["command"] == "subscribe" && command["session_id"] == session {
+                subscribe_id = command["id"].as_str().map(str::to_owned);
+            }
+        });
+    }
+    let command_id = subscribe_id.expect("the opening subscribe has an id");
+    let message = format!("Session {session} could not resume: it did not bind its socket.");
+    let refusal = line(
+        "command_rejected",
+        None,
+        None,
+        json!({"command_id": command_id, "code": "io_failed", "message": message}),
+    );
+    lp.step(Input::Hub(Line::Session(refusal)), &rx)
+        .expect("the matching refusal is handled by the event loop");
+    let screen = shown(&lp);
+    assert!(
+        screen.contains("io_failed"),
+        "the refusal code is visible: {screen}"
+    );
+    assert!(
+        screen.contains("could not resu"),
+        "the refusal detail is visible: {screen}"
+    );
+    assert!(lp.app.session().is_none(), "the failed open stays on home");
 }

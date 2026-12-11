@@ -154,10 +154,10 @@ fn import_skips_skills_discovery_already_reads() {
     ];
     expected.sort_unstable();
     assert_eq!(got, expected);
-    // Nothing is written to `skills/` in Fiber home but the control skill.
-    assert!(!setup.home().join("skills/review").exists());
-    assert!(!setup.home().join("skills/mine").exists());
-    assert!(setup.home().join("skills/lint/SKILL.md").exists());
+    // Nothing is written under Fiber home's `skills/` directory.
+    assert!(!setup.home().join("skills").exists());
+    let agents_skills = setup.root.path().join(".agents/skills");
+    assert!(agents_skills.join("lint/SKILL.md").exists());
     // A follow-up start raises no `skill_shadowed`: the agents-side skill
     // stands alone, with no Fiber-home copy to shadow it.
     let server = ProviderServer::start_with_fallback([], hello()).unwrap();
@@ -193,14 +193,16 @@ fn claude_import_lands_mapped_items_and_names_the_rest() {
          left behind settings.json model: only `mcpServers` is imported from settings.json\n"
     );
     let home = setup.home();
+    let agents_skills = setup.root.path().join(".agents/skills");
     assert_eq!(
-        fs::read(home.join("skills/review/SKILL.md")).unwrap(),
+        fs::read(agents_skills.join("review/SKILL.md")).unwrap(),
         b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n"
     );
     assert_eq!(
-        fs::read(home.join("skills/greet/SKILL.md")).unwrap(),
+        fs::read(agents_skills.join("greet/SKILL.md")).unwrap(),
         b"---\nname: greet\ndescription: \"Hello there.\"\ndisable-model-invocation: true\n---\n\nHello there.\n"
     );
+    assert!(!home.join("skills").exists());
     assert_eq!(fs::read(home.join("CLAUDE.md")).unwrap(), b"Be kind.\n");
     let servers: Value =
         serde_json::from_str(&fs::read_to_string(home.join("config.json")).unwrap()).unwrap();
@@ -238,8 +240,10 @@ fn codex_import_lands_mapped_items_and_names_the_rest() {
          left behind auth.json: credentials are never imported\n"
     );
     let home = setup.home();
-    assert!(home.join("skills/lint/SKILL.md").exists());
-    assert!(home.join("skills/plan/SKILL.md").exists());
+    let agents_skills = setup.root.path().join(".agents/skills");
+    assert!(agents_skills.join("lint/SKILL.md").exists());
+    assert!(agents_skills.join("plan/SKILL.md").exists());
+    assert!(!home.join("skills").exists());
     assert_eq!(fs::read(home.join("AGENTS.md")).unwrap(), b"Be thorough.\n");
     let servers: Value =
         serde_json::from_str(&fs::read_to_string(home.join("config.json")).unwrap()).unwrap();
@@ -294,7 +298,14 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_eq!(second.stdout, first.stdout);
-    assert!(setup.home().join("skills/review/SKILL.md").exists());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .exists()
+    );
+    assert!(!setup.home().join("skills").exists());
 }
 
 #[test]
@@ -307,12 +318,26 @@ fn failed_run_writes_no_receipt_and_retry_completes() {
     let failed = import(&setup, &["import", "claude-code"]);
     assert_ne!(failed.code, Some(0));
     assert!(!setup.home().join("import-claude-code.json").exists());
-    assert!(!setup.home().join("skills/review/SKILL.md").exists());
+    assert!(
+        !setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .exists()
+    );
+    assert!(!setup.home().join("skills").exists());
     fs::remove_dir_all(setup.home().join("config.json")).unwrap();
     let retried = import(&setup, &["import", "claude-code"]);
     assert_eq!(retried.code, Some(0), "stderr: {}", retried.stderr);
     assert!(setup.home().join("import-claude-code.json").exists());
-    assert!(setup.home().join("skills/review/SKILL.md").exists());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .exists()
+    );
+    assert!(!setup.home().join("skills").exists());
     let receipt = receipt(&setup.home(), "import-claude-code.json");
     assert_eq!(
         receipt["imported"]["mcp_servers"],
@@ -358,7 +383,7 @@ impl Driven {
     /// stays the setup's root, so both import runs below read identical
     /// source fixtures.
     fn start(setup: &Setup) -> Self {
-        let session = doors::mint("s_");
+        let session = ::support::mint("s_");
         let workspace = setup.workspace();
         let mut command = setup.fiber(&[
             "session",
@@ -419,7 +444,7 @@ impl Driven {
     /// speaks the driver protocol, where the session is the connection
     /// itself and carries no `session_id`.
     fn import(&self, source: Option<&str>) -> Value {
-        let id = doors::mint("c_");
+        let id = ::support::mint("c_");
         let line = match source {
             None => json!({"id": id, "command": "import"}),
             Some(source) => json!({"id": id, "command": "import", "args": {"source": source}}),
@@ -511,6 +536,10 @@ fn fiber_import_matches_the_driver_command() {
     let setup = Setup::new();
     claude_home(setup.root.path());
     codex_home(setup.root.path());
+    let binary_person = fakes::TempDir::new("fiber-import-binary-person");
+    claude_home(binary_person.path());
+    codex_home(binary_person.path());
+    let binary_person = binary_person.path().to_path_buf();
     // The session needs a model to start, though the import never
     // reaches the loop; the fake server sees no request.
     let provider = ProviderServer::start_with_fallback([], hello()).unwrap();
@@ -533,6 +562,7 @@ fn fiber_import_matches_the_driver_command() {
     fs::copy(setup.home().join("layout"), binary_home.join("layout")).unwrap();
     for source in ["claude-code", "codex"] {
         let mut command = setup.fiber(&["import", source]);
+        command.env("HOME", &binary_person);
         command.env("FIBER_HOME", &binary_home);
         let run = Output::from(run_to_exit(setup.deadline, "fiber import", command));
         assert_eq!(run.code, Some(0), "stdout: {}", run.stdout);
@@ -551,4 +581,10 @@ fn fiber_import_matches_the_driver_command() {
         assert!(binary_home.join(name).is_file());
     }
     assert_eq!(tree(&setup.home()), tree(&binary_home));
+    assert_eq!(
+        tree(&setup.root.path().join(".agents/skills")),
+        tree(&binary_person.join(".agents/skills"))
+    );
+    assert!(!setup.home().join("skills").exists());
+    assert!(!binary_home.join("skills").exists());
 }

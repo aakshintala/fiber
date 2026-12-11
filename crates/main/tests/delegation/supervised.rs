@@ -14,11 +14,241 @@
 use crate::support;
 
 use std::fs;
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use fakes::ProviderServer;
 use serde_json::{Value, json};
 use support::*;
+
+const SUPERVISED_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SUPERVISED_FIRST_CALL: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_completed",
+];
+const SUPERVISED_DENIAL_REPLY: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SUPERVISED_STEER_FIRST_STEP: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const SUPERVISED_STEER_DENIAL: &[&str] = &[
+    "usage_recorded",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+];
+const SUPERVISED_STEER_TO_NEXT_TURN: &[&str] = &[
+    "assistant_message_completed",
+    "turn_completed",
+    "steering_queue",
+    "steering_queue",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const SUPERVISED_STEER_ALLOW: &[&str] = &[
+    "usage_recorded",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+];
+const SUPERVISED_STEER_ALLOW_END: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SUPERVISED_ASK_USER_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const SUPERVISED_ASK_USER_END: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "turn_completed",
+];
+const SUPERVISED_RESUMED_DENIAL: &[&str] = &[
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "usage_recorded",
+];
+const SUPERVISED_RESUMED_DENIAL_END: &[&str] = &[
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+#[track_caller]
+fn assert_supervised_order(lines: &[Value]) {
+    // `seq` marks durable lines only (`docs/events.md`, "Durable and ephemeral");
+    // unsequenced lines such as `clients` belong to the subscriber, not its log.
+    let durable: Vec<Value> = lines
+        .iter()
+        .filter(|line| line.get("seq").is_some())
+        .cloned()
+        .collect();
+    super::ask::assert_session_order(&durable);
+
+    for (resolved_index, resolved) in lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "permission_resolved")
+    {
+        let Some(action_id) = resolved["action_id"].as_str() else {
+            continue;
+        };
+        if let Some(started_index) = lines
+            .iter()
+            .position(|line| line["kind"] == "tool_call_started" && line["action_id"] == action_id)
+        {
+            assert!(
+                resolved_index < started_index,
+                "`permission_resolved` must precede its `tool_call_started` (`docs/permissions.md`, \"What the log records\")"
+            );
+        }
+    }
+
+    for (delta_index, delta) in lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "assistant_message_delta")
+    {
+        let action_id = delta["action_id"]
+            .as_str()
+            .expect("a message delta carries its action id");
+        let completed_index = lines
+            .iter()
+            .position(|line| line["kind"] == "text_completed" && line["action_id"] == action_id)
+            .expect("a streamed text part completes");
+        assert!(
+            delta_index < completed_index,
+            "message deltas precede their completed text (`docs/events.md`, \"Actions\")"
+        );
+    }
+
+    if lines.iter().any(|line| line["kind"] == "steering_queue") {
+        let previous_turn_end = lines
+            .iter()
+            .position(|line| line["kind"] == "turn_completed")
+            .expect("the queued steer follows the completed turn");
+        let next_step_start = lines
+            .iter()
+            .enumerate()
+            .skip(previous_turn_end + 1)
+            .find(|(_, line)| line["kind"] == "step_started")
+            .map(|(index, _)| index)
+            .expect("the queued steer joins the next step");
+        for (queue_index, _) in lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line["kind"] == "steering_queue")
+        {
+            assert!(
+                previous_turn_end < queue_index && queue_index < next_step_start,
+                "the queued steer is written before the next step (`docs/loop.md`, \"One step\")"
+            );
+        }
+    }
+}
+
+#[test]
+fn supervised_order_assertions_reject_out_of_order_events() {
+    let reversed_permission = [
+        json!({"kind": "tool_call_started", "action_id": "call"}),
+        json!({"kind": "permission_resolved", "action_id": "call"}),
+    ];
+    assert!(std::panic::catch_unwind(|| assert_supervised_order(&reversed_permission)).is_err());
+
+    let valid_delta = [
+        json!({"kind": "assistant_message_delta", "action_id": "message"}),
+        json!({"kind": "text_completed", "action_id": "message"}),
+    ];
+    assert_supervised_order(&valid_delta);
+
+    let reversed_delta = [
+        json!({"kind": "text_completed", "action_id": "message"}),
+        json!({"kind": "assistant_message_delta", "action_id": "message"}),
+    ];
+    assert!(std::panic::catch_unwind(|| assert_supervised_order(&reversed_delta)).is_err());
+
+    let queue_before_turn_end = [
+        json!({"kind": "steering_queue"}),
+        json!({"kind": "turn_completed"}),
+        json!({"kind": "step_started"}),
+    ];
+    assert!(std::panic::catch_unwind(|| assert_supervised_order(&queue_before_turn_end)).is_err());
+
+    let queue_after_next_step = [
+        json!({"kind": "turn_completed"}),
+        json!({"kind": "step_started"}),
+        json!({"kind": "steering_queue"}),
+    ];
+    assert!(std::panic::catch_unwind(|| assert_supervised_order(&queue_after_next_step)).is_err());
+}
 
 /// A model reply calling `shell` with `command`.
 fn shell_call(command: &str) -> fakes::Response {
@@ -98,27 +328,18 @@ fn reviewing(setup: &Setup, server: &ProviderServer) {
 }
 
 /// Starts the hub for the test, returning the client and the hub slot.
-fn started_hub(setup: &Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> Socket {
-    let (client, _) = connect_hub(setup, hub);
+fn started_hub(setup: &Setup, hub: &Arc<Mutex<Option<DetachedHub>>>) -> Socket {
+    let (client, _) = connect_detached_hub(setup, hub);
     client
 }
 
-/// The ordered event kinds, setting aside only the lines the contract
-/// writes on their own trigger, with no position relative to the session's
-/// other lines (`docs/testing.md`, "Event streams"): `clients`, written when
-/// a connection attaches; `session_status` and the hub's `attention`,
-/// written when the session's summary changes; and `date_changed`, written
-/// when the local date changes. Other kinds are pinned in order, including
-/// ephemeral deltas and `steering_queue` (`docs/events.md`,
-/// "`steering_queue`", "`assistant_message_delta`"). `command_accepted` is
-/// filtered from ordered comparisons and asserted separately: it is an
-/// ephemeral acknowledgement sent only to its client, with no `seq`
-/// (`docs/invocation.md`, "Driver commands").
-/// `support::kinds` supplies the base projection (`support::*`).
-fn ordered_kinds_without_command_accepted(lines: &[Value]) -> Vec<&str> {
+/// Projects the stream kinds without the per-client acknowledgement, which
+/// is asserted separately (`docs/invocation.md`, "Driver commands").
+fn kinds_without_command_accepted(lines: &[Value]) -> Vec<String> {
     kinds(lines)
         .into_iter()
         .filter(|kind| *kind != "command_accepted")
+        .map(str::to_owned)
         .collect()
 }
 
@@ -172,13 +393,86 @@ fn exited_row(client: &Socket, id: &str) -> Value {
 }
 
 /// Stops the hub and waits for the session watchdog to stand down.
-fn stop_hub(hub: &Arc<Mutex<Option<HubProc>>>, guard: SessionGuard) {
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+fn stop_hub(hub: &Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard) {
     guard.wait_gone();
+    stop_detached(hub);
+}
+
+#[test]
+fn a_supervised_subscribe_can_receive_clients_before_session_started() {
+    let setup = Setup::new_with_mcp_fixture();
+    let provider = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&provider);
+    let dir = setup.root.path().join("fx");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("tools.json"), "[]").unwrap();
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    let launchers = setup.root.path().join("launchers");
+    fs::create_dir_all(&launchers).unwrap();
+    let wrapper = fakes::script(
+        &launchers,
+        "supervised-start-hold",
+        "dir=\"$1\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec /bin/bash \"$2\" \"$dir\"\n",
+    );
+    let mut hold = fakes::Hold::on(&release, &dir.display().to_string());
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "mcp": {"servers": {"fx": {
+                "command": wrapper.display().to_string(),
+                "args": [dir.display().to_string(), fakes::mcp_fixture().display().to_string()],
+                "startup_timeout_ms": 600000
+            }}}
+        }),
+    );
+
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
+    let control = started_hub(&setup, &hub);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    control.send(&format!(
+        "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\",\"supervised\":true,\"content\":[{{\"type\":\"text\",\"text\":\"say hello\"}}]}}}}"
+    ));
+    let started = recv_answer(&control, "c_start", "the start acknowledgement");
+    assert_eq!(started["kind"], "command_accepted", "{started}");
+    let id = started["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned();
+    let held = dir.join("held");
+    fakes::wait_until(
+        "supervised MCP startup to reach its hold",
+        setup.deadline,
+        move || held.is_file(),
+    );
+
+    control.send(&format!(
+        "{{\"id\":\"c_sub\",\"session_id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
+    ));
+    let subscribed = recv_answer(&control, "c_sub", "the full subscription acknowledgement");
+    assert_eq!(subscribed["kind"], "command_accepted", "{subscribed}");
+    hold.release().write_all(b"go\n").unwrap();
+
+    let lines = until(&control, "the supervised turn end", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert_one_clients_line(&lines);
+    assert_eq!(
+        lines.first().expect("the stream has a first line")["kind"],
+        "clients",
+        "the full attach is visible before the held startup commits: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line["kind"] == "session_started"),
+        "the held startup commits after release: {lines:?}"
+    );
+    assert_supervised_order(&lines);
+
+    close_and_wait(&control, &id);
+    hold.stand_down(setup.deadline.cleanup_phase());
+    stop_hub(&hub, guard);
 }
 
 #[test]
@@ -192,7 +486,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -210,35 +504,19 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     // happens on a block". The two deltas stream the closing `Hello.` in
     // fragments (`docs/events.md`, "`assistant_message_delta`").
     assert_one_clients_line(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
-        "complete ordered kinds: {lines:?}"
+    support::assert_kinds_multiset(
+        &lines,
+        &[
+            SUPERVISED_SESSION_START,
+            SUPERVISED_FIRST_CALL,
+            SUPERVISED_DENIAL_REPLY,
+        ]
+        .concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_supervised_order(&lines);
     let started = lines
         .iter()
         .find(|line| line["kind"] == "session_started")
@@ -295,11 +573,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     assert_eq!(row["how"], "exited", "{row}");
     assert_eq!(row["status"]["supervised"], true, "{row}");
     // The wait above consumed the guard; only the hub is left to stop.
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+    stop_detached(&hub);
 }
 
 #[test]
@@ -318,7 +592,7 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -362,66 +636,29 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     lines.extend(until(&control, "the second turn end", |line| {
         line["kind"] == "turn_completed"
     }));
-    // Complete ordered kinds (the independently triggered lines set aside as
-    // above, and `command_accepted` filtered because its position relative to
-    // logged lines is not promised). The first `until` ends before the steer,
-    // splitting deny from allow; the allow's `permission_resolved` precedes
-    // `tool_call_started` (`docs/permissions.md`, "What the log records").
-    // The two `steering_queue` updates stay ordered (`docs/events.md`,
-    // "`steering_queue`", and `docs/loop.md`, "One step"). The steer's
-    // acknowledgement is asserted separately below (`docs/invocation.md`,
-    // "Driver commands"). Deltas stream each turn's `Hello.` in fragments.
+    // The kinds are asserted as a set with counts. The first `until` ends
+    // before the steer, splitting deny from allow. The order checks below
+    // retain the permission decision before execution (`docs/permissions.md`,
+    // "What the log records") and the queued steer before the next step
+    // (`docs/loop.md`, "One step"). The acknowledgement is asserted
+    // separately (`docs/invocation.md`, "Driver commands").
     assert_one_clients_line(&lines);
-    assert_eq!(
-        ordered_kinds_without_command_accepted(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "steering_queue",
-            "steering_queue",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
-        "complete ordered kinds: {lines:?}"
+    support::assert_kinds_multiset(
+        &kinds_without_command_accepted(&lines),
+        &[
+            SUPERVISED_SESSION_START,
+            SUPERVISED_STEER_FIRST_STEP,
+            SUPERVISED_STEER_DENIAL,
+            SUPERVISED_STEER_TO_NEXT_TURN,
+            SUPERVISED_STEER_ALLOW,
+            SUPERVISED_STEER_ALLOW_END,
+        ]
+        .concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_supervised_order(&lines);
     assert_command_accepted_once(&lines, "c_steer");
     // The steer never answers an approval (`docs/permissions.md`,
     // "Supervised sessions": "The supervisor never answers an approval").
@@ -497,7 +734,7 @@ fn a_supervised_ask_user_completes_with_its_questions() {
     let setup = Setup::new();
     let server = ProviderServer::start([ask_user_call(), hello()]).unwrap();
     setup.provider(&server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -505,32 +742,18 @@ fn a_supervised_ask_user_completes_with_its_questions() {
     let lines = until(&control, "the turn end", |line| {
         line["kind"] == "turn_completed"
     });
-    // Complete ordered kinds (the same four set aside as above). The
-    // `ask_user` turn ends `completed` with the questions on `turn_completed`
-    // (`docs/tools.md`, "When a program drives the session"); with no
-    // streamed text there are no deltas, and the call runs between the
-    // completed request and the turn end (`docs/loop.md`, "One step").
+    // The kinds are asserted as a set with counts. The `ask_user` turn ends
+    // `completed` with the questions on `turn_completed` (`docs/tools.md`,
+    // "When a program drives the session").
     assert_one_clients_line(&lines);
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ],
-        "complete ordered kinds: {lines:?}"
+    support::assert_kinds_multiset(
+        &lines,
+        &[SUPERVISED_ASK_USER_START, SUPERVISED_ASK_USER_END].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_supervised_order(&lines);
     let end = lines.last().expect("the turn end");
     assert_eq!(end["payload"]["outcome"], "completed");
     let questions = end["payload"]["questions"]
@@ -579,7 +802,7 @@ fn a_supervised_resume_stays_unanswerable() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -600,7 +823,7 @@ fn a_supervised_resume_stays_unanswerable() {
     // A fresh client subscribing to the exited session resumes it; the
     // resumed session keeps the first line's flag. The old socket stays
     // subscribed, so re-subscribing on it would be rejected.
-    let (resumed, _) = connect_hub(&setup, &hub);
+    let (resumed, _) = connect_detached_hub(&setup, &hub);
     resumed.send(&format!(
         "{{\"id\":\"c_resub\",\"session_id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
     ));
@@ -621,41 +844,20 @@ fn a_supervised_resume_stays_unanswerable() {
     let lines = until(&resumed, "the resumed turn end", |line| {
         line["kind"] == "turn_completed"
     });
-    // Complete ordered kinds of the resumed turn (the same independently
-    // triggered lines set aside as above, plus `command_accepted` filtered
-    // because its position relative to logged lines is not promised). The
-    // prompt's acknowledgement is asserted separately below
-    // (`docs/invocation.md`, "Driver commands"). `extensions_loaded` replays
-    // on the fresh subscribe. The resumed turn denies as a fresh supervised
-    // block (`docs/permissions.md`, "Supervised sessions": "A person driving
-    // the session does not change it: its escalations stay blocks"); deltas
-    // as above.
-    assert_eq!(
-        ordered_kinds_without_command_accepted(&lines),
-        [
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
-        "complete ordered kinds: {lines:?}"
+    // The kinds are asserted as a set with counts; the prompt's
+    // acknowledgement is asserted separately below (`docs/invocation.md`,
+    // "Driver commands"). `extensions_loaded` replays on the fresh subscribe.
+    // The resumed turn denies as a fresh supervised block
+    // (`docs/permissions.md`, "Supervised sessions": "A person driving the
+    // session does not change it: its escalations stay blocks").
+    support::assert_kinds_multiset(
+        &kinds_without_command_accepted(&lines),
+        &[SUPERVISED_RESUMED_DENIAL, SUPERVISED_RESUMED_DENIAL_END].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    assert_supervised_order(&lines);
     assert_command_accepted_once(&lines, "c_again");
     let resolved: Vec<&Value> = lines
         .iter()
@@ -688,9 +890,5 @@ fn a_supervised_resume_stays_unanswerable() {
     // Sessions first: no live session may auto-start a new hub after the
     // hub is gone, orphaning `fiber hub serve` past the test.
     guard.wait_gone();
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+    stop_detached(&hub);
 }

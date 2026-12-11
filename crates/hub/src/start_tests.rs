@@ -103,16 +103,18 @@ fn started_before(
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
                 model.as_deref(),
                 &[],
+                &[],
                 worktree,
                 content.as_ref(),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -131,16 +133,18 @@ fn started_with_continues(hub: Hub, workspace: String, continues: Option<Session
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
                 None,
                 &[],
+                &[],
                 false,
                 None,
                 continues.as_ref(),
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -155,7 +159,7 @@ const OLD: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// A session id that is never the old session, for the self-naming check.
 fn other() -> SessionId {
-    SessionId("s_bbbbbbbbbbbbbbbb".to_owned())
+    SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID")
 }
 
 #[test]
@@ -164,34 +168,38 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Accepted { session_id, .. } = run(
+    let Outcome::Accepted { session_id, .. } = run_with_pre_session_exit(
         &hub,
         &CommandId("c_first".to_owned()),
         &workspace,
         None,
         &[],
-        false,
-        None,
-        None,
-        false,
-    ) else {
-        panic!("the start admitted before the store binds");
-    };
-    assert!(
-        temp.dir.join("run").join(&session_id.0).exists(),
-        "the admitted start bound its socket"
-    );
-    hub.sessions_stopping.store(true, Ordering::SeqCst);
-    let Outcome::Rejected(refused) = run(
-        &hub,
-        &CommandId("c_second".to_owned()),
-        &workspace,
-        None,
         &[],
         false,
         None,
         None,
         false,
+        None,
+    ) else {
+        panic!("the start admitted before the store binds");
+    };
+    assert!(
+        temp.dir.join("run").join(session_id.as_str()).exists(),
+        "the admitted start bound its socket"
+    );
+    hub.sessions_stopping.store(true, Ordering::SeqCst);
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
+        &hub,
+        &CommandId("c_second".to_owned()),
+        &workspace,
+        None,
+        &[],
+        &[],
+        false,
+        None,
+        None,
+        false,
+        None,
     ) else {
         panic!("the start after the store is refused");
     };
@@ -215,7 +223,7 @@ fn a_continues_naming_the_new_session_is_invalid_arguments() {
     };
     assert_eq!(refused.code, ErrorCode::InvalidArguments);
     assert!(
-        refused.message.contains(&new.0),
+        refused.message.contains(new.as_str()),
         "the refusal names the session: {}",
         refused.message
     );
@@ -230,14 +238,20 @@ fn an_accepted_continues_reaches_the_starter() {
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
     crate::testkit::write_log_with_worktree(&temp.dir, OLD, &workspace, &workspace);
-    let outcome = started_with_continues(hub, workspace, Some(SessionId(OLD.to_owned())));
+    let outcome = started_with_continues(
+        hub,
+        workspace,
+        Some(SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")),
+    );
     let Outcome::Accepted { session_id, .. } = outcome else {
         panic!("a known worktree session is continued");
     };
-    assert!(is_hex_id(&session_id.0));
+    assert!(is_hex_id(session_id.as_str()));
     assert_eq!(
         starter.started_continues(),
-        [Some(SessionId(OLD.to_owned()))]
+        [Some(
+            SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
@@ -249,7 +263,7 @@ fn a_bad_workspace_answers_before_continues_is_checked() {
     let outcome = started_with_continues(
         hub,
         "relative/path".to_owned(),
-        Some(SessionId(OLD.to_owned())),
+        Some(SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")),
     );
     let Outcome::Rejected(refused) = outcome else {
         panic!("a relative workspace is rejected");
@@ -302,8 +316,8 @@ fn an_accepted_start_mints_a_session_id_and_binds_its_socket() {
         panic!("the start is accepted");
     };
     assert!(first.is_none(), "a start without content holds no prompt");
-    assert!(is_hex_id(&session_id.0));
-    assert!(temp.dir.join("run").join(&session_id.0).exists());
+    assert!(is_hex_id(session_id.as_str()));
+    assert!(temp.dir.join("run").join(session_id.as_str()).exists());
 }
 
 #[test]
@@ -330,6 +344,23 @@ fn a_session_that_exits_first_rejects_with_its_fiber_exited() {
     };
     assert_eq!(refused.code, ErrorCode::NoModel);
     assert_eq!(refused.message, "No model is configured.");
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=child_no_model."), "{log}");
+}
+
+#[test]
+fn a_start_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let outcome = started(hub, temp.workspace(), None, false, None);
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the start without an exit report is rejected");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
 }
 
 /// A start that times out kills its starter: the stop arriving just
@@ -341,20 +372,27 @@ fn a_start_that_times_out_kills_its_starter() {
     let starter = FakeStarter::hang(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Rejected(refused) = run(
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
         &hub,
         &CommandId("c_start".to_owned()),
         &workspace,
         None,
         &[],
+        &[],
         false,
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start that binds nothing is rejected");
     };
     assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     hub.request_stop();
     // Exactly the timed-out session dies; a live child would bind its
     // socket after the scans below, escaping the stop.
@@ -362,7 +400,7 @@ fn a_start_that_times_out_kills_its_starter() {
     assert_eq!(kills.len(), 1, "the timed-out start kills its starter");
     for id in &kills {
         assert!(
-            !temp.dir.join("run").join(&id.0).exists(),
+            !temp.dir.join("run").join(id.as_str()).exists(),
             "the killed starter never binds"
         );
     }
@@ -411,6 +449,7 @@ impl crate::Starter for FailStarter {
         _workspace: &Path,
         _model: Option<&str>,
         _overrides: &[&str],
+        _env: &[&str],
         _worktree: bool,
         _continues: Option<&SessionId>,
         _supervised: bool,
@@ -457,7 +496,7 @@ fn a_starter_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("could not start: cause=spawn."));
     assert!(!log.contains(SECRET), "no starter text in the log");
 }
 
@@ -489,11 +528,12 @@ fn an_unexpected_connect_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("cause=bind_failed."));
     assert!(!log.contains(SECRET), "no path or model text in the log");
+    let detail = refused.message.split_once(": ").unwrap().1;
     assert!(
-        !log.contains("could not start:"),
-        "no connect detail in the log"
+        !log.contains(detail),
+        "no OS connect detail in the log: {detail}"
     );
 }
 
@@ -580,16 +620,18 @@ fn held(temp: &Temp, starter: FakeStarter, content: &Value) -> (Arc<Hub>, Box<He
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &running,
                 &CommandId("c_start".to_owned()),
                 &workspace,
                 None,
                 &[],
+                &[],
                 false,
                 Some(&content),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -675,7 +717,7 @@ fn a_rejected_first_prompt_keeps_session_text_out_of_the_log() {
     );
     let content = json!([{"type": "text", "text": SECRET}]);
     let (hub, held) = held(&temp, starter, &content);
-    let session = held.id.0.clone();
+    let session = held.id.as_str().to_owned();
     let Err(Outcome::Rejected(refused)) = prompted(hub, *held) else {
         panic!("the prompt is rejected");
     };
@@ -713,7 +755,7 @@ fn a_session_gone_before_the_first_prompt_logs_io_failed() {
         .find(|line| line.contains("did not take the first prompt of command c_start."))
         .expect("the lost prompt is logged");
     assert!(line.contains("\"code\":\"io_failed\""));
-    assert!(line.contains(&session.0));
+    assert!(line.contains(session.as_str()));
 }
 
 #[test]

@@ -362,11 +362,17 @@ fn run_in(
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let mut watcher = log.watch();
     if break_artifacts {
-        let artifacts = home.path().join("s_test").join("artifacts");
+        let artifacts = home.path().join("s_05c85dd431fb8428").join("artifacts");
         std::fs::remove_dir_all(&artifacts).unwrap();
         std::fs::write(&artifacts, "not a directory").unwrap();
     }
@@ -397,7 +403,7 @@ fn run_in(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -455,7 +461,7 @@ fn run_in(
         },
     );
     watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
-    let session = home.path().join("s_test");
+    let session = home.path().join("s_05c85dd431fb8428");
     Ran {
         turn,
         streamed,
@@ -1175,7 +1181,12 @@ fn a_hooks_artifact_that_cannot_be_written_fails_the_turn_after_a_cut() {
 fn extensions_loaded_writes_the_set_then_each_notice() {
     let home = fakes::TempDir::new("fiber-extensions-loaded");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log = Log::create(home.path(), SessionId("s_test".into()), clock).unwrap();
+    let log = Log::create(
+        home.path(),
+        SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        clock,
+    )
+    .unwrap();
     let mut watcher = log.watch();
     let notice = Notice {
         code: ErrorCode::ExtensionFailed,
@@ -1223,7 +1234,12 @@ fn extensions_loaded_writes_the_set_then_each_notice() {
 fn mcp_servers_started_writes_each_failure_then_each_notice() {
     let home = fakes::TempDir::new("fiber-mcp-servers-started");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log = Log::create(home.path(), SessionId("s_test".into()), clock).unwrap();
+    let log = Log::create(
+        home.path(),
+        SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        clock,
+    )
+    .unwrap();
     let mut watcher = log.watch();
     crate::mcp_servers_started(
         &log,
@@ -1277,7 +1293,12 @@ fn mcp_servers_started_writes_each_failure_then_each_notice() {
 fn streamed_startup(write: impl FnOnce(&Log) + Send + 'static) -> Vec<Envelope> {
     let home = fakes::TempDir::new("fiber-startup-grouped");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log = Log::create(home.path(), SessionId("s_test".into()), clock).unwrap();
+    let log = Log::create(
+        home.path(),
+        SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        clock,
+    )
+    .unwrap();
     let mut watcher = log.watch();
     write(&log);
     drop(log);
@@ -1756,7 +1777,7 @@ fn spilling(
     removed: u64,
     bound: Bound,
 ) -> Fixed {
-    let dir = home.path().join("s_test").join("artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428").join("artifacts");
     let (head, tail) = (head.to_owned(), tail.to_owned());
     Fixed {
         output: text("unused"),
@@ -1810,7 +1831,7 @@ fn cut_of(path: &std::path::Path) -> String {
 #[test]
 fn spilled_kept_ranges_index_raw_bytes_and_drop_on_separate_artifact() {
     let home = fakes::TempDir::new("fiber-spilled-ranges");
-    let dir = home.path().join("s_test/artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428/artifacts");
     let tool = Fixed {
         make: Some(Arc::new(move || {
             let bytes = b"\xffa123456z\xff";
@@ -1842,7 +1863,7 @@ fn spilled_kept_ranges_index_raw_bytes_and_drop_on_separate_artifact() {
 #[test]
 fn spilled_kept_is_absent_when_a_hook_returns_separate_artifact_text() {
     let home = fakes::TempDir::new("fiber-spilled-artifact-only");
-    let dir = home.path().join("s_test/artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428/artifacts");
     let tool = Fixed {
         make: Some(Arc::new(move || {
             let bytes = b"\xffa123456z\xff";
@@ -2122,7 +2143,7 @@ fn a_withheld_spill_replaces_the_file_and_names_no_artifact() {
 fn a_spilled_call_shaped_under_a_shutdown_keeps_no_file() {
     let home = fakes::TempDir::new("fiber-spilled-shutdown");
     let cancel = Arc::new(TurnCancel::default());
-    let dir = home.path().join("s_test").join("artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428").join("artifacts");
     let bytes = vec![b'a'; 100];
     let tool = Fixed {
         output: text("unused"),
@@ -2314,7 +2335,7 @@ fn empty_replaced_content_on_an_unsaved_spill_sends_no_text_part() {
 #[test]
 fn a_left_file_is_removed_before_the_completion_is_written() {
     let home = fakes::TempDir::new("fiber-spilled-left");
-    let dir = home.path().join("s_test").join("artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428").join("artifacts");
     let left = dir.join("s_left.txt");
     let message = "could not save the output to /nowhere/s_x.txt: boom".to_owned();
     let tool = {
@@ -2378,7 +2399,7 @@ fn a_left_file_that_survives_fails_the_turn() {
 #[test]
 fn a_spill_inside_the_session_but_outside_artifacts_is_refused_not_written() {
     let home = fakes::TempDir::new("fiber-spilled-in-session-outside");
-    let path = home.path().join("s_test").join("s_spill.txt");
+    let path = home.path().join("s_05c85dd431fb8428").join("s_spill.txt");
     let hooks = FakeHooks::new(changed(None, None, Some("replaced")), &["acme"], Vec::new());
     let tool = Fixed {
         output: text("unused"),
@@ -2416,7 +2437,7 @@ fn a_left_file_outside_artifacts_is_not_removed_and_fails_the_turn() {
     let tool = {
         let (message, session) = (
             message.clone(),
-            home.path().join("s_test").join("s_left.txt"),
+            home.path().join("s_05c85dd431fb8428").join("s_left.txt"),
         );
         Fixed {
             output: text("unused"),
@@ -2475,7 +2496,7 @@ fn a_spill_with_nothing_removed_joins_head_and_tail_with_no_notice() {
 #[test]
 fn text_parts_beside_a_spill_are_ignored_and_images_are_kept() {
     let home = fakes::TempDir::new("fiber-spilled-images");
-    let dir = home.path().join("s_test").join("artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428").join("artifacts");
     let bytes = vec![b'a'; 100];
     let tool = Fixed {
         output: text("unused"),
@@ -2576,7 +2597,7 @@ fn a_spill_outside_the_session_is_replaced_at_its_own_path() {
 #[test]
 fn a_shutdown_with_an_unsaved_spill_removes_its_left_file() {
     let home = fakes::TempDir::new("fiber-spilled-shutdown-left");
-    let dir = home.path().join("s_test").join("artifacts");
+    let dir = home.path().join("s_05c85dd431fb8428").join("artifacts");
     let left = dir.join("s_left.txt");
     let cancel = Arc::new(TurnCancel::default());
     let message = "could not save the output to /nowhere/s_x.txt: boom".to_owned();

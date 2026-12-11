@@ -3,10 +3,13 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    Counts, comm, hub_connected, idle_switches, rss_split_kib, switches, unsettled, vm_hwm_kib,
+    Counts, CpuTicks, USER_HZ, comm, cpu_stat_ticks, hub_connected, idle_switches,
+    private_dirty_kib, rss_split_kib, switches, threads_in, ticks_ms, unsettled, vm_hwm_kib,
 };
 
 const STATUS: &str = "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t   10840 kB\nVmRSS:\t   10812 kB\nRssAnon:\t    4100 kB\nRssFile:\t    4800 kB\nThreads:\t5\nvoluntary_ctxt_switches:\t12\nnonvoluntary_ctxt_switches:\t3\n";
+const SMAPS_ROLLUP: &str =
+    "1-2 rw-p 00000000 00:00 0 [rollup]\nRss: 9000 kB\nPss: 5000 kB\nPrivate_Dirty: 324 kB\n";
 
 #[test]
 fn vm_hwm_is_read_in_kib() {
@@ -16,6 +19,22 @@ fn vm_hwm_is_read_in_kib() {
 #[test]
 fn the_rss_split_is_anon_and_file_in_kib() {
     assert_eq!(rss_split_kib(STATUS), Ok((4100, 4800)));
+}
+
+#[test]
+fn private_dirty_is_read_from_smaps_rollup_in_kib() {
+    assert_eq!(private_dirty_kib(SMAPS_ROLLUP), Ok(324));
+}
+
+#[test]
+fn missing_or_malformed_private_dirty_is_an_error() {
+    assert!(
+        private_dirty_kib("Rss: 9000 kB\\n")
+            .unwrap_err()
+            .contains("Private_Dirty")
+    );
+    let malformed = SMAPS_ROLLUP.replace("324 kB", "bad kB");
+    assert!(private_dirty_kib(&malformed).is_err());
 }
 
 #[test]
@@ -201,6 +220,144 @@ fn a_counter_that_goes_backwards_is_a_self_check_failure() {
     );
 }
 
+#[test]
+fn threads_skip_a_tid_whose_status_disappeared() {
+    let root = fakes::TempDir::new("linux-threads-vanished");
+    let task = root.path().join("task");
+    let vanished = task.join("4101");
+    let survivor = task.join("4102");
+    std::fs::create_dir_all(&vanished).unwrap();
+    std::fs::create_dir_all(&survivor).unwrap();
+    std::fs::write(survivor.join("status"), STATUS).unwrap();
+    std::fs::write(survivor.join("comm"), "survivor\n").unwrap();
+
+    assert_eq!(
+        threads_in(&task),
+        Ok(BTreeMap::from([(
+            4102,
+            Counts {
+                voluntary: 12,
+                involuntary: 3,
+                name: Some("survivor".to_owned()),
+                state: 'S',
+            },
+        )]))
+    );
+}
+
+#[test]
+fn threads_treat_only_not_found_and_esrch_status_errors_as_vanished() {
+    for (os_error, vanished) in [
+        (2, true),
+        (rustix::io::Errno::SRCH.raw_os_error(), true),
+        (4, false),
+    ] {
+        let error = std::io::Error::from_raw_os_error(os_error);
+        assert_eq!(
+            super::thread_vanished(&error),
+            vanished,
+            "os error {os_error}"
+        );
+    }
+}
+
+#[test]
+fn threads_skip_a_tid_whose_status_vanishes_with_esrch_and_idle_check_reports_it() {
+    let root = fakes::TempDir::new("linux-threads-esrch");
+    let task = root.path().join("task");
+    let vanished = task.join("4101");
+    let survivor = task.join("4102");
+    std::fs::create_dir_all(&vanished).unwrap();
+    std::fs::create_dir_all(&survivor).unwrap();
+    std::fs::write(survivor.join("status"), STATUS).unwrap();
+    std::fs::write(survivor.join("comm"), "survivor\n").unwrap();
+    let vanished_status = vanished.join("status");
+
+    let after = super::threads_in_with(&task, |path| {
+        if path == vanished_status.as_path() {
+            let error = std::io::Error::from_raw_os_error(rustix::io::Errno::SRCH.raw_os_error());
+            assert_eq!(
+                error.raw_os_error(),
+                Some(rustix::io::Errno::SRCH.raw_os_error())
+            );
+            Err(error)
+        } else {
+            std::fs::read_to_string(path)
+        }
+    })
+    .unwrap();
+    assert_eq!(after.keys().copied().collect::<Vec<_>>(), vec![4102]);
+
+    let before = BTreeMap::from([
+        (4101, named(0, 0, "fiber-workspace")),
+        (4102, named(12, 3, "survivor")),
+    ]);
+    let mut notes = Vec::new();
+    idle_switches(&before, &after, &mut notes);
+    assert_eq!(
+        notes,
+        vec!["thread 4101 (fiber-workspace) exited during the idle window"]
+    );
+
+    let denied = super::threads_in_with(&task, |path| {
+        if path == vanished_status.as_path() {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "permission denied",
+            ))
+        } else {
+            std::fs::read_to_string(path)
+        }
+    });
+    assert!(denied.unwrap_err().contains("permission denied"));
+
+    let survivor_status = survivor.join("status");
+    let malformed = super::threads_in_with(&task, |path| {
+        if path == survivor_status.as_path() {
+            Ok("State: S (sleeping)\n".to_owned())
+        } else {
+            std::fs::read_to_string(path)
+        }
+    });
+    assert!(malformed.is_err());
+}
+
+#[test]
+fn threads_error_when_no_tid_has_a_readable_status() {
+    let root = fakes::TempDir::new("linux-threads-no-survivor");
+    let vanished = root.path().join("vanished");
+    std::fs::create_dir_all(vanished.join("4101")).unwrap();
+    let vanished_error = threads_in(&vanished).unwrap_err();
+    assert!(
+        vanished_error.contains("no readable thread statuses"),
+        "{vanished_error}"
+    );
+
+    let empty = root.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let empty_error = threads_in(&empty).unwrap_err();
+    assert!(
+        empty_error.contains("no readable thread statuses"),
+        "{empty_error}"
+    );
+}
+
+#[test]
+fn threads_keep_task_directory_and_status_errors_fatal() {
+    let root = fakes::TempDir::new("linux-threads-errors");
+    let missing = root.path().join("missing");
+    assert!(threads_in(&missing).unwrap_err().contains("reading"));
+
+    let non_file = root.path().join("non-file");
+    std::fs::create_dir_all(non_file.join("4101/status")).unwrap();
+    assert!(threads_in(&non_file).is_err());
+
+    let malformed = root.path().join("malformed");
+    std::fs::create_dir_all(malformed.join("4102")).unwrap();
+    std::fs::write(malformed.join("4102/status"), "State: S (sleeping)\n").unwrap();
+    assert!(threads_in(&malformed).is_err());
+}
+
 const NET_UNIX: &str = "Num       RefCount Protocol Flags    Type St Inode Path\n\
 0000000000000000: 00000002 00000000 00010000 0001 01 2001 /tmp/fb-1/h/run/hub\n\
 0000000000000000: 00000003 00000000 00000000 0001 03 2002\n\
@@ -283,4 +440,60 @@ fn unsettled_entries_come_in_tid_order() {
             "4104 (tui-hub) switched".to_owned(),
         ]
     );
+}
+
+/// A `/proc/<pid>/stat` line: the command name holds a space and a
+/// parenthesis, and the tick fields follow eleven fields past it.
+const STAT: &str = "4101 (fiber (old)) R 4100 4101 4101 0 -1 4194304 1234 0 0 0 100 25 5 1 0 20 0 1 0 55 123456 789 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 1 0 0 0 0 0";
+
+#[test]
+fn cpu_ticks_are_fields_fourteen_through_seventeen() {
+    assert_eq!(
+        cpu_stat_ticks(STAT),
+        Ok(CpuTicks {
+            utime: 100,
+            stime: 25,
+            cutime: 5,
+            cstime: 1,
+        })
+    );
+}
+
+#[test]
+fn a_stat_line_without_a_command_name_has_no_ticks() {
+    let err = cpu_stat_ticks("4101 R 1 2 3").unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn a_stat_line_with_too_few_fields_has_no_ticks() {
+    let err = cpu_stat_ticks("4101 (fiber) R 1 2").unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn a_stat_line_with_a_non_number_tick_has_no_ticks() {
+    let bad = STAT.replace(" 100 25 5 1 ", " 100 many 5 1 ");
+    let err = cpu_stat_ticks(&bad).unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn cpu_tick_totals_saturate_instead_of_wrapping() {
+    let ticks = CpuTicks {
+        utime: u64::MAX,
+        stime: 1,
+        cutime: 0,
+        cstime: 0,
+    };
+    assert_eq!(ticks.total(), u64::MAX);
+    assert_eq!(ticks_ms(u64::MAX), u64::MAX / USER_HZ);
+}
+
+#[test]
+fn tick_totals_read_in_milliseconds_through_user_hz() {
+    assert_eq!(USER_HZ, 100);
+    assert_eq!(ticks_ms(0), 0);
+    assert_eq!(ticks_ms(1), 10);
+    assert_eq!(ticks_ms(250), 2500);
 }

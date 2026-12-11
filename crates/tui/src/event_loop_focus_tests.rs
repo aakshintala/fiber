@@ -3,7 +3,10 @@
 
 use super::Input;
 use super::tests::{feed, new_loop};
-use crate::ext::{Decision, Input as RendererInput, RawSpan, Renderer, SessionCtx, SessionVersion};
+use crate::ext::{
+    Decision, FocusedInput, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx,
+    SessionVersion,
+};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
@@ -19,15 +22,16 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 const THIRD: &str = "s_cccccccccccccccc";
 
 fn session(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Input::Hub(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }))
 }
 
@@ -157,10 +161,38 @@ fn shift_tab_and_esc_reach_the_app_through_the_loop() {
     assert_eq!(lp.app.focused(), None);
 }
 
+#[test]
+fn loop_offers_a_canonical_named_key_to_the_focused_slot() {
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    let recorder = Rc::new(Counting::default());
+    recorder.handled.set(true);
+    lp.app.install_renderer(recorder.clone());
+    feed(&mut lp, vec![keys(b"\x1b[111;5u")]);
+    assert_eq!(
+        *recorder.inputs.borrow(),
+        vec![("input_box".into(), "key".into(), "ctrl+o".into())]
+    );
+}
+
+#[test]
+fn loop_offers_a_bracketed_paste_as_one_unchanged_event() {
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    let recorder = Rc::new(Counting::default());
+    recorder.handled.set(true);
+    lp.app.install_renderer(recorder.clone());
+    feed(&mut lp, vec![keys(b"\x1b[200~first\r\n  second\x1b[201~")]);
+    assert_eq!(
+        *recorder.inputs.borrow(),
+        vec![("input_box".into(), "paste".into(), "first\n  second".into(),)]
+    );
+}
+
 /// A renderer counting `on_focus` runs with the session each saw.
 #[derive(Debug, Default)]
 struct Counting {
     seen: RefCell<Vec<Option<String>>>,
+    inputs: RefCell<Vec<(String, String, String)>>,
+    handled: std::cell::Cell<bool>,
 }
 
 impl Renderer for Counting {
@@ -176,6 +208,22 @@ impl Renderer for Counting {
         self.seen
             .borrow_mut()
             .push(ctx.session_id.as_ref().map(|id| id.0.clone()));
+    }
+
+    fn on_key(&self, _ctx: &SessionCtx, slot: &str, input: FocusedInput<'_>) -> KeyOutcome {
+        let (kind, value) = match input {
+            FocusedInput::Key(key) => ("key", key),
+            FocusedInput::Text(text) => ("text", text),
+            FocusedInput::Paste(text) => ("paste", text),
+        };
+        self.inputs
+            .borrow_mut()
+            .push((slot.to_owned(), kind.to_owned(), value.to_owned()));
+        if self.handled.get() {
+            KeyOutcome::Handled
+        } else {
+            KeyOutcome::NotHandled
+        }
     }
 
     fn take_pending(&self) -> Vec<(String, String)> {

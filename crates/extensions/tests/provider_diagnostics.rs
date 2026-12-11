@@ -21,7 +21,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use common::{Setup, install_lua};
+use common::{Setup, install_lua, load_session};
 use config::{Config, ProjectKey, Sources};
 use contract::SessionId;
 use contract::clock::Clock;
@@ -125,24 +125,7 @@ fn recording() -> (Timing, Scopes) {
 
 #[track_caller]
 fn load(setup: &Setup, clock: Arc<FakeClock>) -> Arc<SessionExtensions> {
-    let config = Config::load(Sources {
-        home: setup.home(),
-        workspace: setup.workspace(),
-        project: ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    })
-    .unwrap();
-    let home = setup.home();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        let _sent = tx.send(SessionExtensions::load(&home, &config, clock, locks, None));
-    });
-    Arc::new(
-        Deadline::after(MUST_SUCCEED_WITHIN)
-            .recv(&rx)
-            .expect("waited for the extensions to load"),
-    )
+    load_session(setup, clock)
 }
 
 /// Installs diagnostics and returns the session with its recorded calls.
@@ -157,7 +140,7 @@ fn diagnosed(session: Arc<SessionExtensions>, sink: Arc<Sink>) -> (Arc<SessionEx
 }
 
 fn session_id() -> SessionId {
-    SessionId("s_4c1d".into())
+    SessionId::parse("s_0000000000004c1d").expect("valid session ID")
 }
 
 fn usage() -> Usage {

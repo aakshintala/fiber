@@ -10,7 +10,6 @@ use crate::swapped::{Frame, Ink, List, Spot, rows_height};
 use crate::theme::Role;
 use contract::ErrorCode;
 use contract::commands::{Command, CredentialArgs};
-use contract::events::EventKind;
 use contract::events::{CommandAccepted, CommandRejected, CommandResult, CredentialLabels};
 use contract::{Envelope, SessionId};
 
@@ -146,7 +145,9 @@ impl Picker {
                 );
                 pick
             }
-            Spot::Cell(..) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => Pick::Stay,
+            Spot::Esc | Spot::Cell(..) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
+                Pick::Stay
+            }
         }
     }
 
@@ -168,6 +169,24 @@ impl Picker {
         match &self.state {
             State::Answered(answer) => Some(answer),
             State::Waiting(_) | State::Rejected(_) => None,
+        }
+    }
+
+    /// The credential labels the body reads, without its query id,
+    /// selected row or below-row status.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        match &self.state {
+            State::Waiting(_) | State::Rejected(_) => serde_json::json!({"credentials": []}),
+            State::Answered(labels) => {
+                let mut value = serde_json::Map::from_iter([(
+                    "credentials".to_owned(),
+                    serde_json::json!(labels.credentials),
+                )]);
+                if let Some(current) = &labels.credential {
+                    value.insert("current".to_owned(), serde_json::json!(current));
+                }
+                serde_json::Value::Object(value)
+            }
         }
     }
 
@@ -198,7 +217,10 @@ impl Picker {
             State::Waiting(_) => "Reading the labels…".to_owned(),
         };
         Frame {
+            footer_action: false,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Credentials".to_owned(),
             command: "/credential".to_owned(),
@@ -207,7 +229,8 @@ impl Picker {
             gutter_mark: ratatui::style::Style::default(),
             below: vec![below],
             field: None,
-            footer: "↑↓ move · Enter choose · Ctrl+S this session · Esc close".to_owned(),
+            footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close"
+                .to_owned(),
         }
     }
 }
@@ -398,117 +421,58 @@ impl App {
     }
 
     pub(super) fn credential_line(&mut self, envelope: &Envelope) -> Vec<String> {
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                let Some(accepted) = crate::app::read!(envelope, CommandAccepted) else {
-                    return Vec::new();
-                };
-                let Some(CommandResult::Credentials(labels)) = accepted.result else {
-                    return Vec::new();
-                };
-                let height = self.config_view_height();
-                if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-                    picker.answered(&accepted.command_id.0, labels.clone(), height);
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(_) => {}
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(_) => {}
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    let Some(accepted) = crate::app::read!(envelope, CommandAccepted) else {
+                        return Vec::new();
+                    };
+                    let Some(CommandResult::Credentials(labels)) = accepted.result else {
+                        return Vec::new();
+                    };
+                    let height = self.config_view_height();
+                    if let Some(Open::Credential(picker)) = &mut self.config_views.open {
+                        picker.answered(&accepted.command_id.0, labels.clone(), height);
+                    }
+                    if let Some(ask) = Waits::take(
+                        &mut self.config_views.credential.ask,
+                        &accepted.command_id.0,
+                        |ask| &ask.id,
+                    ) && self.session() == Some(&ask.session)
+                    {
+                        return self.credential_switch(&labels, ask.label, false);
+                    }
                 }
-                if let Some(ask) = Waits::take(
-                    &mut self.config_views.credential.ask,
-                    &accepted.command_id.0,
-                    |ask| &ask.id,
-                ) && self.session() == Some(&ask.session)
-                {
-                    return self.credential_switch(&labels, ask.label, false);
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    let Some(rejected) = crate::app::read!(envelope, CommandRejected) else {
+                        return Vec::new();
+                    };
+                    let Some(id) = rejected.command_id else {
+                        return Vec::new();
+                    };
+                    Waits::take(&mut self.config_views.credential.save, &id.0, |save| {
+                        &save.id
+                    });
+                    Waits::take(&mut self.config_views.credential.ask, &id.0, |ask| &ask.id);
+                    if let Some(Open::Credential(picker)) = &mut self.config_views.open {
+                        picker.rejected(&id.0, &rejected.message);
+                    }
                 }
-            }
-            EventKind::CommandRejected => {
-                let Some(rejected) = crate::app::read!(envelope, CommandRejected) else {
-                    return Vec::new();
-                };
-                let Some(id) = rejected.command_id else {
-                    return Vec::new();
-                };
-                Waits::take(&mut self.config_views.credential.save, &id.0, |save| {
-                    &save.id
-                });
-                Waits::take(&mut self.config_views.credential.ask, &id.0, |ask| &ask.id);
-                if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-                    picker.rejected(&id.0, &rejected.message);
-                }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+            },
+            contract::events::Section::Unknown => {}
         }
         Vec::new()
     }

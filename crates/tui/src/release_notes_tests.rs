@@ -158,6 +158,7 @@ fn frame_carries_the_view_title_and_command() {
     let shown = frame(SOURCE, VERSION, List::default(), 80, 24);
     assert_eq!(shown.title, "Release notes");
     assert_eq!(shown.command, "/release-notes");
+    assert_eq!(shown.footer, "↑↓/PgUp/PgDn scroll · Esc close");
     assert!(shown.field.is_none());
 }
 
@@ -206,22 +207,22 @@ fn long_bullet_has_the_accent_prefix_and_hanging_continuations() {
 
 #[test]
 fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
-    // The body fits exactly in 48 - 2: one row, then the blank line.
-    let line = format!("- {}", "b".repeat(46));
+    // The body is 44 columns after the frame inset, leaving 42 after the bullet.
+    let line = format!("- {}", "b".repeat(42));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&one),
-        vec![format!("• {}", "b".repeat(46)), String::new()]
+        vec![format!("• {}", "b".repeat(42)), String::new()]
     );
     // One cell more wraps: the two-column prefix is counted.
-    let line = format!("- {}", "b".repeat(47));
+    let line = format!("- {}", "b".repeat(43));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
         vec![
-            format!("• {}", "b".repeat(46)),
+            format!("• {}", "b".repeat(42)),
             format!("  {}", "b"),
             String::new()
         ]
@@ -229,17 +230,17 @@ fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
 }
 
 #[test]
-fn ordinary_line_wraps_at_the_full_width() {
-    let line = "c".repeat(48);
+fn ordinary_line_wraps_at_the_body_width() {
+    let line = "c".repeat(44);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(text_rows(&one), vec![line, String::new()]);
-    let line = "d".repeat(49);
+    let line = "d".repeat(45);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
-        vec!["d".repeat(48), "d".to_owned(), String::new()]
+        vec!["d".repeat(44), "d".to_owned(), String::new()]
     );
 }
 
@@ -333,16 +334,23 @@ fn now() -> std::time::Instant {
 }
 
 fn launch(version: &str, notes: &'static str) -> crate::home::Launch {
-    crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        version: version.to_owned(),
-        release_notes: notes,
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        test_value.version = version.to_owned();
+        test_value.release_notes = notes;
+        test_value.panel_cards = vec!["session".to_owned()];
+        test_value
     }
 }
 
@@ -457,16 +465,24 @@ fn escape_closes_and_reopening_starts_at_the_top() {
 }
 
 #[test]
-fn header_close_returns() {
+fn footer_esc_closes_release_notes() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
-    let (_, targets) = screen(&app, 80, 24);
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Close))
+    let (text, targets) = screen(&app, 80, 24);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(ViewSpot::Esc))
+        .expect("the close target");
+    assert_eq!(
+        close.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    let footer = text.lines().nth(close.rect.y as usize).expect("footer row");
+    assert_eq!(
+        close.rect.x as usize,
+        crate::format::width(&footer[..footer.find("Esc close").expect("drawn close")])
+    );
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
 }
 
@@ -519,4 +535,28 @@ fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
     let narrowed = app.session_view_screen(0).unwrap();
     assert!(narrowed.list.selected() < narrowed.rows.len());
     assert!(screen(&app, 50, 14).0.contains("Release notes"));
+}
+
+#[test]
+fn a_tall_window_does_not_clamp_a_mid_list_selection_to_the_tail() {
+    let source = "# Changelog\n\n## 0.0.1\nzero\none\ntwo\nthree\nfour";
+    let mut list = List::default();
+    // Scrolling in a one-row viewport leaves row 2 at the top.
+    list.select(2, 5, 1);
+    assert_eq!((list.selected(), list.top()), (2, 2));
+
+    // All five physical rows fit in the 17-row body, whose full top is
+    // row 0. A mid-list selection with top 2 is stale but must stay put.
+    let shown = frame(source, VERSION, list, 80, 20);
+    let visible = crate::swapped::rows_height(&shown, 20);
+    assert_eq!(shown.rows.len(), 5);
+    assert!(visible > shown.rows.len());
+    let full = shown
+        .rows
+        .len()
+        .saturating_sub(1)
+        .saturating_sub(visible.saturating_sub(1));
+    assert!(shown.list.top() > full);
+    assert_eq!(shown.list.selected(), 2);
+    assert_eq!(shown.list.top(), 2);
 }

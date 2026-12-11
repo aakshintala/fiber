@@ -28,7 +28,7 @@ use serde_json::json;
 use super::*;
 use crate::Log;
 pub(super) use crate::fixtures::append_raw as raw;
-use crate::fixtures::event;
+use crate::fixtures::{event, fixture_id};
 
 /// A Fiber home whose sessions are written with [`Log`].
 pub(super) struct Home {
@@ -58,12 +58,8 @@ impl Home {
     /// A session `id` under `key` started in `workspace`, holding
     /// `text_completed` lines with `texts`.
     pub(super) fn session(&self, key: &str, id: &str, workspace: &str, texts: &[&str]) -> PathBuf {
-        let log = Log::create(
-            &self.sessions(key),
-            SessionId(id.into()),
-            self.clock.clone(),
-        )
-        .unwrap();
+        let session_id = fixture_id(id);
+        let log = Log::create(&self.sessions(key), session_id.clone(), self.clock.clone()).unwrap();
         log.append(&started(workspace), None, None).unwrap();
         for text in texts {
             // No code under test waits on the clock here; it stamps data (ruling 6179406086).
@@ -75,7 +71,7 @@ impl Home {
             log.append(&event("text_completed", json!({"text": text})), None, None)
                 .unwrap();
         }
-        self.sessions(key).join(id)
+        self.sessions(key).join(session_id.as_str())
     }
 
     /// The scanner for a session in `workspace`. Workspaces under `/b` are
@@ -122,7 +118,7 @@ fn find(scan: &SessionScan, text: &str, all_projects: bool) -> Found {
 }
 
 fn sessions_of(found: &Found) -> Vec<&str> {
-    let mut ids: Vec<&str> = found.hits.iter().map(|h| h.session_id.0.as_str()).collect();
+    let mut ids: Vec<&str> = found.hits.iter().map(|h| h.session_id.as_str()).collect();
     ids.dedup();
     ids
 }
@@ -133,7 +129,7 @@ fn set_mode(path: &Path, mode: u32) {
 
 pub(super) fn hit(label: Label, ts: u64, session: &str, seq: u64) -> Hit {
     Hit {
-        session_id: SessionId(session.into()),
+        session_id: fixture_id(session),
         name: String::new(),
         seq: Seq(seq),
         ts,
@@ -146,7 +142,7 @@ pub(super) fn hit(label: Label, ts: u64, session: &str, seq: u64) -> Hit {
 
 fn keys(hits: &[Hit]) -> Vec<(Label, u64, String, u64)> {
     hits.iter()
-        .map(|h| (h.label, h.ts, h.session_id.0.clone(), h.seq.0))
+        .map(|h| (h.label, h.ts, h.session_id.as_str().to_owned(), h.seq.0))
         .collect()
 }
 
@@ -176,30 +172,101 @@ impl Cancel for After {
 #[test]
 fn only_the_own_projects_sessions_are_searched_unless_all_projects() {
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
-    home.session(&own_key, "s_own", "/a/main", &["needle own"]);
-    home.session(&own_key, "s_tree", "/a2/worktree", &["needle worktree"]);
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
+    home.session(&own_key, "s_d30e61fdacdf5c18", "/a/main", &["needle own"]);
+    home.session(
+        &own_key,
+        "s_1b2aedb78979a019",
+        "/a2/worktree",
+        &["needle worktree"],
+    );
     // Another project whose key collides with this one's.
-    home.session(&own_key, "s_collide", "/c/x", &["needle collide"]);
-    home.session("-b", "s_far", "/b/far", &["needle far"]);
+    home.session(&own_key, "s_8dd5f612d1813c03", "/c/x", &["needle collide"]);
+    home.session("-b", "s_120767b5dfc0a1e0", "/b/far", &["needle far"]);
     let scan = home.scanner("/a/main");
     let found = find(&scan, "needle", false);
-    assert_eq!(sessions_of(&found), ["s_tree", "s_own"]);
+    assert_eq!(
+        sessions_of(&found),
+        ["s_1b2aedb78979a019", "s_d30e61fdacdf5c18"]
+    );
     let found = find(&scan, "needle", true);
     assert_eq!(
         sessions_of(&found),
-        ["s_far", "s_collide", "s_tree", "s_own"]
+        [
+            "s_120767b5dfc0a1e0",
+            "s_8dd5f612d1813c03",
+            "s_1b2aedb78979a019",
+            "s_d30e61fdacdf5c18"
+        ]
     );
+}
+
+#[test]
+fn invalid_session_directory_names_are_absent_from_scan_resolve_and_search() {
+    let home = Home::new();
+    let sessions = home.sessions("-a");
+    let valid_id = "s_0123456789abcdef";
+    home.session("-a", valid_id, "/a/work", &["needle valid"]);
+
+    let invalid_id = "s_not-valid";
+    let invalid_dir = sessions.join(invalid_id);
+    fs::create_dir_all(&invalid_dir).unwrap();
+    let started = json!({
+        "kind": "session_started",
+        "session_id": invalid_id,
+        "ts": 1,
+        "schema_version": 1,
+        "seq": 0,
+        "payload": {
+            "workspace": "/a/work",
+            "variables": {"path": "/bin", "names": [], "source": "inherited"},
+        },
+    });
+    let text = json!({
+        "kind": "text_completed",
+        "session_id": invalid_id,
+        "ts": 2,
+        "schema_version": 1,
+        "seq": 1,
+        "payload": {"text": "needle invalid"},
+    });
+    fs::write(
+        invalid_dir.join("events.jsonl"),
+        format!("{started}\n{text}\n"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        crate::started_sessions_in(&sessions)
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect::<Vec<_>>(),
+        [valid_id]
+    );
+    assert!(matches!(
+        crate::resolve(&sessions, invalid_id, &|_| true),
+        Err(crate::Error::NotFound(_))
+    ));
+    assert_eq!(
+        crate::resolve(&sessions, "s_", &|_| true).unwrap().as_str(),
+        valid_id
+    );
+
+    let scan = home.scanner("/a/work");
+    let found = find(&scan, "needle", true);
+    assert_eq!(found.total, 1);
+    assert_eq!(sessions_of(&found), [valid_id]);
+    assert!(found.problems.is_empty(), "{:?}", found.problems);
 }
 
 #[test]
 fn identity_runs_once_per_workspace_per_call_and_once_for_the_own() {
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
-    home.session(&own_key, "s_1", "/a/one", &["needle"]);
-    home.session(&own_key, "s_2", "/a/one", &["needle"]);
-    home.session(&own_key, "s_3", "/a/two", &["needle"]);
-    home.session(&own_key, "s_4", "/c/x", &["needle"]);
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
+    home.session(&own_key, "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
+    home.session(&own_key, "s_549ae8b0f114acc4", "/a/one", &["needle"]);
+    home.session(&own_key, "s_7b8539d67beca0e3", "/a/two", &["needle"]);
+    home.session(&own_key, "s_80534a5aa724e3ef", "/c/x", &["needle"]);
     let scan = home.scanner("/a/main");
     assert_eq!(home.calls(), 0, "nothing runs at construction");
     find(&scan, "needle", false);
@@ -214,7 +281,7 @@ fn identity_runs_once_per_workspace_per_call_and_once_for_the_own() {
 #[test]
 fn all_projects_never_runs_identity() {
     let home = Home::new();
-    home.session("-a", "s_1", "/a/one", &["needle"]);
+    home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     let scan = home.scanner("/a/main");
     let found = find(&scan, "needle", true);
     assert_eq!(found.total, 1);
@@ -234,7 +301,9 @@ fn scope_names_the_own_project_or_every_project() {
     assert_eq!(
         scan.scope(false),
         projects
-            .join(crate::project_key(std::path::Path::new("/a")))
+            .join(support::project_key::project_key(std::path::Path::new(
+                "/a"
+            )))
             .join("")
     );
     assert_eq!(
@@ -247,25 +316,25 @@ fn scope_names_the_own_project_or_every_project() {
 fn hits_rank_by_class_then_newer_then_session_then_seq() {
     let mut out = Collect::new(100);
     for hit in [
-        hit(Label::ToolOutput, 9, "s_a", 1),
-        hit(Label::Message, 1, "s_a", 1),
-        hit(Label::ToolInput, 5, "s_b", 3),
-        hit(Label::Message, 5, "s_a", 2),
-        hit(Label::Message, 5, "s_a", 4),
-        hit(Label::ToolInput, 5, "s_a", 4),
-        hit(Label::ToolOutput, 2, "s_a", 7),
+        hit(Label::ToolOutput, 9, "s_1dcf95b2a026d667", 1),
+        hit(Label::Message, 1, "s_1dcf95b2a026d667", 1),
+        hit(Label::ToolInput, 5, "s_5df9b8f58b7161eb", 3),
+        hit(Label::Message, 5, "s_1dcf95b2a026d667", 2),
+        hit(Label::Message, 5, "s_1dcf95b2a026d667", 4),
+        hit(Label::ToolInput, 5, "s_1dcf95b2a026d667", 4),
+        hit(Label::ToolOutput, 2, "s_1dcf95b2a026d667", 7),
     ] {
         out.hit(hit);
     }
     let found = out.found();
     let want: Vec<(Label, u64, String, u64)> = vec![
-        (Label::Message, 5, "s_a".into(), 4),
-        (Label::ToolInput, 5, "s_a".into(), 4),
-        (Label::Message, 5, "s_a".into(), 2),
-        (Label::ToolInput, 5, "s_b".into(), 3),
-        (Label::Message, 1, "s_a".into(), 1),
-        (Label::ToolOutput, 9, "s_a".into(), 1),
-        (Label::ToolOutput, 2, "s_a".into(), 7),
+        (Label::Message, 5, "s_1dcf95b2a026d667".into(), 4),
+        (Label::ToolInput, 5, "s_1dcf95b2a026d667".into(), 4),
+        (Label::Message, 5, "s_1dcf95b2a026d667".into(), 2),
+        (Label::ToolInput, 5, "s_5df9b8f58b7161eb".into(), 3),
+        (Label::Message, 1, "s_1dcf95b2a026d667".into(), 1),
+        (Label::ToolOutput, 9, "s_1dcf95b2a026d667".into(), 1),
+        (Label::ToolOutput, 2, "s_1dcf95b2a026d667".into(), 7),
     ];
     assert_eq!(keys(&found.hits), want);
 }
@@ -273,7 +342,7 @@ fn hits_rank_by_class_then_newer_then_session_then_seq() {
 #[test]
 fn hits_tied_on_rank_order_by_log_then_snippet_then_artifact() {
     let with = |log: &str, snippet: &str, artifact: Option<&str>| {
-        let mut hit = hit(Label::ToolOutput, 5, "s_a", 4);
+        let mut hit = hit(Label::ToolOutput, 5, "s_1dcf95b2a026d667", 4);
         hit.log = PathBuf::from(log);
         snippet.clone_into(&mut hit.snippet);
         hit.artifact = artifact.map(PathBuf::from);
@@ -294,10 +363,10 @@ fn hits_tied_on_rank_order_by_log_then_snippet_then_artifact() {
 #[test]
 fn the_limit_keeps_the_best_and_counts_every_hit() {
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
     home.session(
         &own_key,
-        "s_1",
+        "s_77ceec1a9c3f6d4a",
         "/a/one",
         &["needle 1", "needle 2", "needle 3"],
     );
@@ -333,9 +402,12 @@ fn hits_are_held_up_to_twice_the_limit_then_cut_to_the_limit() {
 #[test]
 fn names_reach_the_kept_hits_of_their_session_only() {
     let mut out = Collect::new(10);
-    out.hit(hit(Label::Message, 1, "s_a", 1));
-    out.hit(hit(Label::Message, 2, "s_b", 1));
-    out.name(&SessionId("s_a".into()), "alpha");
+    out.hit(hit(Label::Message, 1, "s_1dcf95b2a026d667", 1));
+    out.hit(hit(Label::Message, 2, "s_5df9b8f58b7161eb", 1));
+    out.name(
+        &SessionId::parse("s_1dcf95b2a026d667").expect("canonical session ID"),
+        "alpha",
+    );
     let found = out.found();
     let names: Vec<&str> = found.hits.iter().map(|h| h.name.as_str()).collect();
     assert_eq!(names, ["", "alpha"]);
@@ -350,7 +422,7 @@ proptest! {
         limit in 0..12_usize,
     ) {
         let labels = [Label::Message, Label::ToolInput, Label::ToolOutput];
-        let sessions = ["s_a", "s_b", "s_c"];
+        let sessions = ["s_1dcf95b2a026d667", "s_5df9b8f58b7161eb", "s_a64b77f6851063e5"];
         let all: Vec<Hit> = rows
             .iter()
             .map(|(label, ts, session, seq)| hit(labels[*label], *ts, sessions[*session], *seq))
@@ -371,7 +443,7 @@ proptest! {
 #[test]
 fn an_empty_text_finds_nothing() {
     let home = Home::new();
-    home.session("-a", "s_1", "/a/one", &["anything"]);
+    home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["anything"]);
     let scan = home.scanner("/a/one");
     assert_eq!(find(&scan, "", true), Found::default());
 }
@@ -392,8 +464,8 @@ fn an_unreadable_project_parent_is_a_problem_but_a_missing_project_is_silent() {
         "this test must run as a non-root user: root bypasses file modes"
     );
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
-    home.session(&own_key, "s_1", "/a/one", &["needle"]);
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
+    home.session(&own_key, "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     let project = home.path().join("projects").join(&own_key);
     let sessions = project.join("sessions");
     let scan = home.scanner("/a/one");
@@ -422,9 +494,9 @@ fn an_unreadable_session_log_metadata_is_a_problem_and_a_missing_log_is_silent()
         "this test must run as a non-root user: root bypasses file modes"
     );
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
-    let locked = home.session(&own_key, "s_locked", "/a/one", &["needle"]);
-    let missing = home.sessions(&own_key).join("s_missing");
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
+    let locked = home.session(&own_key, "s_104d6ce4755d4ec0", "/a/one", &["needle"]);
+    let missing = home.sessions(&own_key).join("s_e78bab3e12c8d5fd");
     fs::create_dir_all(&missing).unwrap();
 
     set_mode(&locked, 0o000);
@@ -444,12 +516,14 @@ fn an_unreadable_session_log_metadata_is_a_problem_and_a_missing_log_is_silent()
 #[test]
 fn an_already_cancelled_call_finds_nothing() {
     let home = Home::new();
-    home.session("-b", "s_1", "/b/one", &["needle"]);
+    home.session("-b", "s_77ceec1a9c3f6d4a", "/b/one", &["needle"]);
     // The own project's `sessions/` is a link: reading it would list it.
     let own_project = home
         .path()
         .join("projects")
-        .join(crate::project_key(std::path::Path::new("/a")));
+        .join(support::project_key::project_key(std::path::Path::new(
+            "/a",
+        )));
     fs::create_dir_all(&own_project).unwrap();
     symlink(home.sessions("-b"), own_project.join("sessions")).unwrap();
     let scan = home.scanner("/a/one");
@@ -468,7 +542,7 @@ fn a_cancel_between_chunks_of_a_log_stops_the_scan() {
     let filler = "f".repeat(4096);
     let mut texts = vec![filler.as_str(); 1024];
     texts.push("needle at the end");
-    home.session("-a", "s_1", "/a/one", &texts);
+    home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &texts);
     let scan = home.scanner("/a/one");
     // The scan's own checks and the first-line read pass; a later read of
     // the 4 MiB log sees the cancel.
@@ -481,7 +555,7 @@ fn a_cancel_between_chunks_of_a_log_stops_the_scan() {
 fn a_cancel_during_the_first_line_read_skips_the_session() {
     let home = Home::new();
     let workspace = format!("/a/{}", "w".repeat(4 << 20));
-    home.session("-a", "s_1", &workspace, &["needle"]);
+    home.session("-a", "s_77ceec1a9c3f6d4a", &workspace, &["needle"]);
     let scan = home.scanner("/a/one");
     // The scan's, the project's and the session's checks pass; the second
     // read of the 4 MiB first line sees the cancel.
@@ -493,7 +567,7 @@ fn a_cancel_during_the_first_line_read_skips_the_session() {
 #[test]
 fn a_cancel_after_an_artifact_match_and_before_its_nul_admits_no_hit() {
     let home = Home::new();
-    let dir = home.session("-a", "s_1", "/a/one", &[]);
+    let dir = home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &[]);
     let mut late = b"needle first\n".to_vec();
     late.extend(std::iter::repeat_n(b'a', 1 << 21));
     late.extend(b"\n\0\n");
@@ -550,7 +624,7 @@ fn unlistable_sessions_and_unopenable_logs_are_problems() {
     let home = Home::new();
     let locked = home.sessions("-b");
     fs::create_dir_all(&locked).unwrap();
-    let dir = home.session("-a", "s_1", "/a/one", &["needle"]);
+    let dir = home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     let log = dir.join("events.jsonl");
     set_mode(&locked, 0o000);
     set_mode(&log, 0o000);
@@ -589,7 +663,7 @@ fn linked_projects_sessions_and_logs_are_skipped_as_problems() {
         clock: FakeClock::new(),
         calls: Arc::new(AtomicUsize::new(0)),
     };
-    let real = elsewhere.session("-x", "s_out", "/a/one", &["needle"]);
+    let real = elsewhere.session("-x", "s_3cad27dcfacd93ab", "/a/one", &["needle"]);
     let projects = home.path().join("projects");
     // A project directory that is a link.
     fs::create_dir_all(&projects).unwrap();
@@ -606,11 +680,11 @@ fn linked_projects_sessions_and_logs_are_skipped_as_problems() {
     )
     .unwrap();
     // A session directory and a log that are links.
-    let own_key = crate::project_key(std::path::Path::new("/a"));
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
     let sessions = home.sessions(&own_key);
     fs::create_dir_all(&sessions).unwrap();
-    symlink(&real, sessions.join("s_dir")).unwrap();
-    let mine = home.session(&own_key, "s_log", "/a/one", &[]);
+    symlink(&real, sessions.join("s_dee46bb7cba73b08")).unwrap();
+    let mine = home.session(&own_key, "s_fb593aa01f572fa4", "/a/one", &[]);
     fs::remove_file(mine.join("events.jsonl")).unwrap();
     symlink(real.join("events.jsonl"), mine.join("events.jsonl")).unwrap();
     let found = find(&home.scanner("/a/one"), "needle", true);
@@ -619,7 +693,7 @@ fn linked_projects_sessions_and_logs_are_skipped_as_problems() {
     assert_eq!(
         found.problems,
         [
-            link(sessions.join("s_dir")),
+            link(sessions.join("s_dee46bb7cba73b08")),
             link(mine.join("events.jsonl")),
             link(projects.join("-l")),
             link(projects.join("-s").join("sessions")),
@@ -634,8 +708,8 @@ fn linked_projects_sessions_and_logs_are_skipped_as_problems() {
 #[test]
 fn problems_past_twenty_are_counted() {
     let home = Home::new();
-    let own_key = crate::project_key(std::path::Path::new("/a"));
-    let dir = home.session(&own_key, "s_1", "/a/one", &[]);
+    let own_key = support::project_key::project_key(std::path::Path::new("/a"));
+    let dir = home.session(&own_key, "s_77ceec1a9c3f6d4a", "/a/one", &[]);
     for _ in 0..25 {
         raw(&dir, b"{\"kind\": needle\n");
     }
@@ -652,7 +726,7 @@ fn problems_past_twenty_are_counted() {
 #[test]
 fn a_directory_whose_first_line_is_not_session_started_is_not_a_session() {
     let home = Home::new();
-    let dir = home.sessions("-a").join("s_1");
+    let dir = home.sessions("-a").join("s_77ceec1a9c3f6d4a");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("events.jsonl"),
@@ -681,9 +755,9 @@ fn cancelling_scanner(home: &Home, cancel: &CancelToken) -> SessionScan {
 #[test]
 fn a_cancel_is_seen_before_the_next_session() {
     let home = Home::new();
-    let first = home.session("-a", "s_1", "/a/one", &["needle"]);
+    let first = home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     // The next session's log is a link: reading on would list it.
-    let next = home.session("-a", "s_2", "/a/one", &[]);
+    let next = home.session("-a", "s_549ae8b0f114acc4", "/a/one", &[]);
     fs::remove_file(next.join("events.jsonl")).unwrap();
     symlink(first.join("events.jsonl"), next.join("events.jsonl")).unwrap();
     let cancel = CancelToken::new();
@@ -699,7 +773,7 @@ fn a_cancel_is_seen_before_the_next_session() {
 #[test]
 fn a_cancel_is_seen_before_the_next_artifact() {
     let home = Home::new();
-    let dir = home.session("-a", "s_1", "/a/one", &["needle"]);
+    let dir = home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     // The first artifact is a link: reading on would list it.
     symlink(
         dir.join("events.jsonl"),
@@ -714,13 +788,13 @@ fn a_cancel_is_seen_before_the_next_artifact() {
 #[test]
 fn entries_that_are_not_sessions_are_passed_over_silently() {
     let home = Home::new();
-    home.session("-a", "s_1", "/a/one", &["needle"]);
+    home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     let sessions = home.sessions("-a");
     // A file beside the sessions, a directory with no log, and a log that
     // is a directory.
     fs::write(sessions.join("stray"), "needle").unwrap();
-    fs::create_dir_all(sessions.join("s_empty")).unwrap();
-    fs::create_dir_all(sessions.join("s_odd").join("events.jsonl")).unwrap();
+    fs::create_dir_all(sessions.join("s_e05d7fd361a4d86f")).unwrap();
+    fs::create_dir_all(sessions.join("s_83d965926d5673fb").join("events.jsonl")).unwrap();
     // A project with no `sessions/`, and one whose `sessions` is a file.
     fs::create_dir_all(home.path().join("projects").join("-n")).unwrap();
     fs::create_dir_all(home.path().join("projects").join("-f")).unwrap();
@@ -733,7 +807,7 @@ fn entries_that_are_not_sessions_are_passed_over_silently() {
 #[test]
 fn a_cancel_is_seen_before_the_next_project() {
     let home = Home::new();
-    home.session("-a", "s_1", "/a/one", &["needle"]);
+    home.session("-a", "s_77ceec1a9c3f6d4a", "/a/one", &["needle"]);
     // The next project is a link: reading on would list it.
     symlink(home.path(), home.path().join("projects").join("-b")).unwrap();
     let scan = home.scanner("/a/one");

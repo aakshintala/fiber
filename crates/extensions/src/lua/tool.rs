@@ -354,51 +354,8 @@ fn schema(value: &LuaValue) -> Result<Value, String> {
 /// the call contacts no host the model chose. Any other key, a wrong type,
 /// an unknown effect or a host that is not an `http` or `https` URL is
 /// refused.
-// debt: is_http_url mirrors crates/loop/src/known_hosts.rs host_of, ceiling: two parsers, upgrade trigger: a shared normaliser in contract. Every URL it accepts host_of parses to Some; the table test below pins both sides so drift shows.
 fn is_http_url(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return false;
-    };
-    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
-        return false;
-    }
-    let Some(authority) = rest.split(['/', '?', '#']).next() else {
-        return false;
-    };
-    let Some(authority) = authority.rsplit('@').next() else {
-        return false;
-    };
-    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
-        let Some((host, tail)) = bracketed.split_once(']') else {
-            return false;
-        };
-        if tail.is_empty() {
-            (host, "")
-        } else {
-            let Some(port) = tail.strip_prefix(':') else {
-                return false;
-            };
-            (host, port)
-        }
-    } else {
-        match authority.split_once(':') {
-            Some((host, port)) => (host, port),
-            None => (authority, ""),
-        }
-    };
-    if host.is_empty() || !host.is_ascii() || host.contains(['%', '[', ']', ' ', '\t', '\n', '\r'])
-    {
-        return false;
-    }
-    if !port.is_empty() {
-        if !port.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-        if port.parse::<u16>().is_err() {
-            return false;
-        }
-    }
-    true
+    support::url_host::host_of(url).is_some()
 }
 
 /// A JSON list of `http` or `https` URLs as `is_http_url` reads them, kept

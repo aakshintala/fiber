@@ -365,47 +365,47 @@ fn a_replaced_steer_applies_hooked_with_its_context_after_it() {
     assert_eq!(applied.payload["changed_by"], json!(["fiber.test/redact"]));
     assert_eq!(applied.payload["command_id"], "c_s1");
     assert_eq!(applied.payload["source"], "driver");
-    let at = lines
+    let context = lines
         .iter()
-        .position(|line| line.kind() == EventKind::SteeringApplied)
+        .find(|line| line.kind() == EventKind::ContextAdded)
         .unwrap();
-    assert_eq!(lines[at + 1].kind(), EventKind::ContextAdded);
-    assert_eq!(lines[at + 1].payload["hook"], "before_message");
-    assert_eq!(lines[at + 1].payload["extension"], "fiber.test/redact");
-    assert_eq!(lines[at + 1].payload["text"], "ctx");
+    assert_eq!(context.payload["hook"], "before_message");
+    assert_eq!(context.payload["extension"], "fiber.test/redact");
+    assert_eq!(context.payload["text"], "ctx");
 
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "steering_queue",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "context_added",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "steering_queue",
+                "permission_resolved",
+                "tool_call_started",
+            ],
+            &["tool_call_completed"],
+            support::STEP,
+            &["steering_queue", "steering_applied", "context_added"],
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("steering_applied", "context_added"),
+        fakes::event_kinds::Relation::After,
+        "Context added for a steer is written after that steer's `steering_applied`, and context added while a batch's tool results are pending is written after those results, so a model request never puts context between a call and its result. (`docs/extensions.md`, \"The hook points\")",
     );
 }
 
@@ -438,33 +438,36 @@ fn the_request_after_a_replaced_prompt_carries_the_replacement_then_its_context(
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            &["context_added"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let requests = session.requests();

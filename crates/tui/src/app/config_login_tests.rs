@@ -15,7 +15,6 @@ use super::super::{App, Effect, Target};
 use crate::Configure;
 use crate::configure::{LoginKind, LoginTarget};
 use crate::configure_fake::Fake;
-use crate::home::Launch;
 use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::mouse::TargetId;
 
@@ -40,14 +39,14 @@ fn seam() -> Arc<Fake> {
 /// An app on home at 80x24 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    app.set_home(launch);
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
     app

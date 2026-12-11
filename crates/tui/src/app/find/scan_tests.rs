@@ -11,16 +11,10 @@ fn file_calls_name_their_paths_but_replies_and_other_calls_do_not() {
     let mut seq = 0;
     let mut feed = |kind: &str, action: Option<&str>, payload: serde_json::Value| {
         seq += 1;
-        let line = contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId(super::super::tests::SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: Some(contract::TurnId("t_files".to_owned())),
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: Some(contract::Seq(seq)),
-            payload: payload.as_object().unwrap().clone(),
-        };
+        let mut line = crate::app::testkit::envelope(crate::app::testkit::SESSION, kind, payload);
+        line.turn_id = Some(contract::TurnId("t_files".to_owned()));
+        line.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        line.seq = Some(contract::Seq(seq));
         log.push(line.clone());
         app.on_line(crate::link::Line::Session(line));
     };
@@ -162,11 +156,17 @@ fn a_match_on_a_turns_first_and_last_row_is_in_it() {
 #[test]
 fn a_match_outside_any_turn_has_no_turn() {
     let mut app = attached(40, 10);
-    let line = contract::Envelope {
-        kind: EventKind::ShellCommand, session_id: contract::SessionId(super::super::tests::SESSION.to_owned()),
-        ts: 0, schema_version: contract::SCHEMA_VERSION, turn_id: None, action_id: None,
-        seq: Some(contract::Seq(1)), payload: serde_json::json!({"command": "needle", "process": {"exit_code": 0, "timed_out": false}, "output": "needle"}).as_object().unwrap().clone(),
-    };
+    let mut line = crate::app::testkit::envelope(
+        crate::app::testkit::SESSION,
+        "shell_command",
+        serde_json::json!({
+            "command": "needle",
+            "process": {"exit_code": 0, "timed_out": false},
+            "output": "needle",
+        }),
+    );
+    line.kind = EventKind::ShellCommand;
+    line.seq = Some(contract::Seq(1));
     app.on_line(crate::link::Line::Session(line));
     let found = super::resident(app.pages(), 0, "needle").unwrap();
     assert!(!found.is_empty());

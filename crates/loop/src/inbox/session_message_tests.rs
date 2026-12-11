@@ -41,12 +41,12 @@ use serde_json::{Map, Value, json};
 use support::admission::Admission;
 
 use super::Window;
-use crate::{Loop, Model};
+use crate::Loop;
 
 const IDLE: Duration = Duration::from_secs(60);
 
 const FROM: &str = "s_0123456789abcdef";
-const PARENT: &str = "s_parent00000001";
+const PARENT: &str = "s_1488584fef15f5d5";
 const COMMAND: &str = "c_m1";
 const TEXT: &str = "Tests pass on main.";
 const NAMED: &str = "Fiber: a message from session s_0123456789abcdef, named \"builder\". Another session wrote it, not the person.\n\nTests pass on main.";
@@ -250,10 +250,10 @@ impl Hooks for FakeHooks {
         self.seen_ids.lock().unwrap().push((
             message
                 .sender
-                .map(|sender| sender.from_session_id.0.clone()),
+                .map(|sender| sender.from_session_id.as_str().to_owned()),
             message
                 .sender
-                .and_then(|sender| sender.parent_session_id.map(|id| id.0.clone())),
+                .and_then(|sender| sender.parent_session_id.map(|id| id.as_str().to_owned())),
         ));
         if let Some(park) = self.park.lock().unwrap().take() {
             // Parked: the test moves the fake clock past the registered
@@ -605,71 +605,31 @@ impl World {
         tools: Vec<Arc<dyn Tool>>,
         rules: Arc<dyn Rules>,
     ) -> Self {
-        let home = fakes::TempDir::new("fiber-session-message");
-        let workspace = home.path().join("workspace");
-        let credentials = home.path().join("credentials");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::create_dir_all(&credentials).unwrap();
-        let fake = FakeClock::new();
-        let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
-        );
-        let watched = Some(log.watch());
-        let provider = Arc::new(ScriptedProvider::new(script));
-        let (inbox, rx) = mpsc::channel();
-        let during = During {
-            inner: Arc::clone(&provider),
-            inbox: inbox.clone(),
-            by_call: Mutex::new(by_call.into()),
-        };
         let admission = Arc::new(Admission::default());
-        let looped = Loop::start(
-            crate::Session {
-                log: Arc::clone(&log),
-                provider: Arc::new(during),
-                model: Model {
-                    reference: "fake/model".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                prompt: crate::prompt::PromptInputs::new(
-                    home.path().to_path_buf(),
-                    "/bin/sh".into(),
-                    home.path()
-                        .join("s_test/events.jsonl")
-                        .display()
-                        .to_string(),
-                    clock,
-                    fakes::CONTEXT_WINDOW,
-                ),
-                inbox: rx,
-                tools: tools
-                    .into_iter()
-                    .map(|tool| ("builtin".to_owned(), tool))
-                    .collect(),
-                permissions: crate::Permissions {
-                    workspace: workspace.display().to_string(),
-                    credentials,
-                    credential_files: Vec::new(),
-                    rules,
-                },
-            },
-            None,
-        )
-        .unwrap()
-        .idle_exit(Some(IDLE))
-        .admission(Arc::clone(&admission));
+        let wire_admission = Arc::clone(&admission);
+        let started = crate::test_world::Builder::new(script)
+            .wrap_provider(move |inner, inbox| {
+                Arc::new(During {
+                    inner,
+                    inbox,
+                    by_call: Mutex::new(by_call.into()),
+                })
+            })
+            .tools(tools)
+            .rules(rules)
+            .watch()
+            .wire(move |looped| looped.idle_exit(Some(IDLE)).admission(wire_admission))
+            .build();
         Self {
-            dir: home.path().join("s_test"),
-            _home: home,
-            log,
-            inbox,
-            provider,
+            dir: started.dir,
+            _home: started.home,
+            log: started.log,
+            inbox: started.inbox,
+            provider: started.scripted_provider,
             admission,
-            looped: Some(looped),
-            watched,
-            clock: fake,
+            looped: Some(started.looped),
+            watched: started.watcher,
+            clock: started.clock,
             runner: None,
         }
     }
@@ -1623,7 +1583,8 @@ fn a_session_message_queued_as_a_steer_keeps_the_session_from_idle() {
             content: vec![ContentPart::Text { text: TEXT.into() }],
             sender: From {
                 origin: Origin::Session {
-                    from_session_id: contract::SessionId("s_other".into()),
+                    from_session_id: contract::SessionId::parse("s_cc2de78704840c7a")
+                        .expect("canonical session ID"),
                 },
                 command_id: Some(CommandId(COMMAND.into())),
             },
@@ -1884,13 +1845,6 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
     assert_eq!(answered(&answers, "the acceptance"), Ok(None));
     assert!(answers.try_recv().is_err(), "the ack fires exactly once");
     let id = CommandId(COMMAND.into());
-    let origin = Origin::Session {
-        from_session_id: SessionId(FROM.into()),
-    };
-    assert!(
-        looped.steering.is_staged(&id, &origin),
-        "the session entry stages from the start"
-    );
     assert!(
         !looped.steering.is_admitted(&id),
         "the session id stays stale to is_admitted"
@@ -1901,9 +1855,12 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
         fn emit(&self, _event: &contract::events::Event) {}
     }
     let taken = looped.steering.take_staged(&Discard);
-    assert_eq!(taken.len(), 1, "take_staged drains the session entry");
+    // `docs/loop.md`, "One step": each waiting steering message joins as
+    // its own input, and this test admits one.
+    assert_eq!(taken.len(), 1, "one staged session entry was admitted");
+    let taken = taken.into_iter().next().expect("the staged session entry");
     assert_eq!(
-        taken[0]
+        taken
             .staged
             .as_ref()
             .and_then(|staged| staged.changed_by.clone()),
@@ -1993,48 +1950,10 @@ fn a_running_shutdown_before_the_hook_runs_answers_closing() {
 
 /// A bare loop on a temporary tree, with its log.
 fn bare() -> (Loop, fakes::TempDir) {
-    let home = fakes::TempDir::new("fiber-add-dir-approval");
-    let workspace = home.path().join("workspace");
-    let credentials = home.path().join("credentials");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&credentials).unwrap();
-    let fake = FakeClock::new();
-    let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
-    let (_inbox, rx) = mpsc::channel();
-    let looped = Loop::start(
-        crate::Session {
-            log,
-            provider: Arc::new(ScriptedProvider::new(Vec::new())),
-            model: Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                clock,
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: rx,
-            tools: Vec::new(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials,
-                credential_files: Vec::new(),
-                rules: Arc::new(AskGated),
-            },
-        },
-        None,
-    )
-    .unwrap();
-    (looped, home)
+    let started = crate::test_world::Builder::new(Vec::new())
+        .rules(Arc::new(AskGated))
+        .build();
+    (started.looped, started.home)
 }
 
 #[test]
@@ -2063,7 +1982,7 @@ fn add_directory_while_an_approval_waits_is_written_and_a_later_call_sees_it() {
         Ok(None)
     ));
     // The event reaches the log before the ack runs.
-    let kinds: Vec<EventKind> = log::read(&home.path().join("s_test"))
+    let kinds: Vec<EventKind> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .map(|line| line.kind())

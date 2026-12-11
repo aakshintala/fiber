@@ -19,11 +19,22 @@ fn write_log(dir: &Path, bytes: &[u8]) {
     std::fs::write(dir.join("events.jsonl"), bytes).unwrap();
 }
 
+fn fixture_session_id(id: &str) -> String {
+    if contract::SessionId::parse(id).is_ok() {
+        return id.to_owned();
+    }
+    let number = id
+        .strip_prefix("s_")
+        .and_then(|digits| digits.parse::<u64>().ok())
+        .expect("fixture session label is numeric");
+    format!("s_{number:016x}")
+}
+
 fn session_dir(home: &Path, project: &str, id: &str) -> PathBuf {
     home.join("projects")
         .join(project)
         .join("sessions")
-        .join(id)
+        .join(fixture_session_id(id))
 }
 
 fn started_line(payload: &serde_json::Value) -> String {
@@ -33,7 +44,7 @@ fn started_line(payload: &serde_json::Value) -> String {
 fn line(kind: &str, session: &str, seq: u64, payload: &serde_json::Value) -> String {
     json!({
         "kind": kind,
-        "session_id": session,
+        "session_id": fixture_session_id(session),
         "ts": seq,
         "schema_version": 1,
         "seq": seq,
@@ -321,11 +332,11 @@ fn a_missing_or_non_string_kind_stops_the_walk_keeping_what_came_before() {
     for (name, bad) in [
         (
             "missing-kind",
-            r#"{"session_id":"s_1","ts":2,"schema_version":1,"seq":2,"payload":{}}"#,
+            r#"{"session_id":"s_0000000000000001","ts":2,"schema_version":1,"seq":2,"payload":{}}"#,
         ),
         (
             "non-string-kind",
-            r#"{"kind":7,"session_id":"s_1","ts":2,"schema_version":1,"seq":2,"payload":{}}"#,
+            r#"{"kind":7,"session_id":"s_0000000000000001","ts":2,"schema_version":1,"seq":2,"payload":{}}"#,
         ),
     ] {
         let home = fakes::TempDir::new(&format!("log-escalations-{name}"));
@@ -476,15 +487,16 @@ fn lenient_first_lines_pin_the_recorded_workspace_and_repository() {
         .map(|p| p.dir.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     let mut expected: Vec<String> = (1..=17)
-        .map(|n| format!("s_{n:02}"))
-        .chain((19..=24).map(|n| format!("s_{n:02}")))
+        .map(|n| fixture_session_id(&format!("s_{n:02}")))
+        .chain((19..=24).map(|n| fixture_session_id(&format!("s_{n:02}"))))
         .collect();
     expected.sort();
     assert_eq!(listed, expected);
     let identity = |id: &str| {
+        let id = fixture_session_id(id);
         found
             .iter()
-            .find(|p| p.dir.file_name().unwrap() == id)
+            .find(|p| p.dir.file_name().unwrap() == id.as_str())
             .unwrap()
             .identity
             .clone()
@@ -519,6 +531,7 @@ fn the_narrow_scan_lists_the_wide_scans_sessions_in_its_order() {
         [
             "s_01", "s_05", "s_06", "s_07", "s_08", "s_09", "s_10", "s_11"
         ]
+        .map(fixture_session_id)
     );
 }
 
@@ -527,9 +540,10 @@ fn malformed_identities_read_as_no_identity_without_dropping_the_session() {
     let home = setup_population();
     let found = places(home.path());
     let identity = |id: &str| {
+        let id = fixture_session_id(id);
         found
             .iter()
-            .find(|p| p.dir.file_name().unwrap() == id)
+            .find(|p| p.dir.file_name().unwrap() == id.as_str())
             .unwrap()
             .identity
             .clone()
@@ -547,11 +561,11 @@ fn parent_and_forked_from_are_not_read_into_the_result() {
     let found = places(home.path());
     let pointed = found
         .iter()
-        .find(|p| p.dir.file_name().unwrap() == "s_10")
+        .find(|p| p.dir.file_name().unwrap() == fixture_session_id("s_10").as_str())
         .unwrap();
     let plain = found
         .iter()
-        .find(|p| p.dir.file_name().unwrap() == "s_11")
+        .find(|p| p.dir.file_name().unwrap() == fixture_session_id("s_11").as_str())
         .unwrap();
     assert_eq!(pointed.project, plain.project);
     assert_eq!(pointed.identity, plain.identity);

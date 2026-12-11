@@ -2,11 +2,11 @@
 source: crates/tui/src/view/../home_view_tests.rs
 expression: remote_picker_frame(true)
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▀▄ █▄▄▄    █   █▀▀█
 ▀▄ █       █   ████   Workspaces
 ▀▄ █     ▄▄█▄▄ █▀▀█
-                      › ~/█
+                      › ~/
 fiber +  4 live · $0  › notes
 ⌥1 ● hub session        src                                        WORKING  0s ✕
     s_00000000000000    work
@@ -21,8 +21,8 @@ fiber +  4 live · $0  › notes
 
                     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › █? for shortcuts
+▌ ›  ? for shortcuts
 ▌
 ▌ [no workspace]  [test/model]  [thinking: high]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                     F1 the key map · Ctrl+C twice to quit
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

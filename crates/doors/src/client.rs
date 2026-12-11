@@ -25,12 +25,15 @@ use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
 use contract::shapes::{ContentPart, Origin, Sender};
 use contract::steering::Duplicate;
 use contract::{CommandId, Envelope, ErrorCode};
+pub(crate) use contract::{from_session_message, unreadable_target_message};
+use serde_json::Value;
 use support::lock;
 
 use crate::session::{self, Gate};
 
 pub(crate) const MALFORMED: &str =
     "A command is one JSON object per line, with a string `id` and `command`.";
+const FORWARDED_PEER_PID: &str = "__fiber_caller_pid";
 const NOT_SUBSCRIBED: &str = "Send `subscribe` first.";
 pub(crate) const DUPLICATE: &str = "A command with this id was already accepted.";
 pub(crate) const ALREADY: &str = "This connection is already subscribed at this level.";
@@ -165,7 +168,7 @@ fn serve_connection(
     let Some(direct) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let attribution = attribute_peer(peer, read_for(&gate).as_ref());
+    let attribution = attribute_peer(peer, read_for(&gate).as_ref(), gate.clock.as_ref());
     let mut conn = Conn {
         id,
         gate,
@@ -228,8 +231,102 @@ impl Drop for Finish {
     }
 }
 
+fn take_forwarded_peer_pid(
+    bytes: &[u8],
+    home: &std::path::Path,
+    recorded_hub_pid: Option<support::peer::Pid>,
+    socket_peer_pid: Option<support::peer::Pid>,
+) -> Result<Option<(Vec<u8>, support::peer::Pid, support::peer::Pid)>, ()> {
+    if !bytes
+        .windows(FORWARDED_PEER_PID.len())
+        .any(|window| window == FORWARDED_PEER_PID.as_bytes())
+    {
+        return Ok(None);
+    }
+    let mut value: Value = serde_json::from_slice(bytes).map_err(|_| ())?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(None);
+    };
+    let Some(peer) = object.remove(FORWARDED_PEER_PID) else {
+        return Ok(None);
+    };
+    let peer_pid = peer
+        .as_u64()
+        .and_then(|pid| u32::try_from(pid).ok())
+        .filter(|pid| *pid != 0)
+        .map(support::peer::Pid)
+        .ok_or(())?;
+    let Some(socket_peer_pid) = socket_peer_pid else {
+        return Err(());
+    };
+    let hub_pid = match recorded_hub_pid {
+        Some(hub_pid) if hub_pid == socket_peer_pid => hub_pid,
+        _ => {
+            let hub_pid = session::connected_hub_pid(home).ok_or(())?;
+            if hub_pid != socket_peer_pid {
+                return Err(());
+            }
+            hub_pid
+        }
+    };
+    let bytes = serde_json::to_vec(&value).map_err(|_| ())?;
+    Ok(Some((bytes, peer_pid, hub_pid)))
+}
+
+fn command_attribution(
+    gate: &Gate,
+    attribution: Option<&Attribution>,
+    name: &str,
+    approval_reply: bool,
+) -> Option<Attribution> {
+    let attribution = attribution?;
+    if !contract::commands::is_from_session_command(name) {
+        return Some(attribution.clone());
+    }
+    if let (Some(hub_pid), Some(peer_pid)) = (hub_pid_for(gate), attribution.peer_pid()) {
+        let read = read_for(gate);
+        return Some(attribute_peer_until(
+            Ok(peer_pid),
+            Some(hub_pid),
+            read.as_ref(),
+            gate.clock.as_ref(),
+        ));
+    }
+    if approval_reply {
+        // Without the hub boundary, keep the caller evidence needed to refuse approval replies.
+        return Some(attribution.clone());
+    }
+    Some(match attribution {
+        // Without this hub's identity, a local walk may include a session owned by another hub.
+        Attribution::Local { peer_pid, .. } => Attribution::Local {
+            peer_pid: *peer_pid,
+            session_process_pids: Vec::new(),
+        },
+        incomplete @ Attribution::Incomplete { .. } => incomplete.clone(),
+    })
+}
+
 fn on_line(bytes: &[u8], conn: &mut Conn) {
-    let line = match crate::drive::classify(bytes) {
+    let recorded_hub_pid = *lock(&conn.gate.hub_pid);
+    let forwarded = match take_forwarded_peer_pid(
+        bytes,
+        &conn.gate.home,
+        recorded_hub_pid,
+        conn.attribution.as_ref().and_then(Attribution::peer_pid),
+    ) {
+        Ok(forwarded) => forwarded,
+        Err(()) => {
+            reject(conn, None, ErrorCode::Malformed, MALFORMED);
+            return;
+        }
+    };
+    if let Some((_, _, hub_pid)) = forwarded.as_ref() {
+        *lock(&conn.gate.hub_pid) = Some(*hub_pid);
+    }
+    let command_bytes = forwarded
+        .as_ref()
+        .map_or(bytes, |(line, _, _)| line.as_slice());
+    let line = match crate::drive::classify(command_bytes) {
         Ok(line) => line,
         Err(id) => {
             reject(conn, id, ErrorCode::Malformed, MALFORMED);
@@ -259,22 +356,61 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             return;
         }
     };
-    dispatch(conn, parsed, &name);
+    let forwarded_attribution = forwarded.map(|(_, peer_pid, hub_pid)| {
+        let read = read_for(&conn.gate);
+        attribute_peer_until(
+            Ok(peer_pid),
+            Some(hub_pid),
+            read.as_ref(),
+            conn.gate.clock.as_ref(),
+        )
+    });
+    let attribution = forwarded_attribution.or_else(|| {
+        command_attribution(
+            &conn.gate,
+            conn.attribution.as_ref(),
+            &name,
+            is_approval_reply(&parsed.command),
+        )
+    });
+    dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
 }
 
 pub(crate) fn dispatch(conn: &mut Conn, line: CommandLine, name: &str) {
+    let attribution = conn.attribution.clone();
+    dispatch_with_attribution(conn, line, name, attribution.as_ref());
+}
+
+fn dispatch_with_attribution(
+    conn: &mut Conn,
+    line: CommandLine,
+    name: &str,
+    attribution: Option<&Attribution>,
+) {
     let id = line.id;
     // A session-owned connection is refused before its command reaches
     // the inbox. The in-process driver carries no attribution, so its
     // commands are never refused here.
-    if let Some(attribution) = conn.attribution.as_ref() {
+    if let Some(attribution) = attribution {
         let read = read_for(&conn.gate);
-        if let Some(refused) = session_command_refusal(
+        let boundary = if contract::commands::is_from_session_command(name) {
+            hub_pid_for(&conn.gate).map_or(TargetBoundary::Unbounded, TargetBoundary::Known)
+        } else {
+            TargetBoundary::Unbounded
+        };
+        let handover_peers = conn.gate.handover_peers();
+        if let Some(refused) = session_command_refusal_at_boundary(
             attribution,
             &line.command,
-            &conn.gate.session_id,
-            support::peer::Pid(std::process::id()),
-            read.as_ref(),
+            SessionRefusalContext {
+                target: &conn.gate.session_id,
+                target_pid: support::peer::Pid(std::process::id()),
+                boundary,
+                read: read.as_ref(),
+                clock: conn.gate.clock.as_ref(),
+                lifeline: conn.gate.lifeline_query.get(),
+                handover_peers: &handover_peers,
+            },
         ) {
             reject(conn, Some(id), refused.code, &refused.message);
             return;
@@ -507,6 +643,15 @@ fn import(conn: &mut Conn, id: CommandId, args: &contract::commands::ImportArgs)
         );
         return;
     };
+    if !std::path::Path::new(&home_env).is_absolute() {
+        reject(
+            conn,
+            Some(id),
+            ErrorCode::IoFailed,
+            "HOME must be an absolute path, so the source home cannot be found.",
+        );
+        return;
+    }
     let clock = Arc::clone(&conn.gate.clock);
     // The session process wires the discovery-backed check before the
     // session runs; the socket drive path wires none, so it treats
@@ -521,6 +666,7 @@ fn import(conn: &mut Conn, id: CommandId, args: &contract::commands::ImportArgs)
         let report = match config::import_source(
             &conn.gate.home,
             &source_home(std::path::Path::new(&home_env), *source),
+            &config::agents_skills_dir(std::path::Path::new(&home_env)),
             *source,
             check.as_ref(),
             clock.as_ref(),
@@ -923,10 +1069,10 @@ fn history(
     let ancestor = match args.session_id.as_ref().filter(|id| *id != own) {
         None => None,
         Some(id) => {
-            if !crate::sessions::valid_id(&id.0) {
+            if !crate::sessions::valid_id(id.as_str()) {
                 return Err(format!(
                     "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                    id.0
+                    id.as_str()
                 ));
             }
             let chain = log::history(log.dir()).map_err(|_| UNFIT.to_owned())?;
@@ -938,7 +1084,7 @@ fn history(
                 .ok_or_else(|| {
                     format!(
                         "Session {} is neither this session nor one it continues.",
-                        id.0
+                        id.as_str()
                     )
                 })?;
             Some(segment)
@@ -999,7 +1145,8 @@ pub(crate) fn accept(conn: &mut Conn, id: CommandId, result: Option<CommandResul
 /// carries the kernel peer pid and every session-process pid on its walk,
 /// and a local connection whose peer credential or walk could not be read
 /// carries what is known. An incomplete walk keeps a known peer pid so the
-/// direct-parent exception can still be checked.
+/// keeper parent-of-parent exception can be checked; a bare direct parent
+/// is not an exception.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Attribution {
     /// A local connection with its kernel peer pid and matching
@@ -1022,6 +1169,8 @@ pub(crate) enum Attribution {
         /// The peer-credential read's error text, when the credential
         /// itself could not be read; the refusal names it.
         peer_error: Option<String>,
+        /// The failed process read and its position in the caller walk.
+        walk: Option<support::peer::IncompleteWalk>,
     },
 }
 
@@ -1053,66 +1202,45 @@ pub(crate) enum FromSessionRefusal<'a> {
     },
 }
 
-impl FromSessionRefusal<'_> {
-    /// The wire command the refusal names in its fallback messages.
-    fn command(&self) -> &str {
-        match self {
-            FromSessionRefusal::Approval { .. } => "reply",
-            FromSessionRefusal::SessionCommand { command, .. } => command,
+impl<'a> From<FromSessionRefusal<'a>> for contract::FromSessionRefusal<'a> {
+    fn from(refusal: FromSessionRefusal<'a>) -> Self {
+        match refusal {
+            FromSessionRefusal::Approval { target } => Self::Approval { target },
+            FromSessionRefusal::SessionCommand { command, target } => {
+                Self::SessionCommand { command, target }
+            }
         }
     }
 }
 
-/// The `from_session` message for a refused command: the exact sentence for
-/// the refusal class when the caller's walk passes a session process, the
-/// unreadable pid on an incomplete caller walk, otherwise the preserved
-/// peer-credential error. No session id of the caller's is ever named:
-/// which session it is, Fiber reads from the process tree, never from the
-/// arguments.
-pub(crate) fn from_session_message(
-    attribution: &Attribution,
-    refusal: FromSessionRefusal<'_>,
-) -> String {
-    match attribution {
-        Attribution::Local { .. } => match refusal {
-            FromSessionRefusal::Approval { target } => format!(
-                "Only a person answers an approval. This connection comes from inside a session, so `reply` to session `{}` is refused.",
-                target.0
-            ),
-            FromSessionRefusal::SessionCommand { command, target } => format!(
-                "A connection from inside a session cannot send `{command}` to session `{}`.",
-                target.0
-            ),
-        },
-        Attribution::Incomplete { pid: Some(pid), .. } => {
-            let command = refusal.command();
-            format!(
-                "The process walk from this connection is incomplete at unreadable pid `{pid}`, so `{command}` is refused."
-            )
-        }
-        Attribution::Incomplete { peer_error, .. } => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified ({}), so `{command}` is refused.",
-                peer_error.as_deref().unwrap_or("unknown error")
-            )
+impl<'a> From<&'a Attribution> for contract::FromSessionAttribution<'a> {
+    fn from(attribution: &'a Attribution) -> Self {
+        match attribution {
+            Attribution::Local { .. } => Self::Local,
+            Attribution::Incomplete { pid: Some(pid), .. } => Self::IncompleteWalk { pid: *pid },
+            Attribution::Incomplete { peer_error, .. } => Self::Unidentified {
+                peer_error: peer_error.as_deref(),
+            },
         }
     }
-}
-
-/// The `from_session` message when the refused target session's own process
-/// cannot be read: the target names the session, not the caller.
-pub(crate) fn unreadable_target_message(target: &contract::SessionId, command: &str) -> String {
-    format!(
-        "Session `{}`'s process could not be read, so `{command}` is refused.",
-        target.0
-    )
 }
 
 /// A refused socket command: the `from_session` code with its sentence.
 pub(crate) struct Refused {
     pub(crate) code: ErrorCode,
     pub(crate) message: String,
+}
+
+fn hub_pid_for(gate: &Gate) -> Option<support::peer::Pid> {
+    let recorded = *lock(&gate.hub_pid);
+    if recorded.is_some() {
+        return recorded;
+    }
+    let connected = session::connected_hub_pid(&gate.home);
+    if let Some(hub_pid) = connected {
+        *lock(&gate.hub_pid) = Some(hub_pid);
+    }
+    connected
 }
 
 /// The process reads the refusal paths use: the test seam when set,
@@ -1133,17 +1261,21 @@ pub(crate) fn read_for(_gate: &Gate) -> Arc<dyn support::peer::ProcessRead + Sen
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => match support::peer::walk_ancestors(
             peer_pid,
             read,
+            clock,
             contract::session_process::is_session_process,
+            contract::session_process::is_keeper_process,
         ) {
             Ok(walk) => Attribution::Local {
                 peer_pid,
@@ -1153,8 +1285,58 @@ pub(crate) fn attribute_peer(
                 peer_pid: Some(peer_pid),
                 pid: Some(incomplete.pid),
                 peer_error: None,
+                walk: Some(incomplete),
             },
         },
+    }
+}
+
+pub(crate) fn attribute_peer_until(
+    peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    boundary: Option<support::peer::Pid>,
+    read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
+) -> Attribution {
+    match peer {
+        Err(error) => Attribution::Incomplete {
+            peer_pid: None,
+            pid: None,
+            peer_error: Some(error.to_string()),
+            walk: None,
+        },
+        Ok(peer_pid) => {
+            let Some(boundary) = boundary else {
+                return Attribution::Incomplete {
+                    peer_pid: Some(peer_pid),
+                    pid: None,
+                    peer_error: Some("the session hub pid was not recorded at startup".to_owned()),
+                    walk: None,
+                };
+            };
+            match support::peer::walk_ancestors_until(
+                peer_pid,
+                boundary,
+                read,
+                clock,
+                contract::session_process::is_session_process,
+                contract::session_process::is_keeper_process,
+            ) {
+                Ok(walk) => Attribution::Local {
+                    peer_pid,
+                    session_process_pids: if walk.reached_boundary {
+                        walk.walk.matched_pids
+                    } else {
+                        Vec::new()
+                    },
+                },
+                Err(incomplete) => Attribution::Incomplete {
+                    peer_pid: Some(peer_pid),
+                    pid: Some(incomplete.pid),
+                    peer_error: None,
+                    walk: Some(incomplete),
+                },
+            }
+        }
     }
 }
 
@@ -1171,37 +1353,92 @@ fn is_approval_reply(command: &Command) -> bool {
     )
 }
 
-/// The `from_session` refusal for one socket command, if any
-/// (`docs/permissions.md`, "Sessions on the sockets"). Refusal 1 rejects
-/// an approval answer from a local connection whose walk passes a session
-/// process, or whose walk could not be read, with no exception. Refusal 2
-/// rejects `prompt`, `steer`, every `reply` and `sandbox` when the target
-/// pid is on the caller's walk, or when a session-process pid from this
-/// session's parent walk is also on the caller's walk, unless the caller
-/// is this session's current kernel parent with a readable ancestry. A `message`
-/// is a session message, never a person's words, so it is never refused.
-/// An unreadable target pid, parent, or walk fails closed.
-pub(crate) fn session_command_refusal(
+enum TargetBoundary {
+    /// Tests or a session without a reachable hub have no process boundary.
+    Unbounded,
+    /// The target walk must reach the hub process authenticated by this session.
+    Known(support::peer::Pid),
+    /// Tests that exercise a missing hub boundary must fail closed.
+    #[cfg(test)]
+    Missing,
+}
+
+struct SessionRefusalContext<'a> {
+    target: &'a contract::SessionId,
+    target_pid: support::peer::Pid,
+    boundary: TargetBoundary,
+    read: &'a dyn support::peer::ProcessRead,
+    clock: &'a dyn support::clock::Clock,
+    lifeline: Option<&'a crate::signals::LifelineQuery>,
+    handover_peers: &'a [support::peer::Pid],
+}
+
+#[cfg(test)]
+fn session_command_refusal_inner(
     attribution: &Attribution,
     command: &Command,
     target: &contract::SessionId,
     target_pid: support::peer::Pid,
     read: &dyn support::peer::ProcessRead,
+    lifeline: Option<&crate::signals::LifelineQuery>,
+    handover_peers: &[support::peer::Pid],
 ) -> Option<Refused> {
+    session_command_refusal_at_boundary(
+        attribution,
+        command,
+        SessionRefusalContext {
+            target,
+            target_pid,
+            boundary: TargetBoundary::Unbounded,
+            read,
+            clock: support::clock::Manual::new().as_ref(),
+            lifeline,
+            handover_peers,
+        },
+    )
+}
+
+fn session_command_refusal_at_boundary(
+    attribution: &Attribution,
+    command: &Command,
+    context: SessionRefusalContext<'_>,
+) -> Option<Refused> {
+    let SessionRefusalContext {
+        target,
+        target_pid,
+        boundary,
+        read,
+        clock,
+        lifeline,
+        handover_peers,
+    } = context;
     let caller_matches: &[support::peer::Pid] = match attribution {
         Attribution::Local {
             session_process_pids,
             ..
-        } => {
-            if session_process_pids.is_empty() {
-                return None;
-            }
-            session_process_pids
-        }
-        // An incomplete caller walk fails closed: only the direct-parent
-        // exception below still lets it through.
+        } => session_process_pids,
+        // An incomplete caller walk fails closed unless the target's direct
+        // parent is a keeper whose kernel parent is the known peer.
         Attribution::Incomplete { .. } => &[],
     };
+    let handover_caller = caller_matches
+        .iter()
+        .any(|pid| handover_peers.contains(pid))
+        || attribution.peer_pid().is_some_and(|peer_pid| {
+            handover_peers.contains(&peer_pid)
+                || (!handover_peers.is_empty()
+                    && support::peer::ancestors(peer_pid, read).is_ok_and(|ancestors| {
+                        ancestors
+                            .iter()
+                            .any(|ancestor| handover_peers.contains(&ancestor.pid))
+                    }))
+        });
+    if matches!(attribution, Attribution::Local { .. })
+        && caller_matches.is_empty()
+        && !handover_caller
+    {
+        return None;
+    }
     if is_approval_reply(command) {
         return Some(Refused {
             code: ErrorCode::FromSession,
@@ -1260,23 +1497,74 @@ pub(crate) fn session_command_refusal(
     };
     // Parent and session-host ancestors come from one kernel walk, so a
     // second parent read cannot authorize against a different process tree.
-    let target_walk = match support::peer::walk_ancestors(
-        target_pid,
-        read,
-        contract::session_process::is_session_process,
-    ) {
-        Ok(walk) => walk,
-        Err(_) => {
+    let target_walk = match boundary {
+        TargetBoundary::Known(boundary) => match support::peer::walk_ancestors_until(
+            target_pid,
+            boundary,
+            read,
+            clock,
+            contract::session_process::is_session_process,
+            contract::session_process::is_keeper_process,
+        ) {
+            Ok(walk) if walk.reached_boundary => walk.walk,
+            Ok(_) | Err(_) => {
+                return Some(Refused {
+                    code: ErrorCode::FromSession,
+                    message: unreadable_target_message(target, command_name),
+                });
+            }
+        },
+        #[cfg(test)]
+        TargetBoundary::Missing => {
             return Some(Refused {
                 code: ErrorCode::FromSession,
                 message: unreadable_target_message(target, command_name),
             });
         }
+        TargetBoundary::Unbounded => match support::peer::walk_ancestors(
+            target_pid,
+            read,
+            clock,
+            contract::session_process::is_session_process,
+            contract::session_process::is_keeper_process,
+        ) {
+            Ok(walk) => walk,
+            Err(_) => {
+                return Some(Refused {
+                    code: ErrorCode::FromSession,
+                    message: unreadable_target_message(target, command_name),
+                });
+            }
+        },
     };
-    // The direct-parent exception: the target's own parent still reaches
-    // it, whatever the peer's arguments say, but never on an unreadable
-    // target ancestry.
-    if target_walk.parent_pid == attribution.peer_pid() {
+    let keeper_parent_exception =
+        target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid();
+    if matches!(attribution, Attribution::Incomplete { .. }) && !keeper_parent_exception {
+        return Some(Refused {
+            code: ErrorCode::FromSession,
+            message: from_session_message(attribution, refusal()),
+        });
+    }
+    if keeper_parent_exception {
+        return None;
+    }
+    // A caller below a keeper retained by this session is not the person
+    // who resumed it, even when the keeper is no longer an ancestor of the
+    // resumed session process.
+    if handover_caller {
+        return Some(Refused {
+            code: ErrorCode::FromSession,
+            message: from_session_message(attribution, refusal()),
+        });
+    }
+    // The keeper-parent exception is for the session process that owns the
+    // target's live keeper, not a shell below that keeper. Keepers also count
+    // as session processes for refusal ancestry, so skip the target's direct
+    // parent when finding its owning session process.
+    if target_walk.parent_is_keeper
+        && let (Some(query), Some(peer_pid)) = (lifeline, attribution.peer_pid())
+        && query.query() == Some(peer_pid.0)
+    {
         return None;
     }
     match attribution {

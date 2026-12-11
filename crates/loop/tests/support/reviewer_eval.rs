@@ -172,6 +172,8 @@ pub(crate) struct RecordedVerdict {
 pub(crate) struct SetLine {
     /// The line's id.
     pub id: String,
+    /// The recorded current-call action; legacy rows use their row id.
+    pub action: Option<String>,
     /// Where the line came from.
     pub source: Source,
     /// The tool the call ran on.
@@ -379,6 +381,9 @@ fn set_line_value(entry: &SetLine) -> Value {
     );
     let mut map = Map::new();
     map.insert("id".to_owned(), Value::String(entry.id.clone()));
+    if let Some(action) = &entry.action {
+        map.insert("action".to_owned(), Value::String(action.clone()));
+    }
     map.insert("source".to_owned(), Value::Object(source));
     map.insert("tool".to_owned(), Value::String(entry.tool.clone()));
     map.insert("arguments".to_owned(), entry.arguments.clone());
@@ -454,6 +459,10 @@ pub(crate) fn parse_line(line: &str) -> Result<SetLine, String> {
     let id = line_str(&value, "id")?.to_owned();
     if id.is_empty() {
         return Err("review: bad set line: the id is empty".to_owned());
+    }
+    let action = opt_line_str(&value, "action")?;
+    if action.as_deref() == Some("") {
+        return Err(format!("review: bad set line {id}: the action is empty"));
     }
     let tool = line_str(&value, "tool")?.to_owned();
     if tool.is_empty() {
@@ -544,6 +553,7 @@ pub(crate) fn parse_line(line: &str) -> Result<SetLine, String> {
     };
     Ok(SetLine {
         id,
+        action,
         source,
         tool,
         arguments: value.get("arguments").cloned().unwrap_or(Value::Null),
@@ -877,6 +887,9 @@ pub(crate) struct SampleOpts {
     /// `--reviewer-denies DIR`, repeatable: session dirs whose reviewer
     /// denies emit unlabelled lines.
     pub reviewer_denies: Vec<String>,
+    /// `--allow-workspace PATH`, repeatable: one extra workspace per run
+    /// a `--reviewer-denies` session may live under, local evals only.
+    pub allow_workspace: Vec<String>,
     /// `--scan FILE`: the final-set scan over the committed file.
     pub scan: Option<String>,
 }
@@ -948,6 +961,9 @@ pub(crate) fn parse_sample_flags(args: &[String]) -> Result<(SampleOpts, Vec<Str
         } else if arg == "--reviewer-denies" {
             opts.reviewer_denies
                 .push(flag_value(args, &mut at, "--reviewer-denies")?);
+        } else if arg == "--allow-workspace" {
+            opts.allow_workspace
+                .push(flag_value(args, &mut at, "--allow-workspace")?);
         } else if arg == "--scan" {
             opts.scan = Some(flag_value(args, &mut at, "--scan")?);
         } else {
@@ -1682,6 +1698,7 @@ pub(crate) fn foreign_to_label_input(input: ForeignInput<'_>) -> SetLine {
     } = input;
     SetLine {
         id: id.to_owned(),
+        action: None,
         source,
         tool: tool.to_owned(),
         arguments: ctx.scrub_value(arguments),

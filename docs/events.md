@@ -356,11 +356,34 @@ the envelope's `ts`.
 |---|---|---|---|
 | `workspace` | string | yes | the workspace root |
 | `variables` | object | yes | the environment variables the session runs commands with, without their values: `path` (string, the `PATH`), `names` (array of strings, the other variables' names, sorted) and `source`, `login_shell` when the hub's login-shell capture succeeded, or `inherited` when it failed or for a session `fiber ask` started; a delegate carries its parent's (`docs/invocation.md`, "A session's environment") |
+| `env` | array of strings | no | the client's `NAME=value` pairs, in received order; new events include the list, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/invocation.md`, "A session's environment") |
 | `parent` | object | no | for a delegate: `session_id`, its parent session, and `delegate_id`, the delegate's `job_id` there (`docs/delegates.md`) |
 | `forked_from` | object | no | for a fork, a rewind, or a workspace move: `session_id` and `seq`, the parent session and the point it continues from; `project` (string, optional), the parent's project key when it differs from this session's (`docs/state.md`, "Projects"; `docs/delegates.md`, "Forks"; "Rewind" and "Change workspace" below) |
 | `rewind` | object | no | for a rewind: `summary` (string, optional) and `note` (string) |
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
+
+#### `workspace_identified`
+
+Durable. A new session writes this event after `session_started` from a
+background thread. It does not delay startup. Fiber reads the workspace's
+root commits with a 10-second limit.
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `root_commits` | array of strings | yes | every root commit reachable from `HEAD`, as a full lowercase hexadecimal object id, sorted ascending with no duplicates |
+
+A fork, rewind or workspace move records roots from its own workspace; it
+does not copy its parent's event. A resume does not append another identity
+event.
+
+The event is absent when the workspace is not a Git repository, has no
+commits, is shallow, or Git cannot read its roots within 10 seconds. The
+background thread may also fail to start, or a `moved` or `rewound` line may
+be written before the identity event. On shutdown, Fiber waits up to 1 second
+for the read, then cancels and joins it before writing `fiber_exited` or
+removing a directory or worktree. The event may be absent if that wait ends
+first.
 
 #### `rewound`
 
@@ -396,7 +419,7 @@ Each item has a `type`, an open set; a consumer skips an item it does not know.
 
 | `type` | Keys | Meaning |
 |---|---|---|
-| `message` | `content` (content parts), the keys of "Where a message came from", `changed_by` | a message from a driver, an extension, another session or Fiber |
+| `message` | `content` (content parts), the keys of "Where a message came from", `changed_by`, `git` | a message from a driver, an extension, another session or Fiber; `git` is an optional Fiber-captured snapshot on a person message, with `branch`, `upstream` (remote name only), and `default` (default branch names), captured when it arrives. Older events omit it |
 | `shell_command` | `seq` (integer) | a `shell_command` line since the last turn, named by its `seq` |
 | `jobs` | `job_ids` (array of strings) | jobs whose news started the turn; their `job_completed` and `job_line` lines follow at the first step boundary |
 | `compaction` | `command_id` (string) | a `compact` command sent between turns, which is a turn of its own (`docs/invocation.md`) |
@@ -429,6 +452,7 @@ Durable. A steering message a running turn received at a step boundary.
 | `from_session_id` | string | no | as in "Where a message came from" |
 | `command_id` | string | no | as in "Where a message came from" |
 | `changed_by` | `changed_by` | no | when a hook rewrote the message |
+| `git` | `git` | no | the checked-out branch, upstream remote name and default branch names captured by Fiber when a person steer arrived; absent on other messages and older events |
 
 #### `steering_queue`
 
@@ -563,6 +587,11 @@ subscribes, at either level, is sent the latest.
 | `delegates` | integer | yes | delegates running |
 | `jobs` | integer | yes | jobs running, delegates excluded |
 | `clients` | integer | yes | the `full` connections attached, as the latest `clients` line counts them; `summary` connections are not counted |
+
+The initial `git` field is absent until the first branch read completes. The
+branch read runs off the status thread, so a slow or stalled read never delays
+a status line. When a read returns a different branch, the updated `git`
+appears on the first status line after it returns.
 
 #### `context_added`
 
@@ -877,6 +906,7 @@ request that was never raised.
 |---|---|---|---|
 | `request_id` | string | yes | the request it answers |
 | `by` | string | yes | `person`, a client's `reply`, or `fiber`, which declines when no answer is possible or the turn was cancelled; a closed set |
+| `git` | `git` | no | the checked-out branch, upstream remote name and default branch names captured by Fiber when the person answered; absent for Fiber resolutions and older events |
 | `declined` | boolean | no | `true` when declined |
 | `confirmed` | boolean | no | the answer to `confirm` |
 | `labels` | array of strings | no | the chosen options' labels, on `select` (one) and `multi_select` |
@@ -892,6 +922,8 @@ per field (`docs/mcp.md`, "Elicitation, sampling and roots"). They are durable
 for the reasons approvals are, and a reply naming a request that is no longer
 pending is rejected in the same way. An offer of a repository's code has its
 own pair too ("Repository code").
+
+A tool call that asks completes after its `interaction_resolved`.
 
 ### Repository code
 
@@ -1061,6 +1093,10 @@ latest `preamble_built` before its point. `preamble_built` with reason
 `sandbox` follows a `/sandbox` toggle that changed the setting, with the
 shell tool's new description; a toggle that changes nothing builds nothing.
 
+Lines the turn-start checks write, `preamble_built`, `instruction_file`,
+`skills_changed` and their notices, come before that turn's `turn_started`, so
+each belongs to the turn it opens.
+
 ### Opening message
 
 Behaviour is `docs/system-prompt.md`.
@@ -1170,10 +1206,17 @@ Durable.
 | `outcome` | string | yes | `completed`, `failed` or `cancelled`; a closed set |
 | `error` | `error` | no | on `failed` |
 | `note` | array of strings | no | the `action_id`s of the actions carrying the note, in call order |
+| `tail` | object | no | for a background note, holds its covered boundary and kept-tail offsets |
 | `note_text` | string | no | a note a `before_compaction` hook wrote, in place of `note` |
 | `extension` | string | no | with `note_text`, the hook's extension |
 | `tokens_before` | integer | yes | the context size before the compaction, in tokens |
 | `instructions` | string | no | the person's instructions, when there were any |
+
+For a background note, `tail.covered_through` is the `seq` of the last durable
+event used to build the request, whatever its kind. Every line with a greater
+`seq` is the kept tail. `tail.starts_at` gives the first conversation input not
+represented in the note, and `tail.carried_inputs` lists tail offsets already
+carried as this turn's input before the note.
 
 #### `context_nudged`
 
@@ -1421,7 +1464,7 @@ Durable. Written after `job_started`, for each run.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `job_id` | string | yes | the delegate's job |
-| `delegate_session_id` | string | yes | the delegate's `session_id`; on another harness, the harness's own session id, which Fiber sets before it starts |
+| `delegate_session_id` | string | yes | the delegate's `session_id` |
 | `harness` | string | yes | the harness, such as `fiber` |
 | `model` | string | yes | the model reference, with any role resolved |
 | `workspace` | string | yes | the delegate's workspace |
@@ -1553,7 +1596,7 @@ Every driver command is answered with exactly one of these, echoing its id
 | `mcp_servers` | `servers`, an array with one object per configured server: `name` (string), `layer` (string: `global`, `project` or `repository`), `state` (string: `not-started`, `ready`, `failed` or `needs-login`), `reason` (string, the failure's sentence, empty when the server did not fail), `tools` (integer, its tool count, absent while `not-started`), `approved` (boolean, false only on a repository's server nobody approved) and `auth_url` (string, the login URL, only while a login waits) (`docs/mcp.md`, "Servers, their state and the per-server commands") |
 | `commands` | `commands`, an array with one object per `/name` the session runs: `name` (string), `description` (string), `argument_hint` (string, the skill's `argument-hint` or an MCP prompt's arguments, absent when it has none) and `tag` (string: `skill`, `template`, the extension's name, or the MCP server's name) and `extension` (boolean, true on an extension's command, absent otherwise) (`docs/invocation.md`, "What each command does") |
 | `skills` | `skills`, an array with one object per skill discovery found, switched-off and shadowed ones included: `name` (string), `description` (string), `path` (string, its `SKILL.md`), `source` (`repository`, `personal`, `extension` or `builtin`), `extension` (string, the extension's name, only when `source` is `extension`), `model_invocable` (boolean, false for a skill with `disable-model-invocation` and for one in an extension's `prompts/`), `disabled` (boolean, true when `skills.disabled` names it), `shadows` (array of strings, the `SKILL.md` paths of the skills it shadows) and `shadowed_by` (string, the winning skill's `SKILL.md` path, only on a shadowed skill) (`docs/invocation.md`, "What each command does") |
-| `quota` | `quota`, an array ordered by provider name, then credential label, and `notice_at` (number, the session's `quota.notice_at`). Each object has `provider` and `credential` (strings), and either `windows` (a non-empty array in vendor order: `name` and either `percent_used` (number) or `reset: true`, with optional `resets_at` (integer, milliseconds since the epoch) where the provider reports a reset time), `credit` (`remaining` (number) and optional `limit` (number)), or neither when unreachable. `unreachable: true` marks a failed fetch with its last value, or a failed credential read or provider start with no value. Labels that report no quota or have no cached value yet are absent. No age is shown (`docs/tools.md`, "Fetching"). |
+| `quota` | `quota`, an array ordered by provider name, then credential label, and `notice_at` (number, the session's `quota.notice_at`). Each object has `provider` and `credential` (strings), and either `windows` (a non-empty array in vendor order: `name` and either `percent_used` (number) or `reset: true`, with optional `resets_at` (integer, milliseconds since the epoch) and `window_ms` (integer, window length in milliseconds) where known), `credit` (`remaining` (number) and optional `limit` (number)), or neither when unreachable. `unreachable: true` marks a failed fetch with its last value, or a failed credential read or provider start with no value; it includes a one-line `reason`. Labels that report no quota or have no cached value yet are absent. No age is shown (`docs/tools.md`, "Fetching"). |
 | `credentials` | `provider` (string), the provider a `credential` command would switch now; `credentials`, an array of its credential labels, sorted; `credential` (string, optional), the label it uses now, absent for a scripted session or a provider the session has not used |
 | `credential` | `provider` (string), the provider the switch applies to (`docs/invocation.md`) |
 | `subscribe` | at `full`, `last_seq` (integer), the `seq` of the last line the fold sends before the stream goes live; `result` is absent on an empty log or at `summary`; `workspace_gone` (string), the missing workspace or repository path, present only when the hub replays the log of a session whose workspace is gone and cannot be made again (`docs/invocation.md`, "Lifecycle") |
@@ -1759,6 +1802,9 @@ there. A person moves with `/cd <path>` in the terminal, a driver with the
   history readers open that project's session directory directly. When it is
   absent, the parent is in the child's project. A missing parent fails closed;
   readers do not scan other projects.
+- **It keeps the name.** The new session's first lines after `session_started`
+  include the parent's latest `session_named`, unchanged, when there is one,
+  as for a rewind.
 - **It continues from the latest point, with no summary.** The new session
   shares the old session's history up to that point, as a rewind does
   (`GLOSSARY.md`, "Rewind").

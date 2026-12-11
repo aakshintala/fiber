@@ -702,7 +702,7 @@ fn process_command_inner_call_refuses_owner_hooks() {
     let session = home.load();
     let (send, rx) = mpsc::channel();
     session.deliver_to(send);
-    let invoked: ProcessInvoke = Arc::new(|_, _, _, inner_calls| {
+    let invoked: ProcessInvoke = Arc::new(|_, _, _, inner_calls, _state_call| {
         inner_calls
             .unwrap()
             .run("fiber.test/x", "read", json!({}))
@@ -710,7 +710,7 @@ fn process_command_inner_call_refuses_owner_hooks() {
                 extension: "fiber.test/x".to_owned(),
                 message,
             })?;
-        Ok(Some(json!("returned")))
+        Ok((Some(json!("returned")), None))
     });
     let command = session.runtime.install_process_handler(
         "fiber.test/x",

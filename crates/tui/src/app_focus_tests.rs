@@ -15,15 +15,16 @@ use ratatui::layout::Rect;
 use std::path::PathBuf;
 
 fn envelope(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1401,15 +1402,16 @@ fn the_notice_overlay_hides_the_turn_stops() {
 
 /// One sequenced line of a session whose first turn spans pages.
 fn seq_line(seq: u64, kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: seq.saturating_mul(1_000),
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            seq.saturating_mul(1_000),
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1783,13 +1785,20 @@ fn the_overlay_cross_with_nothing_open_changes_nothing() {
 #[test]
 fn the_overlay_cross_closes_the_search_panel_on_home() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(80, 24);
     key(&mut app, Key::CtrlR);
@@ -2009,6 +2018,202 @@ fn one_frames_queued_notices_group_by_code() {
     );
 }
 
+fn queue_cached_surface_failure(app: &mut super::App, slot: &str, extension: &str) {
+    install_surface_owner_renderer(app);
+    let input = crate::ext::Input::View(crate::ext::ValueInput::new(
+        serde_json::json!({"value": {"title": "failure fixture"}}),
+        false,
+    ));
+    let failure = crate::ext::Failure {
+        kind: crate::ext::FailureKind::HookFailed,
+        extension: extension.to_owned(),
+        message: "fixture failure".to_owned(),
+    };
+    let cache = &app.screen.pages().ext.cache;
+    assert!(
+        cache
+            .lines(
+                crate::ext::cache::PageKey {
+                    session: contract::SessionId(SESSION.to_owned()),
+                    index: 0,
+                },
+                slot,
+                extension,
+                None,
+                &input,
+                20,
+                || crate::ext::Decision::Fail(failure),
+            )
+            .is_none(),
+        "a failed draw has no cached lines"
+    );
+}
+
+fn assert_one_hook_failure(app: &super::App, expected_slot: &str) {
+    let notices = app.notices();
+    assert_eq!(notices.len(), 1);
+    assert!(matches!(
+        &notices[0],
+        crate::app::NoticeLine::Notice { code, text, .. }
+            if code == &ErrorCode::HookFailed
+                && text.contains(&format!("could not draw {expected_slot}"))
+                && text.contains("fixture failure")
+    ));
+}
+
+fn install_surface_owner_renderer(app: &mut super::App) {
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::HookFailed,
+            extension: "acme".to_owned(),
+            message: "unused surface-selection failure".to_owned(),
+        },
+        pending: std::cell::RefCell::new(Vec::new()),
+    }));
+}
+
+#[test]
+fn cached_renderer_failure_closes_only_its_matching_extension_surface() {
+    let value = serde_json::json!({"title": "Still open"});
+    let mut different_slot = attached(80, 24);
+    assert!(different_slot.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    queue_cached_surface_failure(&mut different_slot, "view:other", "acme");
+    assert!(different_slot.drain_renderer_failures());
+    assert_eq!(different_slot.top_surface(), super::Surface::ExtensionView);
+    let active = different_slot
+        .extension_surface()
+        .expect("view remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, value);
+    assert_one_hook_failure(&different_slot, "view:other");
+
+    let mut different_extension = attached(80, 24);
+    assert!(different_extension.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    queue_cached_surface_failure(&mut different_extension, "view:inspector", "other");
+    assert!(different_extension.drain_renderer_failures());
+    assert_eq!(
+        different_extension.top_surface(),
+        super::Surface::ExtensionView
+    );
+    let active = different_extension
+        .extension_surface()
+        .expect("view remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, value);
+    assert_one_hook_failure(&different_extension, "view:inspector");
+
+    let mut matching = attached(80, 24);
+    assert!(matching.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        serde_json::json!({"title": "To close"}),
+    ));
+    queue_cached_surface_failure(&mut matching, "view:inspector", "acme");
+    assert!(matching.drain_renderer_failures());
+    assert_eq!(matching.extension_surface(), None);
+    assert_eq!(matching.top_surface(), super::Surface::Draft);
+    assert_one_hook_failure(&matching, "view:inspector");
+}
+
+#[derive(Debug)]
+struct CachedFailureRenderer {
+    failure: crate::ext::Failure,
+    pending: std::cell::RefCell<Vec<(String, String)>>,
+}
+
+impl crate::ext::Renderer for CachedFailureRenderer {
+    fn name(&self) -> &str {
+        &self.failure.extension
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        true
+    }
+
+    fn take_pending(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.pending.borrow_mut())
+    }
+
+    fn render(
+        &self,
+        _ctx: &crate::ext::SessionCtx,
+        _slot: &str,
+        _input: &crate::ext::Input<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
+    ) -> crate::ext::Decision {
+        crate::ext::Decision::Fail(self.failure.clone())
+    }
+}
+
+#[test]
+// A timeout's queued notice is the sole report; other cached failures still report (`docs/tui.md`, "Notices").
+fn cached_timeout_failure_does_not_duplicate_its_pending_notice() {
+    let mut app = groups(1, 80, 24);
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::ExtensionFailedAlreadyReported,
+            extension: "slow".to_owned(),
+            message: "timeout".to_owned(),
+        },
+        pending: std::cell::RefCell::new(vec![(
+            "extension_failed".to_owned(),
+            "extension slow passed a TUI callback timeout; it is switched off until `/reload`"
+                .to_owned(),
+        )]),
+    }));
+    frame(&mut app);
+    let notices = app
+        .notices()
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::app::NoticeLine::Notice { code, text, .. } => {
+                Some((code.name().to_owned(), text))
+            }
+            crate::app::NoticeLine::More(_) => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(notices[0].1.contains("switched off until `/reload`"));
+    assert!(!notices[0].1.contains("could not draw"));
+
+    let mut app = groups(1, 80, 24);
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::ExtensionFailed,
+            extension: "broken".to_owned(),
+            message: "bad callback".to_owned(),
+        },
+        pending: std::cell::RefCell::new(Vec::new()),
+    }));
+    frame(&mut app);
+    let notices = app
+        .notices()
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::app::NoticeLine::Notice { code, text, .. } => {
+                Some((code.name().to_owned(), text))
+            }
+            crate::app::NoticeLine::More(_) => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(notices[0].1.contains("could not draw"));
+    assert!(notices[0].1.contains("bad callback"));
+}
+
 #[test]
 fn a_notice_undrawn_at_a_session_switch_still_shows() {
     // Notices belong to the terminal run, not the session: attaching
@@ -2037,6 +2242,7 @@ fn loaded_history_clears_its_loading_notice() {
 #[derive(Debug, Default)]
 struct FocusClicked {
     calls: std::cell::RefCell<Vec<(Option<String>, String, String)>>,
+    key_calls: std::cell::RefCell<Vec<(String, String, String)>>,
     handled: std::cell::Cell<bool>,
 }
 
@@ -2080,6 +2286,135 @@ impl crate::ext::Renderer for FocusClicked {
             crate::ext::KeyOutcome::NotHandled
         }
     }
+
+    fn on_key(
+        &self,
+        _ctx: &crate::ext::SessionCtx,
+        slot: &str,
+        input: crate::ext::FocusedInput<'_>,
+    ) -> crate::ext::KeyOutcome {
+        let (kind, value) = match input {
+            crate::ext::FocusedInput::Key(key) => ("key", key),
+            crate::ext::FocusedInput::Text(text) => ("text", text),
+            crate::ext::FocusedInput::Paste(text) => ("paste", text),
+        };
+        self.key_calls
+            .borrow_mut()
+            .push((slot.to_owned(), kind.to_owned(), value.to_owned()));
+        if self.handled.get() {
+            crate::ext::KeyOutcome::Handled
+        } else {
+            crate::ext::KeyOutcome::NotHandled
+        }
+    }
+}
+
+#[test]
+fn focused_input_box_receives_typed_text_and_can_handle_it() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "text".into(), "x".into())]
+    );
+    assert!(
+        app.draft.is_empty(),
+        "handled text does not reach the draft"
+    );
+}
+
+#[test]
+fn input_box_does_not_receive_keys_while_another_surface_has_focus() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.open_keys();
+    app.on_key(Key::Char('x'), now());
+    assert!(focused.key_calls.borrow().is_empty());
+}
+
+#[test]
+fn handled_escape_stays_in_the_input_box_and_unhandled_escape_falls_through() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.on_line(Line::Hub(hub_hello()));
+    let input = serde_json::json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": "go"}]}]});
+    app.on_line(envelope("turn_started", input, None));
+    app.on_line(envelope(
+        "tool_call_requested",
+        serde_json::json!({"name": "read", "arguments": {"path": "src/1.rs"}}),
+        Some("a_1"),
+    ));
+    app.on_line(envelope(
+        "tool_call_completed",
+        serde_json::json!({"status": "completed", "content": [{"type": "text", "text": "ok"}]}),
+        Some("a_1"),
+    ));
+    frame(&mut app);
+    let esc = crate::stroke::Stroke {
+        code: crate::stroke::Code::Esc,
+        mods: crate::stroke::Mods::NONE,
+    };
+    assert_eq!(app.on_press(esc, now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "esc".into())]
+    );
+    focused.handled.set(false);
+    let Effect::Send(lines) = app.on_press(esc, now()) else {
+        panic!("an unhandled Esc still interrupts the turn");
+    };
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+fn a_handled_first_ctrl_c_cannot_prevent_the_second_from_quitting() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.draft.insert('x');
+    let at = now();
+    let ctrl_c = crate::stroke::Stroke {
+        code: crate::stroke::Code::Char('c'),
+        mods: crate::stroke::Mods::CTRL,
+    };
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+    assert!(
+        !app.draft.is_empty(),
+        "the terminal does not clear the draft"
+    );
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "ctrl+c".into())]
+    );
+}
+
+#[test]
+fn a_handled_first_direct_ctrl_c_still_arms_the_second_to_quit() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.draft.insert('x');
+    let at = now();
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+    assert!(
+        !app.draft.is_empty(),
+        "the terminal does not clear the draft"
+    );
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "ctrl+c".into())]
+    );
 }
 
 /// An attached app with `clicked` installed, its stops holding one
@@ -2305,5 +2640,41 @@ fn click_drawn_text_selection_rules() {
         fake.calls.borrow().len(),
         calls_before,
         "both copies read the ledger, never the renderer"
+    );
+}
+
+#[test]
+fn declined_focused_rail_navigation_strokes_call_the_input_box_once_each() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    let mut app = App::new(PathBuf::from("/w"));
+    app.set_home(crate::app::testkit::launch());
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    app.set_size(200, 40);
+    app.install_renderer(focused.clone());
+    frame(&mut app);
+    assert!(
+        app.chrome()
+            .layout()
+            .and_then(|layout| layout.rail())
+            .is_some()
+    );
+    app.set_rail_focus(RailSpot::Card(0));
+
+    let up = crate::stroke::Stroke {
+        code: crate::stroke::Code::Up,
+        mods: crate::stroke::Mods::NONE,
+    };
+    let shift_tab = crate::stroke::Stroke {
+        code: crate::stroke::Code::Tab,
+        mods: crate::stroke::Mods::SHIFT,
+    };
+    assert_eq!(app.on_press(up, now()), Effect::None);
+    assert_eq!(app.on_press(shift_tab, now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![
+            ("input_box".into(), "key".into(), "up".into()),
+            ("input_box".into(), "key".into(), "shift+tab".into()),
+        ]
     );
 }

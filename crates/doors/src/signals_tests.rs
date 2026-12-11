@@ -9,7 +9,8 @@
 )]
 
 use fakes::MUST_SUCCEED_WITHIN;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -530,6 +531,335 @@ impl std::io::Read for Held {
 }
 
 #[test]
+fn lifeline_query_times_out_when_the_keeper_does_not_reply() {
+    let clock = FakeClock::new();
+    let (signals, _did) = recorded(&clock);
+    let (reader, writer) = UnixStream::pair().expect("lifeline pair");
+    let reader_clone = reader.try_clone().expect("lifeline writer");
+    let (release, wait) = mpsc::channel();
+    let (extra_tx, extra_rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut peer = writer;
+        let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+        peer.read_exact(&mut request).expect("query frame");
+        wait.recv().expect("query release");
+        peer.set_nonblocking(true).expect("nonblocking late reply");
+        peer.write_all(&[b'P', 1, 0, 0, 0]).expect("late reply");
+        let mut extra = [0];
+        let read = peer.read(&mut extra);
+        let _sent = extra_tx.send(read);
+    });
+    let query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+    let second_query = query.clone();
+    let query_thread = thread::spawn(move || query.query());
+    let until = clock.now() + contract::keeper::LIFELINE_QUERY_BOUND;
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        contract::keeper::LIFELINE_QUERY_BOUND,
+        &Deadline::after(DEADLINE),
+    );
+    assert_eq!(
+        query_thread.join().unwrap(),
+        None,
+        "an absent reply fails closed"
+    );
+    assert_eq!(
+        second_query.query(),
+        None,
+        "a timed-out lifeline stays poisoned"
+    );
+    release.send(()).expect("release keeper");
+    server.join().expect("keeper query server");
+    assert_eq!(
+        extra_rx.recv().unwrap().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the late reply cannot trigger another query write"
+    );
+}
+
+#[test]
+fn a_partial_request_write_poisons_later_lifeline_queries() {
+    struct Partial(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Partial {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let mut stored = self.0.lock().unwrap();
+            if stored.is_empty() {
+                stored.extend_from_slice(&bytes[..bytes.len().min(2)]);
+                Ok(bytes.len().min(2))
+            } else {
+                Err(std::io::Error::other("partial request write"))
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let clock = FakeClock::new();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let writer: Box<dyn std::io::Write + Send> = Box::new(Partial(Arc::clone(&written)));
+    let query = super::LifelineQuery {
+        writer: Arc::new(Mutex::new(Some(writer))),
+        pending: Arc::new(Mutex::new(None)),
+        clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
+    };
+    assert_eq!(query.query(), None);
+    let after_failure = written.lock().unwrap().clone();
+    assert_eq!(query.query(), None);
+    assert_eq!(
+        *written.lock().unwrap(),
+        after_failure,
+        "no retry write follows a partial frame"
+    );
+}
+
+#[test]
+fn installed_lifeline_query_returns_the_keeper_pid() {
+    assert_eq!(
+        contract::keeper::LIFELINE_QUERY_BOUND,
+        MUST_SUCCEED_WITHIN,
+        "the keeper query bound matches the shared must-succeed bound"
+    );
+    let clock = FakeClock::new();
+    let (signals, _did) = recorded(&clock);
+    let (reader, mut keeper) = UnixStream::pair().expect("lifeline pair");
+    keeper
+        .set_read_timeout(Some(MUST_SUCCEED_WITHIN))
+        .expect("bound keeper query read");
+    let reader_clone = reader.try_clone().expect("lifeline writer");
+    let query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+    let installed = signals.lifeline_query();
+    let handle = installed.clone().unwrap_or_else(|| query.clone());
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let worker = thread::spawn(move || done_tx.send(handle.query()).expect("query result"));
+    let server = thread::spawn(move || {
+        let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+        keeper.read_exact(&mut request).expect("query frame");
+        assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+        let mut reply = [b'P', 0, 0, 0, 0];
+        reply[1..].copy_from_slice(
+            &u32::try_from(rustix::process::getppid().unwrap().as_raw_pid())
+                .unwrap()
+                .to_le_bytes(),
+        );
+        keeper.write_all(&reply).expect("query reply");
+    });
+    let result = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done_rx)
+        .expect("installed query answers before its bound");
+    worker.join().expect("query worker");
+    server.join().expect("keeper query server");
+    assert_eq!(
+        result,
+        Some(u32::try_from(rustix::process::getppid().unwrap().as_raw_pid()).unwrap())
+    );
+    assert!(installed.is_some(), "lifeline query is installed");
+}
+
+#[test]
+fn query_reply_between_receive_and_park_does_not_lose_wakeup() {
+    struct CountingReader {
+        socket: UnixStream,
+        entries: Sender<usize>,
+        bytes_read: usize,
+    }
+    impl std::io::Read for CountingReader {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let _sent = self.entries.send(self.bytes_read);
+            let read = self.socket.read(buffer)?;
+            self.bytes_read = self.bytes_read.saturating_add(read);
+            Ok(read)
+        }
+    }
+
+    let clock = FakeClock::new();
+    let (signals, _did) = recorded(&clock);
+    let (input, mut peer) = UnixStream::pair().expect("lifeline pair");
+    let input_writer = input.try_clone().expect("lifeline writer");
+    let (read_entries_tx, read_entries_rx) = mpsc::channel();
+    let query = signals.lifeline(
+        Box::new(CountingReader {
+            socket: input,
+            entries: read_entries_tx,
+            bytes_read: 0,
+        }),
+        Some(Box::new(input_writer)),
+    );
+    let (send_reply_tx, send_reply_rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+        peer.read_exact(&mut request).expect("query frame");
+        assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+        if send_reply_rx.recv().is_ok() {
+            peer.write_all(&[b'P', 42, 0, 0, 0]).expect("reply frame");
+        }
+    });
+    let (paused_tx, paused_rx) = mpsc::channel();
+    let (release_pause_tx, release_pause_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let query_thread = thread::spawn(move || {
+        super::QUERY_EMPTY_RECEIVE_PAUSE.with(|pause| {
+            *pause.borrow_mut() = Some((paused_tx, release_pause_rx));
+        });
+        let _sent = result_tx.send(query.query());
+    });
+
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&paused_rx, "the query's empty receive before park");
+    send_reply_tx.send(()).expect("release the keeper reply");
+    let reply_read = Deadline::after(MUST_SUCCEED_WITHIN);
+    loop {
+        let bytes_read = reply_read.recv_or_fail(
+            &read_entries_rx,
+            "the lifeline reader's next read after the reply",
+        );
+        if bytes_read == contract::keeper::LIFELINE_REPLY_LEN {
+            break;
+        }
+    }
+    release_pause_tx.send(()).expect("release the query pause");
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&result_rx, "the lifeline query result"),
+        Some(42),
+        "a reply waking the query in the receive/park gap is returned"
+    );
+    query_thread.join().expect("query thread");
+    server.join().expect("keeper query server");
+}
+
+#[test]
+fn current_parent_pid_reports_the_kernel_parent_without_substitution() {
+    let expected = u32::try_from(rustix::process::getppid().unwrap().as_raw_pid()).unwrap();
+    assert_eq!(super::current_parent_pid(), Some(expected));
+}
+
+#[test]
+fn lifeline_query_expires_at_its_deadline() {
+    struct BoundaryClock {
+        origin: std::time::Instant,
+        calls: std::sync::atomic::AtomicUsize,
+        at_expiry: Sender<()>,
+    }
+    impl contract::clock::Clock for BoundaryClock {
+        fn now(&self) -> std::time::Instant {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                self.origin
+            } else {
+                if call == 1 {
+                    let _sent = self.at_expiry.send(());
+                }
+                self.origin + contract::keeper::LIFELINE_QUERY_BOUND
+            }
+        }
+        fn wall(&self) -> std::time::SystemTime {
+            std::time::UNIX_EPOCH
+        }
+        fn sleep(&self, _: Duration) {}
+        fn wait_until(
+            &self,
+            _: Option<std::time::Instant>,
+            wait: &mut dyn FnMut(Option<Duration>),
+        ) {
+            wait(Some(Duration::ZERO));
+        }
+        fn subscribe(&self, _: std::sync::Weak<dyn contract::clock::Wake>) {}
+    }
+
+    let origin = FakeClock::new().now();
+    let (at_expiry, expired) = mpsc::channel();
+    let clock: Arc<dyn contract::clock::Clock> = Arc::new(BoundaryClock {
+        origin,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        at_expiry,
+    });
+    let (_peer, writer) = UnixStream::pair().expect("lifeline pair");
+    let writer = Arc::new(Mutex::new(Some(
+        Box::new(writer) as Box<dyn std::io::Write + Send>
+    )));
+    let held = writer.lock().unwrap();
+    let query = super::LifelineQuery {
+        writer: Arc::clone(&writer),
+        pending: Arc::new(Mutex::new(None)),
+        clock,
+    };
+    let (result_tx, result_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let result = query.query_with_parent(|| Some(101));
+        let _sent = result_tx.send(result);
+    });
+
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&expired)
+        .expect("the query observes the exact deadline while its writer is held");
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&result_rx)
+            .expect("the exact deadline fails closed"),
+        None
+    );
+    drop(held);
+    worker.join().expect("the query worker exits");
+}
+
+#[test]
+fn lifeline_query_rejects_a_parent_change_while_waiting_for_reply() {
+    let clock = FakeClock::new();
+    let (signals, _did) = recorded(&clock);
+    let (reader, mut peer) = UnixStream::pair().expect("lifeline pair");
+    let reader_clone = reader.try_clone().expect("lifeline writer");
+    let query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+    let server = thread::spawn(move || {
+        let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+        peer.read_exact(&mut request).expect("query frame");
+        assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+        peer.write_all(&[b'P', 1, 0, 0, 0]).expect("reply frame");
+    });
+    let mut parent_reads = 0;
+    let result = query.query_with_parent(|| {
+        parent_reads += 1;
+        Some(if parent_reads == 1 { 101 } else { 202 })
+    });
+    assert_eq!(result, None, "a changed parent fails closed");
+    assert_eq!(
+        parent_reads, 2,
+        "the parent is checked before and after reply"
+    );
+    server.join().expect("keeper query server");
+}
+
+#[test]
+fn lifeline_query_routes_one_fixed_reply_and_rejects_malformed_frames() {
+    let clock = FakeClock::new();
+    let (signals, _did) = recorded(&clock);
+    let (reader, writer) = UnixStream::pair().expect("lifeline pair");
+    let reader_clone = reader.try_clone().expect("lifeline writer");
+    let server = thread::spawn(move || {
+        let mut peer = writer;
+        for index in 0..2 {
+            let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+            peer.read_exact(&mut request).expect("query frame");
+            assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+            let mut reply = [b'P', 0, 0, 0, 0];
+            if index == 0 {
+                let parent =
+                    u32::try_from(rustix::process::getppid().expect("parent").as_raw_pid())
+                        .expect("pid fits");
+                reply[1..].copy_from_slice(&parent.to_le_bytes());
+            } else {
+                reply[0] = b'X';
+            }
+            peer.write_all(&reply).expect("reply frame");
+        }
+    });
+    let query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+    assert!(query.query().is_some(), "the live parent reply is accepted");
+    assert_eq!(query.query(), None, "an unrecognised reply fails closed");
+    server.join().expect("keeper query server");
+}
+
+#[test]
 fn a_lifeline_eof_after_start_takes_the_sighup_path() {
     let clock = FakeClock::new();
     let (signals, did) = recorded(&clock);
@@ -538,7 +868,7 @@ fn a_lifeline_eof_after_start_takes_the_sighup_path() {
     assert_eq!(start(&signals, &tx), None);
     let until = clock.now() + KILL_AT;
     // Bytes the parent writes are ignored; EOF ends the lifeline.
-    signals.lifeline(Box::new(std::io::Cursor::new(b"hello".to_vec())));
+    signals.lifeline(Box::new(std::io::Cursor::new(b"hello".to_vec())), None);
     assert_eq!(
         Deadline::after(DEADLINE).recv(&calls).unwrap(),
         Did::Signal(129),
@@ -560,10 +890,13 @@ fn a_blocked_lifeline_triggers_nothing_until_released() {
     let until = clock.now() + KILL_AT;
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
-    signals.lifeline(Box::new(Held {
-        entered: entered_tx,
-        release: release_rx,
-    }));
+    signals.lifeline(
+        Box::new(Held {
+            entered: entered_tx,
+            release: release_rx,
+        }),
+        None,
+    );
     Deadline::after(DEADLINE)
         .recv(&entered_rx)
         .expect("the lifeline blocks reading stdin: a skipped drain never reads");
@@ -594,7 +927,7 @@ fn a_lifeline_read_error_takes_the_same_path() {
     let (tx, calls) = mpsc::channel();
     arm(&signals, &tx);
     assert_eq!(start(&signals, &tx), None);
-    signals.lifeline(Box::new(Broken));
+    signals.lifeline(Box::new(Broken), None);
     assert_eq!(
         Deadline::after(DEADLINE).recv(&calls).unwrap(),
         Did::Signal(129),
@@ -606,7 +939,7 @@ fn a_lifeline_read_error_takes_the_same_path() {
 fn a_lifeline_eof_while_booting_exits_129_at_once() {
     let clock = FakeClock::new();
     let (signals, did) = recorded(&clock);
-    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())));
+    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())), None);
     assert_eq!(
         Deadline::after(DEADLINE).recv(&did).unwrap(),
         Did::Exit(129),
@@ -620,7 +953,7 @@ fn a_lifeline_eof_while_armed_is_recorded_for_start() {
     let (signals, did) = recorded(&clock);
     let (tx, calls) = mpsc::channel();
     arm(&signals, &tx);
-    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())));
+    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())), None);
     assert_eq!(
         Deadline::after(DEADLINE).recv(&calls).unwrap(),
         Did::Signal(-1),
@@ -788,7 +1121,7 @@ fn after_attach_the_bound_line_names_the_session_and_the_early_line_the_pid() {
     let signals = Arc::new(Signals::new(timed, exit, Some(diag)));
     let (tx, calls) = mpsc::channel();
     arm(&signals, &tx);
-    signals.attach(SessionId("s_0123456789abcdef".into()));
+    signals.attach(SessionId::parse("s_0123456789abcdef").expect("valid session ID"));
     assert_eq!(start_only(&signals, &tx), None);
     signals.handle(SIGTERM);
     assert_eq!(calls.try_recv().unwrap(), Did::Signal(-1));
@@ -1314,7 +1647,7 @@ fn the_lifeline_and_an_armed_race_write_one_line() {
     let home = temp.0.join("h");
     let clock = FakeClock::new();
     let (signals, did) = exiting(&clock, &home);
-    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())));
+    signals.lifeline(Box::new(std::io::Cursor::new(Vec::new())), None);
     assert_eq!(
         Deadline::after(DEADLINE).recv(&did).unwrap(),
         Did::Exit(129)

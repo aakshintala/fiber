@@ -6,29 +6,36 @@ use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line as TextLine, Span};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use super::{HINT, Offer, OfferKey, Spot, TUI_FILES};
-use crate::app::App;
-use crate::keys::{Edit, Key};
+use super::{HINT, Offer, OfferKey, Row, Spot, TUI_FILES};
+use crate::app::{App, Effect};
+use crate::ext::tests::{click_span, raw};
+use crate::ext::{
+    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
+};
+use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
+use crate::mouse::{Pointer, Target, TargetId};
 use crate::theme::{Role, style};
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// One envelope of `kind` from [`SESSION`].
 fn envelope(kind: &str, payload: Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+    crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
 }
 
 /// An offer `id` of `count` MCP servers named `a`, `b`, ...
@@ -84,6 +91,153 @@ fn item(kind: &str, name: &str, version: Option<&str>, summary: &str, diff: Opti
     item
 }
 
+#[derive(Debug)]
+struct RepositoryOfferSlotRenderer {
+    calls: Cell<usize>,
+    clicks: Cell<usize>,
+    wrong_count: bool,
+}
+
+impl RepositoryOfferSlotRenderer {
+    fn new(wrong_count: bool) -> Rc<Self> {
+        Rc::new(Self {
+            calls: Cell::new(0),
+            clicks: Cell::new(0),
+            wrong_count,
+        })
+    }
+}
+
+impl Renderer for RepositoryOfferSlotRenderer {
+    fn name(&self) -> &str {
+        "repository-offer-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "repository_offer"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &RendererInput<'_>,
+        width: u16,
+        builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        self.calls.set(self.calls.get().saturating_add(1));
+        let RendererInput::RepositoryOffer(ValueInput { value, .. }) = input else {
+            panic!("repository_offer slot received {input:?}");
+        };
+        let mut lines = vec![vec![raw("offer replacement")]; builtin(input, width).len()];
+        if self.wrong_count {
+            lines.pop();
+        } else {
+            let choices = value["choices"].as_array().expect("choice table");
+            let count = lines.len();
+            for (at, choice) in choices.iter().enumerate() {
+                let id = choice["id"].as_str().expect("choice id");
+                let label = choice["label"].as_str().expect("choice label");
+                lines[(at + 1) % count] = vec![click_span(label, id)];
+            }
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines,
+        }
+    }
+
+    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
+        self.clicks.set(self.clicks.get().saturating_add(1));
+        KeyOutcome::Handled
+    }
+}
+
+/// A connected offer app at a short height; long summaries make the
+/// built-in scroll offset include wrapped visual rows.
+fn slot_offer_app(count: u8, height: u16) -> App {
+    let mut app = App::new(PathBuf::from("/w"));
+    app.on_line(Line::Hub(contract::HubLine {
+        kind: HubEventKind::HubHello,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: serde_json::Map::new(),
+    }));
+    app.attach(SessionId(SESSION.to_owned()));
+    app.set_size(81, height);
+    let items: Vec<_> = (0..count)
+        .map(|at| {
+            let name = format!("item-{at}");
+            json!({
+                "kind": "mcp_server",
+                "name": name,
+                "hash": "h",
+                "required": false,
+                "summary": if count > 2 {
+                    format!("MCP server {name} has a deliberately long summary that wraps at the current width\nAdditional details for {name}\nA third summary line for {name}")
+                } else {
+                    format!("MCP server: {name}")
+                },
+                "files": []
+            })
+        })
+        .collect();
+    app.on_line(Line::Session(envelope(
+        "repository_code_offered",
+        json!({"request_id": "r_1", "items": items}),
+    )));
+    app
+}
+
+fn slot_frame(app: &App, height: u16) -> (Buffer, Vec<Target>) {
+    let area = Rect::new(0, 0, 81, height);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(app, area, &mut buffer, None);
+    (buffer, targets)
+}
+
+fn slot_target(app: &App, targets: &[Target], id: &str) -> Target {
+    let area = app.conversation_area();
+    let (rows, _) = app.offer_rows(area.width).unwrap();
+    let slot = app.offer_draw_only(area.width, false, &rows).unwrap();
+    let index = slot.input.value["choices"]
+        .as_array()
+        .expect("choice table")
+        .iter()
+        .position(|choice| choice["id"] == id)
+        .unwrap_or_else(|| panic!("no offer choice {id:?}"));
+    let row = area
+        .y
+        .saturating_add(u16::try_from(index.saturating_add(1)).unwrap_or(u16::MAX));
+    targets
+        .iter()
+        .find(|target| matches!(target.id, TargetId::Extension(_)) && target.rect.y == row)
+        .copied()
+        .unwrap_or_else(|| panic!("no offer target for {id:?} at row {row}"))
+}
+
+fn slot_offer_input(app: &App) -> Value {
+    let area = app.conversation_area();
+    let (rows, _) = app.offer_rows(area.width).unwrap();
+    app.offer_draw_only(area.width, false, &rows)
+        .unwrap()
+        .input
+        .value
+}
+
+/// The text in each projected renderer row.
+fn draw_only_texts(lines: &[Vec<RawSpan>]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| {
+            line.iter().fold(String::new(), |mut text, span| {
+                text.push_str(&span.text);
+                text
+            })
+        })
+        .collect()
+}
+
 /// Each row's spans at `width`: every span's text and style.
 fn spans(offer: &Offer, width: u16) -> Vec<Vec<(String, Style)>> {
     offer
@@ -131,7 +285,7 @@ fn bold_on_surface() -> Style {
         .bg(Role::Surface.color())
 }
 
-/// Dim on the `surface` tint, as the top row's command and Esc draw.
+/// Dim on the `surface` tint, as the top row's command draws.
 fn dim_on_surface() -> Style {
     style(Role::Muted).bg(Role::Surface.color())
 }
@@ -504,7 +658,7 @@ fn esc_f1_alt_a_and_ctrl_c_pass_and_the_rest_is_swallowed() {
 
 #[test]
 fn moving_down_scrolls_send_into_view() {
-    // Three items of four rows each, under two header rows and over four
+    // Three items of four rows each, under two header rows and over five
     // footer rows, are taller than five rows.
     let mut offer = holding(3);
     for _ in 0..3 {
@@ -515,7 +669,7 @@ fn moving_down_scrolls_send_into_view() {
         .position(|row| row.contains("Send ·"))
         .unwrap_or(0);
     assert_eq!(send, 17);
-    assert_eq!(top(&offer), 13);
+    assert_eq!(top(&offer), 14);
 }
 
 #[test]
@@ -542,7 +696,7 @@ fn wrapping_to_send_with_zero_height_moves_top_to_send() {
     assert_eq!(top(&offer), 3);
 
     press(&mut offer, &Key::Up, 0);
-    assert_eq!(top(&offer), 10, "the wrapped cursor is the Send row");
+    assert_eq!(top(&offer), 11, "the wrapped cursor is the Send row");
 }
 
 #[test]
@@ -554,13 +708,19 @@ fn wrapping_to_send_from_above_with_zero_height_moves_top_to_send() {
     assert_eq!(top(&offer), 4);
 
     press(&mut offer, &Key::Up, 0);
-    assert_eq!(top(&offer), 10, "the wrapped cursor is the Send row");
+    assert_eq!(top(&offer), 11, "the wrapped cursor is the Send row");
 }
 
 #[test]
 fn page_down_stops_at_the_end() {
     let mut offer = holding(3);
-    let total = texts(&offer, 80).len();
+    let total = offer
+        .rows(80)
+        .expect("offer is open")
+        .0
+        .iter()
+        .map(|row| row.height(80))
+        .sum::<usize>();
     press(&mut offer, &Key::PageDown, 5);
     assert_eq!(top(&offer), 4);
     for _ in 0..10 {
@@ -666,7 +826,7 @@ fn the_rows_show_each_item_and_the_tui_files_line() {
     assert_eq!(
         texts(&offer, 40),
         [
-            " Offer  repository code      Esc returns",
+            " Offer  repository code",
             "",
             "▸ Extension lint · 1.2.0",
             "  extension lint",
@@ -690,9 +850,9 @@ fn the_rows_show_each_item_and_the_tui_files_line() {
 }
 
 #[test]
-fn the_top_row_names_the_offer_with_its_command_dim() {
+fn the_top_row_names_the_offer_with_its_command_and_no_esc() {
     let offer = holding(1);
-    let pad = " ".repeat(80 - 6 - 17 - 11);
+    let pad = " ".repeat(80 - 6 - 17);
     assert_eq!(
         spans(&offer, 80)[0],
         [
@@ -700,7 +860,6 @@ fn the_top_row_names_the_offer_with_its_command_dim() {
             ("Offer".to_owned(), bold_on_surface()),
             ("  repository code".to_owned(), dim_on_surface()),
             (pad, surface()),
-            ("Esc returns".to_owned(), dim_on_surface()),
         ]
     );
     // A click anywhere on the top row puts the offer aside.
@@ -712,16 +871,14 @@ fn the_top_row_names_the_offer_with_its_command_dim() {
 }
 
 #[test]
-fn a_narrow_top_row_drops_the_command_first() {
+fn a_narrow_top_row_drops_the_command_when_it_does_not_fit() {
     let offer = holding(1);
-    // `" Offer"` is 6 cells, `"  repository code"` 17, `Esc returns`
-    // 11: the full row needs 35, the name with Esc 18.
-    assert_eq!(texts(&offer, 35)[0], " Offer  repository code Esc returns");
-    assert_eq!(
-        texts(&offer, 34)[0],
-        format!(" Offer{}Esc returns", " ".repeat(17))
-    );
-    assert_eq!(texts(&offer, 18)[0], " Offer Esc returns");
+    // `" Offer"` is 6 cells and `"  repository code"` is 17.
+    assert_eq!(texts(&offer, 35)[0], " Offer  repository code");
+    assert_eq!(texts(&offer, 34)[0], " Offer  repository code");
+    assert_eq!(texts(&offer, 23)[0], " Offer  repository code");
+    assert_eq!(texts(&offer, 22)[0], " Offer");
+    assert_eq!(texts(&offer, 18)[0], " Offer");
     assert_eq!(texts(&offer, 17)[0], " Offer");
 }
 
@@ -731,10 +888,7 @@ fn a_narrow_top_row_pads_the_tint_to_the_width() {
     let row = &spans(&offer, 34)[0];
     let joined: String = row.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(crate::format::width(&joined), 34);
-    assert_eq!(
-        row.last(),
-        Some(&("Esc returns".to_owned(), dim_on_surface()))
-    );
+    assert_eq!(row.last(), Some(&(" ".repeat(11), surface())));
 }
 
 #[test]
@@ -753,12 +907,9 @@ fn a_name_filling_the_row_pads_nothing() {
 }
 
 #[test]
-fn a_tiny_top_row_drops_esc_before_truncating_the_name() {
+fn a_tiny_top_row_keeps_the_name_without_an_esc_reserve() {
     let offer = holding(1);
-    assert_eq!(
-        texts(&offer, 20)[0],
-        format!(" Offer{}Esc returns", " ".repeat(3))
-    );
+    assert_eq!(texts(&offer, 20)[0], " Offer");
     assert_eq!(texts(&offer, 6)[0], " Offer");
     assert_eq!(texts(&offer, 5)[0], " Offe");
     assert_eq!(texts(&offer, 4)[0], " Off");
@@ -802,7 +953,7 @@ fn a_narrow_view_drops_the_clipped_targets() {
         .first()
         .map(|row| row.line.to_string())
         .unwrap_or_default();
-    // Too narrow for the command with `Esc returns`: the name draws.
+    // Too narrow for the command: the name draws.
     assert_eq!(header, format!(" Offer{}", " ".repeat(6)));
     assert_eq!(crate::format::width(&header), 12);
 }
@@ -1052,6 +1203,14 @@ fn install_lines_are_dim_and_indented() {
 }
 
 #[test]
+fn the_footer_names_every_offer_key_and_action() {
+    assert_eq!(
+        HINT,
+        "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers · PageUp/PageDown scroll · Esc puts it aside"
+    );
+}
+
+#[test]
 fn the_footer_is_the_tui_files_sentence_then_the_hint_both_dim() {
     let offer = holding(1);
     let rows = spans(&offer, 80);
@@ -1094,10 +1253,7 @@ fn the_header_row_carries_the_surface_tint_across_its_width() {
     let y = row_with(&buf, "Offer  repository code", 80);
     assert_eq!(
         row_text(&buf, y, 80),
-        format!(
-            " Offer  repository code{}Esc returns",
-            " ".repeat(80 - 6 - 17 - 11)
-        )
+        format!(" Offer  repository code{}", " ".repeat(80 - 6 - 17))
     );
     // The tint runs the whole row, padding included.
     for x in 0..80u16 {
@@ -1114,14 +1270,7 @@ fn the_header_row_carries_the_surface_tint_across_its_width() {
         assert_eq!(cell.symbol(), ch.to_string().as_str());
         assert_eq!(cell.fg, Role::Muted.color(), "not dim at {i}");
     }
-    // "Esc returns" ends the row, dim.
-    let end = row_text(&buf, y, 80);
-    let at = col(end.find("Esc returns").expect("Esc draws"));
-    for (i, ch) in "Esc returns".chars().enumerate() {
-        let cell = &buf[(at.saturating_add(col(i)), y)];
-        assert_eq!(cell.symbol(), ch.to_string().as_str());
-        assert_eq!(cell.fg, Role::Muted.color(), "Esc not dim at {i}");
-    }
+    assert!(!row_text(&buf, y, 80).contains("Esc"));
 }
 
 #[test]
@@ -1245,8 +1394,11 @@ fn the_footer_rows_draw_dim_on_the_buffer() {
     );
     let files = row_with(&buf, TUI_FILES, 80);
     assert_eq!(buf[(0, files)].fg, Role::Muted.color(), "files not dim");
-    let hint = row_with(&buf, HINT, 80);
-    assert_eq!(buf[(0, hint)].fg, Role::Muted.color(), "hint not dim");
+    let hint = row_with(&buf, "↑↓ choose an item", 80);
+    let last = row_with(&buf, "Esc puts it aside", 80);
+    for y in hint..=last {
+        assert_eq!(buf[(0, y)].fg, Role::Muted.color(), "hint not dim at {y}");
+    }
 }
 
 /// A wheel with no height, or over a closed offer, moves nothing and keeps
@@ -1334,4 +1486,374 @@ fn wheel_from_below_clamps_before_an_exact_bottom_edge() {
         "a position starting exactly at the bottom stays below"
     );
     assert_eq!(kept, choices, "the wheel keeps the choices");
+}
+
+#[test]
+// Fixed offer ids route to terminal actions, never `on_click` (`docs/tui.md`, "The slots").
+fn slot_choice_ids_route_to_native_offer_actions() {
+    for (id, decision) in [
+        ("choice:1:approve", "approve"),
+        ("choice:1:skip", "skip"),
+        ("choice:1:never", "never"),
+        ("choice:2:approve", "approve"),
+    ] {
+        let mut app = slot_offer_app(2, 40);
+        let renderer = RepositoryOfferSlotRenderer::new(false);
+        app.install_renderer(renderer.clone());
+        if decision == "skip" {
+            let (_, targets) = slot_frame(&app, 40);
+            let approve = slot_target(&app, &targets, "choice:1:approve");
+            assert_eq!(click_slot_target(&mut app, &targets, approve), Effect::None);
+        }
+        let (_, targets) = slot_frame(&app, 40);
+        let target = slot_target(&app, &targets, id);
+        assert!(matches!(target.id, TargetId::Extension(_)));
+        let item = if id.starts_with("choice:2:") { 1 } else { 0 };
+        let before = slot_offer_input(&app);
+        assert_ne!(before["decisions"][item], decision, "{id} changes state");
+        assert_eq!(
+            click_slot_target(&mut app, &targets, target),
+            Effect::None,
+            "{id}"
+        );
+        let input = slot_offer_input(&app);
+        assert_eq!(input["decisions"][item], decision, "{id}");
+        assert_eq!(renderer.clicks.get(), 0, "choice ids bypass on_click");
+    }
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    assert_eq!(
+        app.on_key(Key::Down, crate::app::testkit::now()),
+        Effect::None
+    );
+    let (_, targets) = slot_frame(&app, 40);
+    let item = slot_target(&app, &targets, "item:1");
+    assert_eq!(click_slot_target(&mut app, &targets, item), Effect::None);
+    let area = app.conversation_area();
+    let (rows, _) = app.offer_rows(area.width).unwrap();
+    assert_eq!(
+        app.offer_draw_only(area.width, false, &rows)
+            .unwrap()
+            .input
+            .value["cursor"],
+        1
+    );
+    assert_eq!(renderer.clicks.get(), 0, "item ids bypass on_click");
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (_, targets) = slot_frame(&app, 40);
+    let send = slot_target(&app, &targets, "send");
+    assert!(matches!(
+        click_slot_target(&mut app, &targets, send),
+        Effect::Send(_) | Effect::SendTracked(_)
+    ));
+    assert_eq!(renderer.clicks.get(), 0);
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (_, targets) = slot_frame(&app, 40);
+    let close = slot_target(&app, &targets, "close");
+    assert_eq!(click_slot_target(&mut app, &targets, close), Effect::None);
+    assert!(!app.offer_open(), "close puts the offer aside");
+    assert_eq!(renderer.clicks.get(), 0);
+}
+
+#[test]
+fn slot_offer_draw_only_projects_exact_choice_labels_and_builtin_rows() {
+    let offer = with_items(json!([item(
+        "mcp_server",
+        "a",
+        None,
+        "MCP server: a",
+        None
+    )]));
+    let (rows, _) = offer.rows(80).expect("open offer");
+    let frame = offer.draw_only(80, false, &rows).expect("draw-only frame");
+    let choices = frame.input.value["choices"]
+        .as_array()
+        .expect("choice table");
+    for (id, label) in [
+        ("item:1", "▸ MCP server a"),
+        ("choice:1:approve", "( ) approve"),
+        ("choice:1:skip", "(•) skip for this session"),
+        ("choice:1:never", "( ) never"),
+        ("send", "  Send · 0 approve, 1 skip, 0 never"),
+    ] {
+        let choice = choices
+            .iter()
+            .find(|choice| choice["id"] == id)
+            .unwrap_or_else(|| panic!("missing choice {id:?}"));
+        assert_eq!(choice["label"], label, "{id}");
+    }
+    // The draw-only builtin carries visual rows, so the hint names its
+    // wrapped rows at this width while the source rows keep one line.
+    let mut expected: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let hint_at = expected
+        .iter()
+        .position(|line| line == HINT)
+        .expect("hint row");
+    expected.splice(
+        hint_at..=hint_at,
+        [
+            "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers ·"
+                .to_owned(),
+            "PageUp/PageDown scroll · Esc puts it aside".to_owned(),
+        ],
+    );
+    assert_eq!(draw_only_texts(&frame.builtin), expected);
+}
+
+#[test]
+fn slot_offer_draw_only_keeps_wrapped_clipped_and_styled_builtin_rows() {
+    let offer = holding(1);
+    let clipped = Row {
+        line: TextLine::raw("abcdef"),
+        spots: Vec::new(),
+        clip: true,
+    };
+    let wrapped = Row::text(TextLine::raw("abcdef"));
+    let frame = offer
+        .draw_only(3, false, &[clipped, wrapped])
+        .expect("draw-only frame");
+    assert_eq!(draw_only_texts(&frame.builtin), ["abc", "abc", "def"]);
+
+    let plain = Style::new();
+    let styles = [
+        (
+            "foreground",
+            plain.fg(Role::Alert.color()),
+            plain.fg(Role::Muted.color()),
+        ),
+        (
+            "background",
+            plain.bg(Role::Alert.color()),
+            plain.bg(Role::Muted.color()),
+        ),
+        ("bold", plain.add_modifier(Modifier::BOLD), plain),
+        ("dim", plain.add_modifier(Modifier::DIM), plain),
+        ("italic", plain.add_modifier(Modifier::ITALIC), plain),
+        ("underline", plain.add_modifier(Modifier::UNDERLINED), plain),
+    ];
+    for (name, first, second) in styles {
+        let row = Row::text(TextLine::from(vec![
+            Span::styled("a", first),
+            Span::styled("b", second),
+        ]));
+        let frame = offer.draw_only(80, false, &[row]).expect("draw-only frame");
+        assert_eq!(
+            frame.builtin[0].len(),
+            2,
+            "{name} change keeps a style boundary"
+        );
+        assert_eq!(
+            frame.builtin[0]
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"],
+            "{name} change keeps both spans"
+        );
+    }
+
+    let same = Style::new().fg(Role::Secondary.color());
+    let row = Row::text(TextLine::from(vec![
+        Span::styled("a", same),
+        Span::styled("b", same),
+    ]));
+    let frame = offer.draw_only(80, false, &[row]).expect("draw-only frame");
+    assert_eq!(frame.builtin[0].len(), 1, "equal styles coalesce");
+    assert_eq!(frame.builtin[0][0].text, "ab");
+}
+
+#[test]
+fn slot_offer_draw_only_projects_cursor_focus_and_leaves_source_views_builtin() {
+    let mut offer = holding(2);
+    let input = |offer: &Offer| {
+        let (rows, _) = offer.rows(80).expect("open offer");
+        offer
+            .draw_only(80, false, &rows)
+            .expect("draw-only frame")
+            .input
+            .value
+    };
+    assert_eq!(input(&offer)["cursor"], 1);
+    assert_eq!(input(&offer)["focus"], "choice:1:skip");
+    press(&mut offer, &Key::Down, 40);
+    assert_eq!(input(&offer)["cursor"], 2);
+    assert_eq!(input(&offer)["focus"], "choice:2:skip");
+    press(&mut offer, &Key::Down, 40);
+    assert_eq!(input(&offer)["cursor"], "send");
+    assert_eq!(input(&offer)["focus"], "send");
+
+    let mut source = source_offer();
+    let (rows, _) = source.rows(80).expect("open offer");
+    assert!(source.draw_only(80, false, &rows).is_some());
+    source.ask_file("c1", &SessionId(SESSION.to_owned()));
+    let (rows, _) = source.rows(80).expect("source view");
+    assert!(
+        source.draw_only(80, false, &rows).is_none(),
+        "a source-file view stays terminal-owned"
+    );
+}
+
+#[test]
+fn slot_replacement_selection_copies_body_but_not_title() {
+    let mut app = slot_offer_app(2, 40);
+    app.install_renderer(RepositoryOfferSlotRenderer::new(false));
+    let (_, targets) = slot_frame(&app, 40);
+    let area = app.conversation_area();
+    let item = slot_target(&app, &targets, "item:1");
+    let copy = |app: &mut App, from: (u16, u16), to: (u16, u16), targets: &[Target]| {
+        use crate::keys::Mouse;
+        app.on_select(
+            &Mouse {
+                kind: MouseKind::Press(Button::Left),
+                col: from.0,
+                row: from.1,
+            },
+            targets,
+        );
+        app.on_select(
+            &Mouse {
+                kind: MouseKind::Drag(Button::Left),
+                col: to.0,
+                row: to.1,
+            },
+            targets,
+        );
+        app.on_select(
+            &Mouse {
+                kind: MouseKind::Release,
+                col: to.0,
+                row: to.1,
+            },
+            targets,
+        )
+    };
+    let copied = copy(
+        &mut app,
+        (item.rect.x, item.rect.y),
+        (item.rect.right().saturating_sub(1), item.rect.y),
+        &targets,
+    );
+    assert_eq!(copied, Effect::Copy("▸ MCP server item-0".to_owned()));
+
+    let title = copy(
+        &mut app,
+        (area.x.saturating_add(1), area.y),
+        (area.x.saturating_add(5), area.y),
+        &targets,
+    );
+    assert_eq!(
+        title,
+        Effect::None,
+        "the replacement title is not selectable"
+    );
+}
+
+#[test]
+// Offer rows use the built-in scroll offset, which is not input; unchanged input is cached
+// (`docs/tui.md`, "The slots" and "How a TUI extension runs").
+fn slot_scroll_windows_replacement_lines_without_a_renderer_call() {
+    let height = 20;
+    let mut app = slot_offer_app(10, height);
+    assert_eq!(
+        app.on_key(Key::Down, crate::app::testkit::now()),
+        Effect::None
+    );
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (before, targets) = slot_frame(&app, height);
+    assert_eq!(renderer.calls.get(), 1);
+    let area = app.conversation_area();
+    let (rows, top) = app.offer_rows(area.width).unwrap();
+    assert_eq!(top, 0);
+    let before_input = app
+        .offer_draw_only(area.width, false, &rows)
+        .unwrap()
+        .input
+        .value;
+    app.drawn(&targets);
+    let mut pointer = Pointer::default();
+    assert_eq!(
+        app.on_mouse_inner(
+            &Mouse {
+                kind: MouseKind::WheelDown,
+                col: area.x.saturating_add(1),
+                row: area.y.saturating_add(1),
+            },
+            &targets,
+            &mut pointer,
+            true,
+            crate::app::testkit::now(),
+        ),
+        Effect::None
+    );
+    let (rows, top) = app.offer_rows(area.width).unwrap();
+    assert!(top > 0, "the built-in wheel advances its scroll offset");
+    assert_eq!(
+        app.offer_draw_only(area.width, false, &rows)
+            .unwrap()
+            .input
+            .value,
+        before_input,
+        "scroll position is not part of the slot input"
+    );
+    let (after, _) = slot_frame(&app, height);
+    assert_eq!(
+        renderer.calls.get(),
+        1,
+        "scrolling an unchanged input is cached"
+    );
+    assert_ne!(
+        crate::app::testkit::rows(&before),
+        crate::app::testkit::rows(&after),
+        "the replacement is windowed at the new built-in offset"
+    );
+}
+
+#[test]
+// Wrong line counts fall back (`docs/tui.md`, "The slots") and cache one notice
+// (`docs/tui.md`, "When an extension fails").
+fn slot_wrong_line_count_falls_back_with_one_cached_notice() {
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(true);
+    app.install_renderer(renderer.clone());
+    let (buffer, targets) = slot_frame(&app, 40);
+    app.drawn(&targets);
+    let screen = crate::app::testkit::rows(&buffer).join("\n");
+    assert!(!screen.contains("offer replacement"), "{screen}");
+    assert!(screen.contains("Offer  repository code"), "{screen}");
+    assert_eq!(renderer.calls.get(), 1);
+    assert_eq!(app.notices.lines().len(), 1);
+    let _second = slot_frame(&app, 40);
+    assert_eq!(renderer.calls.get(), 1, "the failed input is cached");
+    assert_eq!(app.notices.lines().len(), 1);
+}
+
+/// Clicks a target in the drawn offer frame.
+fn click_slot_target(app: &mut App, targets: &[Target], target: Target) -> Effect {
+    let now = crate::app::testkit::now();
+    let mut pointer = Pointer::default();
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col: target.rect.x,
+        row: target.rect.y,
+    };
+    app.on_mouse_inner(&press, targets, &mut pointer, true, now);
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            ..press
+        },
+        targets,
+        &mut pointer,
+        true,
+        now,
+    )
 }

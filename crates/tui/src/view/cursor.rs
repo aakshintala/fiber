@@ -1,33 +1,33 @@
-//! The cursor cell: the covered character drawn reversed, or a block
-//! in the text colour past the last character
-//! (`docs/tui.md`, "The input box").
+//! The cursor cell: the covered character drawn reversed, or a reversed
+//! blank past the last character (`docs/tui.md`, "The input box").
 
 use ratatui::style::{Modifier, Style};
 
 use crate::theme::Role;
 
 /// The cursor's symbol and style for `covered`, the complete cell symbol
-/// under the caret, or for the past-end position: the covered symbol
-/// reversed over its own colours, or a block in the text colour. The
-/// reversal carries the cursor on both themes, where explicit colours
-/// would paint the terminal background in the dark theme, and a span
-/// naming its own background keeps it over the frame's tint
-/// (`docs/tui.md`, "The input box"). The slab role stays for arity so
-/// the call sites compile unchanged; the covered arm inverts the cell's
-/// own colours and reads no role.
-pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, text: Role) -> (String, Style) {
+/// under the caret, or for the past-end position: the covered symbol is
+/// reversed over its own colours, or a blank is reversed with no explicit
+/// colours. The terminal supplies its own text foreground, while the slab
+/// keeps its background (`docs/tui.md`, "The input box"). The roles stay
+/// for arity so the call sites compile unchanged; the covered arm reads no
+/// role.
+pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, _text: Role) -> (String, Style) {
     match covered {
         Some(symbol) => (
             symbol.to_owned(),
             Style::new().add_modifier(Modifier::REVERSED),
         ),
-        None => ("█".to_owned(), Style::new().fg(text.color())),
+        None => (
+            " ".to_owned(),
+            Style::new().add_modifier(Modifier::REVERSED),
+        ),
     }
 }
 
 /// The complete cell symbol `row` draws at display column `col`: every
 /// grapheme whole, so a combining mark or a wide character survives. `None`
-/// past the row's last column, where the block draws instead.
+/// past the row's last column, where the blank cursor draws instead.
 pub(crate) fn covered_symbol(row: &str, col: usize) -> Option<String> {
     let mut at: usize = 0;
     let mut found = None;
@@ -46,6 +46,8 @@ pub(crate) fn covered_symbol(row: &str, col: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
 
     #[test]
     fn covered_is_exactly_the_reversal_with_no_explicit_pair() {
@@ -55,11 +57,57 @@ mod tests {
     }
 
     #[test]
-    fn past_end_is_a_block_in_the_text_colour_with_no_background() {
-        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
-        assert_eq!(symbol, "█");
-        assert_eq!(style, Style::new().fg(Role::Text.color()));
-        assert_eq!(style.bg, None);
+    fn past_end_is_a_reversed_space_after_theme_paint_in_both_themes() {
+        for (setting, (text, surface)) in [
+            (
+                super::super::super::look::ThemeSetting::Dark,
+                crate::theme::Theme::DARK.past_end_cursor_colors(),
+            ),
+            (
+                super::super::super::look::ThemeSetting::Light,
+                crate::theme::Theme::LIGHT.past_end_cursor_colors(),
+            ),
+        ] {
+            let (look, notice) = super::super::super::look::Look::new(setting, &|name| {
+                (name == "COLORTERM").then(|| "truecolor".to_owned())
+            });
+            assert!(notice.is_none());
+            let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
+            assert_eq!(symbol, " ");
+            assert_eq!(style.fg, None);
+            assert_eq!(style.bg, None);
+            assert_eq!(style.add_modifier, Modifier::REVERSED);
+
+            let area = Rect::new(0, 0, 1, 1);
+            let mut buf = Buffer::empty(area);
+            buf.set_style(
+                area,
+                Style::new()
+                    .fg(Role::Text.color())
+                    .bg(Role::Background.color()),
+            );
+            crate::surface::draw_slab(
+                &mut buf,
+                area,
+                Role::Surface,
+                None,
+                crate::surface::Edges {
+                    top: false,
+                    bottom: false,
+                },
+            );
+            buf[(0, 0)].set_symbol(&symbol);
+            buf[(0, 0)].set_style(style);
+            assert_eq!(buf[(0, 0)].fg, Role::Text.color());
+            assert_eq!(buf[(0, 0)].bg, Role::Surface.color());
+            look.paint(&mut buf);
+
+            let cell = &buf[(0, 0)];
+            assert_eq!(cell.symbol(), " ");
+            assert_eq!(cell.modifier, Modifier::REVERSED);
+            assert_eq!(cell.fg, text);
+            assert_eq!(cell.bg, surface);
+        }
     }
 
     #[test]

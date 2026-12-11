@@ -101,6 +101,29 @@ fn second_workspace(setup: &Setup) -> PathBuf {
     workspace
 }
 
+struct RunWithoutOptionalWorkspaceIdentity(Run);
+
+impl RunWithoutOptionalWorkspaceIdentity {
+    fn kinds(&self) -> Vec<&str> {
+        // `Run::kinds` also sets aside independently triggered lines.
+        let _identity_free =
+            support::workspace_identity::kinds_without_optional_workspace_identity(&self.0.lines);
+        self.0
+            .kinds()
+            .into_iter()
+            .filter(|kind| *kind != "workspace_identified")
+            .collect()
+    }
+}
+
+impl std::ops::Deref for RunWithoutOptionalWorkspaceIdentity {
+    type Target = Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 fn names(run: &Run) -> Vec<&str> {
     run.first("extensions_loaded")["payload"]["extensions"]
         .as_array()
@@ -241,15 +264,16 @@ fn scoped_provider_data_is_available_in_b_despite_the_packages_global_switch() {
                 "{}",
                 String::from_utf8_lossy(&global_key.stderr)
             );
+            let requests_before_a = provider.mark();
             let run_a = ask(&setup, &a, "opencode-go/muse-spark-1.3-contributor");
             assert_eq!(run_a.code, Some(0), "{}", run_a.stderr);
             assert_eq!(run_a.kinds(), HELLO_KINDS);
-            let request_count = provider.requests().len();
-            assert!(request_count > 0);
+            assert!(!provider.requests_since(&requests_before_a).is_empty());
+            let requests_before_b = provider.mark();
             let run_b = ask(&setup, &b, "opencode-go/muse-spark-1.3-contributor");
             assert_eq!(run_b.code, Some(0), "{}", run_b.stderr);
             assert_eq!(run_b.kinds(), HELLO_KINDS);
-            assert!(provider.requests().len() > request_count);
+            assert!(!provider.requests_since(&requests_before_b).is_empty());
             let zen = ask(&setup, &b, "opencode-zen/claude-haiku-4-5");
             assert_eq!(zen.code, Some(1));
             assert_eq!(zen.kinds(), ["fiber_exited"]);
@@ -370,6 +394,7 @@ fn git_worktrees_share_project_scope() {
             );
             let run = ask(&setup, &b, "fake/m");
             assert_eq!(run.code, Some(0));
+            let run = RunWithoutOptionalWorkspaceIdentity(run);
             assert_eq!(run.kinds(), HELLO_KINDS);
             assert_eq!(names(&run), ["acme", "fake"]);
             assert!(!a.join(".fiber").exists());

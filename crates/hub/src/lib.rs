@@ -37,6 +37,7 @@ mod first;
 mod idle;
 mod listen;
 mod machine;
+mod nofile;
 mod pairing;
 mod port;
 mod prompt_history;
@@ -127,8 +128,9 @@ pub enum Mode {
 /// back (`docs/invocation.md`, "The hub").
 pub trait Starter: Send + Sync {
     /// Starts the session command for `id` in `workspace`, with `model`
-    /// when the client named one, and each of `overrides` passed to the
-    /// session as `-c`, in order. With `worktree` true, the session runs
+    /// when the client named one, each of `overrides` passed to the
+    /// session as `-c`, in order, and each `env` pair passed as an ordered
+    /// hidden session argument. With `worktree` true, the session runs
     /// in a new worktree of the workspace (`docs/invocation.md`,
     /// "Isolation"); the session command creates the worktree itself.
     /// With `continues` naming a session, the session runs in that
@@ -146,6 +148,7 @@ pub trait Starter: Send + Sync {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -173,6 +176,22 @@ pub trait Starter: Send + Sync {
         workspace: &Path,
         from: &SessionId,
     ) -> io::Result<Box<dyn Started>>;
+
+    /// Starts a hub-requested fork in `workspace`, continuing `from` at
+    /// its last durable sequence. Unlike a rewind, this leaves the source
+    /// session untouched.
+    fn fork(
+        &self,
+        _id: &SessionId,
+        _workspace: &Path,
+        _from: &SessionId,
+        _seq: u64,
+    ) -> io::Result<Box<dyn Started>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "fork is unavailable",
+        ))
+    }
 }
 
 /// A session process [`Starter::start`] started.
@@ -241,6 +260,7 @@ pub fn serve(
         Mode::Installed => listen::lock_wait(home)?,
     };
     let diag = crate::diag::open(home, Arc::clone(&clock));
+    crate::nofile::raise(&diag);
     let bound = match configure_and_bind(&lock, home, configure) {
         Ok(Some(bound)) => Ok(bound),
         Ok(None) => match mode {

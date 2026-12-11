@@ -7,8 +7,8 @@
 //! `main` builds the session's parts; this crate never sees a provider or
 //! the loop (`docs/architecture.md`, "The call rules").
 
-// The shared test support names `doors::Session` and `doors::mint`, so the
-// unit tests that include it see this crate under that name too.
+// The shared test support names `doors::Session`, so the unit tests that
+// include it see this crate under that name too.
 #[cfg(test)]
 extern crate self as doors;
 
@@ -150,8 +150,6 @@ pub fn exit_before_session(failure: Failure, out: &mut dyn Write, err: &mut dyn 
     writeln!(err, "fiber: {message}").unwrap_or(());
     code
 }
-
-pub use support::mint;
 
 #[cfg(test)]
 mod stdout_write_tests {

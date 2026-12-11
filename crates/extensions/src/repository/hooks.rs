@@ -20,38 +20,50 @@ use crate::install::io as io_error;
 
 /// A hook whose current content is approved: how to run the copy.
 #[derive(Debug, Clone)]
-#[allow(
-    dead_code,
-    reason = "the session keeps the approved mapping for its life"
-)]
 pub(crate) struct ApprovedHook {
     /// The hook's name.
+    #[allow(
+        dead_code,
+        reason = "the repository snapshot is keyed by name, so this copy has no reader"
+    )]
     pub name: String,
     /// The approved content's hash: the copy's directory name.
     pub hash: String,
     /// Whether the repository marks it `required`: repository-owned
     /// metadata, never a merged person boolean.
+    #[allow(
+        dead_code,
+        reason = "the approved hook's required flag is not read by the session snapshot"
+    )]
     pub required: bool,
     /// The declared entry with its `command` and `args` mapped to the
     /// pinned copy: Inside to the pinned file, Outside and unmapped to
     /// the original string.
     pub entry: Value,
     /// The copy's directory.
+    #[allow(
+        dead_code,
+        reason = "the session holds the approved copy through CopyHold instead"
+    )]
     pub copy: PathBuf,
     /// The frozen resolutions gathered with the declaration.
+    #[allow(
+        dead_code,
+        reason = "no production consumer reads the frozen path resolutions"
+    )]
     pub named: BTreeMap<String, Named>,
 }
 
 /// A hook whose approved copy could not be made.
 #[derive(Debug)]
-#[allow(
-    dead_code,
-    reason = "the session gate reads the failed hook's name and required flag"
-)]
 pub(crate) struct HookFailure {
     /// The hook's name.
     pub name: String,
     /// The approved content's hash that could not be materialized.
+    #[allow(
+        dead_code,
+        reason = "repository hook tests assert the failed copy's hash"
+    )]
     pub hash: String,
     /// Whether the repository marks it `required`.
     pub required: bool,
@@ -61,16 +73,23 @@ pub(crate) struct HookFailure {
 
 /// Whether one gathered hook may run in this session.
 #[derive(Debug)]
-#[allow(
-    dead_code,
-    reason = "the session snapshot reads approved and unapproved outcomes"
-)]
 pub(crate) enum HookState {
     /// Its current content is approved, its copy ready.
     Approved(ApprovedHook),
     /// Its current content has no approval: its hash and the repository's
     /// `required`.
-    Unapproved { hash: String, required: bool },
+    Unapproved {
+        #[allow(
+            dead_code,
+            reason = "repository hook tests pin an unapproved entry's hash"
+        )]
+        hash: String,
+        #[allow(
+            dead_code,
+            reason = "repository hook tests pin an unapproved entry's required flag"
+        )]
+        required: bool,
+    },
     /// This session skipped this content: never started in it, even when
     /// approved meanwhile.
     Skipped,

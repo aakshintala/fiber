@@ -101,6 +101,22 @@ impl Router {
         self.delegate = None;
     }
 
+    /// Emits an ephemeral event under the hub lock, or buffers it until the
+    /// late-bound emitter arrives. A disposed or sealed router drops it.
+    pub(super) fn emit_event(&mut self, event: contract::events::Event) {
+        if self.disposed || self.sealed {
+            return;
+        }
+        let Some(emitter) = self.emitter.clone() else {
+            self.emit_buffer.push_back(event);
+            if self.emit_buffer.len() > MAX_PENDING_EVENTS {
+                drop(self.emit_buffer.pop_front());
+            }
+            return;
+        };
+        emitter.emit(&event);
+    }
+
     /// Whether `deliver_to` has given the hub an inbox: a `host.delegate`
     /// before the session runs fails closed instead of reaching the service.
     pub(super) fn has_inbox(&self) -> bool {
@@ -111,6 +127,12 @@ impl Router {
     #[cfg(test)]
     pub(super) fn buffer(&self) -> &VecDeque<Delivery> {
         &self.buffer
+    }
+
+    /// The ephemeral events buffered before an emitter arrives.
+    #[cfg(test)]
+    pub(super) fn emitted_events(&self) -> &VecDeque<contract::events::Event> {
+        &self.emit_buffer
     }
 }
 
@@ -198,21 +220,11 @@ impl Hub {
     /// hub-then-log never reverses.
     pub(crate) fn emit(&self, event: contract::events::Event) {
         let mut shared = self.lock();
-        if shared.router.disposed || shared.router.sealed {
-            return;
-        }
-        let Some(emitter) = shared.router.emitter.clone() else {
-            shared.router.emit_buffer.push_back(event);
-            if shared.router.emit_buffer.len() > MAX_PENDING_EVENTS {
-                drop(shared.router.emit_buffer.pop_front());
-            }
-            return;
-        };
         #[cfg(test)]
-        self.at_window(Window::Emitting);
-        // Held under the hub lock so a concurrent `seal` cannot slip in
-        // between the choice and the write; `shared` drops after.
-        emitter.emit(&event);
+        if shared.router.emitter.is_some() && !shared.router.closed() {
+            self.at_window(Window::Emitting);
+        }
+        shared.router.emit_event(event);
     }
 
     /// Hands the in-process driver to this extension's `host.drive`.

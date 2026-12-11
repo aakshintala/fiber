@@ -1,0 +1,4 @@
+[
+  {"file": "main aaaaaaaa", "cpu": "AMD EPYC 7763 64-Core Processor", "samples": [45.123456, 46.0, 44.0004, 45.4, 45.8]},
+  {"file": "main bbbbbbbb", "cpu": "AMD EPYC 9V74 80-Core Processor", "samples": [55.123456, 56.0, 54.0004, 55.4, 55.8]}
+]

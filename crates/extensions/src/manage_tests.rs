@@ -69,6 +69,21 @@ fn unlock_releases_the_extensions_lock() {
 }
 
 #[test]
+fn fetch_scratch_directory_is_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let held = fakes::TempDir::new("fiber-private-fetch-scratch");
+    let clock = fakes::clock::FakeClock::new();
+    let plan = empty(&held.path().join("home"), &*clock).unwrap();
+    let mode = std::fs::metadata(plan.scratch.path())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "fetch scratch directory mode");
+}
+
+#[test]
 fn a_superseded_copy_that_cannot_be_removed_keeps_its_item() {
     let held = fakes::TempDir::new("fiber-retire");
     let clock = fakes::clock::FakeClock::new();

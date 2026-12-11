@@ -34,7 +34,7 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn start(&self, args: &[&str], stdin: Stdio) -> Fiber {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -216,6 +216,66 @@ fn exec_script(mark: &Path, ready: &Path, hold: &Path, prefix: &str) -> String {
     )
 }
 
+const SHUTDOWN_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const SHUTDOWN_CALLBACK_END: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "turn_completed",
+    "extension_exec",
+    "fiber_exited",
+];
+
+#[test]
+fn session_order_rejects_misplaced_documented_boundaries() {
+    let valid = [
+        json!({"kind": "session_started"}),
+        json!({"kind": "fiber_started"}),
+        json!({"kind": "preamble_built"}),
+        json!({"kind": "fiber_exited"}),
+    ];
+    super::assert_session_order(&valid);
+
+    let session_not_first = [
+        json!({"kind": "fiber_started"}),
+        json!({"kind": "session_started"}),
+        json!({"kind": "preamble_built"}),
+        json!({"kind": "fiber_exited"}),
+    ];
+    assert!(std::panic::catch_unwind(|| super::assert_session_order(&session_not_first)).is_err());
+
+    let preamble_before_process_start = [
+        json!({"kind": "session_started"}),
+        json!({"kind": "preamble_built"}),
+        json!({"kind": "fiber_started"}),
+        json!({"kind": "fiber_exited"}),
+    ];
+    assert!(
+        std::panic::catch_unwind(|| super::assert_session_order(&preamble_before_process_start))
+            .is_err()
+    );
+
+    let exit_not_last = [
+        json!({"kind": "session_started"}),
+        json!({"kind": "fiber_started"}),
+        json!({"kind": "preamble_built"}),
+        json!({"kind": "fiber_exited"}),
+        json!({"kind": "tool_call_started"}),
+    ];
+    assert!(std::panic::catch_unwind(|| super::assert_session_order(&exit_not_last)).is_err());
+}
+
 #[test]
 fn sigterm_stops_an_after_tool_callback_and_its_exec_group() {
     let setup = Setup::new();
@@ -278,32 +338,14 @@ fn sigterm_stops_an_after_tool_callback_and_its_exec_group() {
     // The process exits 143 with `fiber_exited` last and no error.
     assert_eq!(ended.code, Some(143), "stderr: {}", ended.stderr);
     assert_eq!(ended.stderr, "");
-    let kinds: Vec<&str> = ended
-        .lines
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-            "extension_exec",
-            "fiber_exited",
-        ],
+    support::assert_kinds_multiset(
+        &ended.lines,
+        &[SHUTDOWN_SESSION_START, SHUTDOWN_CALLBACK_END].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&ended.lines);
     let completed = ended
         .lines
         .iter()

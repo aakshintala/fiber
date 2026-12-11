@@ -1,25 +1,25 @@
 ---
 source: crates/tui/src/model_picker_view_tests.rs
-assertion_line: 337
 expression: text
 ---
- Models  /model                                                      Esc returns
-              ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ Models  /model
+  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-                Type to search █
-                 2 of 4 marked
-                acme
-                › [x] m1 [deep] [review]
-                      thinking low high
-                  [ ] m2
-                      fixed thinking
+    Type to search
+     2 of 4 marked
+    acme
+    › [x] m1 [deep] [review]
+          thinking low high
+      [ ] m2
+          fixed thinking
 
-                zeta
-                  [ ] z1
-                      thinking low
-                  [x] z2 [chat]
-                      thinking low high
+    zeta
+      [ ] z1
+          thinking low
+      [x] z2 [chat]
+          thinking low high
 
-                ↑↓ move · Enter toggle · Ctrl+S save · Esc close
+    ↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase
+    Ctrl+S save · Ctrl+R refresh · Esc close
 
-              ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

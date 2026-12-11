@@ -81,34 +81,10 @@
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.025,
-        "input": 0.25,
-        "output": 1.5
-      },
-      "id": "gemini-3.1-flash-lite",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Gemini 3.1 Flash Lite",
-      "protocol": "google-generative-ai",
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high"
-      ],
-      "web_search": "google_search"
-    },
-    {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 65536,
       "cost": {
         "input": 0.25,
-        "output": 30
+        "output": 1.5
       },
       "id": "gemini-3.1-flash-lite-image",
       "input": [
@@ -213,30 +189,6 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.15,
-        "input": 1.5,
-        "output": 9
-      },
-      "id": "gemini-3.5-flash",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Gemini 3.5 Flash",
-      "protocol": "google-generative-ai",
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high"
-      ],
-      "web_search": "google_search"
-    },
-    {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 1048576,
-      "cost": {
         "cache_read": 0.03,
         "input": 0.3,
         "output": 2.5
@@ -289,29 +241,6 @@
         "input": 0.75,
         "output": 3.75
       },
-      "id": "gemini-3.7-flash",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Gemini 3.7 Flash",
-      "protocol": "google-generative-ai",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high"
-      ],
-      "web_search": "google_search"
-    },
-    {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.075,
-        "input": 0.75,
-        "output": 3.75
-      },
       "id": "gemini-3.8-flash",
       "input": [
         "text",
@@ -331,26 +260,9 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.1,
-        "input": 2,
-        "output": 10
-      },
-      "id": "gemini-4-argon",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 32768,
-      "name": "Gemini 4 Argon",
-      "protocol": "google-generative-ai"
-    },
-    {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.1,
-        "input": 2,
-        "output": 10
+        "cache_read": 0.2,
+        "input": 4,
+        "output": 20
       },
       "id": "gemini-4-carbon",
       "input": [
@@ -376,6 +288,23 @@
       ],
       "max_output_tokens": 65536,
       "name": "Gemini 4 Hydrogen",
+      "protocol": "google-generative-ai"
+    },
+    {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.15,
+        "input": 3,
+        "output": 15
+      },
+      "id": "gemini-4-neon",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Gemini 4 Neon",
       "protocol": "google-generative-ai"
     },
     {
@@ -500,25 +429,16 @@
       "gemini-3-flash-preview": [
         "web_search"
       ],
-      "gemini-3.1-flash-lite": [
-        "web_search"
-      ],
       "gemini-3.1-pro-preview": [
         "web_search"
       ],
       "gemini-3.1-pro-preview-customtools": [
         "web_search"
       ],
-      "gemini-3.5-flash": [
-        "web_search"
-      ],
       "gemini-3.5-flash-lite": [
         "web_search"
       ],
       "gemini-3.6-flash": [
-        "web_search"
-      ],
-      "gemini-3.7-flash": [
         "web_search"
       ],
       "gemini-3.8-flash": [

@@ -42,7 +42,7 @@ fn world() -> (fakes::TempDir, Log) {
     let clock = fakes::clock::FakeClock::new();
     let log = Log::create(
         home.path(),
-        SessionId("s_test".into()),
+        SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         Arc::clone(&clock) as _,
     )
     .unwrap();
@@ -60,15 +60,15 @@ fn finished_in(text: &str) -> DelegateFinished {
 
 #[test]
 fn a_short_text_is_kept_whole_with_its_fields() {
-    let (_home, log) = world();
-    let cut = super::bounded(&log, finished_in("Done."));
+    let (_home, _log) = world();
+    let cut = super::bounded(finished_in("Done."));
     assert_eq!(cut, finished_in("Done."));
 }
 
 #[test]
 fn exactly_16_kib_is_not_cut() {
-    let (_home, log) = world();
-    let cut = super::bounded(&log, finished_in(&"x".repeat(16_384)));
+    let (_home, _log) = world();
+    let cut = super::bounded(finished_in(&"x".repeat(16_384)));
     assert_eq!(cut.text.len(), 16_384);
 }
 
@@ -76,7 +76,7 @@ fn exactly_16_kib_is_not_cut() {
 fn one_byte_more_is_cut_and_the_notice_names_the_absolute_file() {
     let (_home, log) = world();
     let full = "y".repeat(16_385);
-    let cut = super::bounded(&log, finished_in(&full));
+    let cut = super::bounded(finished_in(&full));
     assert!(cut.text.starts_with(&full[..16_384]));
     assert!(cut.text.contains("[1 bytes cut."));
     assert!(cut.text.contains("/delegate/s_d/artifacts/final.md"));
@@ -92,8 +92,8 @@ fn one_byte_more_is_cut_and_the_notice_names_the_absolute_file() {
 
 #[test]
 fn a_cut_text_with_no_file_names_no_path() {
-    let (_home, log) = world();
-    let cut = super::bounded(&log, finished(&"z".repeat(16_385)));
+    let (_home, _log) = world();
+    let cut = super::bounded(finished(&"z".repeat(16_385)));
     assert!(
         cut.text
             .contains("[1 bytes cut. The full output could not be saved:")

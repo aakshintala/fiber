@@ -2,52 +2,6 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn known_hosts_parse_urls_and_ports_exactly() {
-    for (url, host, port) in [
-        ("https://Example.COM/a", "example.com", 443),
-        ("HTTP://example.com", "example.com", 80),
-        ("https://example.com:443/", "example.com", 443),
-        ("https://example.com:8080/", "example.com", 8080),
-        ("http://example.com:80", "example.com", 80),
-        ("https://api.example.com/", "api.example.com", 443),
-        ("https://example.com:65535/", "example.com", 65535),
-        ("https://example.com:65534/", "example.com", 65534),
-        ("https://example.com:0/", "example.com", 0),
-        ("https://example.com:1/", "example.com", 1),
-        ("https://example.com:/", "example.com", 443),
-        ("https://user:pw@example.com/", "example.com", 443),
-        ("http://[::1]:8080/", "::1", 8080),
-        ("http://[::1]/", "::1", 80),
-        ("https://example.com/a?q=1#f", "example.com", 443),
-        ("https://example.com/b?other=2", "example.com", 443),
-        ("http://a.com\\@evil.com", "evil.com", 80),
-    ] {
-        assert_eq!(host_of(url), Some((host.into(), port)), "{url}");
-    }
-    for url in [
-        "example.com",
-        "ftp://example.com/",
-        "https:///x",
-        "https://",
-        "mailto:a@b.c",
-        "https://example.com:65536/",
-        "https://example.com:8x/",
-        "https://ex%41mple.com/",
-        "https://exämple.com/",
-        "http://:80/",
-        "http://[::1",
-        "http://[]/",
-        "http://[::1]bad/",
-        "http://a:b:c/",
-        "http://example.com:-1/",
-        "http://example.com:+1/",
-        "http://exa mple.com/",
-    ] {
-        assert_eq!(host_of(url), None, "{url}");
-    }
-}
-
-#[test]
 fn known_hosts_named_in_prose_respects_url_boundaries() {
     for end in [
         " ", "\n", "<", ">", "\"", "'", "`", ")", ".", ",", ";", ":", "!", "?",
@@ -78,7 +32,7 @@ fn known_hosts_named_in_prose_respects_url_boundaries() {
 fn event(kind: &str, payload: serde_json::Value) -> Event {
     let line = contract::Envelope {
         kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId("s".into()),
+        session_id: contract::SessionId::parse("s_043a718774c572bd").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

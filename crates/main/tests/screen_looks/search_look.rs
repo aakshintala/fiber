@@ -1,11 +1,11 @@
 //! Binary-level tests of the search look (`docs/tui.md`, "Search" and
-//! "Selection and copy") and of the swapped views' top row (`docs/tui.md",
+//! "Selection and copy") and of the swapped views' frame (`docs/tui.md`,
 //! "Swapped views"): the real binary on a 160x48 pty in truecolour,
 //! with the scripted provider answering, draws the search bar as a
 //! `surface` slab with half-block edges, the selection on the `selection`
 //! tint, "Copied" in `info` below the search box when it is open, and
-//! every swapped view's top row as its name bold, its command dim and
-//! "Esc returns" dim right-aligned on the `surface` tint.
+//! every swapped view's top row as its name bold and its command dim, with
+//! its clickable Esc action in the footer.
 
 #![allow(
     clippy::unwrap_used,
@@ -178,18 +178,18 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     if !(first..=last).all(|x| grid.cell(x, y).bg == SURFACE) {
         return None;
     }
-    // The content row reads " ⌕ lock█" then the count with one trailing
+    // The content row reads " ⌕ lock " then the count with one trailing
     // blank, right-aligned in its 40 columns.
     let content: String = (first..=last)
         .map(|x| grid.cell(x, y).symbol.clone())
         .collect();
-    if !content.starts_with(" ⌕ lock█") {
+    if !content.starts_with(" ⌕ lock ") {
         return None;
     }
     if !content.ends_with("1 of 5 ") {
         return None;
     }
-    // " ⌕ " in `attention`, the query bold, the █ in the text colour
+    // " ⌕ " in `attention`, the query bold, the reversed blank cursor
     // with no dim, and the count dim.
     let at = first.checked_add(
         u16::try_from(
@@ -206,10 +206,11 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     if !(query..query + 4).all(|x| grid.cell(x, y).bold) {
         return None;
     }
-    let block = query.checked_add(4)?;
-    if grid.cell(block, y).symbol != "█"
-        || grid.cell(block, y).fg != Colour::Default
-        || grid.cell(block, y).dim
+    let cursor = query.checked_add(4)?;
+    if grid.cell(cursor, y).symbol != " "
+        || grid.cell(cursor, y).fg != Colour::Default
+        || grid.cell(cursor, y).dim
+        || !grid.cell(cursor, y).inverse
     {
         return None;
     }
@@ -343,16 +344,18 @@ fn the_search_bar_matches_the_doc() {
     for x in first..=last {
         assert_eq!(grid.cell(x, y).bg, SURFACE, "({x}, {y})");
     }
-    // " ⌕ " in `attention`, the query bold, the █ in the text colour
+    // " ⌕ " in `attention`, the query bold, the reversed blank cursor
     // with no dim, and the count dim.
     let query = first + 3;
     assert_eq!(grid.cell(query - 1, y).fg, ATTENTION);
     for x in query..query + 4 {
         assert!(grid.cell(x, y).bold, "query ({x}, {y})");
     }
-    assert_eq!(grid.cell(query + 4, y).symbol, "█");
+    assert_eq!(grid.cell(query + 4, y).symbol, " ");
     assert_eq!(grid.cell(query + 4, y).fg, Colour::Default);
     assert!(!grid.cell(query + 4, y).dim);
+    // settled: the wait predicate checks this cursor cell's inverse bit.
+    assert!(grid.cell(query + 4, y).inverse);
     let count = col_at(&grid, y, "1 of 5");
     for dx in 0..6 {
         assert!(grid.cell(count + dx, y).dim, "count {dx}");
@@ -400,8 +403,8 @@ fn the_search_bar_matches_the_doc() {
     }
     assert!(plain > 0, "a match is marked");
     assert!(current > 0, "the current match is brighter");
-    // No cell takes the reverse attribute.
-    assert!(!has_reverse(&run.output()), "no cell is reversed");
+    // The search cursor takes the reverse attribute.
+    assert!(has_reverse(&run.output()), "the search cursor is reversed");
 }
 
 #[test]
@@ -484,29 +487,106 @@ fn copied_sits_below_the_search_box() {
 /// compaction clears them before the views open.
 const REPLY: &str = "The quay ledger balances.";
 
-fn setup_with_read() -> Setup {
-    let setup = Setup::new();
-    // One line is enough: the test only checks that the read appears
-    // among the largest tool results.
+fn setup_with_read() -> (Setup, fakes::ProviderServer) {
+    let setup = Setup::new_with_mcp_fixture();
     fs::write(
         setup.workspace().join("a.txt"),
         "ledger line with padding to fill bytes\n",
     )
     .unwrap();
+    let server = fakes::ProviderServer::start([
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_read",
+                "read",
+                &json!({"path": "a.txt"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_a",
+                "shell",
+                &json!({"command": "printf A"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_b",
+                "shell",
+                &json!({"command": "printf B"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_c",
+                "shell",
+                &json!({"command": "printf C"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_d",
+                "shell",
+                &json!({"command": "printf D"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[
+                json!({"type": "response.output_text.delta", "delta": REPLY}),
+                json!({"type": "response.output_item.done", "item": {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": REPLY}]
+                }}),
+            ],
+            json!({"input_tokens": 300000, "output_tokens": 5}),
+        ),
+    ])
+    .unwrap();
+    setup.provider_with_deferral(&server, true);
+    // Keep the fixture's 400k compaction point below the model window.
+    for path in [
+        setup.home().join("extensions/fake/providers/fake.json"),
+        setup.root.path().join("test-provider/providers/fake.json"),
+    ] {
+        let mut provider: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        provider["models"][0]["context_window"] = json!(1_000_000);
+        write_json(&path, &provider);
+    }
+    let fixture = setup.root.path().join("fx");
+    fs::create_dir_all(&fixture).unwrap();
     write_json(
-        &setup.workspace().join("s.json"),
-        &json!({"steps": [
-            {"tool_calls": [{"name": "read", "arguments": {"path": "a.txt"}}],
-             "usage": {"input": 200000, "output": 10}},
-            {"text": [REPLY], "usage": {"input": 300000, "output": 5}},
-        ]}),
+        &fixture.join("tools.json"),
+        &json!([{
+            "name": "peek",
+            "description": "Return a short fixture result.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }]),
     );
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+        ),
+    )
+    .unwrap();
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "scripted/s.json", "compaction": {"tokens": 400000},
-            "budget": {"usd": 20}, "hub": {"idle_exit_ms": 1000}}),
+        &json!({"model": "fake/m", "compaction": {"tokens": 400000},
+        "budget": {"usd": 20}, "hub": {"idle_exit_ms": 1000},
+        "mcp": {"servers": {"fx": {
+            "command": fakes::mcp_fixture().display().to_string(),
+            "args": [fixture.display().to_string()]
+        }}}}),
     );
-    setup
+    (setup, server)
 }
 
 /// The top row's `surface` run around the view's title: row 0 holds
@@ -524,10 +604,9 @@ fn top_run(grid: &Grid, name: &str) -> (u16, u16) {
     (first, last)
 }
 
-/// Asserts row 0 reads `" {name}  {command}"` then `"Esc returns"`
-/// ending at the run's last cell: the whole run on `surface`, the name
-/// bold, the command and `"Esc returns"` dim, and no ✕ anywhere in
-/// it. Returns the run for the click that closes the view.
+/// Asserts row 0 names the view and command, with the whole run on
+/// `surface`, the name bold, and the command dim. The row ends after the
+/// command; `Esc close` is bold and dim in the footer. No row has ✕.
 fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     let (first, last) = top_run(grid, name);
     assert!(last > first + 30, "the top row spans its row");
@@ -542,9 +621,14 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
+    assert_eq!(
+        text.trim_end(),
+        head,
+        "the title-only top row ends after its command: {text:?}"
+    );
     assert!(
-        text.ends_with("Esc returns"),
-        "Esc returns ends the row: {text:?}"
+        !text.contains("Esc"),
+        "no Esc action on the title row: {text:?}"
     );
     assert!(!text.contains('✕'), "no ✕ on the top row: {text:?}");
     let name_at = first + 1;
@@ -556,9 +640,16 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     for dx in 0..command.chars().count() as u16 {
         assert!(grid.cell(command_at + dx, 0).dim, "the command is dim");
     }
-    let esc_at = last - 10;
-    for dx in 0..11 {
-        assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
+    let footer = row_with(grid, "Esc close");
+    let esc = col_at(grid, footer, "Esc");
+    // settled: "the view" and "the result rows, labels and inks" waits check Esc's footer ink.
+    assert!(grid.cell(esc, footer).bold, "Esc is bold in the footer");
+    for dx in 3..9 {
+        // settled: "the view" and "the result rows, labels and inks" waits check the footer's close ink.
+        assert!(
+            grid.cell(esc + dx, footer).dim,
+            "close is dim in the footer"
+        );
     }
     (first, last)
 }
@@ -569,7 +660,18 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
 /// there, which is what makes this test red before the fix.
 fn open_view(run: &mut Run, command: &str) -> Grid {
     run.write(format!("/{command}\r").as_bytes());
-    run.wait_screen("the view", |grid| !grid.contents.contains(REPLY))
+    run.wait_screen("the view", |grid| {
+        if grid.contents.contains(REPLY) {
+            return false;
+        }
+        let Some(footer) = row_with_or(&grid.rows, "Esc close") else {
+            return false;
+        };
+        let Some(esc) = col_at_or(grid, footer, "Esc") else {
+            return false;
+        };
+        grid.cell(esc, footer).bold && (3..9).all(|dx| grid.cell(esc + dx, footer).dim)
+    })
 }
 
 /// Esc closes the open view: the reply is back on the screen.
@@ -582,7 +684,7 @@ fn esc_closes(run: &mut Run) {
 
 #[test]
 fn the_context_usage_and_tools_top_rows_match_the_doc() {
-    let setup = setup_with_read();
+    let (setup, _server) = setup_with_read();
     let mut run = turned(&setup, "go");
     // `/context`: the top row, the bold sizes, tool results in
     // `error`, and the compaction marker and label in `attention`.
@@ -639,12 +741,134 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     for dx in 0..4 {
         assert!(grid.cell(at + dx, read).dim, "the tool name is dim");
     }
-    // A click on the middle of the top row returns to the
-    // conversation: at the base only the ✕ closes, so the wait fails
-    // there.
-    run.click_where("the context top row", |grid| {
-        let (first, last) = top_run(grid, "Context");
-        Some(((first + last) / 2, 0))
+    // settled: the "view" wait shows the completed context frame.
+    assert!(grid.contents.contains("Sizes are approximate"));
+    let approximate = row_with(&grid, "Sizes are approximate");
+    let approximate_at = col_at(&grid, approximate, "Sizes are approximate");
+    for dx in 0.."Sizes are approximate".chars().count() as u16 {
+        // settled: the "view" wait shows the completed context frame.
+        assert!(grid.cell(approximate_at + dx, approximate).dim);
+    }
+    // settled: the "view" wait shows the completed context frame.
+    assert!(
+        // settled: the "view" wait shows the completed context frame.
+        grid.contents
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc close")
+    );
+    // Enter opens the exact prompt captured from the latest preamble.
+    run.write(b"\r");
+    let prompt = run.wait_screen("the system prompt page", |grid| {
+        grid.contents.contains("System prompt") && grid.contents.contains("Esc back")
+    });
+    assert!(
+        prompt
+            // settled: the "system prompt page" wait shows the complete page.
+            .contents
+            .contains("You are an expert software engineer"),
+        "the prompt text is visible: {}",
+        // settled: the "system prompt page" wait shows the complete page.
+        prompt.contents
+    );
+    assert!(
+        // settled: the "system prompt page" wait shows the complete page.
+        !prompt.contents.contains("Enter open"),
+        "{}",
+        // settled: the "system prompt page" wait shows the complete page.
+        prompt.contents
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown again", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
+    // The tool definitions page includes built-in and MCP sources, and Enter
+    // opens the selected definition as JSON.
+    run.write(b"\x1b[B\r");
+    let definitions = run.wait_screen("the tool definitions page", |grid| {
+        grid.contents.contains("Tool definitions") && grid.contents.contains("Built-in")
+    });
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("MCP · fx"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("deferred"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("Enter/Space open"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    run.write(b"\r");
+    let definition = run.wait_screen("the selected definition", |grid| {
+        grid.contents.contains("Tool definition · shell")
+            && grid.contents.contains("\"name\": \"shell\"")
+            && grid.contents.contains("\"description\":")
+    });
+    assert!(
+        // settled: the "selected definition" wait shows the complete page.
+        definition.contents.contains("Esc back"),
+        "{}",
+        // settled: the "selected definition" wait shows the complete page.
+        definition.contents
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the definitions list again", |grid| {
+        grid.contents.contains("Tool definitions") && grid.contents.contains("MCP · fx")
+    });
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown after definitions", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
+    // The results page shows every result and keeps the four shell call
+    // summaries distinct, even though their result sizes tie.
+    run.write(b"\x1b[B\x1b[B\r");
+    let results = run.wait_screen("the tool results page", |grid| {
+        grid.contents.contains("Tool results") && grid.contents.contains("shell")
+    });
+    let shell_rows: Vec<usize> = ["printf A", "printf B", "printf C", "printf D"]
+        .iter()
+        .map(|command| {
+            results
+                // settled: the "tool results page" wait shows all result rows.
+                .rows
+                .iter()
+                .position(|row| row.contains(command))
+                .unwrap_or_else(|| {
+                    // settled: the "tool results page" wait shows all result rows.
+                    panic!("missing {command:?} in {}", results.contents)
+                })
+        })
+        .collect();
+    assert!(
+        shell_rows.windows(2).all(|pair| pair[0] < pair[1]),
+        "equal-size results retain arrival order: {:?}",
+        // settled: the "tool results page" wait shows all result rows.
+        results.rows
+    );
+    assert!(
+        results
+            // settled: the "tool results page" wait shows the complete page.
+            .contents
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc back")
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown after results", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
+    // The footer's Esc close label is the context view's close target.
+    run.click_where("the context Esc close footer", |grid| {
+        let y = row_with_or(&grid.rows, "Esc close")?;
+        let x = col_at_or(grid, y, "Esc close")?;
+        Some((x.saturating_add(4), y))
     });
     run.wait_screen("the conversation back", |grid| {
         grid.contents.contains(REPLY)
@@ -652,17 +876,24 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // The click leaves the pointer on row 0, where it would hover the
     // next view's top row off its tint: move it to a body row first.
     run.write(b"\x1b[<35;1;21M");
-    // `/usage`: the top row, the three bold group headings, and the
+    // `/usage`: the top row, the two required bold group headings,
+    // no delegate heading when this session ran no delegate, and the
     // dim budget row with `budget.usd` set.
     let grid = open_view(&mut run, "usage");
     assert_top_row(&grid, "Usage", "/usage");
-    for heading in ["By turn", "By model", "By delegate"] {
+    let body = &grid.contents;
+    for heading in ["By turn", "By model"] {
         let row = row_with(&grid, heading);
         let at = col_at(&grid, row, heading);
         for (dx, _cell) in heading.chars().enumerate() {
             assert!(grid.cell(at + dx as u16, row).bold, "{heading} is bold");
         }
     }
+    assert!(
+        !body.contains("By delegate"),
+        "By delegate is absent when no delegate ran\n{}",
+        body
+    );
     let budget = row_with(&grid, "budget left $20.00 of $20.00");
     let at = col_at(&grid, budget, "budget left $20.00 of $20.00");
     for dx in 0.."budget left $20.00 of $20.00".chars().count() as u16 {
@@ -685,6 +916,7 @@ fn running_setup() -> (Setup, Hold, String) {
     let setup = Setup {
         root,
         deadline: support::Deadline::start(),
+        hub_slots: std::sync::Mutex::new(Vec::new()),
     };
     let command = format!("head -n 1 {}", setup.workspace().join("hold").display());
     write_json(
@@ -856,7 +1088,7 @@ fn search_results_ready(grid: &Grid) -> bool {
     if !(first..=last).all(|x| grid.cell(x, 0).bg == SURFACE) {
         return false;
     }
-    for (text, bold) in [("Search", true), ("⌕ lock", false), ("Esc returns", false)] {
+    for (text, bold) in [("Search", true), ("⌕ lock", false)] {
         let Some(x) = col_at_or(grid, 0, text) else {
             return false;
         };
@@ -891,10 +1123,47 @@ fn search_results_ready(grid: &Grid) -> bool {
             return false;
         }
     }
-    let Some(hint) = row_with_or(&grid.rows, "Enter jumps to the match") else {
+    let footer_text = "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close";
+    // settled: "the result rows, labels and inks" passes this predicate to wait_screen.
+    let Some(footer) = row_with_or(&grid.rows, footer_text) else {
         return false;
     };
-    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim) {
+    let hint = footer;
+    let Some(esc) = col_at_or(grid, footer, "Esc") else {
+        return false;
+    };
+    for key in ["↑↓/j/k", "PageUp/PageDown", "Enter", "Ctrl+F", "Esc"] {
+        let Some(x) = col_at_or(grid, footer, key) else {
+            return false;
+        };
+        if !(0..key.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).bold) {
+            return false;
+        }
+    }
+    for word in ["move", "jump"] {
+        let Some(x) = col_at_or(grid, footer, word) else {
+            return false;
+        };
+        if !(0..word.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).dim) {
+            return false;
+        }
+    }
+    let Some(ctrl_close) = col_at_or(grid, footer, "Ctrl+F close") else {
+        return false;
+    };
+    if !(7..13).all(|dx| grid.cell(ctrl_close + dx, footer).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer ink in this predicate.
+    if !grid.cell(esc, footer).bold {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer's close ink in this predicate.
+    if !(3..9).all(|dx| grid.cell(esc + dx, footer).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks that the title has no Esc action.
+    if grid.rows[0].contains("Esc") {
         return false;
     }
     if grid.cell((first + last) / 2, hint + 1).symbol != "▄" {
@@ -948,12 +1217,13 @@ fn the_search_results_rows_match_the_doc() {
     let grid = run.wait_screen("the result rows, labels and inks", search_results_ready);
     assert!(search_results_ready(&grid));
     assert_top_row(&grid, "Search", "⌕ lock");
-    run.click_where("the search top row", |grid| {
-        let (first, last) = top_run(grid, "Search");
-        Some(((first + last) / 2, 0))
+    run.click_where("the search Esc close footer", |grid| {
+        // settled: "the result rows, labels and inks" checked this footer; click_where frame-locks the target.
+        let y = row_with_or(&grid.rows, "Esc close")?;
+        Some((col_at_or(grid, y, "Esc close")?, y))
     });
     run.wait_screen(
-        "the conversation after the search top row returns",
+        "the conversation after clicking the search footer",
         |grid| {
             grid.contents.contains("lock two")
                 && !grid.contents.contains("Enter jumps to the match")
@@ -1151,17 +1421,19 @@ fn panel_card_item_at(grid: &Grid, card: &str, description: &str) -> Option<(u16
 }
 
 #[test]
-fn the_item_views_top_row_closes_them() {
-    let (setup, _hold, command) = running_setup();
+fn the_item_views_footer_closes_them() {
+    let (setup, _hold, _command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     run.write(b"go\r");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
-    fakes::wait_until(
-        "the parent reply's turn completion",
-        setup.deadline,
-        move || parent_reply_completed(&sessions) && delegate_usage_copied(&sessions),
-    );
+    fakes::wait_until("the parent reply's turn completion", setup.deadline, {
+        let sessions = sessions.clone();
+        move || parent_reply_completed(&sessions)
+    });
+    fakes::wait_until("the delegate usage copied", setup.deadline, move || {
+        delegate_usage_copied(&sessions)
+    });
     run.wait_screen(
         "the completed parent reply and running panel cards",
         |grid| {
@@ -1184,7 +1456,7 @@ fn the_item_views_top_row_closes_them() {
             "review the diff",
             "Delegate  ◆ review the diff".to_owned(),
         ),
-        ("Jobs", "head -n 1", format!("Job  ◆ {command}")),
+        ("Jobs", "head -n 1", "Job  /jobs".to_owned()),
     ] {
         run.wait_screen("the running panel card's first item", |grid| {
             panel_card_item_at(grid, card, description).is_some()
@@ -1208,16 +1480,35 @@ fn the_item_views_top_row_closes_them() {
         run.click_where("the running item", |grid| {
             panel_card_item_at(grid, card, description)
         });
-        let grid = run.wait_screen("the item's breadcrumb without a cross", |grid| {
-            grid.rows[0].contains(&crumb) && !grid.rows[0].contains('✕')
-        });
+        let grid = run.wait_screen(
+            "the item's settled breadcrumb, footer and working state",
+            |grid| {
+                let working_state = if crumb.starts_with("Job ") {
+                    grid.contents.contains("WORKING") && grid.contents.contains("type into the job")
+                } else {
+                    grid.contents.contains("or click to interrupt")
+                };
+                grid.rows[0].contains(&crumb)
+                    && !grid.rows[0].contains('✕')
+                    && !grid.rows[0].contains("Esc returns")
+                    && working_state
+                    && row_with_or(&grid.rows, "Esc close").is_some()
+            },
+        );
+        // settled: the wait above checked the final title, footer and working state.
         assert!(grid.rows[0].contains(&crumb));
+        // settled: the same completed frame shows whether the legacy cross is present.
         assert!(!grid.rows[0].contains('✕'));
-        run.click_where("the item view's top row", |grid| {
-            grid.rows[0].contains(&crumb).then_some((80, 0))
+        // settled: the same completed frame shows the title-row Esc affordance is gone.
+        assert!(!grid.rows[0].contains("Esc returns"));
+        run.click_where("the item's Esc close footer", |grid| {
+            // settled: click_where resolves this target in the frame it will act on.
+            let y = row_with_or(&grid.rows, "Esc close")?;
+            let x = col_at_or(grid, y, "Esc close")?;
+            Some((x.saturating_add(4), y))
         });
         run.wait_screen(
-            "the conversation after clicking the item's top row",
+            "the conversation after clicking the item's Esc close footer",
             |grid| grid.contents.contains(REPLY) && !grid.rows[0].contains(&crumb),
         );
     }

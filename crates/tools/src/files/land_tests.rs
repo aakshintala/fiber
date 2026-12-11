@@ -8,12 +8,6 @@ use fakes::TempDir;
 
 use super::{Ending, TEMP_SEQ, ending_of, land, shape_replacement, temporary_name};
 
-fn set_mode(path: &std::path::Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 fn fiber_temps(dir: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir).unwrap() {
@@ -149,11 +143,11 @@ fn an_unsearchable_directory_takes_no_temp_name() {
     let dir = TempDir::new("fiber-land-unsearch");
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     let before = TEMP_SEQ.load(Ordering::Relaxed);
     let err = land(&locked.join("a.txt"), b"hi").unwrap_err();
     let after = TEMP_SEQ.load(Ordering::Relaxed);
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     assert_eq!(after, before);
     assert!(fiber_temps(&locked).is_empty());
@@ -164,11 +158,11 @@ fn a_read_only_directory_returns_the_permission_error() {
     let dir = TempDir::new("fiber-land-rodir");
     let sub = dir.path().join("sub");
     fs::create_dir(&sub).unwrap();
-    set_mode(&sub, 0o555);
+    fakes::set_mode(&sub, 0o555);
     let before = TEMP_SEQ.load(Ordering::Relaxed);
     let err = land(&sub.join("a.txt"), b"hi\n").unwrap_err();
     let after = TEMP_SEQ.load(Ordering::Relaxed);
-    set_mode(&sub, 0o755);
+    fakes::set_mode(&sub, 0o755);
     assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     assert_eq!(after, before + 1);
     assert!(fiber_temps(&sub).is_empty());

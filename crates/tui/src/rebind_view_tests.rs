@@ -10,7 +10,6 @@ use ratatui::layout::Rect;
 use contract::clock::Clock;
 
 use crate::app::{App, Effect};
-use crate::home::Launch;
 use crate::keys::Key;
 use crate::mouse::TargetId;
 use crate::stroke::Stroke;
@@ -31,13 +30,20 @@ fn stroke(name: &str) -> Stroke {
 /// An app on home at `width` by `height`.
 fn home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(width, height);
     app
@@ -55,15 +61,22 @@ fn attached(width: u16, height: u16) -> App {
 /// the chrome layout tests.
 fn attached_sized(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -97,6 +110,48 @@ fn drawn(app: &App, width: u16, height: u16) -> Vec<crate::mouse::Target> {
     let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     crate::view::render(app, area, &mut buf, None)
+}
+
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[crate::mouse::Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close)),
+        "{targets:?}"
+    );
 }
 
 #[test]
@@ -178,7 +233,7 @@ fn keys_failed_save_80x24() {
 
 /// Attached wide, the screen wraps at the conversation column, not
 /// the screen: at 160 by 40 the column is 102 wide, so the
-/// delete_word keys wrap inside the column's 22-wide keys instead of
+/// delete_word keys wrap inside the column's 21-wide keys instead of
 /// standing whole as at 160 wide.
 #[test]
 fn keys_attached_160x40_wraps_at_the_column_width() {
@@ -186,7 +241,7 @@ fn keys_attached_160x40_wraps_at_the_column_width() {
     assert_eq!(app.column_width(), 102);
     // The columns at the column width differ from the screen width's:
     // natural widths stand at 160, the share runs at 102.
-    assert_eq!(super::columns(app.keys(), 102), (22, 20, 56));
+    assert_eq!(super::columns(app.keys(), 102), (21, 20, 53));
     assert_eq!(super::columns(app.keys(), 160), (34, 20, 91));
     slash_keys(&mut app);
     let rows: Vec<String> = screen(&app, 160, 40).lines().map(str::to_owned).collect();
@@ -195,23 +250,29 @@ fn keys_attached_160x40_wraps_at_the_column_width() {
         .position(|row| row.contains("⌥Backspace,") && !row.contains("Ctrl+W"))
         .expect("a row wrapping the delete_word keys");
     assert!(
-        rows[at.saturating_add(1)].contains("Ctrl+W"),
+        rows[at.saturating_add(1)].contains("Ctrl+Backspace,")
+            && rows[at.saturating_add(2)].contains("Ctrl+W"),
         "the continuation shows the wrapped keys: {:?}",
         rows
     );
 }
 
 #[test]
-fn the_frame_targets_hold_the_cross_and_a_target_per_display_line() {
+fn the_footer_esc_and_display_lines_have_targets() {
     // Home draws the swapped view over the whole area, tall enough
     // for every wrapped line to show: the draw clips to the area.
     let mut app = home(80, 60);
     slash_keys(&mut app);
     let targets = drawn(&app, 80, 60);
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the footer's Esc close action is clickable");
+    assert_eq!(esc.rect, Rect::new(71, 59, 9, 1));
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::View(Spot::Close)),
+            .all(|target| target.id != TargetId::View(Spot::Close)),
         "{targets:?}"
     );
     // Every display line of every wrapped action takes a target, not
@@ -239,10 +300,59 @@ fn the_cursor_hides_while_the_screen_is_open() {
 }
 
 #[test]
-fn a_click_on_the_cross_closes_the_screen() {
+fn browse_footer_names_paging_and_both_unbind_keys() {
+    let mut app = home(80, 24);
+    slash_keys(&mut app);
+    let frame = app.keys_frame(24).expect("the screen is open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
+    );
+    // `docs/tui.md`, "Swapped views": every swapped view footer ends with Esc.
+    assert!(frame.footer.ends_with("Esc close"));
+}
+
+#[test]
+fn esc_actions_keep_their_transition_and_exact_footer_target() {
+    let mut browse = home(80, 60);
+    slash_keys(&mut browse);
+    let text = screen(&browse, 80, 60);
+    assert_esc_target(&text, &drawn(&browse, 80, 60), "Esc close");
+
+    let mut capture = home(80, 60);
+    slash_keys(&mut capture);
+    for _ in 0..5 {
+        tap(&mut capture, "down");
+    }
+    tap(&mut capture, "enter");
+    let text = screen(&capture, 80, 60);
+    assert!(text.contains("Press the key for"), "{text}");
+    assert_esc_target(&text, &drawn(&capture, 80, 60), "Esc cancel");
+    tap(&mut capture, "esc");
+    assert!(capture.keys_screen_open());
+    let text = screen(&capture, 80, 60);
+    assert_esc_target(&text, &drawn(&capture, 80, 60), "Esc close");
+    tap(&mut capture, "esc");
+    assert!(!capture.keys_screen_open());
+
+    let mut clash = home(80, 60);
+    slash_keys(&mut clash);
+    tap(&mut clash, "enter");
+    tap(&mut clash, "ctrl+o");
+    let text = screen(&clash, 80, 60);
+    assert!(text.contains("Enter swap"), "{text}");
+    assert_esc_target(&text, &drawn(&clash, 80, 60), "Esc cancel");
+    tap(&mut clash, "esc");
+    assert!(clash.keys_screen_open());
+    let text = screen(&clash, 80, 60);
+    assert_esc_target(&text, &drawn(&clash, 80, 60), "Esc close");
+}
+
+#[test]
+fn a_footer_esc_click_closes_the_screen() {
     let mut app = attached(80, 24);
     slash_keys(&mut app);
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(Spot::Esc)), Effect::None);
     assert!(!app.keys_screen_open());
 }
 
@@ -278,7 +388,7 @@ fn home_80x24_wraps_delete_session_and_down_focuses_recall_prompt() {
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("›") && row.contains("interrupt_turn")),
+            .any(|row| row.trim_start().starts_with("›") && row.contains("interrupt_turn")),
         "interrupt_turn focused after one down: {:?}",
         rows
     );
@@ -286,14 +396,14 @@ fn home_80x24_wraps_delete_session_and_down_focuses_recall_prompt() {
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("›") && row.contains("archive_session")),
+            .any(|row| row.trim_start().starts_with("›") && row.contains("archive_session")),
         "archive_session focused after two downs: {:?}",
         rows
     );
     tap(&mut app, "down");
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
-        rows.iter().any(|row| row.starts_with("›")
+        rows.iter().any(|row| row.trim_start().starts_with("›")
             && row.contains("recall_prompt")
             && row.contains("Recall an earlier")),
         "recall_prompt focused after three downs: {:?}",

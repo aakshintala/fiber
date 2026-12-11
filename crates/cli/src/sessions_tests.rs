@@ -142,23 +142,23 @@ impl Setup {
 #[test]
 fn a_unique_prefix_exports_the_complete_lines_and_the_artifact() {
     let setup = Setup::new();
-    setup.session("s_exportaa01");
+    setup.session("s_aaaaaaaaaaaaaaaa");
     let mut out = Vec::new();
     let target = run(
         &setup.home(),
         &setup.workspace(),
-        "s_exportaa",
+        "s_aaaaaaaaaaaaaaa",
         None,
         &mut out,
     )
     .unwrap();
-    assert_eq!(target, setup.workspace().join("s_exportaa01"));
+    assert_eq!(target, setup.workspace().join("s_aaaaaaaaaaaaaaaa"));
     assert_eq!(out, format!("{}\n", target.display()).into_bytes());
     assert_eq!(
         fs::read(target.join("events.jsonl")).unwrap(),
         format!(
             "{}{SECOND}",
-            started("s_exportaa01", &setup.workspace(), None)
+            started("s_aaaaaaaaaaaaaaaa", &setup.workspace(), None)
         )
         .into_bytes()
     );
@@ -172,12 +172,12 @@ fn a_unique_prefix_exports_the_complete_lines_and_the_artifact() {
 #[test]
 fn an_explicit_relative_path_lands_under_the_workspace() {
     let setup = Setup::new();
-    setup.session("s_exportbb01");
+    setup.session("s_bbbbbbbbbbbbbbbb");
     let mut out = Vec::new();
     let target = run(
         &setup.home(),
         &setup.workspace(),
-        "s_exportbb01",
+        "s_bbbbbbbbbbbbbbbb",
         Some(Path::new("deep/out")),
         &mut out,
     )
@@ -188,7 +188,7 @@ fn an_explicit_relative_path_lands_under_the_workspace() {
         fs::read(target.join("events.jsonl")).unwrap(),
         format!(
             "{}{SECOND}",
-            started("s_exportbb01", &setup.workspace(), None)
+            started("s_bbbbbbbbbbbbbbbb", &setup.workspace(), None)
         )
         .into_bytes()
     );
@@ -201,7 +201,7 @@ fn an_explicit_relative_path_lands_under_the_workspace() {
 #[test]
 fn an_unknown_id_is_not_found() {
     let setup = Setup::new();
-    setup.session("s_exportdd01");
+    setup.session("s_dddddddddddddddd");
     let error = run(
         &setup.home(),
         &setup.workspace(),
@@ -220,12 +220,12 @@ fn an_unknown_id_is_not_found() {
 #[test]
 fn an_ambiguous_prefix_names_both_matches() {
     let setup = Setup::new();
-    setup.session("s_amb11111");
-    setup.session("s_amb22222");
+    setup.session("s_abcdef0123456789");
+    setup.session("s_abcdef012345678a");
     let error = run(
         &setup.home(),
         &setup.workspace(),
-        "s_amb",
+        "s_abcdef",
         None,
         &mut Vec::new(),
     )
@@ -234,7 +234,13 @@ fn an_ambiguous_prefix_names_both_matches() {
     let CliError::Log(log::Error::Ambiguous { matches, .. }) = &error else {
         panic!("expected an ambiguous log error, got {error:?}");
     };
-    assert_eq!(matches, &["s_amb11111".to_owned(), "s_amb22222".to_owned()]);
+    assert_eq!(
+        matches,
+        &[
+            "s_abcdef0123456789".to_owned(),
+            "s_abcdef012345678a".to_owned()
+        ]
+    );
 }
 
 /// The child's marker: set, the test runs `export` and exits with its code.
@@ -245,7 +251,7 @@ const CHILD: &str = "FIBER_CLI_TEST_CHILD";
 const CHILD_DEADLINE: Duration = Duration::from_secs(50);
 
 /// The session the child exports.
-const CHILD_ID: &str = "s_childexport01";
+const CHILD_ID: &str = "s_cccccccccccccccc";
 
 #[test]
 fn export_exits_zero_and_writes_the_export() {

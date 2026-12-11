@@ -28,7 +28,7 @@ use crate::prompt::PromptInputs;
 fn line(kind: &str, event: &Event, action: Option<&str>) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -864,7 +864,12 @@ fn a_settled_pair_behind_a_suspended_batch_holds_notice_and_final_text() {
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let log = Arc::new(
-        log::Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+        log::Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
     );
     let (_inbox, rx) = mpsc::channel();
     let mut looped = crate::Loop::start(
@@ -880,7 +885,7 @@ fn a_settled_pair_behind_a_suspended_batch_holds_notice_and_final_text() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 clock,
@@ -964,7 +969,7 @@ fn a_settled_pair_behind_a_suspended_batch_holds_notice_and_final_text() {
         .unwrap();
     // The pair writes `delegate_finished` immediately before its
     // `job_completed`, with no hook in between.
-    let lines: Vec<contract::Envelope> = log::read(&home.path().join("s_test"))
+    let lines: Vec<contract::Envelope> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(contract::Envelope::is_durable)
@@ -1002,7 +1007,12 @@ fn an_owned_settled_pair_behind_a_suspended_batch_still_logs_its_finish() {
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let log = Arc::new(
-        log::Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+        log::Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
     );
     let (_inbox, rx) = mpsc::channel();
     let mut looped = crate::Loop::start(
@@ -1018,7 +1028,7 @@ fn an_owned_settled_pair_behind_a_suspended_batch_still_logs_its_finish() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 clock,
@@ -1107,7 +1117,7 @@ fn an_owned_settled_pair_behind_a_suspended_batch_still_logs_its_finish() {
         .unwrap();
     // The pair writes `delegate_finished` immediately before its
     // `job_completed`, even though the extension owns the end.
-    let lines: Vec<contract::Envelope> = log::read(&home.path().join("s_test"))
+    let lines: Vec<contract::Envelope> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(contract::Envelope::is_durable)
@@ -1874,24 +1884,26 @@ mod window {
             let root = fakes::TempDir::new("fiber-window");
             let log = log::Log::create(
                 root.path(),
-                SessionId("s_1".into()),
+                SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
                 fakes::clock::FakeClock::new(),
             )
             .unwrap();
             let session = Self { root, log };
             session.write(
                 &Event::SessionStarted(SessionStarted {
-                    workspace: "/w".into(),
-                    variables: Variables {
-                        path: String::new(),
-                        names: Vec::new(),
-                        source: VariablesSource::Inherited,
-                    },
                     parent: None,
                     forked_from: None,
                     rewind: None,
                     worktree: None,
                     supervised: false,
+                    ..SessionStarted::new(
+                        "/w".into(),
+                        Variables {
+                            path: String::new(),
+                            names: Vec::new(),
+                            source: VariablesSource::Inherited,
+                        },
+                    )
                 }),
                 None,
                 None,
@@ -1900,7 +1912,7 @@ mod window {
         }
 
         fn dir(&self) -> PathBuf {
-            self.root.path().join("s_1")
+            self.log.dir().to_path_buf()
         }
 
         /// Appends `event` under `turn` and `action`; returns its `seq`.
@@ -1940,6 +1952,7 @@ mod window {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             }],
         })
@@ -2261,7 +2274,7 @@ mod window {
         let folded = same_as_whole(&session);
 
         assert_eq!(folded.window, (0, 0));
-        assert_eq!(folded.session, "s_1");
+        assert_eq!(folded.session, "s_77ceec1a9c3f6d4a");
         assert_eq!(folded.workspace, "/w");
         // A `usage_recorded` names the call's model, not the session's.
         assert_eq!(folded.model, None);
@@ -2513,7 +2526,8 @@ mod window {
         session.write(&job_started("j_2"), None, None);
         session.write(
             &Event::Rewound(contract::events::Rewound {
-                new_session_id: SessionId("s_2".into()),
+                new_session_id: SessionId::parse("s_549ae8b0f114acc4")
+                    .expect("canonical session ID"),
                 seq: contract::Seq(0),
                 from_session_id: None,
                 summary: None,
@@ -2554,7 +2568,7 @@ mod window {
         drop(session.log);
         let log = log::Log::open(
             session.root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -2601,13 +2615,13 @@ mod window {
         let root = fakes::TempDir::new("fiber-window");
         let log = log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
         log.append(&turn("one"), None, None).unwrap();
 
-        let error = match resumed(&root.path().join("s_1")) {
+        let error = match resumed(log.dir()) {
             Ok(_) => panic!("a log with no session_started resumes"),
             Err(error) => error,
         };
@@ -2635,6 +2649,7 @@ fn a_prompt_image_renders_on_the_user_message_and_the_carry() {
                 origin: contract::shapes::Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     });
@@ -2676,6 +2691,7 @@ fn a_steered_image_renders_on_the_user_message_and_the_carry() {
             origin: contract::shapes::Origin::Driver,
             command_id: None,
         },
+        git: None,
         changed_by: None,
     });
     let mut conversation = Vec::new();
@@ -3052,11 +3068,11 @@ mod from_log {
             let root = fakes::TempDir::new("fiber-resume");
             let log = Log::create(
                 root.path(),
-                SessionId("s_1".into()),
+                SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
                 fakes::clock::FakeClock::new(),
             )
             .unwrap();
-            let dir = root.path().join("s_1");
+            let dir = log.dir().to_path_buf();
             Self {
                 dir,
                 _root: root,
@@ -3830,6 +3846,7 @@ mod from_log {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }
     }
@@ -4395,7 +4412,7 @@ fn start_opening() -> Event {
             shell: "/bin/sh".into(),
             workspace: "/w".into(),
             git: None,
-            session_log: "/w/s_test/events.jsonl".into(),
+            session_log: "/w/s_05c85dd431fb8428/events.jsonl".into(),
         },
         instruction_files: Vec::new(),
         extension_sections: Vec::new(),
@@ -4420,6 +4437,7 @@ fn start_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -4531,7 +4549,7 @@ fn a_durable_event_between_the_opening_and_a_context_clears_the_slot() {
 fn sent_line(seq: u64, kind: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -4549,6 +4567,7 @@ fn sent_message_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -4979,6 +4998,7 @@ fn a_message_in_a_rewind_summary_turn_is_not_kept() {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             },
         ],
@@ -4991,6 +5011,7 @@ fn a_message_in_a_rewind_summary_turn_is_not_kept() {
             origin: Origin::Driver,
             command_id: None,
         },
+        git: None,
         changed_by: None,
     });
     let completed = Event::TurnCompleted(contract::events::TurnCompleted {
@@ -5021,6 +5042,7 @@ fn a_steering_message_outside_a_rewind_summary_is_kept_and_carried() {
                 origin,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         })
     };
@@ -5200,7 +5222,7 @@ fn a_rebuilt_conversation_lists_the_added_folders_and_keeps_the_add_message() {
             shell: "/bin/sh".into(),
             workspace: "/w".into(),
             git: None,
-            session_log: "/w/s_test/events.jsonl".into(),
+            session_log: "/w/s_05c85dd431fb8428/events.jsonl".into(),
         },
         instruction_files: Vec::new(),
         extension_sections: Vec::new(),

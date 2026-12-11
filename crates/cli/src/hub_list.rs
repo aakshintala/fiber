@@ -72,12 +72,13 @@ fn add_run(
             return Err(CliError::HubPairingCodeMissing);
         }
         let (stream, _) = connect(&parsed).map_err(CliError::Hub)?;
-        let answer = crate::sessions::request(
+        let answer = crate::sessions::request_value(
             &mut io::BufReader::new(stream),
             "c_pair",
             HubCommand::Pair(Pair { code: code.clone() }),
         )
-        .map_err(|mut error| {
+        .map_err(|error| {
+            let mut error = contract::shapes::Failure::from(error);
             error.message = error.message.replace(code.expose(), "[redacted]");
             CliError::Forwarded(error)
         })?;

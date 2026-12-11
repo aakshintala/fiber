@@ -64,15 +64,16 @@ fn payload(state: Value) -> Value {
 
 /// A `session_status` envelope for `session` in `state`.
 fn envelope(session: &str, state: Value) -> Envelope {
-    Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload(state).as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload(state).as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -306,9 +307,10 @@ fn a_status_adds_a_row_and_a_second_updates_it_in_place() {
     let key = sessions.all()[0].key;
     let mut renamed = payload(json!({"state": "streaming"}));
     renamed["name"] = json!("tidy docs");
-    sessions.status(from_status(&Envelope {
-        payload: renamed.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        test_value.payload = renamed.as_object().cloned().unwrap_or_default();
+        test_value
     }));
     assert_eq!(shown(&sessions), ["●  tidy docs"]);
     assert_eq!(sessions.all()[0].key, key);
@@ -415,9 +417,10 @@ fn a_later_status_with_a_new_name_renames_the_row() {
     )));
     let mut renamed = payload(json!({"state": "idle"}));
     renamed["name"] = json!("tidy docs");
-    sessions.status(from_status(&Envelope {
-        payload: renamed.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        test_value.payload = renamed.as_object().cloned().unwrap_or_default();
+        test_value
     }));
     assert_eq!(shown(&sessions), ["✓  tidy docs"]);
 }
@@ -563,9 +566,10 @@ fn spend_adds_cost_and_subscription_cost() {
     let mut spending = payload(json!({"state": "streaming"}));
     spending["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.41, "subscription_cost": 0.19});
-    let row = from_status(&Envelope {
-        payload: spending.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}))
+    let row = from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        test_value.payload = spending.as_object().cloned().unwrap_or_default();
+        test_value
     });
     assert!((row.spend - 0.60).abs() < 1e-9);
     assert_eq!(line(&row, Some(PROJECT)), "●  fix the parser  $0.60");
@@ -694,11 +698,12 @@ fn an_unreadable_status_is_a_cannot_attach_row() {
     let mut newer = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
     newer.schema_version = contract::SCHEMA_VERSION + 1;
     assert_eq!(from_status(&newer).state, State::Unreadable);
-    let broken = Envelope {
-        payload: [("state".to_owned(), json!("streaming"))]
+    let broken = {
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "streaming"}));
+        test_value.payload = [("state".to_owned(), json!("streaming"))]
             .into_iter()
-            .collect(),
-        ..envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "streaming"}))
+            .collect();
+        test_value
     };
     assert_eq!(from_status(&broken).state, State::Unreadable);
     let mut sessions = Sessions::default();
@@ -736,9 +741,10 @@ fn each_state_has_its_glyph() {
     assert!(line(&live, Some(PROJECT)).starts_with("○"));
     live.left = Some(Left::Crashed);
     assert!(line(&live, Some(PROJECT)).starts_with("✗"));
-    let unreadable = from_status(&Envelope {
-        payload: [("state".to_owned(), json!("idle"))].into_iter().collect(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}))
+    let unreadable = from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        test_value.payload = [("state".to_owned(), json!("idle"))].into_iter().collect();
+        test_value
     });
     assert!(line(&unreadable, Some(PROJECT)).starts_with("?"));
 }
@@ -750,9 +756,10 @@ fn the_line_shows_waiting_text_for_an_approval_and_a_question() {
         "summary": "shell cargo publish --dry-run"}}));
     spending["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.41, "subscription_cost": 0.0});
-    let approval = from_status(&Envelope {
-        payload: spending.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "waiting"}))
+    let approval = from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "waiting"}));
+        test_value.payload = spending.as_object().cloned().unwrap_or_default();
+        test_value
     });
     assert!(approval.waiting.is_some());
     assert_eq!(
@@ -790,9 +797,10 @@ fn spend_is_left_out_at_zero_and_shown_below_a_cent() {
     drip["name"] = json!("tidy docs");
     drip["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.001, "subscription_cost": 0.0});
-    sessions.status(from_status(&Envelope {
-        payload: drip.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        test_value.payload = drip.as_object().cloned().unwrap_or_default();
+        test_value
     }));
     assert_eq!(
         shown(&sessions),
@@ -809,13 +817,15 @@ fn the_segment_shows_only_outside_the_launch_project() {
     away["workspace"] = json!("/Users/a/work/lens");
     away["project"] = json!(OTHER);
     let mut sessions = Sessions::default();
-    sessions.status(from_status(&Envelope {
-        payload: here.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        test_value.payload = here.as_object().cloned().unwrap_or_default();
+        test_value
     }));
-    sessions.status(from_status(&Envelope {
-        payload: away.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        test_value.payload = away.as_object().cloned().unwrap_or_default();
+        test_value
     }));
     assert_eq!(
         shown(&sessions),
@@ -827,9 +837,10 @@ fn the_segment_shows_only_outside_the_launch_project() {
 fn an_empty_name_shows_the_id() {
     let mut payload = payload(json!({"state": "idle"}));
     payload["name"] = json!("");
-    let row = from_status(&Envelope {
-        payload: payload.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}))
+    let row = from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     });
     assert_eq!(line(&row, Some(PROJECT)), "✓  s_aaaaaaaaaaaaaaaa");
 }
@@ -1013,12 +1024,13 @@ fn git_payload(state: Value) -> Value {
 fn a_feed_row_is_in_git_when_its_status_carries_git() {
     // Both sides of the `is_some`: a status with git reads true, one
     // without reads false.
-    let row = from_status(&Envelope {
-        payload: git_payload(json!({"state": "idle"}))
+    let row = from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        test_value.payload = git_payload(json!({"state": "idle"}))
             .as_object()
             .cloned()
-            .unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}))
+            .unwrap_or_default();
+        test_value
     });
     assert!(row.git);
     let plain = from_status(&envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"})));
@@ -1056,18 +1068,20 @@ fn an_unreadable_row_is_never_in_git() {
 #[test]
 fn in_git_names_a_workspace_with_a_git_row() {
     let mut sessions = Sessions::default();
-    sessions.status(from_status(&Envelope {
-        payload: git_payload(json!({"state": "streaming"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        test_value.payload = git_payload(json!({"state": "streaming"}))
             .as_object()
             .cloned()
-            .unwrap_or_default(),
-        ..envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}))
+            .unwrap_or_default();
+        test_value
     }));
     let mut away = payload(json!({"state": "idle"}));
     away["workspace"] = json!("/Users/a/work/lens");
-    sessions.status(from_status(&Envelope {
-        payload: away.as_object().cloned().unwrap_or_default(),
-        ..envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}))
+    sessions.status(from_status(&{
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        test_value.payload = away.as_object().cloned().unwrap_or_default();
+        test_value
     }));
     // The git row's workspace reads true; a workspace whose row has no
     // git, and one with no row at all, read false.
@@ -1355,12 +1369,12 @@ fn status_left_and_remove_leave_every_stored_total_untouched() {
 fn keeper_ids_hold_sixteen_lowercase_hex_digits() {
     // `docs/tui.md`, "Quit": the feed names session ids; anything else
     // never lands in the counted set.
-    assert!(crate::home::valid_session_id("s_cccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_ccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_ccccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_CCCCCCCCCCCCCCCC"));
-    assert!(!crate::home::valid_session_id("c_cccccccccccccccc"));
-    assert!(!crate::home::valid_session_id(""));
+    assert!(SessionId::parse("s_cccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_ccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_ccccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_CCCCCCCCCCCCCCCC").is_ok());
+    assert!(!SessionId::parse("c_cccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("").is_ok());
 }
 
 #[test]
@@ -1498,4 +1512,31 @@ fn status_unarchiving_cleans_only_the_emptied_archived_map() {
             .feed_row(&SessionId("s_p1".to_owned()))
             .is_some_and(|row| row.left.is_none())
     );
+}
+
+#[test]
+fn project_labels_expand_only_collisions_and_dim_identical_paths() {
+    // `docs/tui.md`, "Home": only colliding project labels expand; identical paths dim.
+    let labels = super::project_labels(&[
+        "/work/a/fiber",
+        "/work/b/fiber",
+        "/work/a/unique",
+        "/work/shared/fiber",
+        "/work/shared/fiber",
+    ]);
+    assert_eq!(labels[0].text, "fiber · a");
+    assert_eq!(labels[1].text, "fiber · b");
+    assert_eq!(labels[2].text, "unique");
+    assert_eq!(labels[3].text, "/work/shared/fiber");
+    assert_eq!(labels[4].text, "/work/shared/fiber");
+    assert!(labels[3].dim);
+    assert!(labels[4].dim);
+    assert!(!labels[0].dim);
+    assert!(!labels[2].dim);
+
+    let root_collision = super::project_labels(&["/fiber", "/work/fiber"]);
+    assert_eq!(root_collision[0].text, "/fiber");
+    assert_eq!(root_collision[1].text, "fiber · work");
+    assert!(!root_collision[0].dim);
+    assert!(!root_collision[1].dim);
 }

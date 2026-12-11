@@ -498,7 +498,7 @@ fn capture_returns_the_printed_report_with_whether_a_session_can_start() {
     let clock = FakeClock::new();
     let report =
         super::super::doctor::capture(&home, &workspace, VERSION, clock.as_ref(), &Remote).unwrap();
-    assert_eq!(report.lines().next(), Some("fiber 0.3.0 (abc123)"));
+    assert_eq!(report.lines().next(), Some("✗ A session can't start."));
     assert!(report.contains("hub: not running"));
 }
 
@@ -545,9 +545,20 @@ fn write_hands_the_capturer_the_selected_session() {
         DIAGNOSTICS.to_owned()
     };
     let context = ctx_with(root.path(), clock.as_ref(), &doctor, &capture);
-    write(DESCRIPTION, Some(&SessionId(SESSION.to_owned())), &context).unwrap();
+    write(
+        DESCRIPTION,
+        Some(&SessionId::parse(SESSION).expect("valid session ID")),
+        &context,
+    )
+    .unwrap();
     write(DESCRIPTION, None, &context).unwrap();
-    assert_eq!(*seen.borrow(), [Some(SessionId(SESSION.to_owned())), None]);
+    assert_eq!(
+        *seen.borrow(),
+        [
+            Some(SessionId::parse(SESSION).expect("valid session ID")),
+            None
+        ]
+    );
 }
 
 const SESSION: &str = "s_0123456789abcdef";
@@ -575,7 +586,7 @@ impl Home {
     }
 
     fn report(&self, session: Option<&str>) -> String {
-        let session = session.map(|id| SessionId(id.to_owned()));
+        let session = session.map(|id| SessionId::parse(id).expect("valid session ID"));
         diagnostics(self.0.path(), FakeClock::new().as_ref(), session.as_ref())
     }
 
@@ -616,10 +627,10 @@ fn select_session_accepts_an_explicit_non_delegate_id() {
         select_session(
             home.0.path(),
             &workspace,
-            Some(SessionId(SESSION.to_owned()))
+            Some(SessionId::parse(SESSION).expect("valid session ID"))
         )
         .unwrap(),
-        Some(SessionId(SESSION.to_owned()))
+        Some(SessionId::parse(SESSION).expect("valid session ID"))
     );
 }
 
@@ -633,7 +644,7 @@ fn select_session_rejects_an_explicit_delegate_id() {
     let error = select_session(
         home.0.path(),
         &workspace,
-        Some(SessionId(SESSION.to_owned())),
+        Some(SessionId::parse(SESSION).expect("valid session ID")),
     )
     .unwrap_err();
     assert_eq!(error.code, ErrorCode::SessionNotFound);
@@ -646,7 +657,11 @@ fn select_session_finds_a_session_after_legacy_directory_migration() {
     fs::create_dir_all(&workspace).unwrap();
     let identity = fs::canonicalize(&workspace).unwrap();
     let legacy = support::project_key::legacy_project_slug(&identity);
-    let dir = log::session_dir(home.0.path(), &legacy, &SessionId(SESSION.to_owned()));
+    let dir = log::session_dir(
+        home.0.path(),
+        &legacy,
+        &SessionId::parse(SESSION).expect("valid session ID"),
+    );
     fs::create_dir_all(&dir).unwrap();
     let started = serde_json::json!({
         "kind": "session_started", "session_id": SESSION, "seq": 0, "ts": 1,
@@ -659,7 +674,7 @@ fn select_session_finds_a_session_after_legacy_directory_migration() {
         .0
         .path()
         .join("projects")
-        .join(log::project_key(&identity));
+        .join(config::ProjectKey::for_project(&identity).as_str());
     fs::write(source.join("legacy-key"), legacy.as_bytes()).unwrap();
     fs::rename(source, target).unwrap();
 
@@ -667,10 +682,10 @@ fn select_session_finds_a_session_after_legacy_directory_migration() {
         select_session(
             home.0.path(),
             &workspace,
-            Some(SessionId(SESSION.to_owned()))
+            Some(SessionId::parse(SESSION).expect("valid session ID"))
         )
         .unwrap(),
-        Some(SessionId(SESSION.to_owned()))
+        Some(SessionId::parse(SESSION).expect("valid session ID"))
     );
 }
 
@@ -688,7 +703,7 @@ fn select_session_without_an_id_uses_the_newest_session_in_the_workspace_project
 
     assert_eq!(
         select_session(home.0.path(), &workspace, None).unwrap(),
-        Some(SessionId(SESSION.to_owned()))
+        Some(SessionId::parse(SESSION).expect("valid session ID"))
     );
 }
 

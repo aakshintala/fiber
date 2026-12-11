@@ -38,11 +38,16 @@ fn logged(message: &str) -> ExtensionLog {
 }
 
 fn diag_text(home: &fakes::TempDir) -> String {
-    std::fs::read_to_string(home.path().join("logs").join("session-s_test.log")).unwrap_or_default()
+    std::fs::read_to_string(
+        home.path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log"),
+    )
+    .unwrap_or_default()
 }
 
 fn saved_kinds(home: &fakes::TempDir) -> Vec<EventKind> {
-    log::read(&home.path().join("s_test"))
+    log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap_or_default()
         .into_iter()
         .map(|line| line.kind())
@@ -73,6 +78,13 @@ fn started_with(worktree: Option<Worktree>) -> (Loop, Arc<Log>, log::Watcher, fa
     (looped, log, watched, home)
 }
 
+fn started_with_clock(
+    clock: Arc<dyn contract::clock::Clock>,
+) -> (Loop, Arc<Log>, log::Watcher, fakes::TempDir) {
+    let (looped, log, watched, home, _inbox, _provider) = world_with_clock(None, Vec::new(), clock);
+    (looped, log, watched, home)
+}
+
 /// A started loop with its inbox still held by the test and `script` as
 /// its provider's replies.
 fn world(
@@ -86,14 +98,34 @@ fn world(
     mpsc::Sender<Delivery>,
     Arc<fakes::ScriptedProvider>,
 ) {
+    world_with_clock(worktree, script, fakes::clock::FakeClock::new())
+}
+
+fn world_with_clock(
+    worktree: Option<Worktree>,
+    script: Vec<fakes::Scripted>,
+    clock: Arc<dyn contract::clock::Clock>,
+) -> (
+    Loop,
+    Arc<Log>,
+    log::Watcher,
+    fakes::TempDir,
+    mpsc::Sender<Delivery>,
+    Arc<fakes::ScriptedProvider>,
+) {
     let home = fakes::TempDir::new("fiber-exec-inbox");
     let workspace = home.path().join("workspace");
     let credentials = home.path().join("credentials");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (inbox, rx) = mpsc::channel::<Delivery>();
     let provider = Arc::new(fakes::ScriptedProvider::new(script));
     let looped = Loop::start(
@@ -109,7 +141,7 @@ fn world(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -291,7 +323,7 @@ fn the_drain_runs_commands_in_order_and_preserves_interleaved_model_switches() {
             looped.deferred.front(),
             Some(Delivery::Model(_, _))
         ));
-        let lines = log::read(&home.path().join("s_test")).unwrap();
+        let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
         let requested: Vec<_> = lines
             .iter()
             .filter(|line| line.kind() == EventKind::ToolCallRequested)
@@ -327,14 +359,14 @@ fn start_records_the_worktree_on_session_started() {
         branch: "fiber/s_test".to_owned(),
         repository: Some("/r/.git".to_owned()),
     }));
-    let lines = log::read(&home.path().join("s_test")).unwrap();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
     assert_eq!(lines[0].kind(), EventKind::SessionStarted);
     assert_eq!(
         lines[0].payload["worktree"],
         serde_json::json!({"path": "/w", "branch": "fiber/s_test", "repository": "/r/.git"}),
     );
     let (_looped, _log, _watched, home) = started();
-    let lines = log::read(&home.path().join("s_test")).unwrap();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
     assert_eq!(lines[0].kind(), EventKind::SessionStarted);
     assert!(!lines[0].payload.contains_key("worktree"));
 }
@@ -355,7 +387,8 @@ fn extension_job() -> Delivery {
         },
         contract::events::DelegateStarted {
             job_id: id,
-            delegate_session_id: SessionId("s_child".into()),
+            delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                .expect("canonical session ID"),
             harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
@@ -377,7 +410,7 @@ fn an_extension_job_start_is_written_without_turn_or_action_at_each_drain() {
         } else {
             looped.admit_idle(extension_job(), &mut input).unwrap();
         }
-        let lines = log::read(&home.path().join("s_test")).unwrap();
+        let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
         assert_eq!(
             lines.iter().map(|line| line.kind()).collect::<Vec<_>>(),
             ["session_started", "job_started", "delegate_started"].map(EventKind::from_name)
@@ -412,7 +445,7 @@ fn an_extension_delegate_counts_as_a_delegate_not_an_ordinary_job() {
         Box::new(|| 0),
     );
     fold.go_live();
-    for line in log::read(&home.path().join("s_test")).unwrap() {
+    for line in log::read(&home.path().join("s_05c85dd431fb8428")).unwrap() {
         fold.observe(&line);
     }
     let status = fold.status();
@@ -484,7 +517,7 @@ fn an_extension_log_idle_is_live_ephemeral_and_diagnostic_and_starts_no_turn() {
     );
     assert!(
         diag_text(&home).ends_with("\"message\":\"fiber.test/notes: hello\"}\n"),
-        "one line in logs/session-s_test.log"
+        "one line in logs/session-s_05c85dd431fb8428.log"
     );
 }
 
@@ -513,7 +546,7 @@ fn an_extension_log_mid_turn_is_live_ephemeral_and_diagnostic_and_queues_nothing
     );
     assert!(
         diag_text(&home).ends_with("\"message\":\"fiber.test/notes: hello\"}\n"),
-        "one line in logs/session-s_test.log"
+        "one line in logs/session-s_05c85dd431fb8428.log"
     );
 }
 
@@ -579,8 +612,80 @@ fn resolved(id: &str) -> InteractionResolved {
     InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Person,
+        git: None,
         answer: Answer::Confirmed { confirmed: true },
     }
+}
+
+fn git_setup(workspace: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(args)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+#[test]
+fn a_person_resolution_records_git_facts_for_the_matching_ask() {
+    let (mut looped, _log, _watched, home) = started_with_clock(Arc::new(support::clock::System));
+    let workspace = home.path().join("workspace");
+    git_setup(&workspace, &["init", "-q", "-b", "topic"]);
+    git_setup(
+        &workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(&workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(&workspace, &["add", "file"]);
+    git_setup(&workspace, &["commit", "-q", "-m", "initial"]);
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+
+    let mut input = TurnInput::of(Vec::new());
+    looped
+        .admit_idle(Delivery::Interaction(asked("r_person_git")), &mut input)
+        .unwrap();
+    looped
+        .admit_idle(
+            Delivery::Resolved(resolved("r_person_git"), Ack(Box::new(|_| {}))),
+            &mut input,
+        )
+        .unwrap();
+
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::InteractionRequested)
+            .count(),
+        1
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::InteractionResolved)
+            .count(),
+        1
+    );
+    let requested = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::InteractionRequested)
+        .expect("the ask is recorded");
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::InteractionResolved)
+        .expect("the answer is recorded");
+    assert_eq!(requested.payload["request_id"], "r_person_git");
+    assert_eq!(resolved.payload["request_id"], "r_person_git");
+    assert_eq!(resolved.payload["by"], "person");
+    assert_eq!(
+        resolved.payload["git"],
+        serde_json::json!({"branch": "topic", "upstream": "origin"})
+    );
 }
 
 #[test]
@@ -636,7 +741,7 @@ fn a_resolved_idle_is_written_then_acked() {
     let (mut looped, _log, mut watched, home) = started();
     let mut input = TurnInput::of(Vec::new());
     let (tx, rx) = mpsc::channel();
-    let dir = home.path().join("s_test");
+    let dir = home.path().join("s_05c85dd431fb8428");
     let ack = Ack(Box::new(move |answer| {
         let seen = log::read(&dir)
             .unwrap_or_default()
@@ -673,7 +778,7 @@ fn a_resolved_mid_turn_is_written_then_acked_and_queues_nothing() {
     let (mut looped, _log, mut watched, home) = started();
     let turn = TurnId("t_test".into());
     let (tx, rx) = mpsc::channel();
-    let dir = home.path().join("s_test");
+    let dir = home.path().join("s_05c85dd431fb8428");
     let ack = Ack(Box::new(move |answer| {
         let seen = log::read(&dir)
             .unwrap_or_default()
@@ -882,7 +987,7 @@ fn a_person_name_idle_is_written_then_acked_and_pins() {
     let (mut looped, _log, mut watched, home) = started();
     let mut input = TurnInput::of(Vec::new());
     let (tx, rx) = mpsc::channel();
-    let dir = home.path().join("s_test");
+    let dir = home.path().join("s_05c85dd431fb8428");
     let ack = Ack(Box::new(move |answer| {
         let seen = log::read(&dir)
             .unwrap_or_default()
@@ -953,7 +1058,7 @@ fn an_empty_person_name_writes_null_and_unpins() {
             EventKind::SessionNamed
         ],
     );
-    let lines = log::read(&home.path().join("s_test")).unwrap_or_default();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap_or_default();
     let cleared = lines
         .iter()
         .filter(|line| line.kind() == EventKind::SessionNamed)
@@ -1256,7 +1361,7 @@ fn three_sent_shells_are_written_in_inbox_order() {
             "each sent shell is accepted"
         );
     }
-    let lines = log::read(&home.path().join("s_test")).unwrap_or_default();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap_or_default();
     let commands: Vec<String> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::ShellCommand)
@@ -1421,7 +1526,7 @@ fn a_spawn_failure_end_joins_the_next_turn(message: &str) {
     drop(looped);
     assert!(matches!(answered(&started_rx), Ok(None)));
     assert!(matches!(answered(&ended_rx), Ok(None)));
-    let lines = log::read(&home.path().join("s_test")).unwrap();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
     let ends: Vec<_> = lines
         .iter()
         .filter(|line| {
@@ -1927,7 +2032,7 @@ fn a_replaced_reader_admitted_steer_updates_the_row_and_applies_the_replacement(
     );
     looped.apply_steering(&turn).unwrap();
     assert_eq!(steer_rows(&mut watched, 1), [Vec::<String>::new()]);
-    let applied: Vec<_> = log::read(&home.path().join("s_test"))
+    let applied: Vec<_> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap_or_default()
         .into_iter()
         .filter(|line| line.kind() == EventKind::SteeringApplied)
@@ -2007,7 +2112,13 @@ fn a_same_id_session_message_never_rescues_a_dropped_steer() {
     // globally unique: its staged entry must not rescue the dropped steer.
     looped
         .admit_message_running(
-            super::session_message::for_test("s_other", None, None, "c_1", "session says hi"),
+            super::session_message::for_test(
+                "s_d9298a10d1b07358",
+                None,
+                None,
+                "c_1",
+                "session says hi",
+            ),
             steer_ignore(),
             &turn,
         )
@@ -2015,7 +2126,7 @@ fn a_same_id_session_message_never_rescues_a_dropped_steer() {
     assert_eq!(looped.queued.len(), 2, "steer and message holders");
     assert!(queue.remove(&SteerId("c_1".into()), &*log));
     looped.apply_steering(&turn).unwrap();
-    let applied: Vec<_> = log::read(&home.path().join("s_test"))
+    let applied: Vec<_> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap_or_default()
         .into_iter()
         .filter(|line| line.kind() == EventKind::SteeringApplied)

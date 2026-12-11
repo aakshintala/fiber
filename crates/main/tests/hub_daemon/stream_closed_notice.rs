@@ -346,14 +346,14 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     // no sleep between the clear and the capture.
     let reopened_shown = |screen: &Grid| {
         shows(screen, "zebraflight")
-            && !shows(screen, "Enter opens the focused session")
+            && !shows(screen, "Enter open")
             && !shows(screen, "stream_closed")
     };
     let held = run.wait_screen("home before the reopen", |screen| {
-        shows(screen, "Enter opens the focused session") && !reopened_shown(screen)
+        shows(screen, "Enter open") && !reopened_shown(screen)
     });
     assert!(
-        shows(&held, "Enter opens the focused session") && !reopened_shown(&held),
+        shows(&held, "Enter open") && !reopened_shown(&held),
         "home does not meet the reopen wait: {}",
         held.contents
     );

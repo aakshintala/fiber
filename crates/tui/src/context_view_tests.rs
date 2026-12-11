@@ -1,27 +1,31 @@
 //! Tests for the context breakdown's fold, estimates, bar and frame
 //! (`docs/tui.md`, "Swapped views").
 
-use super::{Category, Compaction, ContextFold, LARGEST_SHOWN, Sized, bar, categories, frame};
-use crate::swapped::{Ink, List, render};
+use super::{
+    Category, Compaction, ContextFold, LARGEST_SHOWN, Page, Sized, bar, categories, frame,
+};
+use crate::mouse::TargetId;
+use crate::swapped::{Ink, List, Spot, render};
 use crate::theme::Role;
 use contract::Envelope;
 use contract::events::EventKind;
-use contract::{ActionId, SCHEMA_VERSION, SessionId};
+use contract::{ActionId, SessionId};
 use diag::{Rate, RateFold};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 fn envelope(kind: &str, action: Option<&str>, payload: Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId("s_1".to_owned()),
-        ts: 0,
-        schema_version: SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId("s_1".to_owned()),
+            0,
+            None,
+            action.map(|id| ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -155,10 +159,10 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
     assert_eq!(
         runs,
         [
-            (19, Ink::Role(Role::Accent)),
-            (10, Ink::Role(Role::Info)),
-            (23, Ink::Role(Role::Error)),
-            (25, Ink::Role(Role::Rule)),
+            (18, Ink::Role(Role::Accent)),
+            (9, Ink::Role(Role::Info)),
+            (22, Ink::Role(Role::Error)),
+            (24, Ink::Role(Role::Rule)),
             (1, Ink::Role(Role::Attention)),
         ]
     );
@@ -170,10 +174,10 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
         bar,
         format!(
             "  {}{}{}{}│",
-            "█".repeat(19),
-            "█".repeat(10),
-            "█".repeat(23),
-            "▁".repeat(25)
+            "█".repeat(18),
+            "█".repeat(9),
+            "█".repeat(22),
+            "▁".repeat(24)
         )
     );
     // The label ends under the marker, in attention.
@@ -182,7 +186,7 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
             .iter()
             .map(|(text, _, _)| text.as_str())
             .collect::<String>(),
-        format!("{}compaction 400k", " ".repeat(65))
+        format!("{}compaction 400k", " ".repeat(61))
     );
     assert_eq!(
         frame.rows[2].last(),
@@ -461,6 +465,242 @@ fn largest_results_show_five_largest_and_keep_arrival_order_for_ties() {
 }
 
 #[test]
+fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("old", "old-tool"));
+    fold.fold(&completed(
+        Some("old"),
+        vec![text_part("before".to_owned())],
+    ));
+    fold.fold(&envelope(
+        "compaction_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    for (action, name, content) in [
+        (
+            "first-large",
+            "first-large",
+            vec![text_part("x".repeat(10))],
+        ),
+        ("small", "small", vec![text_part("s".to_owned())]),
+        ("tie-first", "tie-first", vec![text_part("t".repeat(6))]),
+        (
+            "second-large",
+            "second-large",
+            vec![
+                text_part("y".repeat(10)),
+                json!({"type": "image", "path": "i.png"}),
+            ],
+        ),
+        ("empty", "empty", Vec::new()),
+        ("tie-second", "tie-second", vec![text_part("u".repeat(6))]),
+    ] {
+        fold.fold(&requested(action, name));
+        fold.fold(&completed(Some(action), content));
+    }
+    fold.page = Page::ToolResults;
+
+    let shown = text(&fold, Rate::default(), None, 80);
+    let positions: Vec<usize> = [
+        "first-large",
+        "second-large",
+        "tie-first",
+        "tie-second",
+        "small",
+        "empty",
+    ]
+    .iter()
+    .map(|name| shown.find(name).expect("result row is visible"))
+    .collect();
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "{shown}"
+    );
+    assert!(!shown.contains("old-tool"), "{shown}");
+    assert!(shown.contains("[image]"), "{shown}");
+    assert!(shown.contains("(empty)"), "{shown}");
+}
+
+#[test]
+fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
+    let mut fold = ContextFold::default();
+    for line in crate::paging_session(1).lines() {
+        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
+        fold.fold(&event);
+    }
+
+    assert_eq!(
+        std::mem::size_of::<super::Largest>(),
+        std::mem::size_of::<(String, String, Option<String>, u64)>(),
+        "largest entries keep only their metadata"
+    );
+    let resident_bytes = fold
+        .results_history
+        .iter()
+        .try_fold(0usize, |total, result| {
+            total.checked_add(result.content.resident_bytes()?)
+        })
+        .expect("nonempty result content is stored compressed");
+    assert!(
+        resident_bytes <= 3_235_447 / 3,
+        "resident content uses {resident_bytes} bytes"
+    );
+}
+
+#[test]
+fn paging_residency_slot_history_keeps_content_parts_unchanged() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("a1", "read"));
+    fold.fold(&completed(
+        Some("a1"),
+        vec![
+            text_part("alpha".to_owned()),
+            json!({"type": "image", "path": "image.png"}),
+        ],
+    ));
+    fold.fold(&requested("a2", "empty"));
+    fold.fold(&completed(Some("a2"), Vec::new()));
+
+    assert!(
+        fold.results_history[0].content.resident_bytes().is_some(),
+        "nonempty result content is stored compressed"
+    );
+    assert_eq!(
+        fold.results_history[1].content.resident_bytes(),
+        Some(0),
+        "empty result content needs no resident bytes"
+    );
+
+    let actual = serde_json::to_vec(&fold.slot_value()).expect("slot value encodes");
+    let expected = serde_json::to_vec(&json!({
+        "preamble": false,
+        "system_prompt": null,
+        "tool_definitions": [],
+        "system": 0,
+        "tools": 0,
+        "results": 5,
+        "results_history": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "content": [
+                {"type": "text", "text": "alpha"},
+                {"type": "image", "path": "image.png"}
+            ],
+            "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "content": [],
+            "bytes": 0
+        }],
+        "largest": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "bytes": 0
+        }],
+        "names": {},
+        "summaries": {},
+        "forked": false
+    }))
+    .expect("expected slot value encodes");
+    assert_eq!(actual, expected);
+
+    fold.results_history[0].content = super::StoredContent::Plain(vec![
+        text_part("alpha".to_owned()),
+        json!({"type": "image", "path": "image.png"}),
+    ]);
+    assert_eq!(
+        serde_json::to_vec(&fold.slot_value()).expect("plain slot value encodes"),
+        expected,
+        "plain fallback content keeps the slot bytes unchanged"
+    );
+}
+
+#[test]
+fn deferred_tool_definition_marker_uses_muted_ink() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![tool("deferred-tool", json!({"type": "object"}), true)],
+        Some(80),
+    ));
+    fold.page = Page::ToolDefinitions;
+    let frame = frame(&fold, rate(), None, List::default(), 80);
+
+    let deferred = frame
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "deferred")
+        .expect("deferred marker");
+    assert_eq!(deferred.2, Ink::Muted);
+}
+
+#[test]
+fn result_rows_are_actionable_only_when_the_call_was_observed() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("known", "read"));
+    fold.fold(&completed(
+        Some("known"),
+        vec![text_part("output".to_owned())],
+    ));
+    fold.fold(&completed(
+        Some("unknown"),
+        vec![text_part("orphan".to_owned())],
+    ));
+    fold.page = Page::ToolResults;
+
+    let frame = frame(&fold, Rate::default(), None, List::default().blur(), 80);
+    let result_row = |name: &str| {
+        frame
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("result row")
+    };
+    let known = result_row("read");
+    let unknown = result_row("tool");
+    assert_eq!(
+        frame.rows[known].iter().find_map(|(_, spot, _)| *spot),
+        Some(Spot::Row(known))
+    );
+    assert!(
+        frame.rows[unknown]
+            .iter()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc back");
+
+    let mut list = List::default();
+    list.select(known, frame.rows.len(), frame.rows.len());
+    assert_eq!(
+        super::frame(&fold, Rate::default(), None, list, 80).footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc back"
+    );
+    list.select(unknown, frame.rows.len(), frame.rows.len());
+    let unknown_frame = super::frame(&fold, Rate::default(), None, list, 80);
+    assert_eq!(
+        unknown_frame.footer, "↑↓/PgUp/PgDn move · Esc back",
+        "{:?}",
+        unknown_frame.rows
+    );
+}
+
+#[test]
 fn a_completed_compaction_clears_tool_results_and_the_largest_list() {
     let mut fold = ContextFold::default();
     fold.fold(&requested("a1", "read"));
@@ -471,6 +711,7 @@ fn a_completed_compaction_clears_tool_results_and_the_largest_list() {
         json!({"outcome": "completed"}),
     ));
     assert_eq!(fold.results, 0);
+    assert!(fold.results_history.is_empty());
     assert!(fold.largest.is_empty());
 }
 
@@ -486,6 +727,7 @@ fn failed_and_cancelled_compactions_keep_tool_results_and_the_largest_list() {
             json!({"outcome": outcome}),
         ));
         assert_eq!(fold.results, 6, "{outcome}");
+        assert_eq!(fold.results_history.len(), 1, "{outcome}");
         assert_eq!(fold.largest.len(), 1, "{outcome}");
     }
 }
@@ -577,7 +819,7 @@ fn without_a_rate_the_view_draws_one_fill_and_says_when_to_break_down() {
                 .iter()
                 .map(|(text, _, _)| text.as_str())
                 .collect::<String>()),
-        Some("  ██▁▁▁▁▁▁▁│".to_owned())
+        Some("  █▁▁▁▁│".to_owned())
     );
     assert_eq!(frame.below, ["Breakdown after a request without images."]);
     assert!(
@@ -635,7 +877,7 @@ fn with_a_rate_the_view_shows_each_category_and_sizes_results_in_tokens() {
     assert!(shown.contains("read  ~6 tokens"), "{shown}");
     assert_eq!(frame.title, "Context");
     assert_eq!(frame.command, "/context");
-    assert_eq!(frame.footer, "");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         frame.below,
         ["Sizes are approximate: bytes at the session's own tokens-per-byte rate."]
@@ -793,10 +1035,22 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         List::default(),
         80,
     );
+    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(view.footer_action);
+
     let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&view, area, &mut buffer, &mut targets);
+    let esc_targets: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc))
+        .collect();
+    assert_eq!(esc_targets.len(), 1);
+    assert_eq!(
+        esc_targets.first().map(|target| target.rect),
+        Some(Rect::new(20, 23, 9, 1))
+    );
     let screen = (0..area.height)
         .map(|y| {
             (0..area.width)
@@ -808,4 +1062,326 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         .collect::<Vec<_>>()
         .join("\n");
     insta::assert_snapshot!("context_80x24", screen);
+}
+
+#[test]
+fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection() {
+    let fold = fold_with_sizes(4, 5, 6);
+    let sized = Some(Sized {
+        total: 20,
+        window: 100,
+        trigger: Compaction::Unknown,
+    });
+    let initial = frame(&fold, rate(), sized, List::default(), 80);
+    let category_at = |name: &str| {
+        initial
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("category row")
+    };
+    let action_rows = [
+        category_at("system prompt"),
+        category_at("tool definitions"),
+        category_at("tool results"),
+    ];
+    for at in action_rows {
+        assert_eq!(
+            initial.rows[at].iter().find_map(|(_, spot, _)| *spot),
+            Some(Spot::Row(at)),
+            "action row {at} must map to its visible row"
+        );
+        let mut list = List::default();
+        list.select(at, initial.rows.len(), initial.rows.len());
+        assert_eq!(
+            frame(&fold, rate(), sized, list, 80).footer,
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+        );
+    }
+    let messages = category_at("messages");
+    assert!(
+        initial.rows[messages]
+            .iter()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    let mut list = List::default();
+    list.select(messages, initial.rows.len(), initial.rows.len());
+    let messages_frame = frame(&fold, rate(), sized, list, 80);
+    assert_eq!(messages_frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert_eq!(messages_frame.list.selected(), usize::MAX);
+}
+
+#[test]
+fn largest_shell_results_show_distinct_command_summaries() {
+    let mut fold = ContextFold::default();
+    for (at, command) in [
+        "cargo test -p tui",
+        "git status --short",
+        "cat crates/tui/Cargo.toml",
+        "ls crates/tui/src",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let action = format!("shell-{at}");
+        fold.fold(&envelope(
+            "tool_call_requested",
+            Some(&action),
+            json!({"name": "shell", "arguments": {"command": command}}),
+        ));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part("x".repeat(10 + at))],
+        ));
+    }
+    let shown = text(
+        &fold,
+        Rate::default(),
+        Some(Sized {
+            total: 100,
+            window: 100,
+            trigger: Compaction::Unknown,
+        }),
+        100,
+    );
+    for command in [
+        "cargo test -p tui",
+        "git status --short",
+        "cat crates/tui/Cargo.toml",
+        "ls crates/tui/src",
+    ] {
+        assert!(shown.contains(command), "missing {command:?} in {shown}");
+    }
+}
+
+fn rendered_screen(
+    view: &crate::swapped::Frame,
+    width: u16,
+    height: u16,
+) -> (String, Vec<TargetId>) {
+    let area = Rect::new(0, 0, width, height);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(view, area, &mut buffer, &mut targets);
+    let screen = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (
+        screen,
+        targets.into_iter().map(|target| target.id).collect(),
+    )
+}
+
+#[test]
+fn tool_definition_groups_classify_owners_on_the_rendered_screen() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![
+            json!({"name": "shell", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "function"}}),
+            json!({"name": "mcp__fx__peek", "registered_by": "fx", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "local_tool", "registered_by": "fixture", "deferred": false,
+                "definition": {}}),
+            json!({"name": "unknown_missing", "deferred": false, "definition": {}}),
+            json!({"name": "unknown_empty", "registered_by": "", "deferred": false,
+                "definition": {}}),
+        ],
+        Some(80),
+    ));
+    fold.page = Page::ToolDefinitions;
+    let view = frame(&fold, rate(), None, List::default(), 80);
+    let (screen, _) = rendered_screen(&view, 80, 24);
+    let headings = ["Built-in", "MCP · fx", "Extension · fixture", "Unknown"];
+    let positions: Vec<usize> = headings
+        .iter()
+        .map(|heading| screen.find(heading).expect("classification heading"))
+        .collect();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    let unknown = view
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "Unknown")
+        .expect("Unknown heading");
+    assert_eq!(unknown.2, Ink::Muted);
+    assert!(screen.contains("unknown_missing"), "{screen}");
+    assert!(screen.contains("unknown_empty"), "{screen}");
+    insta::assert_snapshot!("context_definition_owner_groups_80x24", screen);
+}
+
+#[test]
+fn definition_actions_resolve_to_their_flat_definition_position() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![
+            tool(
+                "first",
+                json!({"description": "a longer definition"}),
+                false,
+            ),
+            tool("second", json!({"type": "string"}), false),
+        ],
+        Some(80),
+    ));
+
+    assert_eq!(fold.definition_at_action(1), Some(1));
+}
+
+#[test]
+fn empty_pages_and_equal_size_rows_keep_their_screen_content() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "",
+        vec![
+            json!({"name": "first", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "second", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "empty-definition", "registered_by": "builtin",
+                "deferred": false, "definition": {}}),
+        ],
+        Some(80),
+    ));
+
+    fold.page = Page::SystemPrompt;
+    let prompt = frame(&fold, rate(), None, List::default(), 80);
+    let empty_prompt = prompt
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "(empty)")
+        .expect("empty prompt placeholder");
+    assert_eq!(empty_prompt.2, Ink::Muted);
+    let (prompt_screen, _) = rendered_screen(&prompt, 80, 24);
+    insta::assert_snapshot!("context_empty_prompt_80x24", prompt_screen);
+
+    fold.page = Page::ToolDefinitions;
+    let definitions = frame(&fold, rate(), None, List::default(), 80);
+    let definition_row = |name: &str| {
+        definitions
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("definition row")
+    };
+    assert!(definition_row("first") < definition_row("second"));
+
+    fold.page = Page::ToolDefinition(2);
+    let empty_definition = frame(&fold, rate(), None, List::default(), 80);
+    let (definition_screen, _) = rendered_screen(&empty_definition, 80, 24);
+    assert!(definition_screen.contains("{}"), "{definition_screen}");
+    insta::assert_snapshot!("context_empty_definition_80x24", definition_screen);
+
+    fold.fold(&requested("first-result", "first-result"));
+    fold.fold(&completed(
+        Some("first-result"),
+        vec![text_part("same".to_owned())],
+    ));
+    fold.fold(&requested("second-result", "second-result"));
+    fold.fold(&completed(
+        Some("second-result"),
+        vec![text_part("same".to_owned())],
+    ));
+    fold.fold(&completed(Some("empty-result"), Vec::new()));
+    fold.fold(&completed(
+        Some("image-result"),
+        vec![json!({"type": "image", "path": "image.png"})],
+    ));
+    fold.page = Page::ToolResults;
+    let results = frame(&fold, rate(), None, List::default(), 80);
+    let result_row = |name: &str| {
+        results
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("result row")
+    };
+    assert!(result_row("first-result") < result_row("second-result"));
+    for placeholder in ["(empty)", "[image]"] {
+        let cell = results
+            .rows
+            .iter()
+            .flatten()
+            .find(|(text, _, _)| text == placeholder)
+            .expect("muted result placeholder");
+        assert_eq!(cell.2, Ink::Muted, "{placeholder}");
+    }
+    let image_row = results
+        .rows
+        .iter()
+        .find(|row| row.iter().any(|(text, _, _)| text == "[image]"))
+        .expect("image placeholder row");
+    let image_text = image_row
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(!image_text.contains("bytes"), "{image_text}");
+    assert!(!image_text.contains("tokens"), "{image_text}");
+    let (results_screen, _) = rendered_screen(&results, 80, 24);
+    insta::assert_snapshot!(
+        "context_equal_empty_and_non_text_results_80x24",
+        results_screen
+    );
+}
+
+#[test]
+fn a_result_without_a_call_has_no_action_target_or_enter_action() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble("prompt", Vec::new(), Some(80)));
+    fold.fold(&completed(
+        Some("orphan-result"),
+        vec![text_part("orphan output".to_owned())],
+    ));
+    fold.page = Page::ToolResults;
+    let view = frame(&fold, rate(), None, List::default(), 80);
+    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc back");
+    assert!(
+        view.rows
+            .iter()
+            .flatten()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    let result_row = view
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool")
+        })
+        .expect("orphan result row");
+    assert!(
+        fold.result_action_at_row(result_row, rate(), None, 80)
+            .is_none()
+    );
+    let (screen, _targets) = rendered_screen(&view, 80, 24);
+    assert!(screen.contains("orphan output"), "{screen}");
+    assert!(!screen.contains("Enter open"), "{screen}");
+    insta::assert_snapshot!("context_result_without_call_80x24", screen);
 }

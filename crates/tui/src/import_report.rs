@@ -168,11 +168,12 @@ impl ImportReport {
     }
 
     /// The highest first row the frame shows at `inner` columns in
-    /// `height` rows: the rows past the frame's capacity.
-    pub(crate) fn max_top(&self, inner: usize, height: u16) -> usize {
+    /// `area`: the rows past the footer-aware body capacity.
+    pub(crate) fn max_top(&self, inner: usize, area: Rect) -> usize {
+        let footer = footer();
         self.rows(inner)
             .len()
-            .saturating_sub(overlay::question_capacity(height))
+            .saturating_sub(body_capacity_for(&footer, area))
     }
 
     /// Scrolls by `n` rows, holding at both edges.
@@ -185,32 +186,45 @@ impl ImportReport {
         };
     }
 
-    /// Scrolls by one page (`height` rows' worth), holding at both
-    /// edges.
-    pub(crate) fn scroll_page(&mut self, down: bool, height: u16, max: usize) {
-        self.scroll_by(down, overlay::question_capacity(height), max);
+    /// Scrolls by one page's body capacity, holding at both edges.
+    pub(crate) fn scroll_page(&mut self, down: bool, area: Rect, max: usize) {
+        self.scroll_by(down, body_capacity(area), max);
     }
 
-    /// The shared frame for the report at `inner` columns in `height`
-    /// rows: the title with its ✕, the window of body rows at the
+    /// The shared frame for the report at `inner` columns in `area`:
+    /// the title with its ✕, the window of body rows at the
     /// scrolled-to offset, and the dim legend footer. The title, body
     /// and footer keep one blank row between them through the frame.
-    pub(crate) fn frame(&self, inner: usize, height: u16) -> overlay::Overlay {
-        let max = self.max_top(inner, height);
-        let body = self
-            .rows(inner)
+    pub(crate) fn frame(&self, inner: usize, area: Rect) -> overlay::Overlay {
+        let footer = footer();
+        let rows = self.rows(inner);
+        let capacity = body_capacity_for(&footer, area);
+        let max = rows.len().saturating_sub(capacity);
+        let body = rows
             .into_iter()
             .skip(self.top.min(max))
-            .take(overlay::question_capacity(height))
+            .take(capacity)
             .collect();
         overlay::Overlay {
             title: Some((self.title.clone(), Some(Span::raw("✕")))),
             close: Some(TargetId::CloseOverlay),
             body,
-            footer: Some(footer()),
+            footer: Some(footer),
             prefer: PREFER,
         }
     }
+}
+
+fn body_capacity(area: Rect) -> usize {
+    body_capacity_for(&footer(), area)
+}
+
+/// Body rows after reserving the wrapped rows in the report's footer.
+// debt: two copies of the capacity formula, share the helper once view/overlay.rs is writable.
+fn body_capacity_for(footer: &Row, area: Rect) -> usize {
+    overlay::question_capacity(area.height).saturating_sub(usize::from(
+        overlay::footer::height(footer, area.width).saturating_sub(1),
+    ))
 }
 
 /// The report's footer: the reload reminder with the Esc legend, each
@@ -297,7 +311,7 @@ impl App {
         let area = self.report_area();
         let inner = overlay::question_inner(area.width);
         if let Some(report) = self.import_report.as_mut() {
-            let max = report.max_top(inner, area.height);
+            let max = report.max_top(inner, area);
             report.scroll_by(down, n, max);
         }
     }
@@ -307,8 +321,8 @@ impl App {
         let area = self.report_area();
         let inner = overlay::question_inner(area.width);
         if let Some(report) = self.import_report.as_mut() {
-            let max = report.max_top(inner, area.height);
-            report.scroll_page(down, area.height, max);
+            let max = report.max_top(inner, area);
+            report.scroll_page(down, area, max);
         }
     }
 
@@ -383,6 +397,6 @@ pub(crate) fn draw_report(
     let Some(report) = app.import_report.as_ref() else {
         return Rect::new(area.x, area.y, 0, 0);
     };
-    let framed = report.frame(overlay::question_inner(area.width), area.height);
+    let framed = report.frame(overlay::question_inner(area.width), area);
     overlay::draw(buf, area, &framed, Place::Centre, targets)
 }

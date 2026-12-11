@@ -25,6 +25,7 @@ impl Setup {
         let setup = Self {
             deadline: Deadline::start(),
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-remove-missing"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         setup
@@ -44,7 +45,7 @@ impl Setup {
 
     #[track_caller]
     fn extension_remove_missing_extension(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["extension"])
             .args(args)

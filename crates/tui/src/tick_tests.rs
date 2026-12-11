@@ -204,10 +204,10 @@ fn a_second_deadline_waits_for_the_first_ticks_ack() {
     ticker.arm(Some(at));
     clock.advance_when_parked(Some(at), None, TICK, &Deadline::after(DEADLINE));
     assert!(matches!(tick(&rx, &Deadline::after(DEADLINE)), Input::Tick));
-    // Re-armed in the past, but the first tick is unacked: the "no tick
-    // before the ack" half lives in `gate_step_table`'s in-flight row, so
-    // no quiet wait proves it here.
+    // Re-armed in the past, but the first tick is unacked: a second
+    // status refresh cannot be driven until this one is acknowledged.
     ticker.arm(Some(origin));
+    assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
     ticker.ack();
     assert!(matches!(tick(&rx, &Deadline::after(DEADLINE)), Input::Tick));
 }

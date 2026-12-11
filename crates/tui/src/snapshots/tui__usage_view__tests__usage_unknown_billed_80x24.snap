@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/usage_view_tests.rs
+expression: "rendered_usage_screen(&fold, None)"
+---
+ Usage  /usage
+
+    session total         1k     1k         6k         100 $0.00 + unknown
+    By turn · nothing on subscription
+                       input output cache read cache write            cost
+    turn 1                1k     1k         6k         100         unknown
+
+    By model · nothing on subscription
+                       input output cache read cache write            cost
+    anthropic/claude-x    1k     1k         6k         100         unknown
+    no budget set (budget.usd)
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn move · Enter go to turn · Esc close

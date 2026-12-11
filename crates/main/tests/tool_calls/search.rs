@@ -13,7 +13,6 @@ use crate::support;
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -31,6 +30,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::new("fa"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.workspace()).unwrap();
         setup
@@ -47,7 +47,7 @@ impl Setup {
     /// it, and asserts that nothing it started is left behind.
     #[track_caller]
     fn run_with_stdin(&self, args: &[&str], stdin: Option<&str>) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -191,7 +191,7 @@ fn shell_grep_details_reach_the_built_binary_without_a_second_search() {
         "src/a.rs",
         &("plain\n".repeat(10) + "fn f() {\nlet needle = 1;\n"),
     );
-    let fiber = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let fiber = crate::support::fiber_release_binary();
     let shell = Arc::new(tools::Shell::new(setup.workspace(), FakeClock::new()).with_search(fiber));
     let token = CancelToken::new();
     let _cancel = CancelOnDrop(token.clone());
@@ -234,7 +234,7 @@ fn shell_functions_reach_the_built_binary() {
     setup.write(".gitignore", "target/\n");
     setup.write("target/needle.txt", "needle\n");
     setup.write("kept_needle.txt", "needle\n");
-    let fiber = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let fiber = crate::support::fiber_release_binary();
     let shell = Arc::new(tools::Shell::new(setup.workspace(), FakeClock::new()).with_search(fiber));
     let token = CancelToken::new();
     // The fake clock never advances, so the shell's own timeout never

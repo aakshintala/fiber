@@ -3,9 +3,10 @@
 //! per replayable call, selection request and unreplayable call.
 //!
 //! `cargo run -p loop --example review -- [--notes FILE] [--keep-all]
-//! [--sample N] [--scrub [--as-home PATH --owner-name NAME --owner-email
-//! EMAIL] | --import-claude PATH | --import-pi PATH | --synthetic DIR... |
-//! --reviewer-denies DIR... | --scan FILE] [<session directory>]`
+//! [--allow-workspace PATH...] [--sample N] [--scrub [--as-home PATH
+//! --owner-name NAME --owner-email EMAIL] | --import-claude PATH
+//! --import-pi PATH | --synthetic DIR... | --reviewer-denies DIR... |
+//! --scan FILE] [<session directory>]`
 //!
 //! At each completed compaction with person messages the jig prints the
 //! reviewer's selection request and reads one answer line on stdin, in the
@@ -18,7 +19,9 @@
 //! session files instead of a Fiber session directory; `--synthetic DIR`
 //! converts the committed synthetic fixture dirs instead of a session
 //! directory, with no allowlist and no drop classes; `--scan FILE`
-//! prints the final-set scan of the committed file. The source directory
+//! prints the final-set scan of the committed file. `--allow-workspace
+//! PATH...` (with `--reviewer-denies` only) admits one extra workspace
+//! per run for local evals; it is never committed. The source directory
 //! is only read, never written.
 
 #![allow(
@@ -37,6 +40,9 @@ use std::process::ExitCode;
 fn sampled(report: support::review::SampleReport) -> ExitCode {
     for line in report.dropped.iter().chain(report.unsupported.iter()) {
         eprintln!("{line}");
+    }
+    if report.legacy_skipped > 0 {
+        eprintln!("SKIP legacy-usage-recorded count={}", report.legacy_skipped);
     }
     ExitCode::SUCCESS
 }

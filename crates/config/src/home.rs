@@ -73,6 +73,11 @@ pub fn fiber_home_path_from_env() -> Result<PathBuf, ConfigError> {
     fiber_home_path(std::env::var_os("FIBER_HOME"), std::env::var_os("HOME"))
 }
 
+/// Whether Fiber home contains project state.
+pub fn has_project_state(home: &Path) -> bool {
+    home.join("projects").is_dir()
+}
+
 /// A project's key, naming `projects/<key>/` in Fiber home: its legacy path
 /// slug plus a short SHA-256 suffix (`docs/state.md`, "Projects"), so it is
 /// collision-resistant and remains one file name.
@@ -80,6 +85,11 @@ pub fn fiber_home_path_from_env() -> Result<PathBuf, ConfigError> {
 pub struct ProjectKey(String);
 
 impl ProjectKey {
+    /// Constructs a project key from a project identity whose symlinks are resolved.
+    pub fn for_project(project: &Path) -> Self {
+        Self(support::project_key::project_key(project))
+    }
+
     /// Refuses a key that is not one file name, such as an absolute path or
     /// `..`, which would name a directory outside `projects/`.
     pub fn new(key: impl Into<String>) -> Result<Self, ConfigError> {
@@ -145,3 +155,7 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Value, ConfigError> {
         column: e.column(),
     })
 }
+
+#[cfg(test)]
+#[path = "home_tests.rs"]
+mod tests;

@@ -24,14 +24,14 @@ fn the_history_is_beside_the_projects_sessions() {
         path(Path::new("/h/projects/k/sessions/s_1")),
         Some(Path::new("/h/projects/k/history.jsonl").to_owned())
     );
-    assert_eq!(path(Path::new("s_1")), None);
+    assert_eq!(path(Path::new("s_0000000000000001")), None);
 }
 
 #[test]
 fn each_append_is_one_whole_line_in_order() {
     let temp = fakes::TempDir::new("ph");
     let file = temp.path().join("history.jsonl");
-    let session = SessionId("s_0123456789abcdef".into());
+    let session = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     append(&file, 1_791_234_567_890, &session, &text("fix the tests")).unwrap();
     append(&file, 7, &session, &text("say \"hi\"\n")).unwrap();
     assert_eq!(
@@ -49,7 +49,7 @@ fn each_append_is_one_whole_line_in_order() {
 fn an_append_with_no_project_directory_fails() {
     let temp = fakes::TempDir::new("ph");
     let file = temp.path().join("gone/history.jsonl");
-    let session = SessionId("s_1".into());
+    let session = SessionId::parse("s_0000000000000001").expect("valid session ID");
     assert!(append(&file, 1, &session, &text("x")).is_err());
     assert!(!file.exists());
 }

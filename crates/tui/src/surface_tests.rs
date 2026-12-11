@@ -1212,10 +1212,7 @@ fn draw_edges_clip_a_box_without_inventing_corners() {
 
 /// The symbols across `y` of `buf` as one row of text.
 fn row_text(buf: &Buffer, y: u16) -> String {
-    let area = buf.area;
-    (0..area.width)
-        .map(|i| buf[(area.x + i, y)].symbol().to_owned())
-        .collect()
+    crate::app::testkit::row_text(buf, y)
 }
 
 #[test]

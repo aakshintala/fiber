@@ -114,7 +114,7 @@ fn a_live_codex_turn_replies() {
         panic!("the live codex test needs FIBER_LIVE_CODEX_HOME set");
     };
     let model = std::env::var("FIBER_LIVE_CODEX_MODEL").unwrap_or("gpt-6-luna".to_owned());
-    let child = Command::new(env!("CARGO_BIN_EXE_fiber"))
+    let child = Command::new(crate::support::fiber_release_binary())
         .args([
             "ask",
             "--model",

@@ -209,7 +209,7 @@ fn ask_full(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
     let point = point.to_owned();
     bounded(move || match point.as_str() {
         "session_start" => {
-            let id = SessionId("s_4c1d".into());
+            let id = SessionId::parse("s_0000000000004c1d").expect("valid session ID");
             session
                 .session_start(&SessionStart {
                     reason: StartReason::Compaction,
@@ -227,6 +227,7 @@ fn ask_full(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
                         origin: contract::shapes::Origin::Driver,
                         command_id: Some(contract::CommandId("c_1".into())),
                     },
+                    git: None,
                     changed_by: None,
                 },
                 InputItem::ShellCommand {
@@ -275,8 +276,8 @@ fn ask_full(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
         }
         "before_message" => {
             let content = vec![ContentPart::Text { text: "x".into() }];
-            let from = SessionId("s_aaaaaaaaaaaaaaaa".into());
-            let parent = SessionId("s_bbbbbbbbbbbbbbbb".into());
+            let from = SessionId::parse("s_aaaaaaaaaaaaaaaa").expect("valid session ID");
+            let parent = SessionId::parse("s_bbbbbbbbbbbbbbbb").expect("valid session ID");
             session
                 .before_message(&BeforeMessage {
                     content: &content,
@@ -349,7 +350,7 @@ fn ask_plain(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
     let point = point.to_owned();
     bounded(move || match point.as_str() {
         "session_start" => {
-            let id = SessionId("s_4c1d".into());
+            let id = SessionId::parse("s_0000000000004c1d").expect("valid session ID");
             session
                 .session_start(&SessionStart {
                     reason: StartReason::Start,

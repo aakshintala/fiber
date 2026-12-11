@@ -7,10 +7,14 @@ use std::collections::HashMap;
 use std::fmt;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
+use support::clock::{Clock, Parker, Wake};
+
+const LOOP_ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
 use crate::Input;
 use crate::link::{self, Line};
@@ -18,8 +22,19 @@ use crate::link::{self, Line};
 type Map = Box<dyn FnOnce(&HubLine) -> Option<Input> + Send>;
 
 enum Answer {
-    Wait(Sender<HubLine>),
+    Wait(WaitAnswer),
     Map(Map),
+}
+
+struct WaitAnswer {
+    tx: Sender<HubLine>,
+    parker: Arc<Parker>,
+}
+
+impl Drop for WaitAnswer {
+    fn drop(&mut self) {
+        self.parker.bump();
+    }
 }
 
 #[derive(Default)]
@@ -73,7 +88,10 @@ pub(crate) enum Caller<'a> {
 /// A registered answer, received without any router or login lock held.
 pub(crate) struct Pending {
     epoch: u64,
+    id: String,
     rx: Receiver<HubLine>,
+    parker: Arc<Parker>,
+    clock: Arc<dyn Clock>,
 }
 impl Pending {
     pub(crate) fn epoch(&self) -> u64 {
@@ -82,20 +100,52 @@ impl Pending {
     pub(crate) fn wait(self) -> Result<HubLine, AskError> {
         self.rx.recv().map_err(|_| AskError::Lost)
     }
+    fn wait_bounded(self, bound: Duration) -> Result<HubLine, AskError> {
+        let Some(deadline) = self.clock.now().checked_add(bound) else {
+            return Err(AskError::Lost);
+        };
+        loop {
+            let seen = self.parker.generation();
+            match self.rx.try_recv() {
+                Ok(line) => {
+                    return if self.clock.now() < deadline {
+                        Ok(line)
+                    } else {
+                        Err(AskError::Lost)
+                    };
+                }
+                Err(TryRecvError::Disconnected) => return Err(AskError::Lost),
+                Err(TryRecvError::Empty) => {}
+            }
+            if self.clock.now() >= deadline {
+                return Err(AskError::Lost);
+            }
+            self.parker.park(self.clock.as_ref(), Some(deadline), seen);
+        }
+    }
 }
 
 /// The terminal's single hub connection and its outstanding commands.
 pub(crate) struct Router {
     state: Mutex<State>,
     changed: Condvar,
+    clock: Arc<dyn Clock>,
     #[cfg(test)]
     pause_before_send: Mutex<Option<(Sender<()>, Receiver<()>)>>,
 }
 impl Router {
     pub(crate) fn new() -> Arc<Self> {
+        Self::build(Arc::new(support::clock::System))
+    }
+    #[cfg(test)]
+    fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::build(clock)
+    }
+    fn build(clock: Arc<dyn Clock>) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
+            clock,
             #[cfg(test)]
             pause_before_send: Mutex::new(None),
         })
@@ -144,10 +194,11 @@ impl Router {
         epoch: Option<u64>,
         command: HubCommand,
         answer: Answer,
-    ) -> Result<u64, AskError> {
+    ) -> Result<(String, u64), AskError> {
         let id = support::mint("c_");
         let line = serde_json::to_value(HubCommandLine {
             id: CommandId(id.clone()),
+            session_id: None,
             command,
         })
         // A command line is strings, numbers and maps, so writing it
@@ -165,20 +216,53 @@ impl Router {
             (id, stream, state.epoch)
         };
         if link::write_line(&stream, &line.to_string()).is_err() {
-            support::lock(&self.state).requests.remove(&id);
+            drop(support::lock(&self.state).requests.remove(&id));
             return Err(AskError::Lost);
         }
-        Ok(epoch)
+        Ok((id, epoch))
+    }
+    fn pending(
+        &self,
+        id: String,
+        epoch: u64,
+        rx: Receiver<HubLine>,
+        parker: Arc<Parker>,
+    ) -> Pending {
+        let wake: Arc<dyn Wake> = parker.clone();
+        self.clock.subscribe(Arc::downgrade(&wake));
+        Pending {
+            epoch,
+            id,
+            rx,
+            parker,
+            clock: Arc::clone(&self.clock),
+        }
     }
     pub(crate) fn send(&self, command: HubCommand) -> Result<Pending, AskError> {
         let (tx, rx) = mpsc::channel();
-        let epoch = self.write(None, command, Answer::Wait(tx))?;
-        Ok(Pending { epoch, rx })
+        let parker = Arc::new(Parker::new());
+        let (id, epoch) = self.write(
+            None,
+            command,
+            Answer::Wait(WaitAnswer {
+                tx,
+                parker: Arc::clone(&parker),
+            }),
+        )?;
+        Ok(self.pending(id, epoch, rx, parker))
     }
     pub(crate) fn send_on(&self, epoch: u64, command: HubCommand) -> Result<Pending, AskError> {
         let (tx, rx) = mpsc::channel();
-        let epoch = self.write(Some(epoch), command, Answer::Wait(tx))?;
-        Ok(Pending { epoch, rx })
+        let parker = Arc::new(Parker::new());
+        let (id, epoch) = self.write(
+            Some(epoch),
+            command,
+            Answer::Wait(WaitAnswer {
+                tx,
+                parker: Arc::clone(&parker),
+            }),
+        )?;
+        Ok(self.pending(id, epoch, rx, parker))
     }
     // Mutating cfg(test) waiter accounting changes no consumer-visible result.
     // docs/testing/mutants.md requires a function-scoped exemption rather than
@@ -211,7 +295,11 @@ impl Router {
         match caller {
             Caller::Loop => {
                 let _lend = self.lend();
-                self.send(command)?.wait()
+                let pending = self.send(command)?;
+                let id = pending.id.clone();
+                let result = pending.wait_bounded(LOOP_ASK_TIMEOUT);
+                drop(support::lock(&self.state).requests.remove(&id));
+                result
             }
             Caller::Worker(cancel) => loop {
                 if cancel.is_set() {
@@ -257,8 +345,8 @@ impl Router {
             )
         };
         match answer {
-            Some(Answer::Wait(tx)) => {
-                tx.send(line.clone()).unwrap_or(());
+            Some(Answer::Wait(wait)) => {
+                wait.tx.send(line.clone()).unwrap_or(());
             }
             Some(Answer::Map(map)) => {
                 if let (Some(input), Some(tx)) = (map(line), feed) {

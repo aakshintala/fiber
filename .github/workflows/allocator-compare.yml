@@ -67,10 +67,11 @@ jobs:
       - name: Build the musl system-allocator binaries
         run: |
           target=x86_64-unknown-linux-musl
-          cargo build --release --locked --target "$target" --bin fiber
+          cargo build --release --locked --target "$target" --bin fiber --bin fiber-keeper
           cargo build --release --locked --target "$target" -p tui --example paging
           mkdir -p "$RUNNER_TEMP/allocator/musl-system"
           cp "target/$target/release/fiber" "$RUNNER_TEMP/allocator/musl-system/fiber"
+          cp "target/$target/release/fiber-keeper" "$RUNNER_TEMP/allocator/musl-system/fiber-keeper"
           cp "target/$target/release/examples/paging" "$RUNNER_TEMP/allocator/musl-system/paging"
 
       # The allocator patch lives in this job alone: it is never committed,
@@ -85,22 +86,30 @@ jobs:
           #[global_allocator]
           static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
           EOF
+          cat >> crates/main/src/keeper_main.rs <<'EOF'
+
+          #[cfg(fiber_mimalloc)]
+          #[global_allocator]
+          static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+          EOF
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="--cfg fiber_mimalloc" \
-            cargo build --release --locked --target "$target" --bin fiber
+            cargo build --release --locked --target "$target" --bin fiber --bin fiber-keeper
           cargo build --release --locked --target "$target" -p tui --example paging
           mkdir -p "$RUNNER_TEMP/allocator/musl-mimalloc"
           cp "target/$target/release/fiber" "$RUNNER_TEMP/allocator/musl-mimalloc/fiber"
+          cp "target/$target/release/fiber-keeper" "$RUNNER_TEMP/allocator/musl-mimalloc/fiber-keeper"
           cp "target/$target/release/examples/paging" "$RUNNER_TEMP/allocator/musl-mimalloc/paging"
           cargo tree -p main --prefix none -i mimalloc | head -n 1 > "$RUNNER_TEMP/allocator/mimalloc-version.txt" || true
-          git checkout -- crates/main/Cargo.toml crates/main/src/main.rs Cargo.lock
+          git checkout -- crates/main/Cargo.toml crates/main/src/main.rs crates/main/src/keeper_main.rs Cargo.lock
 
       - name: Build the gnu binaries
         run: |
           target=x86_64-unknown-linux-gnu
-          cargo build --release --locked --target "$target" --bin fiber
+          cargo build --release --locked --target "$target" --bin fiber --bin fiber-keeper
           cargo build --release --locked --target "$target" -p tui --example paging
           mkdir -p "$RUNNER_TEMP/allocator/gnu"
           cp "target/$target/release/fiber" "$RUNNER_TEMP/allocator/gnu/fiber"
+          cp "target/$target/release/fiber-keeper" "$RUNNER_TEMP/allocator/gnu/fiber-keeper"
           cp "target/$target/release/examples/paging" "$RUNNER_TEMP/allocator/gnu/paging"
 
       # The full harness, five samples each: the attach rows keep their

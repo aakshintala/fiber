@@ -9,6 +9,8 @@
 
 #[path = "../extension_harness/mod.rs"]
 mod extension_harness;
+#[path = "../support/row_text.rs"]
+mod row_text;
 #[path = "../support/mod.rs"]
 mod support;
 

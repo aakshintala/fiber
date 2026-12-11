@@ -17,11 +17,9 @@
 
 use crate::support;
 
-use std::process::Output;
-
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::Value;
-use support::{Run, Setup, is_status, run_to_exit};
+use support::{Run, Setup, run_from, run_to_exit};
 
 /// The Invoke probe's recorded reply to "Say hello in five words.".
 const PLAIN: &[u8] =
@@ -41,22 +39,6 @@ const BAD_BEARER: &str = r#"{"Message":"Invalid API Key format: Delimiter ':' no
 const ACCESS_DENIED: &str =
     "AccessDeniedException:http://internal.amazon.com/coral/com.amazon.coral.service/";
 
-/// Parses `fiber ask` stdout into a run: one JSON value per line, without
-/// `session_status` lines, which an observer thread writes.
-fn run_from(output: Output) -> Run {
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines = stdout
-        .lines()
-        .filter(|l| !is_status(l))
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    Run {
-        code: output.status.code(),
-        lines,
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    }
-}
-
 /// Runs `fiber` with `args` and the extra environment `env` to its exit
 /// under the test's deadline.
 #[track_caller]
@@ -73,8 +55,10 @@ fn run(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Run {
 /// A synthetic request id: a fixed fake UUID, never one AWS issued.
 const REQUEST_ID: &str = "11111111-2222-4333-8444-555555555555";
 
+const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
 /// The event kinds of one Converse turn that answers in text.
-const CONVERSE_TURN: [&str; 15] = [
+const CONVERSE_TURN_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -85,6 +69,8 @@ const CONVERSE_TURN: [&str; 15] = [
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const CONVERSE_TURN_END: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
@@ -93,7 +79,7 @@ const CONVERSE_TURN: [&str; 15] = [
 ];
 
 /// The event kinds of one turn whose only model call fails.
-const FAILED_TURN: [&str; 13] = [
+const FAILED_TURN_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -104,10 +90,107 @@ const FAILED_TURN: [&str; 13] = [
     "step_started",
     "assistant_message_started",
     "usage_recorded",
+];
+const FAILED_TURN_END: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+
+const INVOKE_TURN_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "extension_exec",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+];
+const INVOKE_TURN_END: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// Checks only documented session-order positions.
+#[track_caller]
+fn assert_session_order(kinds: &[&str]) {
+    let position = |kind: &str| kinds.iter().position(|actual| *actual == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, \"`session_started`\")"
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            kinds.len() - 1,
+            r#"`fiber_exited` must be last (`docs/events.md`, "`fiber_exited`")"#
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, \"`preamble_built`\")"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn session_order_asserts_documented_positions() {
+    assert_session_order(&[
+        "session_started",
+        "fiber_started",
+        "preamble_built",
+        "fiber_exited",
+    ]);
+    for invalid in [
+        vec![
+            "fiber_started",
+            "session_started",
+            "preamble_built",
+            "fiber_exited",
+        ],
+        vec![
+            "session_started",
+            "fiber_started",
+            "preamble_built",
+            "fiber_exited",
+            "turn_completed",
+        ],
+        vec![
+            "preamble_built",
+            "session_started",
+            "fiber_started",
+            "fiber_exited",
+        ],
+        vec![
+            "session_started",
+            "preamble_built",
+            "fiber_started",
+            "fiber_exited",
+        ],
+    ] {
+        assert!(std::panic::catch_unwind(|| assert_session_order(&invalid)).is_err());
+    }
+}
 
 /// The fake server answering once with `body` as Bedrock frames it, naming
 /// the request in `x-amzn-RequestId` when `request_id` is set, and the
@@ -165,29 +248,10 @@ fn a_bedrock_api_key_completes_a_turn_on_the_invoke_api() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "extension_exec",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let kinds = run.kinds();
+    let expected = [INVOKE_TURN_START, INVOKE_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
     // `credential()` reading the environment is logged, but never the key.
     assert_eq!(run.first("extension_exec")["payload"]["program"], "/bin/sh");
     assert!(
@@ -250,7 +314,10 @@ fn a_bedrock_api_key_completes_a_turn_on_the_converse_api() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), CONVERSE_TURN);
+    let kinds = run.kinds();
+    let expected = [CONVERSE_TURN_START, CONVERSE_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
     // `credential()` reading the environment is logged, but never the key.
     assert_eq!(run.first("extension_exec")["payload"]["program"], "/bin/sh");
     assert!(
@@ -328,7 +395,10 @@ fn a_converse_reply_without_a_request_id_is_minted_its_id_and_left_unpriced() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), CONVERSE_TURN);
+    let kinds = run.kinds();
+    let expected = [CONVERSE_TURN_START, CONVERSE_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
     let usage = &run.first("usage_recorded")["payload"];
     let id = usage["generation_id"].as_str().unwrap();
     assert!(id.starts_with("fiber-"), "{id}");
@@ -359,7 +429,10 @@ fn an_access_denied_reply_is_fiber_s_sentence_without_fiber_login() {
     );
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), FAILED_TURN);
+    let kinds = run.kinds();
+    let expected = [FAILED_TURN_START, FAILED_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
     // `fiber login bedrock` stores a key `credential()` never reads, so the
     // sentence names no login (`docs/errors.md`, "The shape").
     let error = &run.first("fiber_exited")["payload"]["error"];

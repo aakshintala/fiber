@@ -12,11 +12,12 @@
 
 mod support;
 
+use ::support::mint;
 use contract::events::{Event, FiberStarted, InputItem, TurnStarted};
 use contract::inbox::Delivery;
 use contract::shapes::{ContentPart, Failure, Origin};
 use contract::{ErrorCode, SessionId, TurnId};
-use doors::{SOCKET_PATH_MAX, Session, SessionError, exit_before_session, failure, mint, prompt};
+use doors::{SOCKET_PATH_MAX, Session, SessionError, exit_before_session, failure, prompt};
 use fakes::Deadline;
 use log::Log;
 use serde_json::Value;
@@ -161,8 +162,8 @@ fn open(
 ) -> (Arc<Log>, PathBuf, Result<Session, SessionError>) {
     let home = temp.0.join(home);
     let sessions = home.join("projects/p/sessions");
-    let id = SessionId(mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock = fakes::clock::FakeClock::new();
     let log = Arc::new(
         Log::create(
@@ -181,7 +182,7 @@ fn socket(dir: &Path) -> PathBuf {
     home.join("run").join(dir.file_name().unwrap())
 }
 
-fn started() -> Event {
+fn fiber_started() -> Event {
     Event::FiberStarted(FiberStarted {
         version: "0.0.0".into(),
         resumed: false,
@@ -203,9 +204,11 @@ fn a_session_binds_its_socket_and_one_that_never_got_a_prompt_leaves_nothing() {
         fs::metadata(run).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    log.append(&started(), None, None).unwrap();
+    log.append(&fiber_started(), None, None).unwrap();
 
-    session.close(log).unwrap_or(());
+    session
+        .close(log, support::ignore_directory_decision)
+        .unwrap_or(());
 
     assert!(!path.exists(), "the socket is unlinked on exit");
     assert!(
@@ -223,7 +226,7 @@ fn ask_runs_the_prompt_alone_and_stdout_is_the_log() {
     let out = Shared::new();
     let (log, dir, session) = open(&temp, "h", &out);
     let session = session.unwrap();
-    log.append(&started(), None, None).unwrap();
+    log.append(&fiber_started(), None, None).unwrap();
     let failed = failure(ErrorCode::IoFailed, "disk full");
 
     let ran = session.ask("hi".into(), Arc::new(|| false), |inbox| {
@@ -255,6 +258,7 @@ fn ask_runs_the_prompt_alone_and_stdout_is_the_log() {
                     content: message.content,
                     sender: message.sender,
                     changed_by: None,
+                    git: None,
                 }],
             }),
             Some(TurnId("t_1".into())),
@@ -264,7 +268,9 @@ fn ask_runs_the_prompt_alone_and_stdout_is_the_log() {
         Err(failed.clone())
     });
     assert_eq!(ran, Err(failed));
-    session.close(log).unwrap_or(());
+    session
+        .close(log, support::ignore_directory_decision)
+        .unwrap_or(());
 
     assert!(
         dir.is_dir(),
@@ -307,7 +313,9 @@ fn a_socket_path_at_the_platforms_limit_binds() {
     let session = session.unwrap();
 
     assert_eq!(socket(&dir).as_os_str().len(), max);
-    session.close(log).unwrap_or(());
+    session
+        .close(log, support::ignore_directory_decision)
+        .unwrap_or(());
 }
 
 #[test]
@@ -320,6 +328,6 @@ fn a_session_names_its_own_id() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    assert_eq!(opened.session.id().0, dir_name);
+    assert_eq!(opened.session.id().as_str(), dir_name);
     close_within(opened.session, opened.log);
 }

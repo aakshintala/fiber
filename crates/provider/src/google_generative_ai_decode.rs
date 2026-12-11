@@ -493,8 +493,7 @@ fn place_grounding(actions: &mut [ReplyAction], grounding: &Value) {
 /// provider's, so an overflowing sum fails the reply instead of panicking
 /// (`docs/code-quality.md`, "Panics").
 ///
-/// debt: `toolUsePromptTokenCount` (a hosted tool's prompt) is not
-/// counted; no probe's `usageMetadata` reported that field.
+/// debt: a probe's `usageMetadata` reports `toolUsePromptTokenCount`; count it then.
 fn tokens(usage: &Value) -> Result<Tokens, Error> {
     let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
     count("candidatesTokenCount")

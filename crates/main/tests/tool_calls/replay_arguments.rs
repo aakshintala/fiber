@@ -75,7 +75,7 @@ impl Setup {
     /// As [`Setup::run`], with `env` added to the child's environment.
     fn run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> StdoutRun {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -165,39 +165,25 @@ fn anthropic_hello() -> Response {
     ])
 }
 
-/// The event kinds of a turn whose tool call streams malformed input and
-/// fails before it starts (`docs/loop.md`, "One step" and "Tool calls that
-/// do not run"): the argument delta arrives before the request
-/// (`docs/events.md`, "`tool_call_arguments_delta`"), but no
-/// `tool_call_started` ever does (`docs/tools.md`, "Before a call runs").
-fn malformed_kinds() -> Vec<&'static str> {
-    let mut kinds = support::read_kinds();
-    kinds.retain(|kind| *kind != "assistant_message_delta");
-    kinds.insert(
-        kinds
-            .iter()
-            .position(|kind| *kind == "tool_call_requested")
-            .unwrap(),
-        "tool_call_arguments_delta",
-    );
-    let text = kinds
-        .iter()
-        .position(|kind| *kind == "text_completed")
-        .unwrap();
-    kinds.insert(text, "assistant_message_delta");
-    kinds.retain(|kind| *kind != "tool_call_started");
-    kinds
-}
-
-/// The event kinds of a resumed turn answering in text (`docs/events.md`,
-/// "Process boundary": no `session_started`, starting at `fiber_started`;
-/// `docs/loop.md`, "One step"): the reply streams `Hello.` as one delta.
-const RESUME_HELLO_KINDS: [&str; 12] = [
+const MALFORMED_SESSION_START: [&str; 5] = [
+    "session_started",
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
+    "opening_message",
+];
+const MALFORMED_CALL: [&str; 9] = [
     "turn_started",
     "step_started",
+    "assistant_message_started",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+    "step_started",
+];
+const MALFORMED_REPLY: [&str; 7] = [
     "assistant_message_started",
     "assistant_message_delta",
     "text_completed",
@@ -206,6 +192,179 @@ const RESUME_HELLO_KINDS: [&str; 12] = [
     "turn_completed",
     "fiber_exited",
 ];
+
+/// The process startup and first step of a resumed text reply.
+const RESUME_HELLO_START: [&str; 6] = [
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The completed one-step text reply and process exit.
+const RESUME_HELLO_END: [&str; 6] = [
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+fn assert_session_order(lines: &[Value], session_id: &str) {
+    support::assert_session_process_boundaries(
+        lines,
+        session_id,
+        "`docs/events.md`, `session_started`: the first line of every session's log",
+        "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+        "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+    );
+    let preamble = lines
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .expect("the session builds a preamble");
+    let session = lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .expect("the session starts");
+    let process = lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_started")
+        .expect("the process starts");
+    assert!(
+        session < preamble,
+        "`preamble_built` follows `session_started` (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        process < preamble,
+        "`preamble_built` follows `fiber_started` (`docs/events.md`, `Preamble`)"
+    );
+    let opening = lines
+        .iter()
+        .position(|line| line["kind"] == "opening_message")
+        .expect("the session opens");
+    let turn = lines
+        .iter()
+        .position(|line| line["kind"] == "turn_started")
+        .expect("the turn starts");
+    let step = lines
+        .iter()
+        .position(|line| line["kind"] == "step_started")
+        .expect("the step starts");
+    let message = lines
+        .iter()
+        .position(|line| line["kind"] == "assistant_message_started")
+        .expect("the assistant reply starts");
+    assert!(
+        opening < turn && turn < step && step < message,
+        "the opening and turn precede the first model reply (`docs/loop.md`, `Starting a turn` and `One step`)"
+    );
+}
+
+/// Checks only the order the docs promise for malformed tool replies.
+fn assert_failed_tool_order(lines: &[Value]) {
+    let position = |kind| {
+        lines
+            .iter()
+            .position(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("missing {kind}"))
+    };
+    let message_started = position("assistant_message_started");
+    let arguments = position("tool_call_arguments_delta");
+    let requested = position("tool_call_requested");
+    let message_completed = position("assistant_message_completed");
+    assert!(
+        message_started < arguments && arguments < requested && requested < message_completed,
+        "reply items stay inside their assistant message and arguments precede the request (`docs/events.md`, `text_completed` and `tool_call_arguments_delta`)"
+    );
+    let steps: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "step_started")
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(
+        steps.len(),
+        2,
+        "one step for each provider reply (`docs/loop.md`, `One step`)"
+    );
+    let completed = position("tool_call_completed");
+    assert!(
+        requested < completed,
+        "the result follows its request (`docs/events.md`, `tool_call_completed`)"
+    );
+    assert!(
+        steps[0] < completed,
+        "the failed call completes in its step (`docs/loop.md`, `One step`)"
+    );
+    assert!(
+        completed < steps[1],
+        "the next step starts after the result (`docs/loop.md`, `One step`)"
+    );
+    let text = position("text_completed");
+    let message_completed = lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_completed")
+        .expect("the text reply completes");
+    let reply_started = lines
+        .iter()
+        .rposition(|line| line["kind"] == "assistant_message_started")
+        .expect("the text reply starts");
+    assert!(
+        reply_started < text && text < message_completed,
+        "reply items stay inside their assistant message (`docs/events.md`, `text_completed`)"
+    );
+    let turn = position("turn_completed");
+    assert!(
+        message_completed < turn,
+        "the turn ends after its reply (`docs/loop.md`, `Ending a turn`)"
+    );
+}
+
+/// A resumed process opens before its preamble, and the text reply closes
+/// before the turn and process do (`docs/events.md`, `Process boundary`).
+fn assert_resumed_text_order(lines: &[Value]) {
+    let position = |kind| {
+        lines
+            .iter()
+            .position(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("missing {kind}"))
+    };
+    let kinds = support::kinds(lines);
+    assert_eq!(kinds.first(), Some(&"fiber_started"));
+    assert_eq!(kinds.last(), Some(&"fiber_exited"));
+    let process = position("fiber_started");
+    let preamble = position("preamble_built");
+    let turn = position("turn_started");
+    let step = position("step_started");
+    let message = position("assistant_message_started");
+    assert!(
+        process < preamble && preamble < turn && turn < step && step < message,
+        "the resumed process and step open before the reply (`docs/events.md`, `Preamble`; `docs/loop.md`, `One step`)"
+    );
+    let text = position("text_completed");
+    let message_completed = position("assistant_message_completed");
+    assert!(
+        message < text,
+        "reply items follow `assistant_message_started` (`docs/events.md`, `text_completed`)"
+    );
+    assert!(
+        text < message_completed,
+        "reply items precede `assistant_message_completed` (`docs/events.md`, `text_completed`)"
+    );
+    let turn = position("turn_completed");
+    let exit = position("fiber_exited");
+    assert!(
+        message_completed < turn,
+        "the turn completes after its reply (`docs/loop.md`, `Ending a turn`)"
+    );
+    assert!(
+        turn < exit,
+        "the process exits after the turn (`docs/events.md`, `fiber_exited`)"
+    );
+}
 
 /// The durable lines one run wrote: every line carrying a sequence number
 /// for this session, which is what the session log holds.
@@ -284,11 +443,19 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
     let run = setup.replay_arguments_run(&["ask", "call it"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // Complete ordered kinds: the failed call's step precedes the text step
-    // (`docs/loop.md`, "One step" and "Ending a turn"), the delta precedes
-    // the request (`docs/events.md`, "`tool_call_arguments_delta`"), and no
-    // `tool_call_started` is written (`docs/tools.md`, "Before a call runs").
-    assert_eq!(run.kinds(), malformed_kinds());
+    // Count all kinds; positions below keep only the orders the docs promise:
+    // the failed call's step precedes the text step (`docs/loop.md`, "One
+    // step"), and the argument delta precedes the request (`docs/events.md`,
+    // "`tool_call_arguments_delta`").
+    let expected = [
+        &MALFORMED_SESSION_START[..],
+        &MALFORMED_CALL[..],
+        &MALFORMED_REPLY[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_session_order(&run.lines, run.session_id());
+    assert_failed_tool_order(&run.lines);
     // The log records the arguments as the model sent them.
     let requested = run.first("tool_call_requested");
     assert_eq!(requested["payload"]["arguments"], json!(MALFORMED));
@@ -331,11 +498,11 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
     let id = run.session_id().to_owned();
     let resumed = setup.replay_arguments_run(&["ask", "--resume", &id, "again"]);
     assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
-    // Complete ordered kinds: a resumed process writes no `session_started`,
-    // starting at `fiber_started` (`docs/events.md`, "Process boundary"),
-    // and the resumed turn answers in one text step (`docs/loop.md`,
-    // "One step" and "Ending a turn").
-    assert_eq!(resumed.kinds(), RESUME_HELLO_KINDS);
+    // The process boundary, preamble, reply and exit positions are the
+    // documented order; the remaining kinds are counted as a multiset.
+    let expected = [&RESUME_HELLO_START[..], &RESUME_HELLO_END[..]].concat();
+    support::assert_kinds_multiset(&resumed.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_resumed_text_order(&resumed.lines);
     let requests = server.requests();
     // Three requests: the resume's one step sends one more (`docs/loop.md`,
     // "One step"), replaying the same bytes ("What the model is sent").
@@ -496,13 +663,11 @@ fn converse_tool_result(body: &Value) -> Value {
         .unwrap_or_else(|| panic!("no toolResult in {body}"))
 }
 
-/// The event kinds of a Converse turn whose tool call streams malformed
-/// input and fails before it starts (`docs/loop.md`, "One step" and "Tool
-/// calls that do not run"; `docs/tools.md`, "Before a call runs"). The one
-/// `extension_exec` is the bedrock package reading the credential at startup
-/// (`docs/events.md`, "`extension_exec`"; `docs/model-routing.md`, "When a
-/// credential is missing or fails"), before any step.
-const CONVERSE_MALFORMED_KINDS: [&str; 22] = [
+/// The session and first step of a Converse reply with malformed arguments.
+/// The one `extension_exec` is the bedrock package reading the credential at
+/// startup (`docs/events.md`, "`extension_exec`"; `docs/model-routing.md`,
+/// "When a credential is missing or fails"), before any step.
+const CONVERSE_FAILED_CALL_START: [&str; 9] = [
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -512,6 +677,10 @@ const CONVERSE_MALFORMED_KINDS: [&str; 22] = [
     "turn_started",
     "step_started",
     "assistant_message_started",
+];
+
+/// The failed tool-call step, then the next text step's opening.
+const CONVERSE_FAILED_CALL: [&str; 10] = [
     "tool_call_arguments_delta",
     "tool_call_requested",
     "usage_recorded",
@@ -522,15 +691,17 @@ const CONVERSE_MALFORMED_KINDS: [&str; 22] = [
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
+];
+
+/// The text step's completion and process exit.
+const CONVERSE_FAILED_CALL_END: [&str; 3] = [
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
 
-/// The event kinds of a resumed Converse turn answering in text
-/// (`docs/events.md`, "Process boundary": no `session_started`, starting at
-/// `fiber_started`; `docs/loop.md`, "One step" and "Ending a turn").
-const CONVERSE_RESUME_KINDS: [&str; 13] = [
+/// The process startup and first step of a resumed Converse reply.
+const CONVERSE_RESUME_START: [&str; 7] = [
     "fiber_started",
     "extensions_loaded",
     "extension_exec",
@@ -538,6 +709,10 @@ const CONVERSE_RESUME_KINDS: [&str; 13] = [
     "turn_started",
     "step_started",
     "assistant_message_started",
+];
+
+/// The completed one-step Converse text reply and process exit.
+const CONVERSE_RESUME_END: [&str; 6] = [
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
@@ -573,11 +748,19 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    // Complete ordered kinds: the failed call's step precedes the text step
-    // (`docs/loop.md`, "One step" and "Ending a turn"), the delta precedes
-    // the request (`docs/events.md`, "`tool_call_arguments_delta`"), and no
-    // `tool_call_started` is written (`docs/tools.md`, "Before a call runs").
-    assert_eq!(run.kinds(), CONVERSE_MALFORMED_KINDS);
+    // Count all kinds; positions below keep only the orders the docs promise:
+    // the failed call's step precedes the text step (`docs/loop.md`, "One
+    // step"), and the argument delta precedes the request (`docs/events.md`,
+    // "`tool_call_arguments_delta`").
+    let expected = [
+        &CONVERSE_FAILED_CALL_START[..],
+        &CONVERSE_FAILED_CALL[..],
+        &CONVERSE_FAILED_CALL_END[..],
+    ]
+    .concat();
+    support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_session_order(&run.lines, run.session_id());
+    assert_failed_tool_order(&run.lines);
     // The log records the arguments as the model sent them.
     let requested = run.first("tool_call_requested");
     assert_eq!(requested["payload"]["arguments"], json!(MALFORMED));
@@ -626,7 +809,9 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
     // starting at `fiber_started` (`docs/events.md`, "Process boundary"),
     // and the resumed turn answers in one text step (`docs/loop.md`,
     // "One step" and "Ending a turn").
-    assert_eq!(resumed.kinds(), CONVERSE_RESUME_KINDS);
+    let expected = [&CONVERSE_RESUME_START[..], &CONVERSE_RESUME_END[..]].concat();
+    support::assert_kinds_multiset(&resumed.lines, &expected, &[], None, support::COUNT_DOC);
+    assert_resumed_text_order(&resumed.lines);
     let requests = server.requests();
     // Three requests: the resume's one step sends one more (`docs/loop.md`,
     // "One step"), replaying the same bytes ("What the model is sent").

@@ -82,6 +82,31 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
         .unwrap()
 }
 
+/// Waits for the ordered event kinds after `mark` in the durable session log.
+fn wait_session_events_after(
+    setup: &Setup,
+    id: &str,
+    mark: Option<u64>,
+    expected: &[&str],
+) -> Vec<Value> {
+    loop {
+        let tail: Vec<Value> = session_log(setup, id)
+            .into_iter()
+            .filter(|line| match mark {
+                Some(mark) => line["seq"].as_u64().is_some_and(|seq| seq > mark),
+                None => true,
+            })
+            .collect();
+        if support::kinds(&tail).as_slice() == expected {
+            return tail;
+        }
+        if setup.deadline.left().is_zero() {
+            return tail;
+        }
+        std::thread::yield_now();
+    }
+}
+
 fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
     fs::read_dir(setup.home().join("projects"))
         .unwrap()
@@ -348,10 +373,8 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
     });
     // The new log before any prompt is one fresh start continuing the old.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds =
+        support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         ["session_started", "fiber_started", "extensions_loaded"],
@@ -552,17 +575,16 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
     // The new log before any prompt is one fresh start continuing the old
-    // through the admission-time point. The complete ordered kinds are the
-    // three start lines and nothing else.
+    // through the admission-time point. Setting aside the optional
+    // `workspace_identified` event leaves the three start lines and nothing
+    // else.
     // (`docs/extensions.md`: `session_started` is the log's first line,
     // `fiber_started` follows it in a new session, `extensions_loaded` is
     // written before the first model request; `docs/events.md`, "Rewind":
     // "It never starts a turn", so no turn line follows before a prompt.)
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds =
+        support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         ["session_started", "fiber_started", "extensions_loaded"],
@@ -744,7 +766,9 @@ fn a_summary_crosses_the_process_boundary_between_history_and_note() {
     let hubbed = Hubbed::new(&setup);
     let (old, _sub) = hubbed.start("sum_start", "sum_sub", "one");
     hubbed.prompt("sum_two", &old, "two");
-    let before = session_log(&setup, &old).len();
+    let mark = session_log(&setup, &old)
+        .last()
+        .and_then(|line| line["seq"].as_u64());
     let client = hubbed.client();
     client.send(&rewind("sum_rw", &old, json!({"summarise":true})));
     let ack = until_ack(client, "the summary rewind acknowledgement", "sum_rw");
@@ -755,25 +779,18 @@ fn a_summary_crosses_the_process_boundary_between_history_and_note() {
     until(client, "the summary session's extensions", |line| {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
-    let old_log = session_log(&setup, &old);
-    let tail = &old_log[before..];
-    let kinds: Vec<_> = tail
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "rewound"
-        ]
-    );
+    let expected = [
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "text_completed",
+        "usage_recorded",
+        "assistant_message_completed",
+        "turn_completed",
+        "rewound",
+    ];
+    let tail = wait_session_events_after(&setup, &old, mark, &expected);
+    assert_eq!(support::kinds(&tail), expected);
     assert_eq!(
         tail[0]["payload"]["input"],
         json!([{"type":"rewind", "command_id":"sum_rw"}])
@@ -820,7 +837,9 @@ fn a_failed_summary_creates_no_session_and_the_old_conversation_continues() {
     let hubbed = Hubbed::new(&setup);
     let (old, old_sub) = hubbed.start("fail_start", "fail_sub", "one");
     hubbed.prompt("fail_two", &old, "two");
-    let before = session_log(&setup, &old).len();
+    let mark = session_log(&setup, &old)
+        .last()
+        .and_then(|line| line["seq"].as_u64());
     let directory = session_log_path(&setup, &old)
         .parent()
         .unwrap()
@@ -849,23 +868,17 @@ fn a_failed_summary_creates_no_session_and_the_old_conversation_continues() {
             .collect::<Vec<_>>(),
         sessions
     );
+    let expected = [
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "usage_recorded",
+        "assistant_message_completed",
+        "turn_completed",
+    ];
+    let tail = wait_session_events_after(&setup, &old, mark, &expected);
+    assert_eq!(support::kinds(&tail), expected);
     let old_log = session_log(&setup, &old);
-    let tail = &old_log[before..];
-    let kinds: Vec<_> = tail
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed"
-        ]
-    );
     assert_eq!(tail[5]["payload"]["outcome"], "failed");
     assert_eq!(tail[5]["payload"]["error"]["code"], "invalid_request");
     assert!(old_log.iter().all(|line| line["kind"] != "rewound"));
@@ -1261,10 +1274,8 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
     // The name rides with the conversation: `session_named` right after
     // `session_started`, unchanged.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds =
+        support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1275,10 +1286,11 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         ],
         "{new_kinds:?}"
     );
-    assert_eq!(
-        new_log[1]["payload"],
-        json!({"name": "Mine", "by": "person"})
-    );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
+    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
     // The listing follows the feed's `run/` scan: wait for the new
     // session's feed entry before listing it, as the feed test does.
     let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
@@ -1395,10 +1407,8 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
     // The rewound session's name rides with the conversation, not the
     // ancestor's: `session_named` right after `session_started`.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds =
+        support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1409,10 +1419,11 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         ],
         "{new_kinds:?}"
     );
-    assert_eq!(
-        new_log[1]["payload"],
-        json!({"name": "Mine", "by": "person"})
-    );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
+    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
 
     // The pin holds in the new session: its model's `name_session` fails
     // `name_pinned` and writes no further name.
@@ -1481,10 +1492,8 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
     });
 
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds =
+        support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1495,8 +1504,12 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         ],
         "{new_kinds:?}"
     );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
     assert_eq!(
-        new_log[1]["payload"],
+        named["payload"],
         json!({"name": "Model name", "by": "model"})
     );
     assert_eq!(
@@ -1950,5 +1963,77 @@ fn a_rewind_rebuilds_seen_files_up_to_its_point() {
         b"replaced\n"
     );
     hubbed.close("c_read_close", &after, None);
+    hubbed.finish();
+}
+
+#[test]
+fn rewound_and_forked_sessions_record_their_own_workspace_roots() {
+    let setup = Setup::new();
+    let workspace = setup.workspace();
+    support::git(setup.deadline, &workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    support::git(setup.deadline, &workspace, &["add", "root.txt"]);
+    support::git(
+        setup.deadline,
+        &workspace,
+        &["commit", "--quiet", "-m", "root"],
+    );
+    let roots: Vec<String> = support::git(
+        setup.deadline,
+        &workspace,
+        &["rev-list", "--max-parents=0", "HEAD"],
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect();
+    let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, _) = hubbed.start("c_identity_start", "c_identity_sub", "one");
+    hubbed.prompt("c_identity_second", &old, "two");
+
+    let rewound = rewind_latest(&hubbed, "c_identity_rewind", &old);
+    support::workspace_identity::await_workspace_identity(
+        hubbed.client(),
+        &rewound,
+        "the session's workspace identity",
+        &roots,
+        || session_log(&setup, &rewound),
+    );
+    hubbed.prompt("c_identity_third", &rewound, "three");
+
+    let rewound_log = session_log(&setup, &rewound);
+    let first_turn = rewound_log
+        .iter()
+        .find(|line| line["kind"] == "turn_started")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let point = first_turn - 1;
+    hubbed
+        .client()
+        .send(&rewind("c_identity_fork", &rewound, json!({"seq": point})));
+    let ack = until_ack(hubbed.client(), "the point-based fork", "c_identity_fork");
+    let forked = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(hubbed.client(), "the fork's session_started", |line| {
+        line["session_id"] == forked && line["kind"] == "session_started"
+    });
+    support::workspace_identity::await_workspace_identity(
+        hubbed.client(),
+        &forked,
+        "the session's workspace identity",
+        &roots,
+        || session_log(&setup, &forked),
+    );
+    let forked_log = session_log(&setup, &forked);
+    assert_eq!(
+        forked_log[0]["payload"]["forked_from"]["session_id"],
+        rewound
+    );
+
+    hubbed.close("c_identity_close", &forked, None);
     hubbed.finish();
 }

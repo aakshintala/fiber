@@ -55,7 +55,7 @@ fn a_command_raising_a_form_resolves_through_reply() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", &ask_command());
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -115,7 +115,7 @@ fn an_unfit_reply_is_rejected_then_a_fitting_one_resolves_and_a_second_is_stale(
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", &ask_command());
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -272,7 +272,7 @@ fn close_while_an_ask_is_pending_declines_it_by_fiber() {
         "worker",
         "fiber.command(\"slowask\", { timeout = 8000, run = function(text)\nreturn host.ask(\"confirm\", { prompt = \"go?\" })\nend })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");

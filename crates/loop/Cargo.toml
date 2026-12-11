@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 contract = { path = "../contract" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 log = { path = "../log" }
 rustix.workspace = true
 support = { path = "../support" }
@@ -21,8 +22,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 fakes = { package = "fakes-contract", path = "../fakes-contract" }
-# The mid-`jobs wait` cancel test enters the production `JobsTool::wait`
-# on a real registry.
 jobs = { path = "../jobs" }
 proptest.workspace = true
 

@@ -17,6 +17,8 @@ use contract::files::PathLock;
 use mlua::{Lua, LuaSerdeExt, LuaString, MultiValue, Table, Value as LuaValue};
 use ring::hmac;
 use serde_json::{Map, Number, Value};
+#[cfg(test)]
+pub(crate) use support::duration::duration_ms;
 use support::sha256_hex;
 use ureq::Agent;
 
@@ -899,12 +901,7 @@ pub(crate) fn add_bytes(had: u64, got: usize) -> u64 {
 /// `u64::MAX`. A clock that runs backwards contributes zero: no panic
 /// and no fabricated duration.
 pub(crate) fn ms_since(start: std::time::Instant, end: std::time::Instant) -> u64 {
-    duration_ms(end.checked_duration_since(start).unwrap_or(Duration::ZERO))
-}
-
-/// Whole milliseconds in `elapsed`: truncated, saturating to `u64::MAX`.
-pub(crate) fn duration_ms(elapsed: Duration) -> u64 {
-    elapsed.as_millis().try_into().unwrap_or(u64::MAX)
+    support::duration::duration_ms(end.checked_duration_since(start).unwrap_or(Duration::ZERO))
 }
 
 pub(crate) const MEMORY_CAP_ERROR_KEY: &str = "fiber.memory_cap_error";

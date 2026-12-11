@@ -17,7 +17,9 @@ use fakes::clock::FakeClock;
 use ratatui::backend::TestBackend;
 
 use super::Input;
-use super::tests::{DEADLINE, Pair, command, hello, launch, new_loop, open};
+use super::tests::{
+    DEADLINE, Pair, command, command_past_mcp_progress, hello, launch, new_loop, open,
+};
 use crate::pty_watch::{watch, watched};
 use crate::retry::Retry;
 use crate::sources::spawn_hub;
@@ -207,8 +209,12 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
         .unwrap_or_else(|err| panic!("write: {err}"));
     let (reader, _) = command(reader, "the subscribe");
     let (reader, _) = command(reader, "the commands");
+    let (reader, progress) = command(reader, "the startup MCP progress query");
+    assert_eq!(progress["command"], "mcp_servers");
     let (reader, prompt) = command(reader, "the prompt");
     assert_eq!(prompt["command"], "prompt");
+    // Leave both session commands unanswered; the reconnect helper answers
+    // the resent progress query before the prompt is checked again.
     // The hub hangs up before it answers the prompt.
     drop(reader);
     drop(theirs);
@@ -223,17 +229,17 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
         .try_clone()
         .unwrap_or_else(|err| panic!("dup: {err}"));
     let reader = BufReader::new(theirs_again);
-    let (reader, subscribe) = command(reader, "the subscribe after reconnecting");
+    let (reader, subscribe) = command_past_mcp_progress(reader, "the subscribe after reconnecting");
     assert_eq!(subscribe["command"], "subscribe");
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(subscribe["args"]["level"], "summary");
-    let (reader, resent) = command(reader, "the resent prompt");
+    let (reader, resent) = command_past_mcp_progress(reader, "the resent prompt");
     assert_eq!(resent, prompt);
-    let (reader, feed) = command(reader, "the reconnect feed");
+    let (reader, feed) = command_past_mcp_progress(reader, "the reconnect feed");
     assert_eq!(feed["command"], "feed");
-    let (reader, recent) = command(reader, "the reconnect recent");
+    let (reader, recent) = command_past_mcp_progress(reader, "the reconnect recent");
     assert_eq!(recent["command"], "recent");
-    let (reader, sessions) = command(reader, "the reconnect sessions");
+    let (reader, sessions) = command_past_mcp_progress(reader, "the reconnect sessions");
     assert_eq!(sessions["command"], "sessions");
     writeln!(
         replies,
@@ -244,7 +250,7 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
         })
     )
     .unwrap_or_else(|err| panic!("summary acceptance: {err}"));
-    let (_, commands) = command(reader, "commands after subscribe acceptance");
+    let (_, commands) = command_past_mcp_progress(reader, "commands after subscribe acceptance");
     assert_eq!(commands["command"], "commands");
     assert_eq!(quit(&mut pair, &finished, &Deadline::after(DEADLINE)), 0);
 }

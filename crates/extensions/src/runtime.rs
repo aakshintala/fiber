@@ -69,6 +69,8 @@ struct Inner {
     inbox: Option<std::sync::mpsc::Sender<Delivery>>,
     /// Command-anchored inner calls by owner, invocation and serving thread.
     command_inner: HashMap<(String, CommandId, std::thread::ThreadId), usize>,
+    /// The next hook transaction id, unique across this session runtime.
+    next_state_call: u64,
 }
 
 type RuntimeInner = Arc<Mutex<Inner>>;
@@ -93,6 +95,7 @@ impl Runtime {
                 emit: None,
                 inbox: None,
                 command_inner: HashMap::new(),
+                next_state_call: 0,
             })),
         }
     }
@@ -123,10 +126,7 @@ impl Runtime {
     }
 
     /// The owner's current generation, when it registered one.
-    #[allow(
-        dead_code,
-        reason = "observed by tests pinning generation-keyed references"
-    )]
+    #[allow(dead_code, reason = "runtime tests pin generation-keyed references")]
     pub(crate) fn generation(&self, name: &str) -> Option<u64> {
         lock(&self.inner)
             .owners
@@ -163,11 +163,11 @@ impl Runtime {
     }
 
     /// Installs the process `invoke` for (`owner`, `command`, `key`) under
-    /// the owner's current generation and returns its reference: the seam
-    /// the transport fills in production and tests fill directly.
+    /// the owner's current generation and returns its reference. Tests use
+    /// this as a stand-in for registration through the process transport.
     #[allow(
         dead_code,
-        reason = "installs the transport's handler in a later part; the tests' stand-in"
+        reason = "tests use this method as the process transport registration stand-in"
     )]
     pub(crate) fn install_process_handler(
         &self,
@@ -231,6 +231,15 @@ impl Runtime {
         }
     }
 
+    /// Mints a hook transaction id that cannot overlap another invocation
+    /// in this runtime, including hooks the session runs concurrently.
+    fn next_state_call(&self) -> u64 {
+        let mut inner = lock(&self.inner);
+        let call = inner.next_state_call;
+        inner.next_state_call = call.wrapping_add(1);
+        call
+    }
+
     /// Runs the hook behind `func` on `arg` and decodes its answer, as
     /// [`LuaExtension::hook_with`] does: the state lines a hook queued and
     /// whether the decoded answer changed anything. A process handler
@@ -259,9 +268,12 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                let returned = invoke(arg, scope, &cancel, None)?
-                    .ok_or_else(|| no_answer(func, &resolved.owner))?;
-                accept(returned).map(|(value, changed)| (value, Vec::new(), changed))
+                let state_call = self.next_state_call();
+                let (returned, transaction) = invoke(arg, scope, &cancel, None, Some(state_call))?;
+                let returned = returned.ok_or_else(|| no_answer(func, &resolved.owner))?;
+                let (value, changed) = accept(returned)?;
+                let lines = transaction.map(|call| call.commit()).unwrap_or_default();
+                Ok((value, lines, changed))
             }
         }
     }
@@ -290,7 +302,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, None),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, None, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -318,7 +332,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, runner),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, runner, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -346,7 +362,9 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(args, scope, &cancel, None)?.ok_or_else(|| no_answer(func, &resolved.owner))
+                invoke(args, scope, &cancel, None, None)?
+                    .0
+                    .ok_or_else(|| no_answer(func, &resolved.owner))
             }
         }
     }
@@ -374,7 +392,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, None),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, None, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -460,7 +480,7 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(arg, scope, &cancel, None).ok()??;
+                invoke(arg, scope, &cancel, None, None).ok()?.0?;
                 Some((0, lock(&self.inner).clock.now()))
             }
         }
@@ -491,7 +511,7 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(arg, scope, &cancel, None).map(|_| ())
+                invoke(arg, scope, &cancel, None, None).map(|_| ())
             }
         }
     }

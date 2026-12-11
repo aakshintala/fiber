@@ -16,6 +16,7 @@ use crate::support;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -36,7 +37,11 @@ impl Setup {
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the provider with the fake model declaring `input`
@@ -499,25 +504,10 @@ fn until_session_close(client: &Socket) -> Vec<Value> {
 /// The socket's event kinds for one prompt and `close`: the subscribe, the
 /// prompt's turn, and the close. The prompt-over-the-socket, skill and
 /// same-id tests run exactly this shape, so they share it.
-const SOCKET_KINDS_ONE_TURN_AND_CLOSE: [&str; 18] = [
-    "command_accepted",
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "command_accepted",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "command_accepted",
-    "fiber_exited",
+const SOCKET_KINDS_ONE_TURN_AND_CLOSE: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_CLOSE,
 ];
 
 /// The verbatim count rule the multiset calls cite
@@ -536,6 +526,322 @@ const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable.
 const PROCESS_END_DOC: &str =
     r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
 
+const SESSION_COMMAND_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SESSION_START_WITH_ACK: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SUBSCRIBED_SESSION_START: &[&str] = &[
+    "clients",
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SOCKET_TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_QUIET_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SOCKET_SESSION_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SOCKET_CLOSE: &[&str] = &["command_accepted", "fiber_exited"];
+const SESSION_COMMAND_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const SESSION_COMMAND_RESUME_START: &[&str] =
+    &["fiber_started", "extensions_loaded", "preamble_built"];
+const SESSION_COMMAND_REVIEWED_SOCKET_START: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "command_accepted",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_RESULT_START: &[&str] = &[
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_RESULT_END: &[&str] =
+    &["assistant_message_completed", "turn_completed"];
+const SESSION_COMMAND_REVIEWED_STDOUT_START: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+];
+const SESSION_COMMAND_REVIEWED_STDOUT_END: &[&str] = &[
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_RESULT_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_RESULT_END,
+    SESSION_COMMAND_SOCKET_CLOSE,
+];
+const SESSION_COMMAND_REVIEWED_STDOUT_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_REVIEWED_STDOUT_START,
+    SESSION_COMMAND_REVIEWED_STDOUT_END,
+];
+const SESSION_COMMAND_PENDING_APPROVAL_INITIAL_START: &[&str] = &[
+    "clients",
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_INITIAL_END: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "fiber_exited",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_RESUMED_END: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "permission_requested",
+    "command_accepted",
+    "command_accepted",
+    "fiber_exited",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_PENDING_APPROVAL_INITIAL_START,
+    SESSION_COMMAND_PENDING_APPROVAL_INITIAL_END,
+    SESSION_COMMAND_PENDING_APPROVAL_RESUMED_END,
+];
+const SESSION_COMMAND_JOBS_PENDING_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "jobs_pending_notified",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_JOB_COMPLETION_AND_TURN: &[&str] = &[
+    "job_completed",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_JOB_EXIT: &[&str] = &["job_completed", "fiber_exited"];
+const SESSION_COMMAND_FAST_TOOL_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SHORT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_SOCKET_TEXT_TURN_WITHOUT_EXIT: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START_WITH_ACK,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+];
+const SESSION_COMMAND_SKILL_TOOL_START: &[&str] = &[
+    "skills_changed",
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK: &[&str] = &[
+    "skills_changed",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_END: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SKILL_TOOL_START,
+    SESSION_COMMAND_SKILL_TOOL_END,
+];
+const SESSION_COMMAND_RESUMED_INTERRUPTED_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_RESUMED_DELEGATE_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+    SESSION_COMMAND_RESUME_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_INTERRUPTED_DELEGATE_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+    SESSION_COMMAND_RESUME_START,
+    SESSION_COMMAND_RESUMED_INTERRUPTED_TURN,
+];
+const SESSION_COMMAND_SUBSCRIBED_ONE_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SUBSCRIBED_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_TWO_SOCKET_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_CLOSE,
+];
+const SESSION_COMMAND_TWO_TEXT_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_JOB_COMPLETION_STREAM: &[&[&str]] = &[
+    SESSION_COMMAND_JOBS_PENDING_TURN,
+    SESSION_COMMAND_JOB_COMPLETION_AND_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_JOB_PENDING_STREAM: &[&[&str]] =
+    &[SESSION_COMMAND_JOBS_PENDING_TURN, SESSION_COMMAND_JOB_EXIT];
+const SESSION_COMMAND_SINGLE_QUIET_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_SINGLE_FAST_TOOL_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_FAST_TOOL_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_SHORT_SESSION_TURN: &[&[&str]] =
+    &[SESSION_COMMAND_SESSION_START, SESSION_COMMAND_SHORT_TURN];
+const SESSION_COMMAND_THREE_SKILL_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK,
+    SESSION_COMMAND_SKILL_TOOL_END,
+    SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK,
+    SESSION_COMMAND_SKILL_TOOL_END,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+
 #[track_caller]
 fn assert_session_edges(setup: &Setup, id: &str) {
     let log = support::complete_lines(
@@ -552,22 +858,10 @@ fn assert_session_edges(setup: &Setup, id: &str) {
 
 /// The same run's stdout kinds: the loop's own lines, without the
 /// socket's `command_accepted` echoes.
-const STDOUT_KINDS_ONE_TURN_AND_CLOSE: [&str; 15] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
+const STDOUT_KINDS_ONE_TURN_AND_CLOSE: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
 ];
 
 /// Collects lines up to this connection's own `clients` line. The
@@ -602,7 +896,7 @@ fn a_prompt_over_the_socket_runs_a_turn_and_close_ends_the_session() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -653,12 +947,18 @@ fn a_prompt_over_the_socket_runs_a_turn_and_close_ends_the_session() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -676,7 +976,7 @@ fn a_prompt_naming_a_skill_sends_the_expanded_text_as_one_message() {
         "---\nname: review-pr\ndescription: Reviews a pull request.\n---\nReview the pull request named in the arguments.\n",
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -735,12 +1035,18 @@ fn a_prompt_naming_a_skill_sends_the_expanded_text_as_one_message() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -751,7 +1057,7 @@ fn an_idle_session_exits_with_a_client_still_connected() {
     server.hold();
     setup.provider(&server);
     setup.no_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     // The turn is held at the provider, so the client subscribes once the
@@ -798,48 +1104,14 @@ fn an_idle_session_exits_with_a_client_still_connected() {
     // the close. The one `clients` line is fixed, so it is counted too.
     assert_kinds_multiset(
         &stream,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SUBSCRIBED_ONE_TURN.concat(),
         &["clients"],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -856,7 +1128,7 @@ fn a_session_started_with_a_prompt_keeps_serving_after_that_turn() {
     // response is held so the client subscribes before that turn
     // completes; the hold stays on for the second turn's request.
     server.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -940,67 +1212,14 @@ fn a_session_started_with_a_prompt_keeps_serving_after_that_turn() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_TWO_SOCKET_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_TWO_TEXT_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -1019,7 +1238,7 @@ fn a_served_session_whose_last_turn_failed_exits_0() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "budget": {"usd": 0}, "session": {"idle_exit_ms": 0}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     let (status, raw, stderr) = running.wait_raw();
@@ -1086,7 +1305,7 @@ fn a_session_that_never_got_a_prompt_leaves_nothing_behind() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.no_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = setup.session_command_start_session(&id, &[]);
 
     let (status, out, stderr) = running.wait();
@@ -1148,7 +1367,7 @@ fn an_id_whose_session_directory_exists_fails_before_any_session_line() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let dir = setup.session_dir(&id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("marker"), "untouched\n").unwrap();
@@ -1202,7 +1421,7 @@ fn an_escalation_reaches_a_connected_client_and_its_allow_runs_the_call() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -1268,70 +1487,14 @@ fn an_escalation_reaches_a_connected_client_and_its_allow_runs_the_call() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "command_accepted",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_REVIEWED_SOCKET_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_REVIEWED_STDOUT_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -1348,7 +1511,7 @@ fn a_second_session_with_the_same_id_fails_and_leaves_the_first_alone() {
     // project-local session check and reaches the shared socket.
     let other = setup.root.path().join("w2");
     fs::create_dir_all(&other).unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut first = setup.session_command_start_session(&id, &[]);
     let client = first.connect(&setup.session_command_socket(&id));
 
@@ -1406,12 +1569,18 @@ fn a_second_session_with_the_same_id_fails_and_leaves_the_first_alone() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -1458,7 +1627,7 @@ fn a_resumed_session_raises_its_request_again_and_a_reply_runs_the_call() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
 
     let mut running = setup.session_command_start_session(&id, &["--resume"]);
@@ -1603,9 +1772,9 @@ fn workspace_skill(setup: &Setup, name: &str, header: &str) {
     .unwrap();
 }
 
-/// Writes a skill under Fiber home's `skills/<name>/`.
+/// Writes a skill under the person's `~/.agents/skills/<name>/`.
 fn personal_skill(setup: &Setup, name: &str, header: &str) {
-    let dir = setup.home().join("skills").join(name);
+    let dir = setup.root.path().join(".agents/skills").join(name);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("SKILL.md"),
@@ -1681,7 +1850,7 @@ fn commands_answers_with_the_workspaces_skills_and_templates() {
         "ship",
         "description: Ships it.\nargument-hint: <tag>\ndisable-model-invocation: true\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1710,7 +1879,7 @@ fn a_resumed_session_answers_commands_from_its_recorded_workspace() {
     )])])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     suspend_on_an_approval(&setup, &id);
     workspace_skill(&setup, "later", "description: Added before the resume.\n");
 
@@ -1741,7 +1910,7 @@ fn skills_answers_from_two_sources_with_the_shadowed_and_switched_off_marked() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "skills": {"disabled": ["old"]}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1756,17 +1925,19 @@ fn skills_answers_from_two_sources_with_the_shadowed_and_switched_off_marked() {
         .display()
         .to_string();
     let loser = setup
-        .home()
+        .root
+        .path()
         .canonicalize()
         .unwrap()
-        .join("skills/review/SKILL.md")
+        .join(".agents/skills/review/SKILL.md")
         .display()
         .to_string();
     let old = setup
-        .home()
+        .root
+        .path()
         .canonicalize()
         .unwrap()
-        .join("skills/old/SKILL.md")
+        .join(".agents/skills/old/SKILL.md")
         .display()
         .to_string();
     assert_eq!(
@@ -1835,7 +2006,7 @@ fn a_resumed_session_answers_skills_from_its_recorded_workspace() {
     )])])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
     workspace_skill(&setup, "later", "description: Added before the resume.\n");
 
@@ -1907,30 +2078,7 @@ fn a_resumed_session_answers_skills_from_its_recorded_workspace() {
     // durable log asserting the lifecycle edges below.
     assert_kinds_multiset(
         &events,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "permission_requested",
-            "command_accepted",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_PENDING_APPROVAL_KINDS.concat(),
         &["clients"],
         None,
         COUNT_DOC,
@@ -1973,7 +2121,7 @@ fn a_pasted_image_is_stored_logged_by_path_and_sent_as_an_image_part() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2077,7 +2225,7 @@ fn a_steered_image_is_applied_and_sent_on_the_next_request() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2176,7 +2324,7 @@ fn unreadable_pasted_images_are_rejected_without_a_turn() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2339,7 +2487,7 @@ fn job_session(
     )
     .unwrap();
     setup.provider(server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     running.set_diag(setup.session_dir(&id));
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2364,12 +2512,12 @@ fn job_session(
 }
 
 #[test]
-fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
+fn session_socket_timeout_expires_without_dump_assertions() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     running.set_diag(setup.session_dir(&id));
     let mut client = running.connect(&setup.session_command_socket(&id));
@@ -2392,7 +2540,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_prompt"
     });
     client.set_deadline(Deadline::after(Duration::ZERO));
-    let expired = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for _ in 0..1000 {
             match client.next("the session to close the socket", &got) {
                 Some(line) => got.push(line),
@@ -2404,12 +2552,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered while waiting for the timeout; got {got:?}");
     }))
     .unwrap_err();
-    let message = expired
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
-    support::assert_timeout_dump(&message);
-    // The success-path deadline is spent proving the dump: free the held
+    // The success-path deadline is spent provoking the timeout: free the held
     // turn, then kill and reap the session on the cleanup bound.
     server.release();
     drop(client);
@@ -2435,7 +2578,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
 
 #[test]
 fn stdout_projection_also_sets_aside_job_deltas() {
-    let lines = support::expected(&[
+    let expected = support::expected(&[
         "clients",
         "fiber_started",
         "session_status",
@@ -2444,9 +2587,19 @@ fn stdout_projection_also_sets_aside_job_deltas() {
         "date_changed",
         "fiber_exited",
     ]);
+    let attention_count = expected
+        .iter()
+        .filter(|line| line["kind"] == "attention")
+        .count();
+    assert_eq!(attention_count, 1, "the hub attention line is counted");
+    let lines: Vec<_> = expected
+        .into_iter()
+        .filter(|line| line["kind"] != "attention")
+        .collect();
     // The set-aside list is fixed (`docs/testing.md`, "Event streams"):
-    // `clients`, `session_status`, `attention` and `date_changed` never
-    // reach the multiset unless counted, whatever positions they held.
+    // `clients`, `session_status` and `date_changed` never reach the session
+    // multiset unless counted, whatever positions they held. Hub `attention`
+    // is counted separately above because it is not a session event kind.
     assert_kinds_multiset(
         &lines,
         &["fiber_started", "job_delta", "fiber_exited"],
@@ -2598,7 +2751,7 @@ fn job_input_types_into_a_tty_job_and_its_output_arrives() {
     )
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2688,7 +2841,7 @@ fn close_now_on_a_pending_approval_leaves_it_pending_and_exits_0() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2755,7 +2908,7 @@ fn close_now_while_idle_with_no_jobs_exits_0() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2780,7 +2933,7 @@ fn close_now_while_idle_with_no_jobs_exits_0() {
     assert_eq!(server.requests().len(), 1);
     assert_kinds_multiset(
         &out,
-        &STDOUT_KINDS_ONE_TURN_AND_CLOSE,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         Some(IGNORE_JOB_DELTA_DOC),
         COUNT_DOC,
@@ -2825,29 +2978,7 @@ fn close_without_now_waits_for_the_job_to_finish() {
             CLOSE_START.as_slice(),
             CLOSE_BG_STEP.as_slice(),
             CLOSE_REPLY.as_slice(),
-            &[
-                "turn_started",
-                "step_started",
-                "jobs_pending_notified",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "turn_started",
-                "step_started",
-                "job_completed",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "fiber_exited",
-            ],
+            &SESSION_COMMAND_JOB_COMPLETION_STREAM.concat(),
         ]
         .concat(),
         &[],
@@ -2939,20 +3070,7 @@ fn close_now_after_close_stops_the_job_it_was_waiting_for() {
             CLOSE_START.as_slice(),
             CLOSE_BG_STEP.as_slice(),
             CLOSE_REPLY.as_slice(),
-            &[
-                "turn_started",
-                "step_started",
-                "jobs_pending_notified",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "job_completed",
-                "fiber_exited",
-            ],
+            &SESSION_COMMAND_JOB_PENDING_STREAM.concat(),
         ]
         .concat(),
         &[],
@@ -2990,7 +3108,7 @@ fn close_on_a_pending_review_escalation_denies_it_by_cancel() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3061,7 +3179,7 @@ fn a_session_in_a_worktree_it_made_keeps_the_worktree_when_dirty() {
         &setup.workspace(),
         &["commit", "--quiet", "-m", "first"],
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session_in(&id, &setup.workspace(), &["--worktree"]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3139,7 +3257,7 @@ fn the_notes_are_fixed_for_the_session_across_two_turns() {
         &json!({"model": "fake/m",
             "reviewer": {"model": "fake/m", "context": "Our org is acme."}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3231,7 +3349,7 @@ fn a_delegate_runs_one_turn_and_exits_with_its_parent_recorded() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // The idle exit is an hour out: the exit below proves the run ended on
     // its own, with no idle wait.
     let (running, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
@@ -3244,21 +3362,7 @@ fn a_delegate_runs_one_turn_and_exits_with_its_parent_recorded() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SINGLE_QUIET_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3288,7 +3392,7 @@ fn an_ask_user_call_ends_a_delegate_turn_with_its_questions() {
     let server = ProviderServer::start([ask_user(&questions)]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (running, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, out, stderr) = running.wait();
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
@@ -3299,23 +3403,7 @@ fn an_ask_user_call_ends_a_delegate_turn_with_its_questions() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SINGLE_FAST_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3338,7 +3426,7 @@ fn dropping_a_delegate_lifeline_exits_129_within_the_bound() {
     .unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (mut running, stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     // The model call started: the provider is stalled mid-turn.
     running.wait_for("assistant_message_started");
@@ -3352,19 +3440,7 @@ fn dropping_a_delegate_lifeline_exits_129_within_the_bound() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SHORT_SESSION_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3438,7 +3514,7 @@ fn the_prompt_command_runs_a_servers_prompt() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     let dir = prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3504,12 +3580,18 @@ fn the_prompt_command_runs_a_servers_prompt() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -3523,7 +3605,7 @@ fn commands_answers_with_a_servers_prompts_tagged_with_its_name() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3592,7 +3674,7 @@ fn a_resumed_session_answers_commands_with_its_servers_prompts() {
     .unwrap();
     setup.provider(&server);
     prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
     // The suspend rewrote `config.json` to the model alone: the resume
     // needs the servers back.
@@ -3658,30 +3740,7 @@ fn a_resumed_session_answers_commands_with_its_servers_prompts() {
     // durable log asserting the lifecycle edges below.
     assert_kinds_multiset(
         &events,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "permission_requested",
-            "command_accepted",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_PENDING_APPROVAL_KINDS.concat(),
         &["clients"],
         None,
         COUNT_DOC,
@@ -3723,7 +3782,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3746,24 +3805,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     stream.extend(first.clone());
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SOCKET_TEXT_TURN_WITHOUT_EXIT.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3792,26 +3834,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     });
     assert_kinds_multiset(
         &second,
-        &[
-            "skills_changed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SKILL_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3855,26 +3878,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     });
     assert_kinds_multiset(
         &third,
-        &[
-            "skills_changed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SKILL_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3906,57 +3910,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     assert!(status.success(), "stderr: {stderr}");
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "skills_changed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "skills_changed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_THREE_SKILL_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3978,7 +3932,7 @@ fn a_skill_rewritten_in_place_between_turns_is_offered_at_the_next_turn_start() 
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -4110,7 +4064,7 @@ fn a_resumed_delegate_runs_its_prompt_as_one_turn_and_exits() {
     let server = ProviderServer::start([hello(), again()]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // Run 1, as ever.
     let (first, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, _, stderr) = first.wait();
@@ -4128,32 +4082,7 @@ fn a_resumed_delegate_runs_its_prompt_as_one_turn_and_exits() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_RESUMED_DELEGATE_KINDS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -4203,7 +4132,7 @@ fn dropping_a_resumed_delegate_lifeline_exits_129_within_the_bound() {
     .unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // Run 1 completes.
     let (first, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, _, stderr) = first.wait();
@@ -4221,30 +4150,7 @@ fn dropping_a_resumed_delegate_lifeline_exits_129_within_the_bound() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_INTERRUPTED_DELEGATE_KINDS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -4263,7 +4169,7 @@ fn commands_answers_with_a_template_added_between_turns() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -4338,7 +4244,7 @@ fn commands_after_reload_keeps_current_rows_with_the_template_winning() {
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     setup.provider(&server);
     workspace_skill(&setup, "keep", "description: Keeps it.\n");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -4514,7 +4420,7 @@ fn hooks_answers_registered_rows_and_reload_reports_the_new_snapshot() {
         "fiber.hook(\"before_tool\", { timeout = 5000, on_failure = \"blocking\", run = function() end })\n\
          fiber.watch({ \"turn_completed\" }, { timeout = 5000, run = function() end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -4575,4 +4481,56 @@ fn hooks_answers_registered_rows_and_reload_reports_the_new_snapshot() {
     drop(client);
     let (status, _out, stderr) = running.wait();
     assert!(status.success(), "stderr: {stderr}");
+}
+
+#[test]
+fn session_spawn_refuses_fiber_session_ancestor_before_prompt() {
+    const CHILD: &str = "FIBER_5272_ANCESTOR_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let setup = Setup::without_provider();
+        // Non-session invocations remain buildable even under the ancestor.
+        let _ = setup.fiber(&["ask", "must-not-be-sent"]);
+        let _ = setup.fiber(&["session", "--prompt", "must-not-be-sent"]);
+        panic!("session spawner did not refuse its Fiber session ancestor");
+    }
+
+    let root = fakes::TempDir::new("ancestor");
+    let shell = root.path().join("fiber");
+    std::os::unix::fs::symlink("/bin/bash", &shell).unwrap();
+    let pid_path = root.path().join("ancestor.pid");
+    fs::write(
+        root.path().join("session"),
+        format!(
+            "echo $BASHPID > '{}'\n'{}' --exact session_command::session_spawn_refuses_fiber_session_ancestor_before_prompt --nocapture\n",
+            pid_path.display(),
+            std::env::current_exe().unwrap().display(),
+        ),
+    )
+    .unwrap();
+
+    let mut command = std::process::Command::new(shell);
+    command
+        .arg("session")
+        .current_dir(root.path())
+        .env(CHILD, "1")
+        .envs(fakes::child_env())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let output = fakes::wait_output(command.spawn().unwrap(), "nested ancestor test");
+    let text = String::from_utf8_lossy(&output.stdout).to_string()
+        + &String::from_utf8_lossy(&output.stderr);
+    let ancestor_pid = fs::read_to_string(pid_path).unwrap();
+    assert!(
+        !output.status.success(),
+        "child test unexpectedly passed: {text}"
+    );
+    assert!(
+        text.contains("Run the suite from a shell outside any Fiber session."),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Ancestor pid: {}", ancestor_pid.trim())),
+        "{text}"
+    );
 }

@@ -7,6 +7,8 @@
 //! session for the item view's breadcrumb (`docs/tui.md", "Naming the
 //! session").
 
+use std::cell::Cell;
+
 use super::{App, Effect};
 use crate::focus::Regions;
 use crate::layout::{self, Layout, Shares, Want};
@@ -30,6 +32,10 @@ pub(crate) struct Chrome {
     rail_hidden: bool,
     /// The session screen's split and the placed rectangles for its latest frame.
     layout: Option<Layout>,
+    /// The last placed layout for conversation-height queries.
+    conversation_placement: Cell<Option<Layout>>,
+    /// A region-affecting change awaits a fresh placement.
+    placement_stale: Cell<bool>,
     /// The floor line, while the screen is below the floor.
     floor: Option<String>,
 }
@@ -54,16 +60,19 @@ impl Chrome {
 
     /// Shows or hides the panel.
     pub(crate) fn toggle_panel(&mut self) {
+        self.invalidate_placement();
         self.panel_hidden = !self.panel_hidden;
     }
 
     /// The person hides the rail.
     pub(crate) fn hide_rail(&mut self) {
+        self.invalidate_placement();
         self.rail_hidden = true;
     }
 
     /// The person shows the rail: it returns wherever the width allows.
     pub(crate) fn show_rail(&mut self) {
+        self.invalidate_placement();
         self.rail_hidden = false;
     }
 
@@ -96,9 +105,26 @@ impl Chrome {
         self.layout
     }
 
+    /// The placement can be stale after a region-affecting state change.
+    /// A held page batch keeps the last settled placement until its end.
+    pub(super) fn conversation_placement(&self, app: &App) -> Option<Layout> {
+        if self.placement_stale.get() && !app.screen.pages().holding() {
+            self.conversation_placement.set(crate::view::placement(app));
+            self.placement_stale.set(false);
+        }
+        self.conversation_placement.get()
+    }
+
+    /// Marks the placed conversation regions stale after a state change.
+    pub(super) fn invalidate_placement(&self) {
+        self.placement_stale.set(true);
+    }
+
     /// Stores the placed layout used for drawing and hit-testing.
     fn place(&mut self, layout: Option<Layout>) {
         self.layout = layout;
+        self.conversation_placement.set(layout);
+        self.placement_stale.set(false);
     }
 
     /// The one line a screen below the floor shows in place of
@@ -222,6 +248,14 @@ impl App {
     /// frame. Where the panel and the rail are is recorded when they
     /// move.
     pub(super) fn relayout(&mut self) {
+        // Input settlement can change below-conversation rows, extension regions,
+        // the screen split, or chrome visibility; guard the next height query.
+        self.chrome.invalidate_placement();
+        // A hub batch has no frame between its lines. Keep the last placed
+        // layout until `end_batch` settles the batch's final state.
+        if self.screen.pages().holding() {
+            return;
+        }
         let regions_before = self.chrome.regions();
         let home = HomeState {
             shares: Shares {

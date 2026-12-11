@@ -11,7 +11,7 @@ use std::time::Duration;
 use contract::clock::Clock;
 use contract::events::CommandResult;
 use contract::shapes::Process;
-use contract::{ActionId, Envelope, SCHEMA_VERSION, SessionId};
+use contract::{ActionId, SCHEMA_VERSION, SessionId};
 use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -99,24 +99,25 @@ fn app_with_files() -> App {
         schema_version: SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
-    app.on_line(Line::Session(Envelope {
-        kind: EventKind::ToolCallCompleted,
-        session_id: SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "status": "completed", "content": [],
-            "changes": [
-                {"path": "src/a.rs", "added": 4, "removed": 2},
-                {"path": "src/b.rs", "added": 1, "removed": 0},
-            ],
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::ToolCallCompleted,
+            SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "status": "completed", "content": [],
+                "changes": [
+                    {"path": "src/a.rs", "added": 4, "removed": 2},
+                    {"path": "src/b.rs", "added": 1, "removed": 0},
+                ],
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     let Effect::Send(lines) = app.open_session_view(SessionView::ChangedFiles) else {
         panic!("opening the list sends its queries");
@@ -155,22 +156,23 @@ fn app_with_diff() -> App {
     };
     let request: serde_json::Value = serde_json::from_str(&lines[0])
         .unwrap_or_else(|error| panic!("shell request JSON: {error}"));
-    app.on_line(Line::Session(Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "command_id": request["id"],
-            "result": {"output": "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
-                "process": {"exit_code": 1, "timed_out": false}},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    app.on_line(Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "command_id": request["id"],
+                "result": {"output": "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
+                    "process": {"exit_code": 1, "timed_out": false}},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     app
 }
@@ -304,7 +306,7 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
         [
             ("    ".to_owned(), None, Ink::Plain),
             ("M  ".to_owned(), None, Ink::Role(Role::Attention)),
-            ("a.rs".to_owned(), None, Ink::Heading),
+            ("a.rs".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             ("+4".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),
@@ -417,23 +419,26 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     let mut list = List::gutter_accent();
     list.select(2, 4, 24);
     let accented = frame(&card, None, None, list, &BTreeSet::new(), None, None, 0);
-    // The unfocused file row keeps its heading name.
-    assert_eq!(accented.rows[1][2].2, Ink::Heading);
+    // The unfocused file row keeps the non-accent strong ink.
+    assert_eq!(accented.rows[1][2].2, Ink::Strong);
     assert_eq!(accented.rows[2][2].2, Ink::Bold(Role::Accent));
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, Role::Accent.color());
+    let body_x = area.x + 2;
+    let body_top = area.y + 2;
+    let selected_y = body_top + 2;
+    assert_eq!(buf[(body_x, selected_y)].symbol(), "›");
+    assert_eq!(buf[(body_x, selected_y)].fg, Role::Accent.color());
     // A plain gutter list keeps the uncoloured mark on the same row.
     let mut plain = List::gutter();
     plain.select(2, 4, 24);
     let unaccented = frame(&card, None, None, plain, &BTreeSet::new(), None, None, 0);
-    assert_eq!(unaccented.rows[2][2].2, Ink::Heading);
+    assert_eq!(unaccented.rows[2][2].2, Ink::Strong);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&unaccented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(body_x, selected_y)].symbol(), "›");
+    assert_eq!(buf[(body_x, selected_y)].fg, ratatui::style::Color::Reset);
 }
 
 #[test]
@@ -450,7 +455,7 @@ fn a_blurred_accent_list_draws_no_accent_name_or_mark() {
         None,
         0,
     );
-    assert_eq!(frame.rows[1][2].2, Ink::Heading);
+    assert_eq!(frame.rows[1][2].2, Ink::Strong);
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buf, &mut Vec::new());
@@ -525,7 +530,10 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
     use crate::swapped::Ink;
     use ratatui::style::{Modifier, Style};
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
-    assert_eq!(frame.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        frame.footer,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
+    );
     let chrome = frame.chrome.expect("the list carries styled keys");
     assert!(chrome.top.is_empty());
     assert!(chrome.draft.is_none());
@@ -534,12 +542,42 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
         .iter()
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(text, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        text,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
+    );
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    assert_eq!(chrome.footer[0].1, bold);
-    assert_eq!(chrome.footer[1].1, Ink::Muted.style());
-    assert_eq!(chrome.footer[2].1, bold);
-    assert_eq!(chrome.footer[3].1, Ink::Muted.style());
+    for at in [0, 2, 4, 6, 8] {
+        assert_eq!(chrome.footer[at].1, bold);
+    }
+    for at in [1, 3, 5, 7, 9] {
+        assert_eq!(chrome.footer[at].1, Ink::Muted.style());
+    }
+}
+
+#[test]
+fn list_close_target_covers_only_its_drawn_label() {
+    use crate::mouse::TargetId;
+    use crate::swapped::Spot;
+    let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buf, &mut targets);
+    let target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the close target");
+    assert_eq!(
+        target.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
+    assert_eq!(target.rect.y, 23);
+    let row: String = (0..area.width)
+        .map(|x| buf[(x, target.rect.y)].symbol())
+        .collect();
+    let label_at = row.find("Esc close").expect("drawn close label");
+    assert_eq!(target.rect.x as usize, crate::text::width(&row[..label_at]),);
 }
 
 #[test]
@@ -569,8 +607,10 @@ fn a_no_diff_row_stays_dim_with_no_changes_where_the_figures_go() {
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&focused, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 2)].symbol(), "›");
-    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    let mark_x = area.x + 2;
+    let mark_y = area.y + 2 + 1;
+    assert_eq!(buf[(mark_x, mark_y)].symbol(), "›");
+    assert_eq!(buf[(mark_x, mark_y)].fg, Role::Accent.color());
 }
 
 #[test]
@@ -1068,7 +1108,10 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&list, 2), "    M  b.rs  +1 −0");
     assert!(row(&list, 3).chars().all(|cell| cell == '─'));
     assert_eq!(list.below, ["2 files  +5 −2"]);
-    assert_eq!(list.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        list.footer,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
+    );
 
     let reading = frame(
         &changes,
@@ -1105,7 +1148,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&local_diff, 1), "+new");
     assert_eq!(
         local_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close"
     );
     let remote_diff = frame(
         &changes,
@@ -1119,7 +1162,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     );
     assert_eq!(
         remote_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close"
     );
     let empty = frame(
         &changes,
@@ -1180,11 +1223,11 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
 }
 
 #[test]
-fn open_in_editor_target_right_aligns_to_the_view_width() {
+fn open_in_editor_target_right_aligns_to_the_body_width() {
     // `docs/tui.md`, "Swapped views" Changed files Hunks promises the
-    // editor target right-aligned. With a view width the gap pads the
-    // path row to that width; a fixed two-space gap leaves it short.
-    // Flipping back to the fixed gap fails here.
+    // editor target right-aligned. The shared frame leaves a two-column
+    // margin on each side, so the target aligns to the body's right edge.
+    // Flipping back to the view width leaves it four columns too far right.
     let changes = changes(&[("src/a.rs", 4, 2)]);
     let diff = Diff::Lines {
         lines: vec!["+new".to_owned()],
@@ -1201,11 +1244,29 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         40,
     );
     let top = row(&wide, 0);
-    assert_eq!(crate::text::width(&top), 40);
+    assert_eq!(crate::text::width(&top), 36);
     assert!(top.starts_with("src/a.rs"));
     assert!(top.ends_with("Open in editor ›"));
-    // A metrics width (0) keeps the old two-space gap.
-    let narrow = frame(
+
+    for (width, gap) in [(29, 2), (30, 2), (31, 3)] {
+        let frame = frame(
+            &changes,
+            None,
+            Some(("src/a.rs", &diff)),
+            List::default(),
+            &BTreeSet::new(),
+            None,
+            None,
+            width,
+        );
+        assert_eq!(
+            row(&frame, 0),
+            format!("src/a.rs{}Open in editor ›", " ".repeat(gap))
+        );
+    }
+
+    // A metrics width (0) retains the at-least-two-space floor.
+    let metrics = frame(
         &changes,
         None,
         Some(("src/a.rs", &diff)),
@@ -1215,7 +1276,7 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         None,
         0,
     );
-    assert_eq!(row(&narrow, 0), "src/a.rs  Open in editor ›");
+    assert_eq!(row(&metrics, 0), "src/a.rs  Open in editor ›");
 }
 
 #[test]
@@ -1263,7 +1324,7 @@ fn the_diff_frame_shows_the_path_with_an_open_in_editor_target() {
     assert_eq!(
         frame.rows[0],
         [
-            ("src/a.rs".to_owned(), None, Ink::Heading),
+            ("src/a.rs".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             (
                 "Open in editor ›".to_owned(),
@@ -1378,7 +1439,7 @@ fn answered_rows_show_git_figures_and_the_untracked_row_form() {
         [
             ("    ".to_owned(), None, Ink::Plain),
             ("A  ".to_owned(), None, Ink::Role(Role::Added)),
-            ("new.txt".to_owned(), None, Ink::Heading),
+            ("new.txt".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             ("+3".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),

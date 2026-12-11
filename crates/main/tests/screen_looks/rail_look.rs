@@ -235,6 +235,47 @@ fn waiting_script() -> serde_json::Value {
     ]})
 }
 
+/// Every session log under `sessions` as its complete events, in
+/// directory order. A missing sessions dir or log is no events yet, not
+/// an error; a trailing fragment is a line still being written and is
+/// left out.
+fn session_events(sessions: &std::path::Path) -> Vec<Vec<serde_json::Value>> {
+    let entries = match fs::read_dir(sessions) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => panic!("read sessions {}: {error}", sessions.display()),
+    };
+    let mut logs = Vec::new();
+    for entry in entries {
+        let entry = entry.unwrap();
+        let path = entry.path().join("events.jsonl");
+        match fs::read_to_string(&path) {
+            Ok(text) => logs.push(support::complete_lines(&text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => panic!("read session log {}: {error}", path.display()),
+        }
+    }
+    logs
+}
+
+/// Whether the terminal session's text has its durable turn completion.
+fn turn_completed_after_text(sessions: &std::path::Path, text: &str) -> bool {
+    session_events(sessions).iter().any(|events| {
+        let Some(done) = events.iter().position(|event| {
+            event["kind"] == "text_completed" && event["payload"]["text"] == text
+        }) else {
+            return false;
+        };
+        let Some(turn_id) = events[done]["turn_id"].as_str() else {
+            return false;
+        };
+        events
+            .iter()
+            .skip(done + 1)
+            .any(|event| event["kind"] == "turn_completed" && event["turn_id"] == turn_id)
+    })
+}
+
 #[test]
 fn the_hidden_rail_waiting_line_shows_the_rail() {
     let setup = Setup::new();
@@ -276,22 +317,26 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
     let c = start_session(&control, &elsewhere, "third");
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
     run.write(b"go\r");
-    // The terminal's session ends at once with no held item, so its
-    // turn completes: the finished title plus the completed paint prove
-    // the Session card's rows are final before Alt+R hides the rail.
-    run.turn_finished(from);
-    // The terminal's session is done while the other two wait: the rail
-    // shows both waiting cards.
-    run.wait_screen("two sessions waiting", |grid| {
-        grid.rows
-            .iter()
-            .filter(|row| row.contains("NEEDS INPUT"))
-            .count()
-            >= 2
-            && grid.contents.contains("all done.")
+    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+    fakes::wait_until("the terminal turn's completion", setup.deadline, {
+        let sessions = sessions.clone();
+        move || turn_completed_after_text(&sessions, "all done.")
     });
+    // The durable completion fixes the terminal session's rows before the
+    // screen wait checks its completed paint and the other two waiting rows.
+    run.wait_screen(
+        "the completed terminal turn and two waiting sessions",
+        |grid| {
+            grid.rows
+                .iter()
+                .filter(|row| row.contains("NEEDS INPUT"))
+                .count()
+                >= 2
+                && grid.contents.contains("all done.")
+                && grid.contents.contains("completed")
+        },
+    );
 
     // Hiding the rail moves its waiting count to the Session card's last
     // row.

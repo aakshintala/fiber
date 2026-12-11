@@ -47,6 +47,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-export"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         fs::create_dir_all(setup.workspace()).unwrap();
@@ -90,7 +91,7 @@ impl Setup {
     /// Runs `fiber` with `args` in the workspace.
     #[track_caller]
     fn sessions_run_in_workspace(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -123,14 +124,14 @@ fn canonical(setup: &Setup) -> PathBuf {
 #[test]
 fn a_unique_prefix_exports_the_complete_lines_and_the_artifacts() {
     let setup = Setup::new_with_fiber_export_root();
-    setup.session("s_exportaa01");
-    let run = setup.export(&["s_exportaa"]);
+    setup.session("s_2d1469225f05ebd3");
+    let run = setup.export(&["s_2d1469"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let target = canonical(&setup).join("s_exportaa01");
+    let target = canonical(&setup).join("s_2d1469225f05ebd3");
     assert_eq!(run.stdout, format!("{}\n", target.display()), "stdout");
     assert_eq!(
         fs::read(target.join("events.jsonl")).unwrap(),
-        format!("{}{SECOND}", setup.first_line("s_exportaa01")).as_bytes()
+        format!("{}{SECOND}", setup.first_line("s_2d1469225f05ebd3")).as_bytes()
     );
     assert_eq!(
         fs::read(target.join("artifacts/a_1.txt")).unwrap(),
@@ -142,14 +143,14 @@ fn a_unique_prefix_exports_the_complete_lines_and_the_artifacts() {
 #[test]
 fn an_explicit_relative_path_is_taken_from_the_workspace() {
     let setup = Setup::new_with_fiber_export_root();
-    setup.session("s_exportbb01");
-    let run = setup.export(&["s_exportbb01", "deep/out"]);
+    setup.session("s_61fd5ebc1ba1cbc4");
+    let run = setup.export(&["s_61fd5ebc1ba1cbc4", "deep/out"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let target = canonical(&setup).join("deep/out");
     assert_eq!(run.stdout, format!("{}\n", target.display()), "stdout");
     assert_eq!(
         fs::read(target.join("events.jsonl")).unwrap(),
-        format!("{}{SECOND}", setup.first_line("s_exportbb01")).as_bytes()
+        format!("{}{SECOND}", setup.first_line("s_61fd5ebc1ba1cbc4")).as_bytes()
     );
     assert_eq!(
         fs::read(target.join("artifacts/a_1.txt")).unwrap(),
@@ -160,11 +161,11 @@ fn an_explicit_relative_path_is_taken_from_the_workspace() {
 #[test]
 fn an_existing_target_is_refused_and_left_alone() {
     let setup = Setup::new_with_fiber_export_root();
-    setup.session("s_exportcc01");
+    setup.session("s_4612223907f1fced");
     let target = setup.workspace().join("out");
     fs::create_dir_all(&target).unwrap();
     fs::write(target.join("keep"), "untouched").unwrap();
-    let run = setup.export(&["s_exportcc01", "out"]);
+    let run = setup.export(&["s_4612223907f1fced", "out"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
     assert!(run.stderr.contains("already exists"), "{}", run.stderr);
     assert!(run.stderr.contains("out"), "{}", run.stderr);
@@ -175,18 +176,18 @@ fn an_existing_target_is_refused_and_left_alone() {
 #[test]
 fn an_ambiguous_prefix_names_every_match() {
     let setup = Setup::new_with_fiber_export_root();
-    setup.session("s_amb11111");
-    setup.session("s_amb22222");
-    let run = setup.export(&["s_amb"]);
+    setup.session("s_aaaaaaaaaaaaaaa1");
+    setup.session("s_aaaaaaaaaaaaaaa2");
+    let run = setup.export(&["s_aaaaaaaaaaaaaaa"]);
     assert_eq!(run.code, Some(2), "{}", run.stderr);
-    assert!(run.stderr.contains("s_amb11111"), "{}", run.stderr);
-    assert!(run.stderr.contains("s_amb22222"), "{}", run.stderr);
+    assert!(run.stderr.contains("s_aaaaaaaaaaaaaaa1"), "{}", run.stderr);
+    assert!(run.stderr.contains("s_aaaaaaaaaaaaaaa2"), "{}", run.stderr);
 }
 
 #[test]
 fn an_unknown_id_exits_1() {
     let setup = Setup::new_with_fiber_export_root();
-    setup.session("s_exportdd01");
+    setup.session("s_22cdb2a06f8e673a");
     let run = setup.export(&["s_missing"]);
     assert_eq!(run.code, Some(1), "{}", run.stderr);
     assert!(run.stderr.contains("no session"), "{}", run.stderr);

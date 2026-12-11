@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use contract::ErrorCode;
-use contract::events::{CommandInfo, SkillListed, SkillSource};
+use contract::events::{CommandInfo, SkillListed, SkillSource, group_notices, grouped_lead};
 use contract::shapes::ContentPart;
 use fakes::clock::FakeClock;
 use fakes::{Deadline, MUST_SUCCEED_WITHIN};
 
 use super::{
-    Cache, Found, commands, discover, discover_cached, entry, expand, listing,
+    Cache, Found, commands, discover, discover_cached, entry, expand, ignored_entry_names, listing,
     personal_source_paths, size_notice, split_command,
 };
 use crate::prompt::PromptInputs;
@@ -62,6 +62,7 @@ impl Tree {
             clock,
             fakes::CONTEXT_WINDOW,
         );
+        inputs.fiber_home_skills = Some(self.home().join("skills"));
         inputs.agents_home = Some(self.person());
         inputs
     }
@@ -118,17 +119,20 @@ fn path_of(found: &super::Discovered, name: &str) -> String {
 
 #[test]
 fn every_place_in_the_table_is_read() {
+    // Source precedence: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let top = tree.top();
-    let paths = [
-        skill(&top.join(".fiber/skills"), "a", "fiber-repo", "d"),
-        skill(&top.join(".agents/skills"), "a", "agents-repo", "d"),
-        skill(&tree.home().join("skills"), "a", "home", "d"),
-        skill(&tree.person().join(".agents/skills"), "a", "person", "d"),
-    ];
+    let repo = skill(&top.join(".agents/skills"), "repo", "repo", "d");
+    let personal = skill(
+        &tree.person().join(".agents/skills"),
+        "personal",
+        "personal",
+        "d",
+    );
     let extension = tree.root.join("ext/acme");
-    let ext_skill = skill(&extension.join("skills"), "a", "ext-skill", "d");
-    let ext_prompt = skill(&extension.join("prompts"), "a", "ext-prompt", "d");
+    let ext_skill = skill(&extension.join("skills"), "skill", "ext-skill", "d");
+    let ext_prompt = skill(&extension.join("prompts"), "prompt", "ext-prompt", "d");
+    let builtin = skill(&tree.home().join("docs/skills"), "builtin", "builtin", "d");
     let mut inputs = tree.inputs();
     inputs.extension_dirs = vec![("acme".into(), extension)];
     let found = discover(&inputs, &top);
@@ -143,14 +147,194 @@ fn every_place_in_the_table_is_read() {
     assert_eq!(
         got,
         [
-            want("fiber-repo", &paths[0], SkillSource::Repository),
-            want("agents-repo", &paths[1], SkillSource::Repository),
-            want("home", &paths[2], SkillSource::Personal),
-            want("person", &paths[3], SkillSource::Personal),
+            want("repo", &repo, SkillSource::Repository),
+            want("personal", &personal, SkillSource::Personal),
             want("ext-skill", &ext_skill, SkillSource::Extension),
             want("ext-prompt", &ext_prompt, SkillSource::Extension),
+            want("builtin", &builtin, SkillSource::Builtin),
         ]
     );
+}
+
+#[test]
+fn skills_in_legacy_places_are_not_discovered_or_shadowed() {
+    // Active places and their precedence: `docs/system-prompt.md`, "Skills".
+    let tree = Tree::new();
+    let top = tree.top();
+    skill(&top.join(".fiber/skills"), "old-repo", "repo", "legacy");
+    let repo = skill(&top.join(".agents/skills"), "repo", "repo", "current");
+    skill(
+        &tree.home().join("skills"),
+        "old-personal",
+        "personal",
+        "legacy",
+    );
+    let personal = skill(
+        &tree.person().join(".agents/skills"),
+        "personal",
+        "personal",
+        "current",
+    );
+
+    let found = discover(&tree.inputs(), &top);
+
+    assert_eq!(names(&found), ["repo", "personal"]);
+    assert_eq!(path_of(&found, "repo"), repo.display().to_string());
+    assert_eq!(path_of(&found, "personal"), personal.display().to_string());
+    assert!(
+        found
+            .notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::SkillShadowed),
+        "legacy places must not shadow current places: {:?}",
+        messages(&found)
+    );
+}
+
+#[test]
+fn repository_legacy_skill_notice_names_its_path_and_move_target() {
+    // Dropped-place notices: `docs/system-prompt.md`, "Skills"; one per code:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let legacy = skill(&tree.top().join(".fiber/skills"), "old", "old", "d");
+    let found = tree.discover();
+
+    assert!(found.skills.is_empty());
+    assert_eq!(
+        messages(&found),
+        [(
+            ErrorCode::SkillDirIgnored,
+            format!(
+                "Skill directory {} is no longer read; move it to {}.",
+                legacy.parent().unwrap().display(),
+                tree.top().join(".agents/skills/old").display()
+            )
+        )]
+    );
+}
+
+#[test]
+fn personal_legacy_skill_notice_names_its_path_and_move_target() {
+    // Dropped-place notices: `docs/system-prompt.md`, "Skills"; one per code:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let legacy = skill(&tree.home().join("skills"), "old", "old", "d");
+    let found = tree.discover();
+
+    assert!(found.skills.is_empty());
+    assert_eq!(
+        messages(&found),
+        [(
+            ErrorCode::SkillDirIgnored,
+            format!(
+                "Skill directory {} is no longer read; move it to {}.",
+                legacy.parent().unwrap().display(),
+                tree.person().join(".agents/skills/old").display()
+            )
+        )]
+    );
+}
+
+#[test]
+fn ignored_legacy_skill_notices_group_with_each_path_and_destination() {
+    // Grouping and one notice per code: `docs/errors.md`, "Registry";
+    // dropped-place notices: `docs/system-prompt.md`, "Skills".
+    let tree = Tree::new();
+    let repo = skill(&tree.top().join(".fiber/skills"), "old-repo", "repo", "d");
+    let personal = skill(&tree.home().join("skills"), "old-personal", "personal", "d");
+    let found = tree.discover();
+
+    assert!(found.skills.is_empty());
+    let grouped = group_notices(found.notices, grouped_lead);
+    assert_eq!(grouped.len(), 1);
+    assert_eq!(grouped[0].code, ErrorCode::SkillDirIgnored);
+    let message = &grouped[0].message;
+    assert!(
+        message.starts_with("2 skill directories are no longer read:"),
+        "{message}"
+    );
+    for (path, target) in [
+        (
+            repo.parent().unwrap(),
+            tree.top().join(".agents/skills/old-repo"),
+        ),
+        (
+            personal.parent().unwrap(),
+            tree.person().join(".agents/skills/old-personal"),
+        ),
+    ] {
+        assert!(message.contains(&path.display().to_string()), "{message}");
+        assert!(message.contains(&target.display().to_string()), "{message}");
+    }
+}
+
+#[test]
+fn an_ignored_directory_without_skill_md_has_no_notice() {
+    // Only directories with `SKILL.md` are noticed: `docs/system-prompt.md`, "Skills".
+    let tree = Tree::new();
+    let directory = tree.top().join(".fiber/skills/old");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("README.md"), "not a skill").unwrap();
+    let not_a_file = tree.top().join(".fiber/skills/not-a-file");
+    std::fs::create_dir_all(not_a_file.join("SKILL.md")).unwrap();
+    std::fs::write(tree.top().join(".fiber/skills/plain"), "not a directory").unwrap();
+    std::os::unix::fs::symlink(
+        tree.root.join("missing"),
+        tree.top().join(".fiber/skills/broken"),
+    )
+    .unwrap();
+
+    let found = tree.discover();
+
+    assert!(found.skills.is_empty());
+    assert!(found.notices.is_empty(), "{:?}", messages(&found));
+}
+
+#[test]
+fn a_legacy_path_already_loaded_from_a_personal_home_is_not_noticed() {
+    // A canonical place is read once: `docs/system-prompt.md`, "Skills".
+    let tree = Tree::new();
+    let top = tree.top();
+    let current = skill(&top.join(".agents/skills"), "current", "current", "d");
+    let legacy_place = top.join(".fiber/skills");
+    std::fs::create_dir_all(&legacy_place).unwrap();
+    std::os::unix::fs::symlink(
+        current.parent().unwrap(),
+        legacy_place.join("same-directory"),
+    )
+    .unwrap();
+    let mut inputs = tree.inputs();
+    inputs.agents_home = Some(top.clone());
+
+    let found = discover(&inputs, &top);
+
+    assert_eq!(names(&found), ["current"]);
+    assert!(
+        found
+            .notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::SkillDirIgnored),
+        "{:?}",
+        messages(&found)
+    );
+}
+
+#[test]
+fn a_shared_ignored_directory_gets_one_notice() {
+    // One notice per code: `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let skill_file = skill(&place, "old", "old", "d");
+    let personal = tree.home().join("skills");
+    std::fs::create_dir_all(&personal).unwrap();
+    std::os::unix::fs::symlink(skill_file.parent().unwrap(), personal.join("shared")).unwrap();
+
+    let found = tree.discover();
+
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::SkillDirIgnored);
 }
 
 #[test]
@@ -159,6 +343,30 @@ fn no_place_means_no_skills_and_no_notice() {
     let found = tree.discover();
     assert!(found.skills.is_empty());
     assert!(found.notices.is_empty());
+}
+
+#[test]
+fn fiber_home_skills_are_not_checked_when_the_input_is_absent() {
+    let tree = Tree::new();
+    skill(&tree.home().join("skills"), "old", "old", "d");
+    let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+    let mut inputs = PromptInputs::new(
+        tree.home(),
+        "/bin/sh".into(),
+        tree.root.join("events.jsonl").display().to_string(),
+        clock,
+        fakes::CONTEXT_WINDOW,
+    );
+    inputs.agents_home = Some(tree.person());
+
+    let found = discover(&inputs, &tree.top());
+
+    // Fiber-home skills are checked only when prompt inputs name them:
+    // `docs/system-prompt.md`, "Skills".
+    assert!(found.skills.is_empty());
+    // Without that input, Fiber raises no notice for the place:
+    // `docs/system-prompt.md`, "Skills".
+    assert!(found.notices.is_empty(), "{:?}", messages(&found));
 }
 
 #[test]
@@ -208,7 +416,7 @@ fn a_symlinked_skill_directory_is_followed_and_keeps_its_listed_path() {
 #[test]
 fn entries_are_read_in_byte_order_of_their_directory_names() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     skill(&place, "c", "third", "d");
     skill(&place, "B", "first", "d");
     skill(&place, "a", "second", "d");
@@ -219,7 +427,7 @@ fn entries_are_read_in_byte_order_of_their_directory_names() {
 fn the_name_is_the_headers_not_the_directorys() {
     let tree = Tree::new();
     skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "dir-name",
         "Header Name",
         "d",
@@ -227,13 +435,11 @@ fn the_name_is_the_headers_not_the_directorys() {
     assert_eq!(names(&tree.discover()), ["Header Name"]);
 }
 
-/// The six places in order, most specific first, under `tree`.
-fn six_places(tree: &Tree) -> [PathBuf; 6] {
+/// The four non-built-in places in order, most specific first, under `tree`.
+fn four_places(tree: &Tree) -> [PathBuf; 4] {
     let extension = tree.root.join("ext/acme");
     [
-        tree.top().join(".fiber/skills"),
         tree.top().join(".agents/skills"),
-        tree.home().join("skills"),
         tree.person().join(".agents/skills"),
         extension.join("skills"),
         extension.join("prompts"),
@@ -248,10 +454,11 @@ fn with_extension(tree: &Tree) -> PromptInputs {
 
 #[test]
 fn a_clash_names_the_loser_and_the_winner_from_the_more_specific_place() {
-    for winner in 0..6 {
-        for loser in winner + 1..6 {
+    // Place precedence: `docs/system-prompt.md`, "Skills".
+    for winner in 0..4 {
+        for loser in winner + 1..4 {
             let tree = Tree::new();
-            let places = six_places(&tree);
+            let places = four_places(&tree);
             let won = skill(&places[winner], "a", "same", "first");
             let lost = skill(&places[loser], "a", "same", "second");
             let found = discover(&with_extension(&tree), &tree.top());
@@ -275,8 +482,10 @@ fn a_clash_names_the_loser_and_the_winner_from_the_more_specific_place() {
 
 #[test]
 fn a_clash_inside_one_place_is_won_by_the_first_directory_name() {
+    // A clash names its loser and winner: `docs/system-prompt.md`, "Skills";
+    // one notice per code: `docs/errors.md`, "Registry".
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     let won = skill(&place, "a", "same", "first");
     let lost = skill(&place, "b", "same", "second");
     let found = tree.discover();
@@ -296,11 +505,14 @@ fn a_clash_inside_one_place_is_won_by_the_first_directory_name() {
 
 #[test]
 fn a_three_way_clash_raises_two_notices_naming_the_one_winner() {
+    // A clash names each loser and its winner: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
-    let won = skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    let second = skill(&tree.home().join("skills"), "a", "same", "d");
-    let third = skill(&tree.person().join(".agents/skills"), "a", "same", "d");
-    let found = tree.discover();
+    let won = skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    let second = skill(&tree.person().join(".agents/skills"), "a", "same", "d");
+    let inputs = with_extension(&tree);
+    let extension = tree.root.join("ext/acme");
+    let third = skill(&extension.join("skills"), "a", "same", "d");
+    let found = discover(&inputs, &tree.top());
     assert_eq!(names(&found), ["same"]);
     let want = |loser: &Path| {
         (
@@ -317,8 +529,7 @@ fn a_three_way_clash_raises_two_notices_naming_the_one_winner() {
 
 #[test]
 fn a_place_reached_twice_is_read_once_and_shadows_nothing() {
-    // `docs/system-prompt.md`, "Skills": the same canonical directory
-    // is read once as Personal, not Repository.
+    // A canonical place is read once: `docs/system-prompt.md`, "Skills".
     // The repository's top level is the person's home: `~/.agents/skills`
     // is the repository's `.agents/skills`.
     let tree = Tree::new();
@@ -329,43 +540,47 @@ fn a_place_reached_twice_is_read_once_and_shadows_nothing() {
     assert_eq!(names(&found), ["same"]);
     assert!(found.notices.is_empty(), "{:?}", messages(&found));
     assert_eq!(found.skills[0].listed.source, SkillSource::Personal);
-    // `docs/system-prompt.md`, "Skills": the same canonical directory
-    // is read once as Personal, not Repository.
-    // Fiber home is `~/.agents`: `skills/` is `~/.agents/skills`.
+
+    // An extension's `skills/` can also resolve to the personal place.
+    // Discovery reads the canonical directory once, as Personal.
     let tree = Tree::new();
     skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     let mut inputs = tree.inputs();
-    inputs.home = tree.person().join(".agents");
+    inputs.extension_dirs = vec![("acme".into(), tree.person().join(".agents"))];
     let found = discover(&inputs, &tree.top());
     assert_eq!(names(&found), ["same"]);
     assert!(found.notices.is_empty(), "{:?}", messages(&found));
     assert_eq!(found.skills[0].listed.source, SkillSource::Personal);
-    // `docs/system-prompt.md`, "Skills": the same canonical directory
-    // is read once as Personal, not Repository.
-    // A symlink to an earlier place is the same place too.
+
+    // A symlink to the same canonical directory is read once too.
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    std::fs::create_dir_all(tree.home()).unwrap();
-    std::os::unix::fs::symlink(tree.top().join(".fiber/skills"), tree.home().join("skills"))
-        .unwrap();
+    let repo = skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    std::fs::create_dir_all(tree.person().join(".agents")).unwrap();
+    std::os::unix::fs::symlink(
+        tree.top().join(".agents/skills"),
+        tree.person().join(".agents/skills"),
+    )
+    .unwrap();
     let found = tree.discover();
     assert_eq!(names(&found), ["same"]);
     assert!(found.notices.is_empty(), "{:?}", messages(&found));
+    assert_eq!(found.skills[0].listed.path, repo.display().to_string());
     assert_eq!(found.skills[0].listed.source, SkillSource::Personal);
 }
 
 #[test]
 fn two_distinct_places_with_one_name_raise_exactly_one_notice() {
+    // One notice per code: `docs/errors.md`, "Registry".
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    skill(&tree.home().join("skills"), "a", "same", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     assert_eq!(tree.discover().notices.len(), 1);
 }
 
 #[test]
 fn a_header_that_does_not_parse_or_lacks_a_field_is_left_out_naming_its_path() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     let broken = write(&place, "a-broken", "no header at all\n");
     let nameless = write(&place, "b-nameless", "---\ndescription: d\n---\n");
     let blank = write(&place, "c-blank", "---\nname: n\ndescription: '  '\n---\n");
@@ -392,11 +607,11 @@ fn a_header_that_does_not_parse_or_lacks_a_field_is_left_out_naming_its_path() {
 fn an_invalid_skill_shadows_nothing() {
     let tree = Tree::new();
     write(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "a",
         "---\nname: same\n---\n",
     );
-    skill(&tree.home().join("skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     let found = tree.discover();
     assert_eq!(names(&found), ["same"]);
     assert_eq!(found.notices.len(), 1);
@@ -406,7 +621,7 @@ fn an_invalid_skill_shadows_nothing() {
 #[test]
 fn non_utf8_bytes_are_read_lossily() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     std::fs::create_dir_all(place.join("a")).unwrap();
     std::fs::write(
         place.join("a/SKILL.md"),
@@ -420,7 +635,7 @@ fn non_utf8_bytes_are_read_lossily() {
 #[test]
 fn an_unreadable_skill_md_is_an_io_failed_notice_naming_it() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     // A directory where the file should be cannot be read as one.
     std::fs::create_dir_all(place.join("a/SKILL.md")).unwrap();
     skill(&place, "b", "fine", "d");
@@ -444,10 +659,10 @@ fn an_unreadable_skill_md_is_an_io_failed_notice_naming_it() {
 #[test]
 fn a_place_that_cannot_be_listed_is_an_io_failed_notice_naming_it() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     std::fs::create_dir_all(place.parent().unwrap()).unwrap();
     std::fs::write(&place, "not a directory").unwrap();
-    skill(&tree.home().join("skills"), "a", "fine", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "fine", "d");
     let found = tree.discover();
     assert_eq!(names(&found), ["fine"]);
     let [notice] = found.notices.as_slice() else {
@@ -474,7 +689,7 @@ fn listed_names<'a>(found: &'a [Found], disabled: &[&str]) -> Vec<&'a str> {
 #[test]
 fn a_skill_with_disable_model_invocation_true_is_not_listed_and_false_is() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     write(
         &place,
         "a",
@@ -549,9 +764,9 @@ fn extensions_are_read_in_name_order() {
 #[test]
 fn a_switched_off_name_is_not_listed_even_when_it_won() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "d");
-    skill(&tree.home().join("skills"), "a", "same", "d");
-    skill(&tree.home().join("skills"), "b", "other", "d");
+    skill(&tree.top().join(".agents/skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "same", "d");
+    skill(&tree.person().join(".agents/skills"), "b", "other", "d");
     let found = tree.discover();
     // The clash is still reported.
     assert_eq!(found.notices.len(), 1);
@@ -563,11 +778,11 @@ fn a_switched_off_name_is_not_listed_even_when_it_won() {
 #[test]
 fn the_listing_is_sorted_by_name_in_byte_order() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     skill(&place, "1", "b", "d");
     skill(&place, "2", "B", "d");
     skill(&place, "3", "a", "d");
-    skill(&tree.home().join("skills"), "1", "A", "d");
+    skill(&tree.person().join(".agents/skills"), "1", "A", "d");
     let found = tree.discover();
     assert_eq!(listed_names(&found.skills, &[]), ["A", "B", "a", "b"]);
 }
@@ -692,9 +907,9 @@ fn without_docs_or_docs_skills_there_are_no_built_ins_and_no_notice() {
 
 #[test]
 fn a_skill_of_any_other_place_wins_over_a_built_in_of_its_name() {
-    for winner in 0..6 {
+    for winner in 0..4 {
         let tree = Tree::new();
-        let places = six_places(&tree);
+        let places = four_places(&tree);
         let won = skill(&places[winner], "a", "same", "mine");
         let lost = skill(&builtin_dir(&tree), "b", "same", "built-in");
         let found = discover(&with_extension(&tree), &tree.top());
@@ -920,7 +1135,7 @@ fn a_shared_name_expands_the_winner() {
         "---\nname: same\ndescription: d\n---\nRepository body.\n",
     );
     write(
-        &tree.home().join("skills"),
+        &tree.person().join(".agents/skills"),
         "a",
         "---\nname: same\ndescription: d\n---\nHome body.\n",
     );
@@ -978,7 +1193,7 @@ fn row(name: &str, description: &str, hint: Option<&str>, tag: &str) -> CommandI
 #[test]
 fn rows_tag_a_model_skill_skill_and_a_template_template() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     write(
         &place,
         "a",
@@ -1008,7 +1223,7 @@ fn rows_tag_a_model_skill_skill_and_a_template_template() {
 #[test]
 fn a_switched_off_skill_or_template_has_no_row() {
     let tree = Tree::new();
-    let place = tree.top().join(".fiber/skills");
+    let place = tree.top().join(".agents/skills");
     skill(&place, "a", "off", "d");
     write(
         &place,
@@ -1027,9 +1242,9 @@ fn a_switched_off_skill_or_template_has_no_row() {
 #[test]
 fn a_shared_name_has_one_row_the_winners() {
     let tree = Tree::new();
-    skill(&tree.top().join(".fiber/skills"), "a", "same", "winner");
+    skill(&tree.top().join(".agents/skills"), "a", "same", "winner");
     write(
-        &tree.home().join("skills"),
+        &tree.person().join(".agents/skills"),
         "a",
         "---\nname: same\ndescription: loser\ndisable-model-invocation: true\n---\n",
     );
@@ -1047,11 +1262,15 @@ fn the_session_commands_are_read_from_the_repository_top_level() {
     std::fs::write(tree.top().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let workspace = tree.top().join("sub");
     std::fs::create_dir_all(&workspace).unwrap();
-    skill(&tree.top().join(".fiber/skills"), "a", "top", "d");
-    write(&workspace.join(".fiber/skills"), "a", "---\nname: broken\n");
+    skill(&tree.top().join(".agents/skills"), "a", "top", "d");
+    write(
+        &workspace.join(".agents/skills"),
+        "a",
+        "---\nname: broken\n",
+    );
     let mut inputs = tree.inputs();
     inputs.skills_disabled = vec!["gone".into()];
-    skill(&tree.home().join("skills"), "a", "gone", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "gone", "d");
     assert_eq!(
         crate::commands(&inputs, &workspace, &[], &[]).rows,
         [row("top", "d", None, "skill")]
@@ -1174,9 +1393,115 @@ fn a_deleted_skill_leaves_the_cache() {
 
 #[cfg(unix)]
 #[test]
+fn an_ignored_place_that_cannot_be_listed_raises_io_failed_naming_the_place() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    skill(&place, "hidden", "hidden", "d");
+    deny(&place);
+
+    let found = tree.discover();
+
+    allow(&place);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&place.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_skill_entry_with_unreadable_target_raises_io_failed() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let target = tree.root.join("secret");
+    let skill_file = skill(&target, "real", "hidden", "d");
+    deny(&target);
+    std::fs::create_dir_all(&place).unwrap();
+    let entry = place.join("link");
+    std::os::unix::fs::symlink(skill_file.parent().unwrap(), &entry).unwrap();
+
+    let found = tree.discover();
+
+    allow(&target);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&entry.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_skill_md_with_unreadable_parent_raises_io_failed() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let skill_file = skill(&place, "hidden", "hidden", "d");
+    let entry = skill_file.parent().unwrap();
+    deny(entry);
+
+    let found = tree.discover();
+
+    allow(entry);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&skill_file.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[test]
+fn an_ignored_place_entry_read_failure_raises_io_failed_naming_the_place() {
+    // One notice per code and path-specific filesystem failures:
+    // `docs/errors.md`, "Registry".
+    let source = Path::new("/ignored/skills");
+    let mut notices = Vec::new();
+    let entries = [
+        Ok(std::ffi::OsString::from("visible")),
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "denied",
+        )),
+    ]
+    .into_iter();
+
+    let names = ignored_entry_names(entries, source, &mut notices);
+
+    assert!(names.contains(&std::ffi::OsString::from("visible")));
+    let [notice] = notices.as_slice() else {
+        panic!("{notices:?}");
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&source.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn an_unreadable_place_is_unread_and_a_missing_place_is_not() {
     let tree = Tree::new();
-    skill(&tree.home().join("skills"), "a", "fine", "d");
+    skill(&tree.person().join(".agents/skills"), "a", "fine", "d");
     let place = tree.top().join(".agents/skills");
     std::fs::create_dir_all(&place).unwrap();
     deny(&place);
@@ -1427,17 +1752,22 @@ fn a_model_disabled_agents_skill_still_diverts() {
 }
 
 #[test]
-fn a_fiber_home_winner_does_not_stop_the_diversion() {
+fn a_repository_winner_does_not_stop_the_diversion() {
     let tree = Tree::new();
-    skill(&tree.home().join("skills"), "review", "review", "My copy.");
+    skill(
+        &tree.top().join(".agents/skills"),
+        "review",
+        "review",
+        "Repository copy.",
+    );
     let logged = skill(
         &tree.person().join(".agents/skills"),
         "review",
         "review",
-        "Reviews code.",
+        "Personal copy.",
     );
-    // Presence, not winner, decides: Fiber home wins the name today, yet
-    // the copy must still go, so the agents-side skill still diverts.
+    // The repository wins discovery, but the personal copy is still
+    // already read and so the source directory still diverts.
     let checked = source_skill(&tree.root.join("source/skills"), "mine", "review");
     let got = already_read(
         &tree.home(),
@@ -1448,16 +1778,15 @@ fn a_fiber_home_winner_does_not_stop_the_diversion() {
 }
 
 #[test]
-fn a_fiber_home_only_skill_does_not_divert() {
+fn a_fiber_home_legacy_skill_does_not_divert() {
     let tree = Tree::new();
     skill(&tree.home().join("skills"), "review", "review", "My copy.");
-    // Fiber home is no other personal source: the only copy is already
-    // where the import would put it, so nothing diverts.
+    // Fiber home's legacy `skills/` is not a personal discovery place.
     let checked = source_skill(&tree.root.join("source/skills"), "mine", "review");
     let got = already_read(&tree.home(), Some(&tree.person()), &[checked]);
     assert!(
         got.is_empty(),
-        "a Fiber-home copy is not already read: {got:?}"
+        "a Fiber-home legacy copy is not already read: {got:?}"
     );
 }
 
@@ -1504,7 +1833,7 @@ fn a_missing_person_home_diverts_nothing() {
 fn a_repo_only_skill_does_not_divert() {
     let tree = Tree::new();
     skill(
-        &tree.top().join(".fiber/skills"),
+        &tree.top().join(".agents/skills"),
         "solo",
         "solo",
         "Repo skill.",

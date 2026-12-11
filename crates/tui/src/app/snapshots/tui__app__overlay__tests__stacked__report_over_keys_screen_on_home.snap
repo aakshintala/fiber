@@ -1,29 +1,28 @@
 ---
 source: crates/tui/src/app/overlay_tests.rs
-assertion_line: 4714
 expression: text
 ---
- Keys  /key▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ Esc returns
-› Enter                                                              message
-             Imported                                            ✕
-  Shift+Ent
-  Ctrl+J     Copied · 240
-  Esc        MCP servers                                            upt the turn
-             server0
-  Ctrl+C     server1
-  ⌥0         server2
-  Ctrl+N     server3
-  ⌥1 ⌥2 ⌥3   server4                                                l card N
-  ⌥6 ⌥7 ⌥8   server5
-  Delete,    server6                                                or a live
-  Shift+Bac  server7                                                he session
-             server8
-  ⌥I         server9                                                , whatever
-             server10                                               /keys screen
-  Backspace  server11                                               session in
-             server12
-  ↑          server13                                               m the
-                                                                    reen
-  ←          Imported items apply on the next /reload · Esc closes  ut box into
+ Keys  /key▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-↑↓ move · E▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  › Enter    Imported                                            ✕  g message
+
+    Shift+E  Copied · 240
+    Ctrl+J   MCP servers
+    Esc      server0                                                rupt the
+             server1
+    Ctrl+C   server2
+    ⌥0       server3
+    Ctrl+N   server4
+    ⌥1 ⌥2 ⌥  server5                                                il card N
+    ⌥6 ⌥7 ⌥  server6
+    Delete,  server7                                                 or a live
+    Shift+B  server8                                                the
+             server9
+    ⌥I       server10                                               n,
+             server11                                               xcept the
+             server12
+    Backspa  server13                                                session
+
+    ↑        Imported items apply on the next /reload · Esc closes  om the
+                                                                    creen
+↑↓/PgUp/PgD▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ · Esc close

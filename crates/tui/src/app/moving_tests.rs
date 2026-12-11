@@ -2,6 +2,7 @@
 //! across a page cut, and what its click sends.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -15,7 +16,6 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use crate::app::testkit::{SESSION, hello, session_line};
-use crate::home::Launch;
 use crate::link::Line;
 use crate::mouse::TargetId;
 
@@ -25,16 +25,23 @@ const WALL: u64 = 1_700_000_000_000;
 /// panel showing the default cards so the Session card paints.
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(80, 24);
@@ -141,6 +148,181 @@ fn the_line_shows_only_with_home_a_busy_turn_and_no_wait() {
     bannered.next_retry();
     assert!(bannered.working_line().is_none());
     assert!(bannered.working_row_shown());
+}
+
+#[test]
+fn startup_mcp_progress_polls_once_per_acknowledged_tick() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    assert_eq!(sent.len(), 1);
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    assert_eq!(query["command"], "mcp_servers");
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+    assert!(app.poll_mcp_progress().is_empty(), "one query is in flight");
+    assert_eq!(app.take_wake(), None);
+
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": [
+            {"name": "alpha", "layer": "global", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null},
+            {"name": "beta", "layer": "project", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null}
+        ]}}),
+        Some("a_1"),
+    ));
+    assert_eq!(
+        app.outbox.waiting(&id),
+        None,
+        "the status query tag settled"
+    );
+    assert_eq!(app.working_line().and_then(|line| line.connecting), Some(2));
+    let at = app.take_wake().expect("the next poll has a deadline");
+    assert_eq!(at, origin.checked_add(crate::tick::TICK).unwrap());
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut ticker = crate::tick::TickThread::idle();
+    let shared: Arc<dyn Clock> = clock.clone();
+    ticker.start(shared, tx).unwrap();
+    ticker.arm(Some(at));
+    assert!(clock.await_parked(at, fakes::Deadline::after(Duration::from_secs(10))));
+    clock.advance_when_parked(
+        Some(at),
+        None,
+        crate::tick::TICK,
+        &fakes::Deadline::after(Duration::from_secs(10)),
+    );
+    assert!(matches!(
+        fakes::Deadline::after(Duration::from_secs(10)).recv(&rx),
+        Ok(crate::Input::Tick)
+    ));
+    ticker.ack();
+    app.set_now(clock.now(), WALL + 120);
+    let next = app.settle_and_find_outgoing_if_up();
+    assert_eq!(next.len(), 1);
+    assert!(
+        app.settle_and_find_outgoing_if_up().is_empty(),
+        "no overlapping polls"
+    );
+    ticker.arm(app.take_wake());
+    assert_eq!(ticker.armed(), None, "an in-flight query has no next poll");
+    ticker.stop();
+}
+
+#[test]
+fn startup_mcp_progress_shows_the_line_before_the_turn_is_busy() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+    assert!(matches!(
+        &app.phase,
+        super::super::Phase::Attached { busy: false, .. }
+    ));
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default();
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": [
+            {"name": "alpha", "layer": "global", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null}
+        ]}}),
+        Some("a_1"),
+    ));
+
+    let super::super::Phase::Attached { session, busy } = &app.phase else {
+        panic!("startup progress keeps the app attached");
+    };
+    assert_eq!(session, &contract::SessionId(SESSION.to_owned()));
+    assert!(!busy, "the first turn has not started");
+    let startup = app
+        .outbox
+        .startup_mcp
+        .as_ref()
+        .filter(|progress| progress.session == *session && progress.starting.is_some());
+    assert!(
+        !startup.is_none(),
+        "the attached session is still starting MCP"
+    );
+
+    let line = app
+        .working_line()
+        .expect("startup MCP progress shows the working line before a turn starts");
+    assert_eq!(line.connecting, Some(1));
+}
+
+#[test]
+fn settled_startup_progress_does_not_show_a_zero_connecting_count() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default();
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": []}}),
+        Some("a_1"),
+    ));
+
+    let line = app.working_line().expect("the settled startup line");
+    assert_eq!(line.connecting, None);
+}
+
+#[test]
+fn ending_the_matching_startup_clears_its_status_request() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+    assert!(app.outbox.waiting(&id).is_some());
+
+    app.end_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+
+    assert!(app.outbox.startup_mcp.is_none());
+    assert_eq!(app.outbox.waiting(&id), None);
+}
+
+#[test]
+fn ending_another_session_keeps_startup_polling_and_its_request() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+
+    app.end_mcp_progress(&contract::SessionId("s_another".to_owned()));
+
+    assert!(app.outbox.startup_mcp.is_some());
+    assert!(app.outbox.waiting(&id).is_some());
 }
 
 #[test]
@@ -278,15 +460,16 @@ fn elapsed_holds_across_a_page_cut_in_a_long_running_turn() {
 
 /// One session envelope with its durable sequence number.
 fn seq_line(kind: &str, action: Option<&str>, payload: Value, ts: u64, seq: contract::Seq) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(seq),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 

@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use super::*;
+use crate::test_support::TempDir;
 
 #[test]
 fn rename_unsupported_classifies_unsupported_and_other_errors() {
@@ -39,7 +40,7 @@ fn candidate_name(file: &Path, n: u64) -> std::path::PathBuf {
 
 #[test]
 fn injected_failure_before_rename_keeps_the_old_file() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-before");
+    let dir = TempDir::new("fiber-support-atomic-before");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     fail_at(Some(Stage::BeforeRename));
@@ -59,7 +60,7 @@ fn injected_failure_before_rename_keeps_the_old_file() {
 
 #[test]
 fn injected_failure_after_rename_reports_unsynced_with_new_file_in_place() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-after");
+    let dir = TempDir::new("fiber-support-atomic-after");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     fail_at(Some(Stage::AfterRename));
@@ -76,7 +77,7 @@ fn injected_failure_after_rename_reports_unsynced_with_new_file_in_place() {
 
 #[test]
 fn real_rename_failure_keeps_the_old_file() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-rename");
+    let dir = TempDir::new("fiber-support-atomic-rename");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     // The name this call will draw for its temporary, read before the call
@@ -100,7 +101,7 @@ fn real_rename_failure_keeps_the_old_file() {
 
 #[test]
 fn streaming_write_validates_before_replacing_and_cleans_up_on_error() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-stream-error");
+    let dir = TempDir::new("fiber-support-atomic-stream-error");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     let error = write_atomic_stream(&file, 0o600, |out| {
@@ -115,7 +116,7 @@ fn streaming_write_validates_before_replacing_and_cleans_up_on_error() {
 
 #[test]
 fn streaming_write_syncs_and_replaces_after_validation() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-stream-success");
+    let dir = TempDir::new("fiber-support-atomic-stream-success");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     write_atomic_stream(&file, 0o600, |out| {
@@ -134,7 +135,7 @@ fn streaming_write_syncs_and_replaces_after_validation() {
 
 #[test]
 fn success_writes_bytes_with_the_requested_mode() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-success");
+    let dir = TempDir::new("fiber-support-atomic-success");
     let file = dir.path().join("value");
     write_atomic(&file, b"hello", 0o600).unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"hello");
@@ -145,7 +146,7 @@ fn success_writes_bytes_with_the_requested_mode() {
 
 #[test]
 fn missing_parent_fails_not_found_without_a_temp() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-parent");
+    let dir = TempDir::new("fiber-support-atomic-parent");
     let file = dir.path().join("no-such-dir").join("value");
     let error = write_atomic(&file, b"new", 0o600).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
@@ -154,7 +155,7 @@ fn missing_parent_fails_not_found_without_a_temp() {
 
 #[test]
 fn file_as_parent_fails_not_a_directory_without_a_temp() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-file-parent");
+    let dir = TempDir::new("fiber-support-atomic-file-parent");
     let blocker = dir.path().join("file");
     fs::write(&blocker, b"x").unwrap();
     let file = blocker.join("value");
@@ -166,7 +167,7 @@ fn file_as_parent_fails_not_a_directory_without_a_temp() {
 
 #[test]
 fn taken_temporary_names_retry_without_touching_their_owners() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-retry");
+    let dir = TempDir::new("fiber-support-atomic-retry");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     let n = NEXT.load(Ordering::SeqCst);
@@ -189,7 +190,7 @@ fn taken_temporary_names_retry_without_touching_their_owners() {
 
 #[test]
 fn exhausted_temporary_names_report_already_exists_with_destination_intact() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-exhausted");
+    let dir = TempDir::new("fiber-support-atomic-exhausted");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     let n = NEXT.load(Ordering::SeqCst);
@@ -222,7 +223,7 @@ fn unsynced_source_returns_the_inner_error() {
 
 #[test]
 fn fail_nth_before_rename_fails_only_the_second_call() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-fail-nth-before");
+    let dir = TempDir::new("fiber-support-atomic-fail-nth-before");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     fail_nth(2, Stage::BeforeRename);
@@ -246,7 +247,7 @@ fn fail_nth_before_rename_fails_only_the_second_call() {
 
 #[test]
 fn fail_nth_after_rename_fails_only_the_second_call() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-fail-nth-after");
+    let dir = TempDir::new("fiber-support-atomic-fail-nth-after");
     let file = dir.path().join("value");
     fs::write(&file, b"old").unwrap();
     fail_nth(2, Stage::AfterRename);
@@ -268,7 +269,7 @@ fn fail_nth_after_rename_fails_only_the_second_call() {
 
 #[test]
 fn failure_leaves_no_temp_beside_the_target() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-cleanup");
+    let dir = TempDir::new("fiber-support-atomic-cleanup");
     let file = dir.path().join("value");
     fail_at(Some(Stage::BeforeRename));
     let error = write_atomic(&file, b"new", 0o600).unwrap_err();
@@ -280,7 +281,7 @@ fn failure_leaves_no_temp_beside_the_target() {
 
 #[test]
 fn write_count_counts_one_successful_write() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-count-one");
+    let dir = TempDir::new("fiber-support-atomic-count-one");
     let file = dir.path().join("value");
     reset_write_count();
     write_atomic(&file, b"hello", 0o600).unwrap();
@@ -290,7 +291,7 @@ fn write_count_counts_one_successful_write() {
 
 #[test]
 fn write_count_counts_two_successful_writes() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-count-two");
+    let dir = TempDir::new("fiber-support-atomic-count-two");
     let file = dir.path().join("value");
     reset_write_count();
     write_atomic(&file, b"one", 0o600).unwrap();
@@ -301,7 +302,7 @@ fn write_count_counts_two_successful_writes() {
 
 #[test]
 fn reset_write_count_zeroes_after_writes() {
-    let dir = fakes::TempDir::new("fiber-support-atomic-count-reset");
+    let dir = TempDir::new("fiber-support-atomic-count-reset");
     let file = dir.path().join("value");
     reset_write_count();
     write_atomic(&file, b"one", 0o600).unwrap();
@@ -326,7 +327,7 @@ fn rename_unsupported_classifier_matches_only_supported_fallback_errors() {
 
 #[test]
 fn rename_noreplace_maps_unsupported_and_propagates_other_errors() {
-    let dir = fakes::TempDir::new("fiber-support-rename-noreplace-errors");
+    let dir = TempDir::new("fiber-support-rename-noreplace-errors");
     let source = dir.path().join("source");
     fs::create_dir(&source).unwrap();
     let descendant = source.join("child");
@@ -345,7 +346,7 @@ fn rename_noreplace_maps_unsupported_and_propagates_other_errors() {
 
 #[test]
 fn rename_noreplace_success() {
-    let dir = fakes::TempDir::new("fiber-support-rename-noreplace");
+    let dir = TempDir::new("fiber-support-rename-noreplace");
     let source = dir.path().join("source");
     let target = dir.path().join("target");
     fs::create_dir(&source).unwrap();
@@ -357,7 +358,7 @@ fn rename_noreplace_success() {
 
 #[test]
 fn rename_noreplace_existing_target_keeps_source() {
-    let dir = fakes::TempDir::new("fiber-support-rename-existing");
+    let dir = TempDir::new("fiber-support-rename-existing");
     let source = dir.path().join("source");
     let target = dir.path().join("target");
     fs::create_dir(&source).unwrap();
@@ -372,7 +373,7 @@ fn rename_noreplace_existing_target_keeps_source() {
 
 #[test]
 fn rename_noreplace_idempotent() {
-    let dir = fakes::TempDir::new("fiber-support-rename-idempotent");
+    let dir = TempDir::new("fiber-support-rename-idempotent");
     let error =
         rename_noreplace(&dir.path().join("missing"), &dir.path().join("target")).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);

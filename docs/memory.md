@@ -134,8 +134,7 @@ Every Fiber session loads memory and may write it: interactive and headless
 sessions alike, delegates, forks and rewinds. A delegate writes its own
 opening message, so it gets the indexes as they are when it starts
 (`docs/delegates.md`). A fork or a rewind inherits the opening message from
-the log. A delegate that runs another harness loads that harness's memory,
-not Fiber's.
+the log.
 
 ## Finding and removing a bad entry
 

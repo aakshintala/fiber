@@ -8,8 +8,9 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use contract::clock::{Clock, utc_time};
 use contract::events::{EventKind, VariablesSource};
@@ -59,6 +60,9 @@ pub(crate) fn depth() -> u32 {
 /// (`docs/tools.md`, "Background jobs").
 pub(crate) const OUTPUT_CAP: u64 = 5_000_000_000;
 
+// debt: same value as the shared worktree git bound #5506 adds to crates/worktree/src/lib.rs; switch to it once that merges
+const DELEGATE_WORKTREE_BOUND: Duration = Duration::from_secs(120);
+
 /// Everything one session needs to offer `delegate_spawn` and
 /// `delegate_message`: who the child belongs to and where it logs, and the
 /// closures the runner drives. Built per session, because the parent
@@ -100,12 +104,27 @@ pub(crate) struct Delegates {
     /// the first `retain`.
     loaded: Mutex<Option<Vec<String>>>,
     sandbox: crate::settings::SandboxHandle,
+    host: Arc<crate::keeper::Host>,
+    command_host: Arc<dyn contract::keeper::CommandHost>,
 }
 
 impl Delegates {
     /// This session's id, which its delegates receive as their parent.
     pub(crate) fn session(&self) -> &SessionId {
         &self.parent
+    }
+
+    pub(crate) fn host(&self) -> Arc<crate::keeper::Host> {
+        Arc::clone(&self.host)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_command_host(
+        mut self,
+        host: Arc<dyn contract::keeper::CommandHost>,
+    ) -> Self {
+        self.command_host = host;
+        self
     }
 
     /// Wires one session's delegates: `fiber` is the running binary the
@@ -127,6 +146,12 @@ impl Delegates {
         sandbox: crate::settings::SandboxHandle,
     ) -> Self {
         let launch = launcher(&fiber);
+        let host = crate::keeper::Host::session(
+            fiber.clone(),
+            home.clone(),
+            parent.clone(),
+            Arc::clone(&clock),
+        );
         let watch = watcher(&home);
         let steer = steerer(&home);
         let last_seq = last_seq_reader(&home);
@@ -148,6 +173,8 @@ impl Delegates {
             quota: None,
             loaded: Mutex::new(None),
             sandbox,
+            command_host: Arc::clone(&host) as Arc<dyn contract::keeper::CommandHost>,
+            host,
         }
     }
 
@@ -209,7 +236,8 @@ impl Delegates {
     fn wiring(&self) -> jobs::DelegateWiring {
         let home = self.home.clone();
         jobs::DelegateWiring {
-            create: worktree_creator(&self.home),
+            host: Arc::clone(&self.command_host),
+            create: worktree_creator(&self.home, &self.clock),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
             registry: Arc::clone(&self.jobs),
@@ -490,8 +518,15 @@ fn lookup(
     argument: &str,
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
-        return resolve_reference(providers, config, &target)
-            .map_err(|reason| format!("Role {argument:?} maps to {target:?}: {reason}"));
+        let reference = role_reference(&target);
+        return resolve_reference(providers, config, &reference).map_err(|reason| {
+            let reason = if reason == unknown_model(&reference) {
+                unknown_model(&target)
+            } else {
+                reason
+            };
+            format!("Role {argument:?} maps to {target:?}: {reason}")
+        });
     }
     if argument.starts_with("fiber:") {
         return resolve_reference(providers, config, argument);
@@ -507,6 +542,16 @@ fn lookup(
         });
     }
     Err(unknown_model(argument))
+}
+
+/// Resolves a role target as a full reference, adding `fiber:` to a bare
+/// provider/model reference.
+fn role_reference(target: &str) -> String {
+    if target.starts_with("fiber:") || !target.contains('/') {
+        target.to_owned()
+    } else {
+        format!("fiber:{target}")
+    }
 }
 
 /// The refusal for an argument that names no usable model: the typed
@@ -592,15 +637,17 @@ fn quota_entry(entry: &QuotaEntry, pending: bool) -> String {
     match entry {
         QuotaEntry::Reported(quota) => quota_value(quota),
         QuotaEntry::NoQuota => String::from("no quota reported"),
-        QuotaEntry::Unreachable {
-            last: Some((quota, age)),
-        } => format!(
-            "unreachable (last: {}, {} ago)",
-            quota_value(quota),
-            quota_age(*age)
-        ),
-        QuotaEntry::Unreachable { last: None } if pending => String::from("no value yet"),
-        QuotaEntry::Unreachable { last: None } => String::from("unreachable"),
+        QuotaEntry::Unreachable { last } | QuotaEntry::UnreachableWithReason { last, .. } => {
+            match last {
+                Some((quota, age)) => format!(
+                    "unreachable (last: {}, {} ago)",
+                    quota_value(quota),
+                    quota_age(*age)
+                ),
+                None if pending => String::from("no value yet"),
+                None => String::from("unreachable"),
+            }
+        }
     }
 }
 
@@ -692,6 +739,12 @@ fn resolve_reference(
     config: &config::Config,
     reference: &str,
 ) -> Result<String, String> {
+    if let Some(script) = reference
+        .strip_prefix("fiber:scripted/")
+        .filter(|script| !script.is_empty() && !script.contains(':'))
+    {
+        return Ok(format!("scripted/{script}"));
+    }
     let Some(resolved) = providers.delegate_model(reference) else {
         return Err(unknown_model(reference));
     };
@@ -778,12 +831,13 @@ fn catalogue(
     } else {
         let mut text = String::from("Roles:");
         for (name, target) in &roles {
-            let marker = if resolve_reference(providers, config, target).is_ok() {
+            let reference = role_reference(target);
+            let marker = if resolve_reference(providers, config, &reference).is_ok() {
                 ""
             } else {
                 " (unavailable)"
             };
-            text.push_str(&format!("\n{name}: {target}{marker}"));
+            text.push_str(&format!("\n{name}: {reference}{marker}"));
         }
         text
     };
@@ -811,32 +865,51 @@ pub(crate) fn launcher(fiber: &Path) -> jobs::Launch {
     Arc::new(move |launched: &jobs::Launched| command(&fiber, launched))
 }
 
-fn worktree_creator(home: &Path) -> jobs::CreateWorktree {
+fn worktree_creator(home: &Path, clock: &Arc<dyn Clock>) -> jobs::CreateWorktree {
     let home = home.to_owned();
+    let clock = Arc::clone(clock);
     Arc::new(
         #[allow(
             clippy::result_large_err,
             reason = "the jobs boundary returns its typed error by value"
         )]
         move |workspace, session| {
-            let (created, shared) =
-                doors::create_delegate_worktree(workspace, &home, session, &Command::output)
-                    .map_err(|error| {
-                        let code = match &error {
-                            doors::DelegateCreateError::NotARepository { .. } => {
-                                ErrorCode::InvalidArguments
-                            }
-                            doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
-                        };
-                        jobs::JobsError::DelegateWorktree {
-                            failure: Failure {
-                                code,
-                                message: error.to_string(),
-                                retry_after_ms: None,
-                                provider: None,
-                            },
-                        }
-                    })?;
+            let timed_out = AtomicBool::new(false);
+            let add = |command: &mut Command| {
+                let result =
+                    support::git::output_bounded(command, DELEGATE_WORKTREE_BOUND, clock.as_ref());
+                if matches!(&result, Err(error) if error.kind() == std::io::ErrorKind::TimedOut) {
+                    timed_out.store(true, Ordering::Relaxed);
+                }
+                result
+            };
+            let (created, shared) = doors::create_delegate_worktree(
+                workspace, &home, session, &add,
+            )
+            .map_err(|error| {
+                let code = match &error {
+                    doors::DelegateCreateError::NotARepository { .. } => {
+                        ErrorCode::InvalidArguments
+                    }
+                    doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
+                };
+                let message = if timed_out.load(Ordering::Relaxed) {
+                    format!(
+                        "{error} git worktree add exceeded its {}-second bound.",
+                        DELEGATE_WORKTREE_BOUND.as_secs()
+                    )
+                } else {
+                    error.to_string()
+                };
+                jobs::JobsError::DelegateWorktree {
+                    failure: Failure {
+                        code,
+                        message,
+                        retry_after_ms: None,
+                        provider: None,
+                    },
+                }
+            })?;
             Ok((
                 jobs::EndWorktree {
                     path: created.path,
@@ -928,6 +1001,7 @@ fn command(fiber: &Path, launched: &jobs::Launched) -> Command {
         delegate_id: Some(launched.job_id.clone()),
         depth: Some(launched.depth),
         added: launched.added.clone(),
+        env: Vec::new(),
         login_shell: r#loop::variables_source() == VariablesSource::LoginShell,
         // Delegates are never supervised: they answer to their parent
         // session, not to a program outside Fiber.

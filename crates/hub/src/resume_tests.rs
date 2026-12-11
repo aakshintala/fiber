@@ -180,7 +180,7 @@ fn await_drain(draining: &mpsc::Receiver<()>) {
 }
 
 fn sid() -> SessionId {
-    SessionId(SID.to_owned())
+    SessionId::parse((SID.to_owned()).as_str()).expect("canonical session ID")
 }
 
 /// Runs `resume` on a thread: code that blocks is a wait, so the result is
@@ -401,6 +401,7 @@ fn a_crashed_keeper_socket_is_replaced_by_a_resumed_session() {
             _workspace: &Path,
             _model: Option<&str>,
             _overrides: &[&str],
+            _env: &[&str],
             _worktree: bool,
             _continues: Option<&SessionId>,
             _supervised: bool,
@@ -707,6 +708,7 @@ fn a_label_bearing_subscribe_past_an_exited_process_starts_the_session_on_it() {
         &temp.workspace(),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -855,6 +857,18 @@ fn a_resume_exited_of_an_empty_log_is_session_not_found() {
 }
 
 #[test]
+fn a_resumed_process_that_exits_without_a_report_logs_ack_cause() {
+    let temp = Temp::new();
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(SECRET), "no private detail in the log: {log}");
+}
+
+#[test]
 fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     let temp = Temp::new();
     temp.recorded();
@@ -866,7 +880,11 @@ fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     assert_eq!(refused.message, "The workspace is gone.");
     assert_eq!(starter.resumed().len(), 1);
     let log = temp.hub_log();
-    assert!(log.contains("exited before it resumed."), "{log}");
+    assert!(
+        log.contains("exited before it resumed: cause=child_io_failed."),
+        "{log}"
+    );
+    assert!(log.contains("cause=child_io_failed."), "{log}");
     assert!(!log.contains("The workspace is gone."), "{log}");
 }
 
@@ -879,6 +897,20 @@ fn a_resumed_process_that_exits_after_another_bound_attaches() {
     let hub = temp.hub(starter.clone());
     assert!(resumed(&hub).is_ok());
     assert_eq!(starter.resumed().len(), 1);
+}
+
+#[test]
+fn an_unexpected_resume_connect_error_logs_bind_failed_without_detail() {
+    let temp = Temp::new();
+    temp.recorded();
+    fs::write(temp.dir.join("run"), b"x").unwrap();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=bind_failed."), "{log}");
+    let detail = refused.message.split_once(": ").unwrap().1;
+    assert!(!log.contains(detail), "no OS connect detail in the log");
 }
 
 #[test]
@@ -897,8 +929,129 @@ fn a_resumed_process_that_never_binds_fails_at_the_start_deadline() {
     // The wait lasts exactly the deadline, polled on the fake clock.
     assert_eq!(temp.clock.now(), temp.clock.origin() + START_DEADLINE);
     let log = temp.hub_log();
-    assert!(log.contains("could not resume."), "{log}");
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     assert!(!log.contains(SECRET), "no workspace path in the log");
+}
+
+/// Waits until the hub has admitted `count` bind attempts. In the queued
+/// resume test, the second admission proves its request has reached the
+/// resume path while the first still owns `resume_gate`.
+#[track_caller]
+fn await_inflight_binds(hub: &Hub, count: usize) {
+    let wait = Deadline::after(DEADLINE);
+    while hub.inflight_binds.load(Ordering::SeqCst) != count {
+        assert!(
+            !wait.left().is_zero(),
+            "waited {DEADLINE:?} for {count} admitted bind attempts"
+        );
+        thread::yield_now();
+    }
+}
+
+/// Drives the one bind worker from its first observed `START_POLL` park
+/// through the existing bind deadline. No other task in these tests uses
+/// this fake clock.
+fn advance_bind_deadline(temp: &Temp, started: std::time::Instant) {
+    let until = started + START_DEADLINE;
+    let mut expected = started + crate::start::START_POLL;
+    while expected <= until {
+        temp.clock.advance_when_parked(
+            Some(expected),
+            None,
+            crate::start::START_POLL,
+            &Deadline::after(DEADLINE),
+        );
+        expected += crate::start::START_POLL;
+    }
+}
+
+fn assert_bind_refusal(refusal: &Value, command_id: &str) {
+    assert_eq!(refusal["kind"], "command_rejected", "{refusal}");
+    assert_eq!(refusal["payload"]["command_id"], command_id, "{refusal}");
+    assert_eq!(refusal["payload"]["code"], "io_failed", "{refusal}");
+    assert_eq!(
+        refusal["payload"]["message"],
+        format!("Session {SID} could not resume: it did not bind its socket."),
+        "the requester receives the bind-timeout detail"
+    );
+}
+
+/// A bind-timeout refusal is returned on the connection that sent the
+/// opening subscribe, with that command's identity.
+#[test]
+fn bind_timeout_refusal_reaches_requester() {
+    let mut temp = Temp::new();
+    temp.clock = fakes::clock::FakeClock::with_sleep(support::clock::Sleep::Waits);
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut client = Client::connect(&hub);
+    let command_id = "c_aaaaaaaaaaaaaaaa";
+    client.subscribe(command_id, "full");
+
+    let first_poll = temp.clock.origin() + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(first_poll, Deadline::after(DEADLINE)),
+        "the subscribe's resume worker parks at its first bind poll"
+    );
+    advance_bind_deadline(&temp, temp.clock.origin());
+
+    let refusal = client.next("the bind-timeout refusal for the subscribe");
+    assert_bind_refusal(&refusal, command_id);
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    client.assert_no_more("the bind-timeout subscribe");
+}
+
+/// A resume queued behind the first bind wait receives its own refusal
+/// after acquiring the gate and timing out its own bind attempt.
+#[test]
+fn queued_resume_gets_its_own_bind_timeout_refusal() {
+    let mut temp = Temp::new();
+    temp.clock = fakes::clock::FakeClock::with_sleep(support::clock::Sleep::Waits);
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut first = Client::connect(&hub);
+    let mut second = Client::connect(&hub);
+    let first_id = "c_aaaaaaaaaaaaaaaa";
+    let second_id = "c_bbbbbbbbbbbbbbbb";
+    first.subscribe(first_id, "full");
+    let first_poll = temp.clock.origin() + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(first_poll, Deadline::after(DEADLINE)),
+        "the first resume parks at its bind poll"
+    );
+
+    second.subscribe(second_id, "full");
+    await_inflight_binds(&hub, 2);
+    advance_bind_deadline(&temp, temp.clock.origin());
+
+    let first_refusal = first.next("the first request's bind-timeout refusal");
+    assert_bind_refusal(&first_refusal, first_id);
+
+    // Reading the first answer proves its worker returned and released
+    // resume_gate. Only then can the queued worker enter its own bind wait.
+    let second_started = temp.clock.now();
+    let second_poll = second_started + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(second_poll, Deadline::after(DEADLINE)),
+        "the queued resume parks at its own bind poll"
+    );
+    advance_bind_deadline(&temp, second_started);
+
+    let second_refusal = second.next("the queued request's bind-timeout refusal");
+    assert_bind_refusal(&second_refusal, second_id);
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    first.assert_no_more("the first bind-timeout subscribe");
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    second.assert_no_more("the queued bind-timeout subscribe");
 }
 
 #[test]
@@ -917,12 +1070,13 @@ fn a_resume_in_flight_is_refused_within_one_pass_of_the_store() {
             workspace: &std::path::Path,
             model: Option<&str>,
             overrides: &[&str],
+            env: &[&str],
             worktree: bool,
             continues: Option<&SessionId>,
             supervised: bool,
         ) -> std::io::Result<Box<dyn Started>> {
             self.inner.start(
-                id, workspace, model, overrides, worktree, continues, supervised,
+                id, workspace, model, overrides, env, worktree, continues, supervised,
             )
         }
         fn resume(
@@ -1459,6 +1613,8 @@ fn a_command_connected_past_the_exiting_socket_is_resumed_and_relayed() {
     let exiting = exiting_socket(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut first = Client::connect(&hub);
     let mut second = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
@@ -1520,6 +1676,8 @@ fn a_command_written_before_the_teardown_needs_no_resume() {
     let exiting = exiting_socket(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     client.send("c_1", "reply");
@@ -1579,6 +1737,8 @@ fn a_stale_write_with_no_session_to_resume_is_refused_with_the_resume_code() {
     let exiting = exiting_socket(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     client.send("c_1", "reply");
@@ -1621,6 +1781,8 @@ fn a_retry_on_a_stale_resumed_socket_is_refused_closing() {
     let exiting = exiting_socket(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     // Shut the resumed session's socket down before the retry writes:
@@ -1686,6 +1848,7 @@ impl crate::Starter for HandResume {
         _: &std::path::Path,
         _: Option<&str>,
         _: &[&str],
+        _: &[&str],
         _: bool,
         _: Option<&SessionId>,
         _: bool,
@@ -1706,7 +1869,7 @@ impl crate::Starter for HandResume {
         _: &std::path::Path,
         _: Option<&str>,
     ) -> std::io::Result<Box<dyn crate::Started>> {
-        let listener = UnixListener::bind(self.home.join("run").join(&id.0))?;
+        let listener = UnixListener::bind(self.home.join("run").join(id.as_str()))?;
         self.bound.send(listener).map_err(std::io::Error::other)?;
         Ok(Box::new(HandAlive))
     }
@@ -2066,6 +2229,8 @@ fn a_reconnect_sends_the_subscription_again_before_the_command() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "subscribe");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2098,6 +2263,8 @@ fn a_connection_that_never_subscribed_gets_no_replay() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     assert_eq!(client.acknowledged("the reply"), "c_1");
@@ -2124,6 +2291,7 @@ fn closing_session(temp: &Temp) -> FakeStarter {
         &temp.workspace(),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -2140,6 +2308,8 @@ fn a_command_answered_closing_after_fiber_exited_reaches_the_resumed_session() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // The exiting process still accepts on its socket: the hub waits.
@@ -2173,6 +2343,8 @@ fn two_commands_answered_closing_reach_one_resumed_session() {
     // first answer detected.
     let starter = FakeStarter::bind_hold_and_append_started(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Holds the relay thread on its first answer until both commands
     // reached the dying process, so the second answer re-routes while the
@@ -2230,6 +2402,8 @@ fn a_command_read_while_a_reroute_opens_follows_it_on_one_connection() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_hold_and_append_started(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // The first answer re-routed: its entry is gone at base, so the next
@@ -2282,6 +2456,8 @@ fn a_command_whose_write_to_the_exiting_relay_fails_follows_the_rerouted_one() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on the first answer, before it settles, so
     // the next command's write lands on the exiting relay.
@@ -2332,6 +2508,8 @@ fn answers_buffered_before_a_failed_write_are_still_read() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on its first line: all three commands are
     // written to the exiting relay, and their answers wait in its kernel
@@ -2394,6 +2572,8 @@ fn commands_held_behind_a_failed_reroute_are_each_refused_in_order() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -2456,6 +2636,8 @@ fn closing_before_fiber_exited_is_passed_on() {
     let _dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let line = client.next("the rejection");
@@ -2480,6 +2662,8 @@ fn a_rejection_that_is_not_closing_after_fiber_exited_is_passed_on() {
         },
     );
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "prompt");
     let line = client.next("the rejection");
@@ -2499,6 +2683,8 @@ fn an_exiting_process_that_never_ends_is_session_held_past_the_bound() {
     let _dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     for k in 1..=polls() {
@@ -2549,6 +2735,8 @@ fn a_resume_replays_the_level_the_connection_last_changed_to() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "summary");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2593,7 +2781,9 @@ fn the_level_is_recorded_before_its_acknowledgement_is_forwarded() {
     // the relay records before it forwards.
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |line, relays| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2"),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == "c_2"),
             "{line:?}"
         );
         let level = crate::connection::lock(relays)
@@ -2623,6 +2813,8 @@ fn a_rejected_change_leaves_the_replayed_level_unchanged() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "summary");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2655,6 +2847,8 @@ fn a_rejected_first_subscribe_is_not_replayed_on_resume() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "bogus");
     let rejected = client.next("the rejection");
@@ -2679,6 +2873,8 @@ fn a_subscribe_accepted_after_a_rejected_one_is_replayed() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "bogus");
     let rejected = client.next("the rejection");
@@ -2721,6 +2917,7 @@ fn a_subscribe_answered_closing_after_fiber_exited_is_sent_once() {
         &temp.workspace(),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -2751,6 +2948,8 @@ fn a_lowered_level_is_replayed() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "full");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2783,7 +2982,8 @@ const DELEGATE_REFUSED: &str = "A delegate resumes only through its parent.";
 /// wire shape.
 fn parent() -> Value {
     serde_json::to_value(contract::events::Parent {
-        session_id: SessionId("s_1111111111111111".to_owned()),
+        session_id: SessionId::parse(("s_1111111111111111".to_owned()).as_str())
+            .expect("canonical session ID"),
         delegate_id: contract::JobId("j_1".to_owned()),
     })
     .unwrap()
@@ -2856,6 +3056,7 @@ fn a_subscribe_through_the_hub_to_a_running_delegate_is_relayed() {
         &temp.workspace(),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -2893,6 +3094,8 @@ fn a_command_for_an_exiting_delegate_is_refused_at_once() {
     let _dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // No shutdown wait: the refusal comes before any poll on the clock.
@@ -2917,6 +3120,8 @@ fn an_accepted_subscribe_is_replayed(prior: Option<&str>) {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (accepted, reply) = if let Some(level) = prior {
         client.subscribe("c_1", level);
@@ -2933,7 +3138,9 @@ fn an_accepted_subscribe_is_replayed(prior: Option<&str>) {
     // acceptance is still unrecorded.
     *crate::connection::lock(&hub.before_accepted) = Some(Box::new(move |line: &[u8], _| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == accepted),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == accepted),
             "{line:?}"
         );
         parked_tx.send(()).unwrap_or(());
@@ -3022,6 +3229,8 @@ fn the_last_queued_command_holds_the_relay_until_its_queue_is_empty() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -3090,6 +3299,8 @@ fn a_client_that_leaves_drops_the_queue_and_passes_nothing_on() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -3150,6 +3361,8 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     let dying = closing_session(&temp);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on its first line: both commands are written
     // to the exiting relay, and their answers wait in its kernel buffer.
@@ -3193,7 +3406,9 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     let (go_tx, go_rx) = mpsc::channel();
     *crate::connection::lock(&hub.before_accepted) = Some(Box::new(move |line, _| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2"),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == "c_2"),
             "{line:?}"
         );
         go_rx.recv().expect("the test releases the forward");
@@ -3214,7 +3429,10 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     // by the resumed session's answer.
     let logging = Arc::clone(&log);
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |line, _| {
-        if crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2") {
+        if crate::relay::acknowledgement_and_seq(line)
+            .0
+            .is_some_and(|ack| ack.id == "c_2")
+        {
             logging.lock().unwrap().push("Forward(c_2)".to_owned());
         }
     }));
@@ -3231,6 +3449,8 @@ fn a_command_routed_while_its_relay_drains_is_passed_on() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of c_1's acknowledgement, which runs on the relay
     // thread: hand the test the relays and arm a signal for the top of
@@ -3349,6 +3569,7 @@ impl Starter for MissingStarter {
         _workspace: &Path,
         _model: Option<&str>,
         _overrides: &[&str],
+        _env: &[&str],
         _worktree: bool,
         _continues: Option<&SessionId>,
         _supervised: bool,
@@ -3406,6 +3627,7 @@ fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
@@ -3428,6 +3650,7 @@ fn a_starter_failure_on_a_present_target_keeps_the_wrapper_period() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), workspace)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
@@ -3738,6 +3961,7 @@ fn a_full_subscribe_bypasses_a_live_relay_for_an_exited_delegate() {
         &temp.workspace(),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -3745,6 +3969,8 @@ fn a_full_subscribe_bypasses_a_live_relay_for_an_exited_delegate() {
     assert!(started.is_ok(), "the delegate binds");
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (relays_tx, relays_rx) = mpsc::channel();
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |_, relays| {
@@ -3979,6 +4205,8 @@ fn a_cut_command_write_is_indeterminate_on_first_attach() {
     );
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command
@@ -4030,6 +4258,8 @@ fn a_zero_byte_command_write_is_retried_after_a_clean_exit() {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command
@@ -4096,6 +4326,8 @@ fn cut_write_case(last: Option<&str>, cut: CutAt) {
     temp.recorded();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command

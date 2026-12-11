@@ -5,6 +5,13 @@
 //! the atomic file write, and the scrubbed `git`
 //! command builder (`docs/architecture.md`, "The modules").
 
+#[cfg(test)]
+extern crate self as support;
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+
 use std::sync::{Mutex, MutexGuard};
 
 /// The admission lock: a door that admits until it is closed, once and for good.
@@ -24,6 +31,12 @@ pub mod clock;
 
 /// One deadline for a test's waits (`docs/testing.md`, "Waits and timeouts").
 pub mod deadline;
+
+/// Whole milliseconds in elapsed durations.
+pub mod duration;
+
+/// The normalized host and port of an HTTP(S) URL.
+pub mod url_host;
 
 /// The process-group guard, the process-wide list and the signals
 /// (`docs/testing.md`, "Running tests").

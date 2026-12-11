@@ -2,7 +2,9 @@
 //! the seam, and the keys it takes ahead of everything behind it
 //! (`docs/tui.md`, "Bindings").
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,7 @@ use crate::Configure;
 use crate::app::testkit::{SESSION, hello, live, now};
 use crate::configure::KeyEdit;
 use crate::configure_fake::Fake;
+use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
@@ -52,13 +55,20 @@ fn slash_keys(app: &mut App) {
 
 /// The launch description: `/w`, outside git, default shares.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     }
 }
 
@@ -89,15 +99,16 @@ fn keyed(app: &mut App, entries: &[(&str, Value)]) {
 
 /// One session envelope on [`SESSION`].
 fn envelope(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -131,6 +142,67 @@ fn down(app: &mut App, n: usize) {
 /// wraps at the 80-wide column, so every frame index is a line.
 fn first_line(app: &App, at: usize) -> usize {
     crate::rebind::heights(app.keys(), 80).iter().take(at).sum()
+}
+
+#[test]
+fn view_keys_uses_its_documented_slot_and_caches_unchanged_draws() {
+    const DOCS: &str = include_str!("../../../../docs/tui.md");
+
+    let mut app = home(Arc::new(Fake::new(Vec::new())));
+    slash_keys(&mut app);
+    let (slot, input) = app.keys_slot_input(false).expect("keys view input");
+    assert_eq!(slot, "view:keys");
+    let fields = input
+        .value
+        .as_object()
+        .expect("slot input object")
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(fields, ["bindings", "flat"].into());
+    assert_eq!(input.value["flat"], false);
+
+    let marker = "**`view:keys`**";
+    let mut lines = DOCS.lines();
+    let heading = lines
+        .position(|line| line.starts_with(marker))
+        .expect("view:keys table in docs/tui.md");
+    let documented = DOCS
+        .lines()
+        .skip(heading + 1)
+        .take_while(|line| !line.starts_with("**"))
+        .filter_map(|line| line.strip_prefix("| "))
+        .filter_map(|line| line.split('|').next())
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        fields
+            .iter()
+            .copied()
+            .filter(|field| *field != "flat")
+            .collect::<BTreeSet<_>>(),
+        documented
+    );
+
+    let frame = app.keys_frame(24).expect("keys screen open");
+    let renderer = Rc::new(SlotRenderer::filling(
+        &[slot],
+        SlotScript::Replace(vec![vec![raw("custom keys")]; frame.rows.len()]),
+    ));
+    app.install_renderer(renderer.clone());
+    crate::work::take();
+    let first = rendered(&app);
+    assert!(first.contains("custom keys"));
+    assert!(first.contains("Esc"), "the frame footer stays built in");
+    assert_eq!(renderer.calls.borrow().len(), 1);
+    assert_eq!(crate::work::take().renderer_calls, 1);
+
+    assert_eq!(tap(&mut app, "down"), Effect::None);
+    let (_, selected_input) = app.keys_slot_input(false).expect("keys view input");
+    assert_eq!(selected_input.value, input.value);
+    let _ = rendered(&app);
+    assert_eq!(renderer.calls.borrow().len(), 1);
+    assert_eq!(crate::work::take().renderer_calls, 0);
 }
 
 #[test]
@@ -682,11 +754,10 @@ fn keys_width_mirrors_the_area_the_frame_draws() {
     assert_eq!(app.keys_width(), usize::from(app.column_width()));
 }
 
-/// A click selects its row's action while browsing, and the cross
-/// closes the screen: the wrapper answers both with no effect of its
-/// own.
+/// A click selects its row's action while browsing, and the footer Esc
+/// action closes the screen through app routing.
 #[test]
-fn keys_screen_click_selects_a_row_and_closes_on_the_cross() {
+fn keys_screen_click_selects_a_row_and_closes_on_footer_esc() {
     use crate::swapped::Spot;
     let mut app = homed(Arc::new(Fake::new(Vec::new())));
     app.open_keys();
@@ -699,6 +770,9 @@ fn keys_screen_click_selects_a_row_and_closes_on_the_cross() {
     assert_eq!(tap(&mut app, "z"), Effect::None);
     assert_eq!(app.keys(), &before);
     assert!(app.keys_screen_open());
-    assert_eq!(app.keys_screen_click(Spot::Close), Effect::None);
+    assert_eq!(
+        app.on_click(crate::mouse::TargetId::View(Spot::Esc)),
+        Effect::None
+    );
     assert!(!app.keys_screen_open());
 }

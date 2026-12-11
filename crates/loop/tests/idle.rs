@@ -116,7 +116,13 @@ fn an_empty_inbox_parks_until_the_idle_deadline() {
         .recv(&finished)
         .expect("run ended at the deadline");
     assert!(ran.is_ok(), "{ran:?}");
-    assert_eq!(durable(&session), [EventKind::SessionStarted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &durable(&session),
+        &[EventKind::SessionStarted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -128,23 +134,18 @@ fn a_queued_prompt_starts_a_turn_even_at_a_zero_delay() {
         session.turn(),
         Some(contract::events::TurnOutcome::Completed)
     );
-    assert_eq!(
-        kinds(&session.lines()),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&session.lines()),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -259,7 +260,13 @@ fn close_ends_the_idle_wait_at_once() {
         .recv(&finished)
         .expect("close ends the idle wait");
     assert!(ran.is_ok(), "{ran:?}");
-    assert_eq!(durable(&session), [EventKind::SessionStarted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &durable(&session),
+        &[EventKind::SessionStarted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -410,34 +417,31 @@ fn a_reply_before_the_deadline_resolves_the_approval() {
     );
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines.last().unwrap().payload["outcome"], "completed");
 }

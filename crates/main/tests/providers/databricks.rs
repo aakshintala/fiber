@@ -21,25 +21,9 @@ use std::sync::{Arc, Mutex};
 use fakes::{ProviderServer, Request, Response, fingerprint};
 use serde_json::{Value, json};
 use support::{
-    HELLO_KINDS, HubProc, Run, SessionGuard, Setup, connect_hub, hello, is_status, recv_answer,
+    HELLO_KINDS, HubProc, Run, SessionGuard, Setup, connect_hub, hello, recv_answer, run_from,
     run_to_exit, subscribe, until, until_after, write_json,
 };
-
-/// Parses `fiber ask` stdout into a run: one JSON value per line, without
-/// `session_status` lines, which an observer thread writes.
-fn run_from(output: Output) -> Run {
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines = stdout
-        .lines()
-        .filter(|l| !is_status(l))
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    Run {
-        code: output.status.code(),
-        lines,
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    }
-}
 
 impl Run {
     fn text_completed(&self) -> &str {
@@ -688,7 +672,20 @@ fn request_tags_invalid_value_uses_default() {
 /// Starts a session through the hub with `overrides` on the glm model,
 /// waits for its turn, closes it and waits for it to exit. Returns the
 /// stream's `config_invalid` notices.
-fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&str]) -> Vec<Value> {
+fn hub_turn(
+    setup: &Setup,
+    client: &support::Socket,
+    workspace: &str,
+    id: &str,
+    overrides: &[&str],
+) -> (Vec<Value>, String) {
+    // #4901, RULING-4901-5: snapshot discovery-cache state at this turn's failure point.
+    let cache_path = setup.home().join("cache/models/databricks.json");
+    let dump = format!(
+        "read_model_cache_at_turn={:?}",
+        std::fs::read_to_string(cache_path)
+            .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
+    );
     let mut all = vec!["model=databricks/databricks-glm-5.3"];
     all.extend(overrides);
     client.send(
@@ -701,7 +698,7 @@ fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&s
         .to_string(),
     );
     let started = recv_answer(client, id, "the start acknowledgement");
-    assert_eq!(started["kind"], "command_accepted", "{started}");
+    assert_eq!(started["kind"], "command_accepted", "{started}\n{dump}");
     let session = started["payload"]["result"]["session_id"]
         .as_str()
         .expect("the start answers with a session id")
@@ -717,10 +714,11 @@ fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&s
     stream.extend(until_after(client, &sub, "fiber_exited", |line| {
         line["kind"] == "fiber_exited"
     }));
-    stream
+    let notices = stream
         .into_iter()
         .filter(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_invalid")
-        .collect()
+        .collect();
+    (notices, dump)
 }
 
 #[test]
@@ -772,10 +770,18 @@ fn request_tags_hub_overrides_are_session_local() {
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
-    invalid.extend(hub_turn(&client, &workspace, "c_one", &[first]));
-    invalid.extend(hub_turn(&client, &workspace, "c_two", &[second]));
-    invalid.extend(hub_turn(&client, &workspace, "c_none", &[]));
-    assert!(invalid.is_empty(), "{invalid:?}");
+    let mut dumps = Vec::new();
+    for (id, overrides) in [
+        ("c_one", vec![first]),
+        ("c_two", vec![second]),
+        ("c_none", vec![]),
+    ] {
+        let (notices, dump) = hub_turn(&setup, &client, &workspace, id, &overrides);
+        invalid.extend(notices);
+        dumps.push(dump);
+    }
+    let dumps = dumps.join("\n");
+    assert!(invalid.is_empty(), "{invalid:?}\n{dumps}");
 
     let requests = server.requests();
     let models: Vec<&Request> = requests.iter().filter(|r| r.path == MODEL_PATH).collect();
@@ -787,14 +793,14 @@ fn request_tags_hub_overrides_are_session_local() {
             json!({"source": "fiber", "run": "r2"}),
             json!({"source": "fiber"}),
         ],
-        "{requests:?}"
+        "{requests:?}\n{dumps}"
     );
     // Discovery, wherever a session ran it, stays source-only.
     for request in requests.iter().filter(|r| r.path != MODEL_PATH) {
         assert_eq!(
             tags_header(request),
             json!({"source": "fiber"}),
-            "{request:?}"
+            "{request:?}\n{dumps}"
         );
     }
 
@@ -828,11 +834,11 @@ fn log_lines(setup: &Setup) -> Vec<Value> {
     lines
 }
 
-/// A service with no serving endpoint is left out of discovery and named
-/// once in the diagnostic log: three services, two backed endpoints, and
-/// the turn runs on a backed model.
+/// A chat service with no serving endpoint keeps its stable id and wire name;
+/// it needs no diagnostic log entry, and a backed model still answers
+/// (`docs/model-routing.md`, "Model discovery").
 #[test]
-fn service_without_an_endpoint_is_left_out_and_logged() {
+fn service_without_an_endpoint_is_listed_with_stable_id() {
     let setup = Setup::new();
     let server = ProviderServer::start(
         [
@@ -867,47 +873,17 @@ fn service_without_an_endpoint_is_left_out_and_logged() {
         .filter(|line| line["kind"] != "extension_log")
         .cloned()
         .collect();
-    // The omission is a client-facing notice on the ask stream, the way
-    // `model_invalid` is: one `notice` event naming the model and the
-    // provider's reason (`docs/model-routing.md`, "Model discovery"), with
-    // the remaining kinds equal to `HELLO_KINDS`.
-    let notices: Vec<&Value> = stream
-        .iter()
-        .filter(|line| line["kind"] == "notice")
-        .collect();
-    // One notice per marked entry (`docs/model-routing.md`, "Model discovery").
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0]["payload"]["code"], "model_omitted");
-    assert_eq!(
-        notices[0]["payload"]["message"],
-        "The model `databricks/databricks-glm-5.3` was left out of the model \
-         list: no serving endpoint with a matching name."
-    );
-    assert_eq!(
-        notices[0]["payload"]["extension"],
-        "github.com/aakshintala/fiber/providers/databricks"
-    );
-    let rest: Vec<Value> = stream
-        .into_iter()
-        .filter(|line| line["kind"] != "notice")
-        .collect();
-    support::assert_kinds_multiset(&rest, &HELLO_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&stream, &HELLO_KINDS, &[], None, COUNT_DOC);
     assert_eq!(ask.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/codex/v1/responses");
-    // The same discovery behind `fiber models` prints the singleton
-    // notice unchanged and lists only the backed models.
+
     let models = run(&setup, &["models", "--json"], &credentials(&host));
     assert_eq!(models.code, Some(0), "stderr: {}", models.stderr);
     assert!(
-        models.stderr.contains(
-            "The model `databricks/databricks-glm-5.3` was left out of the model \
-             list: no serving endpoint with a matching name.\n"
-        ),
-        "stderr: {}",
+        !models.stderr.contains("model_omitted"),
+        "{}",
         models.stderr
     );
-    // The home also holds the harness's fake provider, so the comparison
-    // scopes to the provider under test.
     let mut listed: Vec<&str> = models
         .lines
         .iter()
@@ -915,46 +891,39 @@ fn service_without_an_endpoint_is_left_out_and_logged() {
         .filter(|model| model.starts_with("databricks/"))
         .collect();
     listed.sort_unstable();
-    // Discovery drains the marked entry (`docs/model-routing.md`, "Model discovery"):
-    // two backed models listed.
     assert_eq!(
         listed,
         [
             "databricks/databricks-claude-opus-5",
+            "databricks/databricks-glm-5.3",
             "databricks/databricks-gpt-6-sol",
         ],
         "{listed:?}"
     );
+
     let lines = log_lines(&setup);
-    let omissions: Vec<&Value> = lines
+    let endpointless_logs: Vec<&Value> = lines
         .iter()
-        .filter(|line| line["code"] == "extension_log")
+        .filter(|line| {
+            line["code"] == "extension_log"
+                && line["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("has no serving endpoint")
+        })
         .collect();
-    // The script backs two of the three services, so `glm-5.3` is the one
-    // deliberate omission, and each deliberate omission is named in the
-    // diagnostic log (`docs/model-routing.md`, "Model discovery"): one line.
-    assert_eq!(omissions.len(), 1, "{lines:?}");
-    let message = omissions[0]["message"].as_str().unwrap();
-    assert!(
-        message.contains(
-            "databricks models: databricks-glm-5.3 left out: \
-             no serving endpoint with a matching name"
-        ),
-        "{message}"
-    );
-    assert!(!message.contains("dapi-test"), "{message}");
-    assert!(!message.contains("authorization"), "{message}");
+    assert!(endpointless_logs.is_empty(), "{lines:?}");
+    for log in lines.iter().filter(|line| line["code"] == "extension_log") {
+        let message = log["message"].as_str().unwrap();
+        assert!(!message.contains("dapi-test"), "{log}");
+        assert!(!message.contains("authorization"), "{log}");
+    }
 }
 
-/// Two services without endpoints group into one `model_omitted` notice on
-/// `fiber models` stderr: the grouped count names both omitted models with
-/// their per-item extension attribution, and stdout lists only the backed
-/// model. No order across omissions is promised, so the test asserts the
-/// set, not which omission leads.
+/// Two services without endpoints keep their stable ids and do not produce
+/// a `model_omitted` notice (`docs/model-routing.md`, "Model discovery").
 #[test]
-fn two_services_without_endpoints_group_into_one_notice() {
-    // No harness fake provider, so the list holds only what discovery
-    // found, like `models_lists_exactly_the_three_discovered_references`.
+fn services_without_endpoints_are_listed_without_notices() {
     let setup = Setup::without_provider();
     let server = ProviderServer::start([
         Response::status(200, services_body().to_string()),
@@ -973,53 +942,32 @@ fn two_services_without_endpoints_group_into_one_notice() {
 
     let models = run(&setup, &["models", "--json"], &credentials(&host));
     assert_eq!(models.code, Some(0), "stderr: {}", models.stderr);
-    // A pass that finds several problems of one code raises one notice whose
-    // message gives the count (`docs/errors.md`, "Registry"): two omissions.
     assert!(
-        models.stderr.contains("2 `model_omitted` notices:"),
-        "stderr: {}",
+        !models.stderr.contains("model_omitted"),
+        "{}",
         models.stderr
     );
-    for omitted in [
-        "databricks/databricks-claude-opus-5",
-        "databricks/databricks-glm-5.3",
-    ] {
-        assert!(
-            models.stderr.contains(&format!(
-                "- The model `{omitted}` was left out of the model list: \
-                 no serving endpoint with a matching name. \
-                 (extension `github.com/aakshintala/fiber/providers/databricks`)"
-            )),
-            "stderr: {}",
-            models.stderr
-        );
-    }
-    // The grouped notice lists each item (`docs/errors.md`, "Registry"): two items.
-    assert_eq!(
-        models
-            .stderr
-            .lines()
-            .filter(|line| line.starts_with("- "))
-            .count(),
-        2,
-        "stderr: {}",
-        models.stderr
-    );
-    let listed: Vec<&str> = models
+    let mut listed: Vec<&str> = models
         .lines
         .iter()
         .map(|line| line["model"].as_str().unwrap())
         .collect();
-    // Discovery drains the marked entries (`docs/model-routing.md`, "Model discovery"):
-    // one backed model listed.
-    assert_eq!(listed, ["databricks/databricks-gpt-6-sol"], "{listed:?}");
+    listed.sort_unstable();
+    assert_eq!(
+        listed,
+        [
+            "databricks/databricks-claude-opus-5",
+            "databricks/databricks-glm-5.3",
+            "databricks/databricks-gpt-6-sol",
+        ],
+        "{listed:?}"
+    );
 }
 
-/// A warm model cache names the endpoint-less service once: the load reports
-/// the marked omission, and `add_lua` repeats none of it
-/// (`docs/model-routing.md`, "Model discovery").
+/// A warm cache keeps an endpointless service usable without a repeat
+/// discovery or a misleading endpointless diagnostic (`docs/model-routing.md`, "Model discovery").
 #[test]
-fn a_warm_cache_names_the_omission_once_on_a_later_ask() {
+fn a_warm_cache_keeps_endpointless_service_usable() {
     let setup = Setup::new();
     let server = ProviderServer::start(
         [
@@ -1041,61 +989,48 @@ fn a_warm_cache_names_the_omission_once_on_a_later_ask() {
         include_str!("../../../../providers/databricks/thinking.lua"),
     );
 
-    // The first turn discovers and warms the model cache; the omission is
-    // one notice on its stream.
     let first = run(
         &setup,
         &["ask", "--model", "databricks/databricks-gpt-6-sol", "hi"],
         &credentials(&host),
     );
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    let first_notices: Vec<&Value> = first
-        .lines
-        .iter()
-        .filter(|line| line["kind"] == "notice")
-        .collect();
-    // One notice per marked entry (`docs/model-routing.md`, "Model discovery").
-    assert_eq!(first_notices.len(), 1, "{first_notices:?}");
-    assert_eq!(first_notices[0]["payload"]["code"], "model_omitted");
+    assert!(
+        first.lines.iter().all(|line| line["kind"] != "notice"),
+        "{:?}",
+        first.lines
+    );
 
-    // A later turn on the warm cache carries exactly one `model_omitted`
-    // notice event for the omitted service, with the same code, message
-    // and extension as the cold turn.
     let ask = run(
         &setup,
         &["ask", "--model", "databricks/databricks-gpt-6-sol", "hi"],
         &credentials(&host),
     );
     assert_eq!(ask.code, Some(0), "stderr: {}", ask.stderr);
+    assert!(
+        ask.lines.iter().all(|line| line["kind"] != "notice"),
+        "{:?}",
+        ask.lines
+    );
     let stream: Vec<Value> = ask
         .lines
         .iter()
         .filter(|line| line["kind"] != "extension_log")
         .cloned()
         .collect();
-    let notices: Vec<&Value> = stream
-        .iter()
-        .filter(|line| line["kind"] == "notice")
-        .collect();
-    // One notice per marked entry (`docs/model-routing.md`, "Model discovery").
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0]["payload"]["code"], "model_omitted");
-    assert_eq!(
-        notices[0]["payload"]["message"],
-        "The model `databricks/databricks-glm-5.3` was left out of the model \
-         list: no serving endpoint with a matching name."
-    );
-    assert_eq!(
-        notices[0]["payload"]["extension"],
-        "github.com/aakshintala/fiber/providers/databricks"
-    );
-    let rest: Vec<Value> = stream
-        .into_iter()
-        .filter(|line| line["kind"] != "notice")
-        .collect();
-    support::assert_kinds_multiset(&rest, &HELLO_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&stream, &HELLO_KINDS, &[], None, COUNT_DOC);
     assert_eq!(ask.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/codex/v1/responses");
+
+    let lines = log_lines(&setup);
+    let endpointless_logs: Vec<&Value> = lines
+        .iter()
+        .filter(|line| {
+            line["code"] == "extension_log"
+                && line["message"].as_str().unwrap().contains("left out")
+        })
+        .collect();
+    assert!(endpointless_logs.is_empty(), "{lines:?}");
 }
 
 /// A disabled process package has no Lua discovery path, but its warm cache
@@ -1131,7 +1066,7 @@ fn a_disabled_process_package_warm_cache_names_the_omission_once() {
     config::write_model_cache(&setup.home(), "databricks", &json!([
         {"id":"databricks-claude-opus-5", "protocol":"anthropic-messages", "base_url":format!("{base}/anthropic/v1"), "context_window":200000},
         {"id":"databricks-gpt-6-sol", "protocol":"openai-responses", "base_url":format!("{base}/codex/v1"), "context_window":400000},
-        {"id":"databricks-glm-5.3", "protocol":"openai-completions", "base_url":format!("{base}/mlflow/v1"), "context_window":200000, "omit_reason":"no serving endpoint with a matching name"}
+        {"id":"databricks-responses-only", "protocol":"openai-responses", "base_url":format!("{base}/codex/v1"), "context_window":200000, "omit_reason":"no serving endpoint with a matching name"}
     ])).unwrap();
     let ask = run(
         &setup,
@@ -1149,7 +1084,7 @@ fn a_disabled_process_package_warm_cache_names_the_omission_once() {
     assert_eq!(notices[0]["payload"]["code"], "model_omitted");
     assert_eq!(
         notices[0]["payload"]["message"],
-        "The model `databricks/databricks-glm-5.3` was left out of the model list: no serving endpoint with a matching name."
+        "The model `databricks/databricks-responses-only` was left out of the model list: no serving endpoint with a matching name."
     );
     assert_eq!(
         notices[0]["payload"]["extension"],
@@ -1221,7 +1156,7 @@ fn argon_discovery() -> [Response; 3] {
             200,
             json!({"model_services": [
                 {"name": "model-services/system.ai.gemini-4-argon",
-                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
             ]})
             .to_string(),
         ),
@@ -1244,16 +1179,12 @@ fn argon_discovery() -> [Response; 3] {
     ]
 }
 
-/// A discovered Databricks `gemini-4-argon` service takes no thinking
-/// levels: its `openai-completions` request body carries no
-/// `reasoning_effort` key at all, and a `:level` suffix on the level-less
-/// model is rejected before the session starts (`docs/model-routing.md`,
-/// "Thinking").
+/// A discovered `gemini-4-argon` service takes a thinking level on Open
+/// Responses at the MLflow route (`docs/model-routing.md`, "Thinking").
 #[test]
-fn gemini_4_argon_takes_no_thinking_levels() {
+fn gemini_4_argon_takes_thinking_levels() {
     let setup = Setup::new();
-    let server =
-        ProviderServer::start(argon_discovery().into_iter().chain([completions_hello()])).unwrap();
+    let server = ProviderServer::start(argon_discovery().into_iter().chain([hello()])).unwrap();
     let host = install(
         &setup,
         &server,
@@ -1265,41 +1196,565 @@ fn gemini_4_argon_takes_no_thinking_levels() {
         &[
             "ask",
             "--model",
-            "databricks/databricks-gemini-4-argon",
+            "databricks/databricks-gemini-4-argon:medium",
             "hi",
         ],
         &credentials(&host),
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.kinds(), HELLO_KINDS);
     assert_eq!(run.text_completed(), "Hello.");
     let requests = server.requests();
-    assert_turn(&requests, "/ai-gateway/mlflow/v1/chat/completions");
-    let model = find_request(&requests, "/ai-gateway/mlflow/v1/chat/completions");
+    assert_turn(&requests, "/ai-gateway/mlflow/v1/responses");
+    let model = find_request(&requests, "/ai-gateway/mlflow/v1/responses");
     let body: Value = serde_json::from_slice(&model.body).unwrap();
-    assert!(body.get("reasoning_effort").is_none(), "{body}");
+    assert_eq!(body["reasoning"]["effort"], "medium");
+}
 
-    // A level suffix on the level-less model is refused with
-    // `invalid_arguments`, naming that the model takes no thinking level.
-    let denied = Setup::new();
-    let deny_server = ProviderServer::start(argon_discovery()).unwrap();
-    let deny_host = install(
-        &denied,
-        &deny_server,
+/// The Gemini 4 catalog service exposes all three levels on its Responses
+/// route; without a suffix the model uses its declared `medium` default.
+#[test]
+fn gemini_4_responses_route_sends_each_thinking_level() {
+    let setup = Setup::new();
+    let server = ProviderServer::start(gemini4_responses_discovery().into_iter().chain([
+        hello(),
+        hello(),
+        hello(),
+        hello(),
+        completions_hello(),
+        completions_hello(),
+        completions_hello(),
+    ]))
+    .unwrap();
+    let host = install(
+        &setup,
+        &server,
+        "return {[\"gemini-4-carbon\"]={levels={\"low\",\"medium\",\"high\"},default=\"medium\"}}\n",
+    );
+
+    for suffix in ["", ":low", ":medium", ":high"] {
+        let model = format!("databricks/databricks-gemini-4-carbon{suffix}");
+        let run = run(
+            &setup,
+            &["ask", "--model", &model, "hi"],
+            &credentials(&host),
+        );
+        let requests = server.requests();
+        assert_eq!(
+            requests.last().map(|request| request.path.as_str()),
+            Some("/ai-gateway/mlflow/v1/responses")
+        );
+        assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+        assert_eq!(run.text_completed(), "Hello.");
+    }
+    for name in ["gemini-3-carbon", "gemini-5-carbon", "gemini-4-chat"] {
+        let model = format!("databricks/databricks-{name}");
+        let run = run(
+            &setup,
+            &["ask", "--model", &model, "hi"],
+            &credentials(&host),
+        );
+        let requests = server.requests();
+        assert_eq!(
+            requests.last().map(|request| request.path.as_str()),
+            Some("/ai-gateway/mlflow/v1/chat/completions"),
+            "{name}"
+        );
+        assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+        assert_eq!(run.text_completed(), "Hello.");
+    }
+
+    let requests = server.requests();
+    let model_requests: Vec<&Request> = requests
+        .iter()
+        .filter(|request| request.path == "/ai-gateway/mlflow/v1/responses")
+        .collect();
+    assert_eq!(model_requests.len(), 4, "{requests:?}");
+    let mut efforts: Vec<String> = model_requests
+        .iter()
+        .map(|request| {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            body["reasoning"]["effort"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    efforts.sort_unstable();
+    assert_eq!(
+        efforts,
+        ["high", "low", "medium", "medium"].map(str::to_owned)
+    );
+    let completions: Vec<&Request> = requests
+        .iter()
+        .filter(|request| request.path == "/ai-gateway/mlflow/v1/chat/completions")
+        .collect();
+    assert_eq!(completions.len(), 3, "{requests:?}");
+    assert_turn(&requests, "/ai-gateway/mlflow/v1/responses");
+}
+
+/// A gateway Claude model with budget thinking sends the selected level as a
+/// token budget rather than adaptive thinking (`docs/model-routing.md`,
+/// "Thinking").
+#[test]
+fn claude_opus_4_1_sends_budget_thinking() {
+    let setup = Setup::new();
+    let server = ProviderServer::start(
+        claude_opus_4_1_discovery()
+            .into_iter()
+            .chain([anthropic_hello()]),
+    )
+    .unwrap();
+    let host = install(
+        &setup,
+        &server,
+        "return {[\"claude-opus-4-1\"]={levels={\"off\",\"minimal\",\"low\",\"medium\",\"high\"}}}\n",
+    );
+
+    let run = run(
+        &setup,
+        &[
+            "ask",
+            "--model",
+            "databricks/databricks-claude-opus-4-1:medium",
+            "hi",
+        ],
+        &credentials(&host),
+    );
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.text_completed(), "Hello.");
+    let requests = server.requests();
+    assert_turn(&requests, "/ai-gateway/anthropic/v1/messages");
+    let model = find_request(&requests, "/ai-gateway/anthropic/v1/messages");
+    let body: Value = serde_json::from_slice(&model.body).unwrap();
+    // The default request limit leaves 1,024 tokens for the reply.
+    assert_eq!(
+        body["thinking"],
+        json!({"type": "enabled", "budget_tokens": 7168})
+    );
+    assert!(body.get("output_config").is_none(), "{body}");
+}
+
+/// The discovery answers for one Databricks Gemini 4 service on the MLflow
+/// Responses surface.
+fn gemini4_responses_discovery() -> [Response; 3] {
+    [
+        Response::status(
+            200,
+            json!({"model_services": [
+                {"name": "model-services/system.ai.gemini-3-carbon",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+                {"name": "model-services/system.ai.gemini-4-carbon",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+                {"name": "model-services/system.ai.gemini-5-carbon",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+                {"name": "model-services/system.ai.gemini-4-chat",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"models": [
+                {"model_name": "gemini-3-carbon", "mode": "chat",
+                 "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1048576, "max_output": 65536}},
+                {"model_name": "gemini-4-carbon", "mode": "chat",
+                 "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1048576, "max_output": 65536}},
+                {"model_name": "gemini-5-carbon", "mode": "chat",
+                 "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1048576, "max_output": 65536}},
+                {"model_name": "gemini-4-chat", "mode": "chat",
+                 "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1048576, "max_output": 65536}},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"endpoints": [
+                {"name": "gemini-3-carbon"},
+                {"name": "gemini-4-carbon"},
+                {"name": "gemini-5-carbon"},
+                {"name": "gemini-4-chat"},
+            ]})
+            .to_string(),
+        ),
+    ]
+}
+
+fn claude_opus_4_1_discovery() -> [Response; 3] {
+    [
+        Response::status(
+            200,
+            json!({"model_services": [
+                {"name": "model-services/system.ai.claude-opus-4-1",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "anthropic/v1/messages"]},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"models": [
+                {"model_name": "claude-opus-4-1", "mode": "chat",
+                 "provider_type": "ANTHROPIC",
+                 "context_window": {"max_input": 200000, "max_output": 32000}},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"endpoints": [{"name": "claude-opus-4-1"}]}).to_string(),
+        ),
+    ]
+}
+
+/// A fake Gateway listing all eight chat-capable services without legacy endpoints.
+fn gateway_only_discovery() -> [Response; 3] {
+    [
+        Response::status(
+            200,
+            json!({"model_services": [
+                {"name": "model-services/system.ai.kimi-k3-1-pro",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                {"name": "model-services/system.ai.gemini-4-neon",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+                {"name": "model-services/system.ai.gpt-6-2-sol",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                {"name": "model-services/system.ai.claude-fable-5-2",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "anthropic/v1/messages"]},
+                {"name": "model-services/system.ai.gemini-nano-banana-2-1",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                {"name": "model-services/system.ai.gemini-4-carbon",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+                {"name": "model-services/system.ai.gpt-6-2-astra",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                {"name": "model-services/system.ai.gemini-4-hydrogen",
+                 "supported_api_types": ["mlflow/v1/chat/completions", "mlflow/v1/responses"]},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"models": [
+                {"model_name": "claude-fable-5-2", "mode": "chat", "provider_type": "ANTHROPIC",
+                 "context_window": {"max_input": 200000, "max_output": 64000}},
+                {"model_name": "gemini-4-carbon", "mode": "chat", "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1000000, "max_output": 65536}},
+                {"model_name": "gemini-4-hydrogen", "mode": "chat", "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1000000, "max_output": 65536}},
+                {"model_name": "gemini-4-neon", "mode": "chat", "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1000000, "max_output": 65536}},
+                {"model_name": "gemini-nano-banana-2-1", "mode": "chat", "provider_type": "GEMINI_ENTERPRISE",
+                 "context_window": {"max_input": 1000000, "max_output": 65536}},
+                {"model_name": "gpt-6-2-astra", "mode": "chat", "provider_type": "OPENAI",
+                 "context_window": {"max_input": 400000, "max_output": 160000}},
+                {"model_name": "gpt-6-2-sol", "mode": "chat", "provider_type": "OPENAI",
+                 "context_window": {"max_input": 400000, "max_output": 160000}},
+                {"model_name": "kimi-k3-1-pro", "mode": "chat", "provider_type": "MICROSOFT_FOUNDRY",
+                 "context_window": {"max_input": 200000, "max_output": 32000}},
+            ]})
+            .to_string(),
+        ),
+        Response::status(200, json!({"endpoints": []}).to_string()),
+    ]
+}
+
+/// Serves Gateway discovery and fake protocol streams, optionally rate-limiting one wire name.
+fn gateway_only_server(rate_limited_model: Option<&str>) -> ProviderServer {
+    let discovery = gateway_only_discovery();
+    let rate_limited_model = rate_limited_model.map(str::to_owned);
+    ProviderServer::start_responding(move |request| {
+        if request.path == DISCOVERY_PATHS[0] {
+            return discovery[0].clone();
+        }
+        if request.path == DISCOVERY_PATHS[1] {
+            return discovery[1].clone();
+        }
+        if request.path == DISCOVERY_PATHS[2] {
+            return discovery[2].clone();
+        }
+        match request.path.as_str() {
+            "/ai-gateway/anthropic/v1/messages" => anthropic_hello(),
+            "/ai-gateway/mlflow/v1/responses" => hello(),
+            "/ai-gateway/mlflow/v1/chat/completions" => {
+                let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+                if rate_limited_model.as_deref() == body["model"].as_str() {
+                    Response::status(
+                        429,
+                        json!({"error": {"message": "rate limited"}}).to_string(),
+                    )
+                } else {
+                    completions_hello()
+                }
+            }
+            _ => Response::status(404, b"{}".to_vec()),
+        }
+    })
+    .unwrap()
+}
+
+/// A chat-only Claude service without a legacy endpoint, for the fallback route.
+fn claude_chat_fallback_discovery() -> [Response; 3] {
+    [
+        Response::status(
+            200,
+            json!({"model_services": [
+                {"name": "model-services/system.ai.claude-fable-5",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+                {"name": "model-services/system.ai.claude-opus-4-1",
+                 "supported_api_types": ["mlflow/v1/chat/completions"]},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"models": [
+                {"model_name": "claude-fable-5", "mode": "chat", "provider_type": "ANTHROPIC",
+                 "context_window": {"max_input": 200000, "max_output": 64000}},
+                {"model_name": "claude-opus-4-1", "mode": "chat", "provider_type": "ANTHROPIC",
+                 "context_window": {"max_input": 200000, "max_output": 32000}},
+            ]})
+            .to_string(),
+        ),
+        Response::status(200, json!({"endpoints": []}).to_string()),
+    ]
+}
+
+/// Serves the chat-only Claude listing and its OpenAI Chat Completions reply.
+fn claude_chat_fallback_server() -> ProviderServer {
+    let discovery = claude_chat_fallback_discovery();
+    ProviderServer::start_responding(move |request| {
+        if request.path == DISCOVERY_PATHS[0] {
+            return discovery[0].clone();
+        }
+        if request.path == DISCOVERY_PATHS[1] {
+            return discovery[1].clone();
+        }
+        if request.path == DISCOVERY_PATHS[2] {
+            return discovery[2].clone();
+        }
+        if request.path == "/ai-gateway/mlflow/v1/chat/completions" {
+            return completions_hello();
+        }
+        Response::status(404, b"{}".to_vec())
+    })
+    .unwrap()
+}
+
+/// A Responses-only service cannot be called without a legacy endpoint.
+fn responses_only_discovery() -> [Response; 3] {
+    [
+        Response::status(
+            200,
+            json!({"model_services": [
+                {"name": "model-services/system.ai.responses-only",
+                 "supported_api_types": ["openai/v1/responses"]},
+            ]})
+            .to_string(),
+        ),
+        Response::status(
+            200,
+            json!({"models": [
+                {"model_name": "responses-only", "mode": "chat", "provider_type": "OPENAI",
+                 "context_window": {"max_input": 128000, "max_output": 16000}},
+            ]})
+            .to_string(),
+        ),
+        Response::status(200, json!({"endpoints": []}).to_string()),
+    ]
+}
+
+#[test]
+fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
+    let setup = Setup::without_provider();
+    let server = gateway_only_server(Some("system.ai.gpt-6-2-astra"));
+    let host = install(
+        &setup,
+        &server,
         include_str!("../../../../providers/databricks/thinking.lua"),
     );
-    let mut command = denied.fiber(&[
-        "ask",
-        "--model",
-        "databricks/databricks-gemini-4-argon:medium",
-        "hi",
-    ]);
-    command.envs(credentials(&deny_host).iter().copied());
-    let output = run_to_exit(denied.deadline, "fiber ask", command);
-    let message = assert_pre_session(&output, 1, "invalid_arguments");
-    assert_eq!(
-        message,
-        "The thinking level `medium` is not one model \
-         `databricks/databricks-gemini-4-argon` takes: it takes no thinking level."
+    let services = [
+        ("claude-fable-5-2", "/ai-gateway/anthropic/v1/messages"),
+        ("gemini-4-carbon", "/ai-gateway/mlflow/v1/responses"),
+        ("gemini-4-hydrogen", "/ai-gateway/mlflow/v1/responses"),
+        ("gemini-4-neon", "/ai-gateway/mlflow/v1/responses"),
+        (
+            "gemini-nano-banana-2-1",
+            "/ai-gateway/mlflow/v1/chat/completions",
+        ),
+        ("gpt-6-2-astra", "/ai-gateway/mlflow/v1/chat/completions"),
+        ("gpt-6-2-sol", "/ai-gateway/mlflow/v1/chat/completions"),
+        ("kimi-k3-1-pro", "/ai-gateway/mlflow/v1/chat/completions"),
+    ];
+
+    let models = run(&setup, &["models", "--json"], &credentials(&host));
+    assert_eq!(models.code, Some(0), "stderr: {}", models.stderr);
+    let listed: Vec<String> = models
+        .lines
+        .iter()
+        .map(|line| line["model"].as_str().unwrap().to_owned())
+        .collect();
+    let expected: Vec<String> = services
+        .iter()
+        .map(|(service, _)| format!("databricks/databricks-{service}"))
+        .collect();
+    // The returned list has one entry per service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
+    assert_eq!(listed, expected);
+
+    for (service, path) in services {
+        let model = format!("databricks/databricks-{service}");
+        let wire = format!("system.ai.{service}");
+        let result = run(
+            &setup,
+            &["ask", "--model", &model, "hi"],
+            &credentials(&host),
+        );
+        if service == "gpt-6-2-astra" {
+            assert_eq!(result.code, Some(1), "stderr: {}", result.stderr);
+            let failure = result
+                .lines
+                .iter()
+                .find(|line| {
+                    line["kind"] == "assistant_message_completed"
+                        && line["payload"]["outcome"] == "failed"
+                })
+                .unwrap();
+            assert_eq!(failure["payload"]["error"]["code"], "rate_limited");
+        } else {
+            assert_eq!(result.code, Some(0), "stderr: {}", result.stderr);
+            assert_eq!(result.kinds(), HELLO_KINDS);
+            let usage = result
+                .lines
+                .iter()
+                .find(|line| line["kind"] == "usage_recorded")
+                .unwrap();
+            assert_eq!(usage["payload"]["model"], model);
+        }
+        let requests = server.requests();
+        let sent = requests.last().expect("model request was sent");
+        assert_eq!(sent.path, path);
+        let body: Value = serde_json::from_slice(&sent.body).unwrap();
+        assert_eq!(body["model"], wire);
+    }
+}
+
+#[test]
+fn gateway_only_picker_shows_the_stable_id() {
+    let setup = Setup::without_provider();
+    let server = gateway_only_server(None);
+    let host = install(
+        &setup,
+        &server,
+        include_str!("../../../../providers/databricks/thinking.lua"),
+    );
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+    config["model"] = json!("databricks/databricks-claude-fable-5-2");
+    config["hub"]["idle_exit_ms"] = json!(200);
+    write_json(&config_path, &config);
+
+    let mut tui = support::pty::Run::spawn(&setup, 120, 32, &[], &credentials(&host));
+    tui.ready();
+    tui.write(b"/model\r");
+    let picker = tui.wait_screen("the settled Databricks model picker", |grid| {
+        grid.rows.iter().any(|row| row.contains("Type to search"))
+            && grid
+                .rows
+                .iter()
+                .any(|row| row.contains("databricks-claude-fable-5-2"))
+            && grid
+                .rows
+                .iter()
+                .all(|row| !row.contains("Reading the model lists"))
+    });
+    assert!(
+        picker
+            // settled: the grid the wait above returned
+            .rows
+            .iter()
+            .any(|row| row.contains("databricks-claude-fable-5-2")),
+        "the picker names the stable id: {:?}",
+        // settled: the grid the wait above returned
+        picker.rows
+    );
+    assert!(
+        picker
+            // settled: the grid the wait above returned
+            .rows
+            .iter()
+            .all(|row| !row.contains("system.ai.claude-fable-5-2")),
+        "the picker does not show the wire name: {:?}",
+        // settled: the grid the wait above returned
+        picker.rows
+    );
+    tui.write(b"\x03\x03\r");
+    tui.wait_screen("the restored terminal", |s| {
+        !s.alternate_screen && !s.hide_cursor
+    });
+    assert_eq!(tui.wait().status.code(), Some(0));
+}
+
+#[test]
+fn gateway_only_claude_chat_fallback_drops_claude_route_flags() {
+    let setup = Setup::without_provider();
+    let server = claude_chat_fallback_server();
+    let host = install(
+        &setup,
+        &server,
+        "return {[\"claude-fable-5\"]={levels={\"low\",\"medium\"},default=\"medium\"},[\"claude-opus-4-1\"]={levels={\"low\",\"medium\"},default=\"medium\"}}\n",
+    );
+    for service in ["claude-fable-5", "claude-opus-4-1"] {
+        let model = format!("databricks/databricks-{service}");
+        let result = run(
+            &setup,
+            &["ask", "--model", &model, "hi"],
+            &credentials(&host),
+        );
+        assert_eq!(result.code, Some(0), "stderr: {}", result.stderr);
+        assert_eq!(result.kinds(), HELLO_KINDS);
+        let requests = server.requests();
+        let request = requests.last().expect("chat model request was sent");
+        assert_eq!(request.path, "/ai-gateway/mlflow/v1/chat/completions");
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["model"], format!("system.ai.{service}"));
+        assert!(body.get("reasoning_effort").is_none(), "{body}");
+        let tools = body["tools"].as_array().expect("chat request has tools");
+        assert!(
+            tools
+                .iter()
+                .all(|tool| tool["function"]["name"] != "tool_search"),
+            "Claude's deferred Anthropic tools are not declared on the chat route: {body}"
+        );
+    }
+}
+
+#[test]
+fn responses_only_service_keeps_its_omission_reason() {
+    let setup = Setup::without_provider();
+    let server = ProviderServer::start(responses_only_discovery()).unwrap();
+    let host = install(
+        &setup,
+        &server,
+        include_str!("../../../../providers/databricks/thinking.lua"),
+    );
+
+    let models = run(&setup, &["models", "--json"], &credentials(&host));
+    assert_eq!(models.code, Some(0), "stderr: {}", models.stderr);
+    assert!(
+        models.stderr.contains(
+            "The model `databricks/databricks-responses-only` was left out of the model list: no serving endpoint with a matching name."
+        ),
+        "{}",
+        models.stderr
+    );
+    let requests = server.requests();
+    assert_discovery_fetched(&requests);
+    assert!(
+        requests
+            .iter()
+            .all(|request| DISCOVERY_PATHS.contains(&request.path.as_str())),
+        "no model request was sent: {requests:?}"
     );
 }

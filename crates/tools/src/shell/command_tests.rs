@@ -1,4 +1,49 @@
 use fakes::MUST_SUCCEED_WITHIN;
+use std::path::Path;
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches the shell execution inputs"
+)]
+fn execute(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn contract::clock::Clock,
+    cancel: &dyn contract::tool::Cancel,
+    emit: &dyn contract::emit::Emit,
+    policy: super::MovePolicy,
+    jobs: Option<&dyn super::Jobs>,
+    spill: Option<super::SpillConfig>,
+    matches: Option<&Path>,
+    sandbox_settings: &super::super::sandbox::Settings,
+    sandbox_workspace: &Path,
+    protection: Option<&super::ProtectedPaths>,
+) -> Result<super::Ran, std::io::Error> {
+    super::execute_inner_with_session_env(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        sandbox_settings,
+        sandbox_workspace,
+        protection,
+        None,
+        &[],
+        support::group::alive,
+        Path::new("ps"),
+        super::super::sandbox::install,
+    )
+}
+
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::process::Command;
@@ -34,7 +79,7 @@ mod sandbox_home;
 #[test]
 fn confined_child_receives_its_explicit_session_id() {
     let dir = fakes::TempDir::new("fiber-confined-session-id");
-    let session_id = contract::SessionId("s_0123456789abcdef".into());
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     let ran = super::execute_confined_with_session(
         std::path::Path::new("/bin/sh"),
         "printf '%s\\n' \"$FIBER_SESSION_ID\"",
@@ -65,7 +110,7 @@ fn confined_child_receives_its_explicit_session_id() {
 
 #[test]
 fn session_id_pair_names_the_session_variable() {
-    let id = contract::SessionId("s_0123456789abcdef".into());
+    let id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     assert_eq!(
         super::session_id_pair(Some(&id)),
         Some((
@@ -74,6 +119,52 @@ fn session_id_pair_names_the_session_variable() {
         ))
     );
     assert_eq!(super::session_id_pair(None), None);
+}
+
+#[test]
+fn session_env_is_applied_before_session_id() {
+    let dir = fakes::TempDir::new("fiber-shell-session-env");
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+    let session_env = vec![
+        ("PATH".to_owned(), "/client/bin".to_owned()),
+        ("FIBER_SESSION_ID".to_owned(), "client-value".to_owned()),
+    ];
+    let sandbox = super::super::sandbox::Settings {
+        enabled: false,
+        allow_write: Vec::new(),
+        deny_read: Vec::new(),
+        fiber_home: std::path::PathBuf::new(),
+    };
+    let clock = FakeClock::new();
+    let ran = super::execute_inner_with_session_env(
+        Path::new("/bin/sh"),
+        "printf '%s\\n%s\\n' \"$PATH\" \"$FIBER_SESSION_ID\"",
+        dir.path(),
+        Some(Duration::from_secs(10)),
+        clock.as_ref(),
+        &CancelToken::new(),
+        &Recorder::default(),
+        MovePolicy::Stay,
+        None,
+        None,
+        None,
+        &sandbox,
+        dir.path(),
+        None,
+        Some(&session_id),
+        &session_env,
+        alive,
+        Path::new("ps"),
+        super::super::sandbox::install,
+    )
+    .unwrap();
+    let super::Ran::Finished(finished, _) = ran else {
+        panic!("the environment command should finish in the foreground");
+    };
+    let super::Kept::Whole(output) = finished.output else {
+        panic!("short environment output should stay in memory");
+    };
+    assert_eq!(output, b"/client/bin\ns_0123456789abcdef\n");
 }
 
 #[test]
@@ -410,7 +501,7 @@ fn run(dir: &std::path::Path, command: String) -> mpsc::Receiver<super::Finished
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             std::path::Path::new("/bin/sh"),
             &command,
             &dir,
@@ -868,18 +959,21 @@ fn a_cancel_wins_over_a_move_and_an_empty_group() {
 
 #[test]
 fn an_empty_group_finishes_in_the_foreground() {
-    assert_eq!(
-        running_step(
-            MovePolicy::Background,
-            false,
-            false,
-            true,
-            Some(3),
-            true,
-            false
-        ),
-        Step::Drain
-    );
+    // RULING-4430-3: a Background, Terminal or Monitor start on an empty
+    // group moves with the started-in-background receipt instead of
+    // draining; the job's end goes through the normal job path. Foreground
+    // keeps the drain.
+    for policy in [
+        MovePolicy::Background,
+        MovePolicy::Terminal,
+        MovePolicy::Monitor,
+    ] {
+        assert_eq!(
+            running_step(policy, false, false, true, Some(3), true, false),
+            Step::Move(MoveReason::StartedInBackground),
+            "{policy:?}"
+        );
+    }
     assert_eq!(
         running_step(
             MovePolicy::Foreground,
@@ -1269,7 +1363,7 @@ impl Job {
             fiber_home: std::path::PathBuf::new(),
         };
         let workspace = dir.path().to_path_buf();
-        let ran = super::execute(
+        let ran = execute(
             std::path::Path::new("/bin/sh"),
             &command,
             dir.path(),
@@ -1433,7 +1527,8 @@ fn a_job_streams_paced_deltas_and_flushes_the_rest_at_its_end() {
 }
 
 /// A monitor moves as `run_in_background` does: a timeout (its deadline)
-/// and an empty group come first, then it moves on the first pass.
+/// comes first, then it moves on the first pass — an empty group included
+/// (RULING-4430-3).
 #[test]
 fn a_monitor_moves_on_the_first_pass_after_its_deadline_and_an_empty_group() {
     let step = |timed_out, empty| {
@@ -1448,7 +1543,10 @@ fn a_monitor_moves_on_the_first_pass_after_its_deadline_and_an_empty_group() {
         )
     };
     assert_eq!(step(true, true), Step::Stop(StopKind::Timeout));
-    assert_eq!(step(false, true), Step::Drain);
+    assert_eq!(
+        step(false, true),
+        Step::Move(MoveReason::StartedInBackground)
+    );
     assert_eq!(
         step(false, false),
         Step::Move(MoveReason::StartedInBackground)
@@ -1500,7 +1598,7 @@ fn a_foreground_command_past_a_mebibyte_spills() {
                 fiber_home: std::path::PathBuf::new(),
             };
             let workspace = work.clone();
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 "head -c 1048577 /dev/zero | tr '\\0' a",
                 &work,
@@ -1563,7 +1661,7 @@ fn a_command_moved_at_once_never_spills() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1640,7 +1738,7 @@ fn a_resumed_command_with_a_file_does_not_arm_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1721,7 +1819,7 @@ fn a_resumed_command_arms_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1913,6 +2011,132 @@ fn an_unavailable_listing_moves_and_is_saved_for_the_receipt() {
     };
     assert_eq!(code, 3);
     assert_eq!(progress.members, Some(GroupMembers::Unavailable));
+}
+
+/// A monitor-started command that already exited with an empty group still
+/// moves at once with a job receipt. `docs/tools.md`, "Moving to the
+/// background", moves a command started with `monitor` at once, and the
+/// receipt names the `job_id`. The probe answers dead and the shell is
+/// already reaped: the "command ended before the start reply" order behind
+/// #4430's 2026-12-04 sighting (run 47345980103), where the start answered
+/// with a jobless foreground result and the script's receipt match failed.
+#[test]
+fn a_monitor_start_on_an_already_finished_command_still_moves_at_once() {
+    fn always_dead(_pgid: u32) -> bool {
+        false
+    }
+    let shared = Arc::new(Shared::default());
+    note_eof(&shared);
+    {
+        let mut inner = lock(&shared.inner);
+        inner.reaped = true;
+        inner.status = Some(
+            Command::new("sh")
+                .args(["-c", "exit 0"])
+                .status()
+                .expect("the exit status"),
+        );
+    }
+    let clock = FakeClock::new();
+    let mut progress = Run {
+        phase: Phase::Running,
+        stop: None,
+        sent_signal: false,
+        seen_empty: false,
+        stream_carry: Vec::new(),
+        timeout_at: None,
+        move_at: None,
+        members: None,
+        identity: None,
+        pgid: 99,
+        hosted: None,
+        listing: None,
+        shared,
+        ask: None,
+        job: None,
+        paced: None,
+        feed: None,
+    };
+    let cancel = CancelToken::new();
+    let end = pump_inner(
+        &mut progress,
+        MovePolicy::Monitor,
+        clock.as_ref(),
+        &cancel,
+        &Recorder::default(),
+        always_dead,
+        Path::new("ps"),
+    );
+    let LoopEnd::Move(MoveReason::StartedInBackground) = end else {
+        panic!("a monitor start on a finished command still moves at once");
+    };
+}
+
+/// RULING-4430-3: a Background start whose command already exited still
+/// opens a job, and that job ends promptly keeping the command's output.
+/// `printf hello` finishes before the first pass; the move carries it, and
+/// the job's drive ends through the normal job path with the bytes kept.
+#[test]
+fn a_job_opened_on_an_empty_group_ends_promptly_and_keeps_its_output() {
+    let dir = fakes::TempDir::new("fiber-shell-empty-group-job");
+    let clock = FakeClock::new();
+    let cancel = CancelToken::new();
+    let sandbox = crate::shell::sandbox::Settings {
+        enabled: false,
+        allow_write: Vec::new(),
+        deny_read: Vec::new(),
+        fiber_home: std::path::PathBuf::new(),
+    };
+    let ran = execute(
+        std::path::Path::new("/bin/sh"),
+        "printf hello",
+        dir.path(),
+        Some(Duration::from_secs(60)),
+        clock.as_ref(),
+        &cancel,
+        &Recorder::default(),
+        MovePolicy::Background,
+        None,
+        None,
+        None,
+        &sandbox,
+        dir.path(),
+        None,
+    )
+    .unwrap();
+    let super::Ran::Moved(mut moved) = ran else {
+        panic!("a background start on a finished command still moves");
+    };
+    let pgid = moved.pgid();
+    let watchdog = fakes::Watchdog::group(pgid);
+    let out = dir.path().join("job.log");
+    moved.attach_output(std::fs::File::create(&out).unwrap(), &out);
+    moved.arm(&cancel);
+    moved.detach_call_cancel();
+    let deltas = Arc::new(fakes::jobs::JobDeltas::default());
+    let (tx, done) = mpsc::channel();
+    thread::spawn({
+        let clock = Arc::clone(&clock);
+        let cancel = cancel.clone();
+        move || {
+            let stream = super::super::output::PacedStream::job(
+                contract::JobId("j_t".to_owned()),
+                Arc::clone(&deltas) as Arc<dyn contract::emit::Emit>,
+            );
+            let (finished, _) = moved.drive_job(clock.as_ref(), &cancel, stream, None);
+            let _sent = tx.send(finished);
+        }
+    });
+    let finished = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("a job opened on an empty group ends promptly");
+    assert!(!alive(pgid), "the group was left running");
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+    assert_eq!(exit_code_of(finished.status), 0);
+    // The move copies the foreground bytes to the job's file (`Inner::attach`),
+    // so the finished in-memory output is empty and the file keeps them.
+    assert!(matches!(finished.output, super::Kept::Whole(_)));
+    assert_eq!(std::fs::read(&out).unwrap(), b"hello");
 }
 
 /// Only a shell exit lists the group: any other move returns at once
@@ -2171,7 +2395,7 @@ fn sandbox_enabled_runs_a_confined_echo() {
         "a confined echo",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 "echo hi",
                 &work,
@@ -2214,7 +2438,7 @@ fn sandbox_unavailable_fails_closed_without_running() {
     };
     let marker = work.join("marker");
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2262,7 +2486,7 @@ fn sandbox_setup_failure_aborts_spawn_without_running() {
         fiber_home,
     };
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2400,7 +2624,7 @@ fn sandbox_denies_sockets_with_abi2_rules_on_this_host() {
         "a confined socket attempt",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 &command,
                 &work,
@@ -2473,7 +2697,14 @@ fn protected_pair(
         deny_read: Vec::new(),
         fiber_home: fiber_home.clone(),
     };
-    let (handle, startup) = ProtectedPaths::open(&fiber_home, work).expect("protection opens");
+    let (handle, startup) = ProtectedPaths::open(
+        &fiber_home,
+        work,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
     assert!(startup.is_none(), "a fresh home recovers nothing");
     (settings, handle)
 }
@@ -2516,7 +2747,7 @@ fn an_unchanged_command_reports_a_transaction_only_with_enabled_protection() {
             "the unchanged command finishes",
             Deadline::after(Duration::from_secs(10)),
             move || {
-                super::execute(
+                execute(
                     std::path::Path::new("/bin/sh"),
                     "printf unchanged",
                     &work,
@@ -2559,7 +2790,7 @@ fn a_confined_call_restores_its_protected_paths_and_reports() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, true);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = execute(
         std::path::Path::new("/bin/sh"),
         "echo changed > .fiber/note.txt",
         &work,
@@ -2603,7 +2834,7 @@ fn an_unconfined_call_takes_no_guard() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, false);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = execute(
         std::path::Path::new("/bin/sh"),
         "echo hi",
         &work,
@@ -2641,17 +2872,31 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
         deny_read: Vec::new(),
         fiber_home: fiber_home.clone(),
     };
-    let (handle, _) = ProtectedPaths::open(&fiber_home, &work).expect("protection opens");
+    let (handle, _) = ProtectedPaths::open(
+        &fiber_home,
+        &work,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
     // A baseline is taken, abandoned, then corrupted: the next confined
     // call must fail before spawn.
-    let begin = handle.begin(&work).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            &work,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     drop(begin.guard);
     std::fs::write(baseline_of(&fiber_home), b"not json").expect("baseline corrupted");
     let marker = work.join("marker");
     let command = format!("touch {} && echo hi", marker.display());
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2713,7 +2958,7 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2779,7 +3024,14 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
         "the adopted end restores"
     );
     // The guard is consumed: a new call takes a fresh baseline.
-    let begin = handle.begin(&work).expect("the lock is released");
+    let begin = handle
+        .begin(
+            &work,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("the lock is released");
     assert!(begin.guard.recovered.is_empty());
     let empty = begin.guard.finish();
     assert!(empty.is_empty(), "nothing further changed");
@@ -2821,7 +3073,7 @@ fn a_failed_job_open_preserves_the_guard_on_resume() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2962,7 +3214,7 @@ fn execute_hooked(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             &program,
             &command,
             &work,
@@ -3005,7 +3257,7 @@ fn execute_hooked_on(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             &program,
             &command,
             &work,

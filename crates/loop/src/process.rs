@@ -6,9 +6,9 @@
 use contract::ActionId;
 use contract::RequestId;
 use contract::events::{
-    Answer, Event, EventKind, ExtensionsLoaded, FiberExited, FiberStarted, FinalMessage,
-    InteractionResolved, LoadedExtension, McpServerFailed, MessageOutcome, Notice, ResolvedBy,
-    TurnOutcome, group_notices, grouped_lead,
+    Answer, ApprovalKind, Event, EventKind, ExtensionsLoaded, FiberExited, FiberStarted,
+    FinalMessage, InteractionKind, InteractionResolved, LoadedExtension, McpServerFailed,
+    MessageOutcome, Notice, ResolvedBy, Section, TurnOutcome, group_notices, grouped_lead,
 };
 use contract::shapes::{Failure, Question, True};
 use log::Log;
@@ -203,86 +203,30 @@ impl Summary {
             return;
         };
         let id = RequestId(id.to_owned());
-        match kind {
-            EventKind::PermissionRequested => self.raised(id, false),
-            EventKind::InteractionRequested => {
-                self.raised(id, payload.get("extension").is_some_and(Value::is_string));
-            }
-            EventKind::InteractionResolved => self.answered(&id),
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::CommandAccepted
-            | EventKind::CommandRejected
-            | EventKind::Unknown(_) => {}
+        match kind.section() {
+            Section::Approval(kind) => match kind {
+                ApprovalKind::PermissionRequested => self.raised(id, false),
+                ApprovalKind::PermissionResolved => {}
+            },
+            Section::Interactions(kind) => match kind {
+                InteractionKind::InteractionRequested => {
+                    self.raised(id, payload.get("extension").is_some_and(Value::is_string));
+                }
+                InteractionKind::InteractionResolved => self.answered(&id),
+            },
+            Section::ProcessBoundary(_)
+            | Section::SessionAndTurn(_)
+            | Section::Actions(_)
+            | Section::RepositoryCode(_)
+            | Section::UsageAndNotices(_)
+            | Section::Preamble(_)
+            | Section::OpeningMessage(_)
+            | Section::Compaction(_)
+            | Section::McpServers(_)
+            | Section::Extensions(_)
+            | Section::Jobs(_)
+            | Section::CommandAcknowledgements(_)
+            | Section::Unknown => {}
         }
     }
 
@@ -402,6 +346,7 @@ fn decline_extension_asks(
         let resolved = Event::InteractionResolved(InteractionResolved {
             request_id: request_id.clone(),
             by: ResolvedBy::Fiber,
+            git: None,
             answer: Answer::Declined { declined: True },
         });
         append(&resolved)?;

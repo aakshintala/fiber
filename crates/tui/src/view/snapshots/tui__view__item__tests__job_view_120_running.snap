@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/view/item_tests.rs
+expression: screen
+---
+  Job  /jobs
+ fix the parser › ▸ build the workspace                                                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ job j_5191                                                                                  Session status        auto
+ running 11s · ■ stop
+
+ Output since this terminal attached · /tmp/job-5191.out
+ result line                                                                                 ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆        —
+                                                                                             compacts at —            —
+                                                                                             tokens in / out          —
+                                                                                             cache hits               —
+                                                                                             cache resets in          —
+⋮                                                                                         ⋮  cost                     —
+⋮                                                                                         ⋮  cost on subscription     —
+⋮                                                                                         ⋮  speed, last reply        —
+                                                                                             turns                    0
+                                                                                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+                                                                                           ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ Esc close                                                                                   Jobs           1 running ▸
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ ▌ ›                                                                     type into the job
+ ▌───────────────────────────────────────────────────────────────────────────────────────
+ ▌auto                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

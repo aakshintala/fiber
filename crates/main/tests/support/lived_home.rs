@@ -24,19 +24,23 @@ fn skill_body(name: &str) -> String {
 }
 
 /// A lived-in home under `root` (`HOME`, which `Setup::fiber` pins to
-/// `setup.root`): `shadowed` Fiber-home / `~/.agents` shadow pairs with
+/// `setup.root`): `shadowed` Repository / `~/.agents` shadow pairs with
 /// valid headers, the already-read import shape, one `~/.claude`-only
 /// skill, 25 `~/.agents`-only filler skills, and the person's instruction
 /// file, flat command and settings file.
 pub(crate) fn lived_home(root: &Path, shadowed: usize) {
-    let home = root.join("h");
+    let workspace = root.join("w");
     // debt: the shadow-pair loop stays duplicated with the ask.rs and
     // terminal.rs inline loops until those tests build on this fixture,
     // when those loops call lived_home with the count their assertions pin.
     for index in 0..shadowed {
         let name = format!("dup{index:02}");
         let body = skill_body(&name);
-        write(&home, &format!("skills/{name}/SKILL.md"), &body);
+        write(
+            &workspace,
+            &format!(".agents/skills/{name}/SKILL.md"),
+            &body,
+        );
         write(root, &format!(".agents/skills/{name}/SKILL.md"), &body);
     }
     // debt: the already-read shape stays duplicated with import.rs's

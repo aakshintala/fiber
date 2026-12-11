@@ -1,17 +1,19 @@
 ---
 source: crates/tui/src/context_view_tests.rs
+assertion_line: 962
 expression: screen
 ---
- Context  /context                                                   Esc returns
-  61k tokens · 30% of the 200k window · automatic compaction at 140k
-  ██████████████████████████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│
-                                                                 compaction 140k
-  ■ system prompt       ~13 0%
-  ■ tool definitions    ~17 0%
-  ■ tool results        ~11 0%
-  ■ messages            ~61k 99%
-  Largest tool results
-    read  ~11 tokens
+ Context  /context
+
+    61k tokens · 30% of the 200k window · automatic compaction at 140k
+    ████████████████████████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│
+                                                               compaction 140k
+    ■ system prompt       ~13 0%
+    ■ tool definitions    ~17 0%
+    ■ tool results        ~11 0%
+    ■ messages            ~61k 99%
+    Largest tool results
+      read  ~11 tokens
 
 
 
@@ -23,5 +25,5 @@ expression: screen
 
 
 
-
-Sizes are approximate: bytes at the session's own tokens-per-byte rate.
+  Sizes are approximate: bytes at the session's own tokens-per-byte rate.
+↑↓/PgUp/PgDn move · Esc close

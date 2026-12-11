@@ -30,11 +30,11 @@ use support::{Output, Setup, spawn_watched};
 const VERSION: &str = "0.0.1";
 
 /// The nightly the fixture list names, above `0.0.0` too.
-const NIGHTLY: &str = "0.0.1-nightly.20240101";
+const NIGHTLY: &str = "0.0.1-nightly.20990101";
 
 /// The newer nightly the pair fixture serves above [`NIGHTLY`]: a
 /// nightly-floored install moves onto it.
-const NIGHTLY_NEXT: &str = "0.0.1-nightly.20240102";
+const NIGHTLY_NEXT: &str = "0.0.1-nightly.20990102";
 
 /// The bytes the fixture binary archives hold: the staged `fiber` binary.
 const MARKER: &[u8] = b"binary-from-the-fixture-release";
@@ -225,7 +225,7 @@ impl Setup {
 #[track_caller]
 fn copy_binary(setup: &Setup) -> PathBuf {
     let copy = setup.root.path().join("fiber-copy");
-    fs::copy(env!("CARGO_BIN_EXE_fiber"), &copy).unwrap();
+    fs::copy(crate::support::fiber_release_binary(), &copy).unwrap();
     copy
 }
 
@@ -375,7 +375,7 @@ fn copy_binary_other_filesystem() -> PathBuf {
     ));
     fs::create_dir_all(&dir).unwrap();
     let copy = dir.join("fiber");
-    fs::copy(env!("CARGO_BIN_EXE_fiber"), &copy).unwrap();
+    fs::copy(crate::support::fiber_release_binary(), &copy).unwrap();
     dir
 }
 
@@ -393,6 +393,56 @@ fn update_across_filesystems_replaces_the_running_copy() {
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(fs::read(&copy).unwrap(), MARKER);
     fs::remove_dir_all(&dir).unwrap_or(());
+}
+
+#[test]
+fn stable_update_without_a_release_keeps_home_and_binary_unchanged() {
+    let setup = Setup::without_provider();
+    let home = setup.home();
+    fs::write(home.join("sentinel"), b"unchanged").unwrap();
+    let home_before = fs::read_dir(&home)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (entry.file_name(), fs::read(entry.path()).unwrap())
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let server = fakes::ProviderServer::start_routed(
+        [
+            ("/releases/latest", {
+                let mut response = fakes::Response::status(302, "");
+                response
+                    .headers
+                    .push(("location".to_owned(), "/releases".to_owned()));
+                response
+            }),
+            ("/releases", fakes::Response::status(200, "")),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let github = Github::new(&setup);
+    let copy = copy_binary(&setup);
+    let binary_before = fs::read(&copy).unwrap();
+    let run = setup.run_update(&copy, &server, &github, &["update"], None);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("The stable channel has no release yet."),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read(&copy).unwrap(), binary_before);
+    assert_eq!(
+        fs::read_dir(&home)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), fs::read(entry.path()).unwrap())
+            })
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        home_before
+    );
 }
 
 #[test]

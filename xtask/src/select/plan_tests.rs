@@ -2,6 +2,10 @@ use super::*;
 use crate::select::tests::strings;
 use crate::select::{CommitSha, MatchedReuse};
 
+// (`docs/ci.md`, "Runners").
+const BOTH_TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
+const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
+
 fn changed(path: &str, contents: Option<&str>) -> ChangedPath {
     ChangedPath {
         path: path.to_owned(),
@@ -80,28 +84,217 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
 }
 
 #[test]
+fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
+    let selected = plan_with_changed_paths(
+        plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        &[changed(".cargo/config.toml", Some("config"))],
+    );
+    assert!(selected.jobs["arm64_static_pie"]);
+
+    for path in [
+        "Cargo.toml",
+        "crates/main/Cargo.toml",
+        "xtask/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/release.yml",
+        ".github/workflows/ci.yml",
+    ] {
+        let plan = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, Some("content"))],
+        );
+        assert!(plan.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        "README.md",
+        "research/Cargo.toml",
+        "research/prototype/Cargo.toml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, Some("content"))],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        ".cargo/config.toml",
+        "crates/main/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/ci.yml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, None)],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "deleted: {path}");
+    }
+
+    let unselected = plan_with_changed_paths(
+        plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        &[changed("README.md", Some("docs"))],
+    );
+    assert!(!unselected.jobs["arm64_static_pie"]);
+    let push = plan_with_changed_paths(
+        plan(
+            "all",
+            &[],
+            "push",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        false,
+        &[changed(".cargo/config.toml", Some("config"))],
+    );
+    assert!(!push.jobs["arm64_static_pie"]);
+    let verdict_results = results(&[("select", "success"), ("arm64_static_pie", "success")]);
+    let selected_jobs = selected
+        .jobs
+        .into_iter()
+        .map(|(name, selected)| (name.to_owned(), selected))
+        .collect();
+    assert!(
+        verdict(
+            &verdict_results,
+            &selected_jobs,
+            &[],
+            &BaseResults::Untestable,
+            false,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn macos_jobs_follow_pull_request_paths_and_contents() {
     let cases = [
-        (vec![changed("src/lib.rs", Some("plain"))], false, false),
-        (vec![changed("src/lib.rs", Some("target_os"))], true, false),
-        (vec![changed("scripts/test-x", Some("plain"))], false, true),
-        (vec![changed("scripts", Some("plain"))], false, false),
+        (
+            vec![changed("src/lib.rs", Some("plain"))],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
+        (
+            vec![changed("src/lib.rs", Some("target_os"))],
+            true,
+            false,
+            true,
+            &MACOS_TEST_RUNNERS[..],
+        ),
+        (
+            vec![changed("src/lib.rs", Some("target_o"))],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
+        (
+            vec![changed("scripts/test-x", Some("plain"))],
+            false,
+            true,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
+        (
+            vec![changed("scripts", Some("plain"))],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
         (
             vec![changed("scripts-extra/test-x", Some("plain"))],
             false,
             false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
         ),
-        (vec![changed("old.rs", None)], false, false),
+        (
+            vec![changed("target_os.rs", None)],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
         (
             vec![ChangedPath {
-                path: "src/lib.rs".into(),
+                path: "target_os.rs".into(),
                 state: PathState::Present(None),
             }],
             false,
             false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
         ),
     ];
-    for (paths, clippy, scripts) in cases {
+    for (paths, clippy, scripts, test, test_runners) in cases {
         let plan = plan_with_changed_paths(
             plan(
                 "docs",
@@ -120,6 +313,35 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
         );
         assert_eq!(plan.jobs["clippy_macos"], clippy);
         assert_eq!(plan.jobs["scripts_self_test_macos"], scripts);
+        // The test selection follows (`docs/ci.md`, "On every pull request
+        // that changes code"); its runner set follows (`docs/ci.md`,
+        // "Runners").
+        assert_eq!(plan.jobs["test"], test);
+        assert_eq!(plan.test_runners.as_slice(), test_runners);
+
+        if test {
+            let selected_jobs = plan
+                .jobs
+                .iter()
+                .map(|(name, selected)| ((*name).to_owned(), *selected))
+                .collect();
+            let mut job_results = BTreeMap::from([("select".to_owned(), "success".to_owned())]);
+            for (name, selected) in &plan.jobs {
+                let result = if *selected { "success" } else { "skipped" };
+                job_results.insert((*name).to_owned(), result.to_owned());
+            }
+            // (`docs/ci.md`, "The merge gate").
+            assert_eq!(
+                verdict(
+                    &job_results,
+                    &selected_jobs,
+                    &[],
+                    &BaseResults::Untestable,
+                    false,
+                ),
+                Vec::<String>::new()
+            );
+        }
     }
 }
 
@@ -165,29 +387,42 @@ fn moved_matching_file_uses_its_head_path_and_content() {
         &[changed("renamed.rs", Some("target_os"))],
     );
     assert!(plan.jobs["clippy_macos"]);
+    // The test selection follows (`docs/ci.md`, "On every pull request
+    // that changes code"); its runner set follows (`docs/ci.md`,
+    // "Runners").
+    assert!(plan.jobs["test"]);
+    assert_eq!(plan.test_runners.as_slice(), &MACOS_TEST_RUNNERS[..]);
 }
 
 #[test]
 fn macos_jobs_are_off_for_non_pull_request_events() {
     for event in ["push", "workflow_dispatch"] {
+        let initial = plan(
+            "all",
+            &[],
+            event,
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        );
+        let initial_test = initial.jobs["test"];
+        let initial_test_runners = initial.test_runners.clone();
         let plan = plan_with_changed_paths(
-            plan(
-                "all",
-                &[],
-                event,
-                false,
-                false,
-                MutantPlanInput {
-                    labels: Vec::new(),
-                    count: 0,
-                    reuse: None,
-                },
-            ),
-            event == "pull_request",
+            initial,
+            false,
             &[changed("scripts/test-x", Some("target_os"))],
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
+        assert_eq!(plan.jobs["test"], initial_test);
+        assert_eq!(plan.test_runners, initial_test_runners);
+        // (`docs/ci.md`, "Runners").
+        assert!(plan.jobs["test"]);
+        assert_eq!(plan.test_runners.as_slice(), &BOTH_TEST_RUNNERS[..]);
     }
 }
 
@@ -210,6 +445,7 @@ fn jobs(
         ("bug_red", bug_red),
         ("release", release),
         ("stress", stress),
+        ("arm64_static_pie", false),
     ])
 }
 
@@ -267,7 +503,8 @@ fn a_docs_only_pull_request_runs_no_job_after_the_selection() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -290,7 +527,8 @@ fn a_code_pull_request_runs_what_it_selected() {
         plan,
         Plan {
             jobs: jobs(true, true, false, true, true, false, false),
-            shards: 7
+            shards: 7,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -645,7 +883,8 @@ fn a_docs_push_runs_lint_tests_release_and_stress_but_no_mutants() {
         plan,
         Plan {
             jobs: jobs(true, true, true, false, false, true, true),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -668,7 +907,8 @@ fn a_code_push_runs_lint_tests_release_and_stress_but_no_mutants_or_bug_check() 
         plan,
         Plan {
             jobs: jobs(true, true, true, false, false, true, true),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -849,7 +1089,8 @@ fn a_pull_request_touching_only_the_performance_table_skips_the_release_job() {
         plan,
         Plan {
             jobs: jobs(true, true, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -872,7 +1113,8 @@ fn a_pull_request_touching_another_docs_file_skips_the_release_job() {
         plan,
         Plan {
             jobs: jobs(true, true, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -921,7 +1163,8 @@ fn a_docs_only_pull_request_touching_the_bench_crate_runs_no_job() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -944,7 +1187,8 @@ fn an_ordinary_docs_only_pull_request_still_runs_no_job() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -1411,6 +1655,7 @@ fn a_head_failure_passing_at_base_is_newly_broken() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1425,6 +1670,9 @@ fn a_head_failure_also_failing_at_base_is_not_newly_broken() {
         NewBreaks {
             broken: Vec::new(),
             dropped: Vec::new(),
+            mutants_config: Some(
+                "[profile.mutants]\ndefault-filter = \"not ((binary_id(main::suite) & test(=case)))\"\n".to_owned(),
+            ),
         }
     );
 }
@@ -1439,6 +1687,7 @@ fn a_head_failure_missing_at_base_is_pr_added_and_fails() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1453,6 +1702,7 @@ fn a_head_failure_unrunnable_at_base_is_dropped_not_failed() {
         NewBreaks {
             broken: Vec::new(),
             dropped: strings(&["main::suite case"]),
+            mutants_config: None,
         }
     );
 }
@@ -1465,6 +1715,7 @@ fn an_untestable_base_fails_every_head_failure_closed() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1489,6 +1740,76 @@ fn a_mixed_base_splits_broken_from_dropped_in_head_order() {
         NewBreaks {
             broken: strings(&["main::suite added", "main::suite new"]),
             dropped: strings(&["main::suite skipped"]),
+            mutants_config: None,
+        }
+    );
+}
+
+#[test]
+fn base_red_failures_produce_an_exact_mutants_nextest_filter() {
+    let head = strings(&["a::suite same", "b::suite same"]);
+    assert_eq!(
+        new_breaks(
+            &head,
+            &listed(&[
+                ("a::suite same", BaseOutcome::Failed),
+                ("b::suite same", BaseOutcome::Failed),
+            ]),
+        ),
+        NewBreaks {
+            broken: Vec::new(),
+            dropped: Vec::new(),
+            mutants_config: Some(
+                "[profile.mutants]\ndefault-filter = \"not ((binary_id(a::suite) & test(=same)) | (binary_id(b::suite) & test(=same)))\"\n".to_owned(),
+            ),
+        }
+    );
+}
+
+#[test]
+fn no_head_failures_do_not_make_mutants_eligible() {
+    assert!(new_breaks(&[], &listed(&[])).mutants_config.is_none());
+}
+
+#[test]
+fn touched_retry_failures_do_not_make_base_red_mutants_eligible() {
+    let breaks = new_breaks(
+        &strings(&["main::suite base_red"]),
+        &listed(&[("main::suite base_red", BaseOutcome::Failed)]),
+    );
+    assert!(breaks.mutants_config_for(false).is_some());
+    assert!(breaks.mutants_config_for(true).is_none());
+}
+
+#[test]
+fn mutants_config_escapes_filter_names_and_toml_strings() {
+    let id = r#"bin a"b\c"#;
+    assert_eq!(
+        new_breaks(&strings(&[id]), &listed(&[(id, BaseOutcome::Failed)]),).mutants_config,
+        Some(
+            r#"[profile.mutants]
+default-filter = "not ((binary_id(bin) & test(=a\\\"b\\\\c)))"
+"#
+            .to_owned(),
+        )
+    );
+}
+
+#[test]
+fn a_newly_broken_failure_does_not_produce_a_mutants_filter() {
+    let head = strings(&["main::suite base_red", "main::suite new_break"]);
+    assert_eq!(
+        new_breaks(
+            &head,
+            &listed(&[
+                ("main::suite base_red", BaseOutcome::Failed),
+                ("main::suite new_break", BaseOutcome::Passed),
+            ]),
+        ),
+        NewBreaks {
+            broken: strings(&["main::suite new_break"]),
+            dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }

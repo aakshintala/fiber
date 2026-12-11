@@ -61,11 +61,13 @@ whole process, which
 Fiber's own `unsafe` code are `docs/code-quality.md`.
 
 Binary size is recorded, not gated per crate. CI fails a stripped release
-binary of 30 MiB (31,457,280 bytes) or more (`scripts/release-size`). The cap
-is a point to weigh, not a refusal: a change that would cross it, a crate or
-Fiber's own code, is admitted when what it buys is worth its size, and the pull
-request raises the cap and says why. The change's binary size is the evidence
-for that call.
+`fiber` binary of 30 MiB (31,457,280 bytes) or more, or a `fiber-keeper`
+binary of 3,622,720 bytes or more. That cap is twice its measured size
+(`docs/performance.md`); `scripts/release-size` checks both caps. Each cap is
+a point to weigh, not a refusal: a change that would cross either cap, a crate
+or Fiber's own code, is admitted when what it buys is worth its size, and the
+pull request raises the relevant cap and says why. The change's binary size is
+the evidence for that call.
 Runtime memory is the hard limit: a crate that would take a process over a
 budget in `docs/performance.md` is refused. Compile time is not a criterion: CI caches built
 dependencies. On macOS arm64, serde, ureq, ratatui, rusqlite and mlua build from clean in 8
@@ -148,7 +150,7 @@ only that crate, in KiB; the empty program is 323 KiB.
 | signal-hook | SIGTERM, SIGINT and SIGHUP | ~0 | ~0 | ~0 | 4 | 352 |
 | ring | SHA-256, for PKCE, extension binary checksums, the content hash a repository's approvals pin, and an MCP tool's cut-short name; HMAC-SHA256, for `host.hmac_sha256`; credential fingerprints in the fake provider server; the hub's websocket handshake (SHA-1) and device-token hashes; the hub client's websocket handshake (SHA-1); secure random pairing codes and device tokens | ~0 | ~0 | ~0 | 8 | 341 |
 | base64 | PKCE, attachments sent to providers, images a client pastes, the terminal's copy through OSC 52 (`docs/tui.md`, "Selection and copy"), the files the hub's `read_file` answers with, the hub client's websocket key, a proxy's credentials, and shell output on the keeper's control connection (`docs/tools.md`, "The keeper") | ~0 | ~0 | ~0 | 1 | 328 |
-| rustix | the shell tool's pseudo-terminal, new session and process group, and reading a key without echo; `host.exec`'s process groups; signalling MCP servers; killing a credential command at its timeout, or on shutdown; signalling a Fiber delegate's process group; the terminal's clipboard read: its process group, its pipe's poll and waiting for its exit; and the test fakes' process and process-group probes; and the process-group guard and the stoppable read's poll in `support`; doctor's non-blocking credential open and descriptor check; the hub client's non-blocking connect and handshake poll in `doors` and `session_list`'s and `session_message`'s non-blocking connects to session sockets; the hub sessions-stop bounded socket, flag, address, connect, error and poll calls; the loop's no-follow, non-blocking output-file open and descriptor check; and `log`'s identity-safe session-directory removal | ~0 | ~0 | ~0 | 4 | 330 |
+| rustix | the shell tool's pseudo-terminal, new session and process group, and reading a key without echo; `host.exec`'s process groups; signalling MCP servers; killing a credential command at its timeout, or on shutdown; signalling a Fiber delegate's process group; the terminal's clipboard read: its process group, its pipe's poll and waiting for its exit; and the test fakes' process and process-group probes; and the process-group guard and the stoppable read's poll in `support`; doctor's non-blocking credential open and descriptor check; the hub client's non-blocking connect and handshake poll in `doors` and `session_list`'s and `session_message`'s non-blocking connects to session sockets; the hub sessions-stop bounded socket, flag, address, connect, error and poll calls; the loop's no-follow, non-blocking output-file open and descriptor check; and `log`'s identity-safe session-directory removal; held-root repository file opens through no-follow `openat` walks | ~0 | ~0 | ~0 | 4 | 330 |
 | libc | macOS: the peak physical footprint for a `resources` line (`docs/state.md`, "What each part holds"); the socket peer process id and the `proc_pidinfo(PROC_PIDT_SHORTBSDINFO)` parent/effective-uid and `sysctl KERN_PROCARGS2` argv queries behind `support::peer` (`docs/permissions.md`, "Sessions on the sockets"); and the process-group leader's start time via `sysctl KERN_PROC_PID` in `support::group`. Linux: raw `write` for the shell tool's pre-exec errors, the `EPERM`, `EINVAL` and `EIO` errno values, and syscall numbers for its seccomp filter (`docs/sandbox.md`, "On Linux") | n/a | n/a | ~0 | 2 | n/a |
 | ignore, grep-searcher, grep-regex, grep-matcher | the search behind the shell's `grep` and `find` (`docs/tools.md`, "Search"), `session_search`'s scan (`docs/tools.md`, "Searching past sessions"), and the terminal's `@` path search (`docs/tui.md`, "Rules") | 2,656 | 2,480 | 1,904 | 25 | 2,886 |
 | similar | an edit's diff in `details` (`docs/tools.md`, "edit"), the lines a `write` added and removed (`docs/tools.md`, "write"), an instruction file's diff (`docs/system-prompt.md`, "When something changes"), a repository's changed code against its approved copy (`docs/extensions.md`, "Code a repository ships"), and the terminal's diff of the reviewer notes before they are saved (`docs/tui.md`, "Rules") | ~0 | 380 | ~0 | 1 | 389 |
@@ -156,7 +158,7 @@ only that crate, in KiB; the empty program is 323 KiB.
 | encoding_rs | `web_fetch`'s decoding by the declared character set | 224 | 332 | 272 | 5 | 490 |
 | pulldown-cmark | the terminal's markdown in replies (`docs/tui.md`, "Look") | 428 | 384 | ~0 | 4 | 724 |
 | flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), and the test fakes' release archives | 560 | 640 | 592 | 6 | 403 |
-| jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), and a standing rule's `added` time in `/rules`, with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
+| jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), a standing rule's `added` time in `/rules`, and the date in a session's opening message (`docs/system-prompt.md`), with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
 | qrcode | the terminal QR code for `hub pair`; default features off | 160 | 256 | 336 | 1 | 360 |
 | landlock | the shell tool's Linux Landlock policy: read/write grants at spawn, ABI floor 2 | 152 | 128 | n/a | 10 | 391 |
 | seccompiler | the shell tool's Linux seccomp filter denying sockets and `io_uring_setup` | 160 | 116 | n/a | 2 | 399 |
@@ -209,7 +211,8 @@ Notes:
 - pulldown-cmark's figure is parsing a 2 KiB reply of headings, emphasis,
   lists and code blocks.
 - flate2 is already in the tree through `png`, with the same `rust_backend`
-  (`miniz_oxide`, pure Rust), so listing it directly adds no crate. No other
+  (`miniz_oxide`, pure Rust), so listing it directly adds no crate. `tui`
+  lists it directly for the compressed `ContextFold` result store. No other
   backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
   process, a block at a time, then streaming it from memory through the
   decoder; the compressing side is the fixtures', not Fiber's. It was measured
@@ -445,7 +448,7 @@ dependency.
 | Crate or tool | Kind | Used for |
 |---|---|---|
 | insta | dev-dependency | whole-screen and value snapshots (`docs/testing.md`) |
-| vt100 | dev-dependency | rebuilding the pseudo-terminal screen as a grid in the binary-level terminal tests (`docs/testing.md`, "Screens"): 0.16.2 (MIT, test-only; its new transitive crate is `vte`) |
+| vt100 | dev-dependency | rebuilding a terminal screen as a grid: the pseudo-terminal in the binary-level terminal tests, and Crossterm output in `crates/tui`'s screen tests (`docs/testing.md`, "Screens"): 0.16.2 (MIT, test-only; its new transitive crate is `vte`) |
 | proptest | dev-dependency | property tests that shrink and replay a failing case by seed |
 | cargo-nextest | tool | running tests, one process each |
 | cargo-mutants | tool | the mutation check on every pull request |
@@ -453,7 +456,7 @@ dependency.
 | actionlint | tool | linting `.github/workflows/*.yml` when a pull request changes one (`docs/ci.md`); CI downloads the pinned release |
 | cargo-about | tool | the release's third-party notices file |
 | zsh, fish | tool | the completion tests load `fiber completion`'s scripts in each shell (`docs/testing.md`, "Running tests"); bash is on every runner already, and macOS ships zsh. CI installs zsh and fish on Linux and fish on macOS |
-| dash, shellcheck | tool | the install-script test runs `install.sh` under `/bin/dash` (macOS ships it; it is Ubuntu's `/bin/sh`); `scripts/check` runs shellcheck on Linux, and GitHub's `ubuntu-24.04` image ships it |
+| dash, shellcheck | tool | the install-script test runs `install.sh` under `/bin/dash` (macOS ships it; it is Ubuntu's `/bin/sh`); `scripts/check` runs shellcheck on Linux, and CI downloads the pinned 0.11.0 release and checks its SHA-256 instead of relying on the runner image |
 | rustls | dev-dependency | the local TLS server the `net` root-certificate tests connect to; already in the tree through ureq |
 | xtask | tool | the workspace's own CI helper, `cargo xtask`: selection, the `CI` verdict and the gate's checks (`docs/ci.md`), and `cargo xtask models-dev`, which regenerates the first-party model lists (`docs/model-routing.md`), and `cargo xtask site`, which builds the docs site (`docs/ci.md`, "The user docs site"). It uses serde_json, proc-macro2, pulldown-cmark, skrifa, tiny-skia, grep-matcher and grep-regex; the matcher crates enforce the added-comment lint (`docs/code-quality.md`, "Comments"). `fakes` is used in its tests, and no Fiber crate depends on it |
 | curl | tool | `cargo xtask models-dev` fetches models.dev with it; its test reads a `file://` URL. macOS and GitHub's runners ship it |

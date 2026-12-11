@@ -5,15 +5,25 @@
 //! the wall clock with at most [`WAIT`](super::WAIT), and only at a zero or
 //! short bound, so no test can hang on them.
 
+use std::ffi::OsStr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fakes::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use crate::clock::{Clock, Manual as FakeClock};
 
-use super::{BUDGET, CLEANUP, Deadline, WAIT, WAITS};
+#[cfg(target_os = "macos")]
+use super::sample_macos;
+use super::{
+    BUDGET, CLEANUP, Deadline, SamplerState, WAIT, WAITS, bounded_sampler, clear_sampler_group,
+    kill_and_reap, register_sampler_group, run_sampler_command, sampler_output,
+    sampler_start_failure, stop_sampler, thread_backtrace, timeout_note,
+};
+#[cfg(target_os = "linux")]
+use super::{grant_gdb_ptrace, sample_linux};
 
 /// The span `after_ten_seconds_left_stays_within_its_span` asserts on: the
 /// must-succeed floor, with the base's one-second slack kept below.
@@ -23,6 +33,22 @@ const SPAN: Duration = Duration::from_secs(10);
 /// clock must.
 fn fake_clock() -> &'static Arc<FakeClock> {
     Box::leak(Box::new(FakeClock::new()))
+}
+
+fn zero_deadline() -> Deadline {
+    Deadline::on(&**fake_clock()).within(Duration::ZERO)
+}
+
+fn short_deadline() -> Deadline {
+    Deadline::on(&**fake_clock()).within(MUST_SUCCEED_WITHIN)
+}
+
+fn panic_text(result: Result<(), Box<dyn std::any::Any + Send>>) -> String {
+    result
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default()
 }
 
 #[test]
@@ -221,6 +247,278 @@ fn recv_or_fail_names_the_wait_at_the_callers_line() {
     assert!(
         message.contains("waited until the deadline for"),
         "{message}"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_keeps_the_original_text_without_a_diagnostic() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || None)
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_appends_the_captured_diagnostic() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || {
+            timeout_note(Some(OsStr::new("1")), || "captured stack".to_owned())
+        })
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply\ncaptured stack"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_appends_an_explicit_unavailable_note() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || {
+            timeout_note(Some(OsStr::new("1")), || {
+                "thread backtrace unavailable (gdb not found)".to_owned()
+            })
+        })
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply\nthread backtrace unavailable (gdb not found)"
+    );
+}
+
+#[test]
+fn recv_or_fail_backtrace_switch_requires_the_exact_value_one() {
+    let sampled = AtomicBool::new(false);
+    assert_eq!(
+        timeout_note(None, || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert_eq!(
+        timeout_note(Some(OsStr::new("0")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert!(!sampled.load(Ordering::SeqCst));
+    assert_eq!(
+        timeout_note(Some(OsStr::new("1")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        Some("captured stack".to_owned())
+    );
+    assert!(sampled.load(Ordering::SeqCst));
+    sampled.store(false, Ordering::SeqCst);
+    assert_eq!(
+        timeout_note(Some(OsStr::new("2")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert!(!sampled.load(Ordering::SeqCst));
+}
+
+#[test]
+fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let worker_state = Arc::clone(&state);
+    let cleanup_state = Arc::clone(&state);
+    let signaled_group = Arc::new(AtomicU32::new(0));
+    let signal_observed = Arc::clone(&signaled_group);
+    let timeout_note = bounded_sampler(
+        zero_deadline(),
+        move |result_tx| {
+            assert!(register_sampler_group(&worker_state, 42));
+            let worker_state = Arc::clone(&worker_state);
+            let worker = thread::Builder::new().spawn(move || {
+                ready_tx.send(()).unwrap();
+                let released = Deadline::after(MUST_SUCCEED_WITHIN).recv(&release_rx);
+                if released.is_ok() {
+                    result_tx
+                        .send(Ok("late sampler result".to_owned()))
+                        .unwrap();
+                }
+                clear_sampler_group(&worker_state);
+            })?;
+            Deadline::after(MUST_SUCCEED_WITHIN)
+                .recv(&ready_rx)
+                .expect("sampler worker announced readiness");
+            Ok(worker)
+        },
+        move || {
+            stop_sampler(&cleanup_state, |group| {
+                signal_observed.store(group, Ordering::SeqCst);
+                release_tx.send(()).map_err(|error| error.to_string())
+            })
+        },
+    );
+    assert_eq!(signaled_group.load(Ordering::SeqCst), 42);
+    assert!(crate::lock(&state).group.is_none());
+    assert!(timeout_note.contains("sampler timed out"), "{timeout_note}");
+}
+
+#[test]
+fn recv_or_fail_thread_backtrace_returns_the_injected_sampler_result() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let result = thread_backtrace(
+        state,
+        short_deadline(),
+        |_| Ok("captured stack".to_owned()),
+        |_| panic!("cleanup is not needed for a completed sampler"),
+    );
+    assert_eq!(result, "captured stack");
+}
+
+#[test]
+fn recv_or_fail_sampler_command_captures_output_and_clears_its_group() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "printf 'captured stack'"]);
+    let result = run_sampler_command(&state, &mut command, "fake", |_, _| Ok(()));
+    assert_eq!(result, Ok("captured stack".to_owned()));
+    assert!(crate::lock(&state).group.is_none());
+}
+
+#[test]
+fn recv_or_fail_sampler_kill_and_reap_stops_the_process_group() {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .process_group(0);
+    let mut child = command.spawn().unwrap();
+    let group = child.id();
+    let cleanup = kill_and_reap(&mut child, group);
+    let exited = child.try_wait().unwrap();
+    if exited.is_none() {
+        let _signal = crate::group::signal(group, rustix::process::Signal::KILL);
+        let _reaped = child.wait();
+    }
+    assert!(cleanup.is_ok(), "{cleanup:?}");
+    assert!(exited.is_some(), "the sampler child was not reaped");
+}
+
+#[test]
+fn recv_or_fail_sampler_group_is_not_registered_after_cancellation() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    stop_sampler(&state, |_| panic!("no sampler group was registered")).unwrap();
+    assert!(!register_sampler_group(&state, 42));
+}
+
+#[test]
+fn recv_or_fail_sampler_tool_failures_are_distinct_from_a_captured_stack() {
+    use std::os::unix::process::ExitStatusExt;
+
+    assert_eq!(
+        sampler_start_failure("gdb", &std::io::Error::from(std::io::ErrorKind::NotFound)),
+        "thread backtrace unavailable (gdb not found)"
+    );
+    let captured = sampler_output(
+        "gdb",
+        std::process::Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: b"thread 1 backtrace".to_vec(),
+            stderr: Vec::new(),
+        },
+    );
+    assert_eq!(captured, Ok("thread 1 backtrace".to_owned()));
+    let failed = sampler_output(
+        "gdb",
+        std::process::Output {
+            status: std::process::ExitStatus::from_raw(1 << 8),
+            stdout: Vec::new(),
+            stderr: b"attach refused".to_vec(),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        failed.contains("gdb exited with exit status: 1"),
+        "{failed}"
+    );
+    assert!(failed.contains("attach refused"), "{failed}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recv_or_fail_ptrace_refusal_is_reported_without_calling_the_kernel() {
+    let refusal = grant_gdb_ptrace(Err(rustix::io::Errno::PERM));
+    let message = refusal.unwrap_err();
+    assert!(
+        message.starts_with("gdb attach permission was refused:"),
+        "{message}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recv_or_fail_linux_sampler_writes_attach_commands_and_clears_permission() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "cat"]);
+    let granted = Arc::new(AtomicBool::new(false));
+    let granted_by_sampler = Arc::clone(&granted);
+    let cleared = Arc::new(AtomicBool::new(false));
+    let cleared_by_sampler = Arc::clone(&cleared);
+    let result = sample_linux(
+        &state,
+        command,
+        1234,
+        move |_| {
+            granted_by_sampler.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+        move || {
+            cleared_by_sampler.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+    );
+    assert_eq!(
+        result,
+        Ok("attach 1234\nthread apply all bt\ndetach\nquit\n".to_owned())
+    );
+    assert!(granted.load(Ordering::SeqCst));
+    assert!(cleared.load(Ordering::SeqCst));
+    assert!(crate::lock(&state).group.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn recv_or_fail_macos_sampler_uses_the_target_and_duration() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "printf '%s %s' \"$0\" \"$1\""]);
+    assert_eq!(sample_macos(&state, command, 1234), Ok("1234 1".to_owned()));
+}
+
+#[test]
+fn recv_or_fail_sampler_thread_spawn_error_is_reported() {
+    let timeout_note = bounded_sampler(
+        zero_deadline(),
+        |_result_tx| Err(std::io::Error::other("injected thread spawn failure")),
+        || Ok(()),
+    );
+    assert!(
+        timeout_note.contains("injected thread spawn failure"),
+        "{timeout_note}"
+    );
+    assert!(
+        !timeout_note.contains("sampler timed out"),
+        "{timeout_note}"
     );
 }
 

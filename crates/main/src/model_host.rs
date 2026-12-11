@@ -190,8 +190,8 @@ impl ModelHost {
 
     /// Takes the session's send slot, waiting through the callback's bound.
     /// A cancelled or expired wait ends `timeout` with no send. With no
-    /// deadline the wait blocks on the condvar itself: a fake clock's
-    /// unbounded wait returns at once, so parking through it would spin.
+    /// deadline, `GROUP_POLL` caps the park so the subscribed wake responds
+    /// promptly and the loop rechecks cancellation if a wake is missed.
     fn acquire(&self, bound: &Bound) -> Result<(), Failure> {
         let mut guard = lock(&self.gate.in_flight);
         loop {
@@ -220,11 +220,20 @@ impl ModelHost {
                     }
                 }
                 None => {
-                    guard = self
-                        .gate
-                        .changed
-                        .wait(guard)
-                        .unwrap_or_else(PoisonError::into_inner);
+                    let parked = support::clock::park(
+                        &*bound.clock,
+                        None,
+                        Some(support::group::GROUP_POLL),
+                        &self.gate.changed,
+                        guard,
+                        |_| false,
+                    );
+                    match parked {
+                        Some(held) => guard = held,
+                        None => {
+                            guard = lock(&self.gate.in_flight);
+                        }
+                    }
                 }
             }
         }

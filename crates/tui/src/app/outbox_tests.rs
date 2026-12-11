@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use super::{Kind, Link, Outbox, RecentAsk, Waiting};
+use crate::app::outbox::StartupMcp;
 use crate::app::testkit::{SESSION, hello, now};
 use crate::input::Draft;
 use contract::commands::{Command, CommandLine, ContentArgs, SubscribeArgs, SubscribeLevel};
@@ -22,6 +23,26 @@ fn wait_then_settled_returns_the_tag_once() {
     assert_eq!(outbox.settled("c_wait"), Some(tag));
     assert_eq!(outbox.waiting("c_wait"), None);
     assert_eq!(outbox.settled("c_wait"), None);
+}
+
+#[test]
+fn startup_mcp_polls_keep_and_settle_their_query_tag() {
+    let mut outbox = up();
+    let id = "c_mcp_status";
+    outbox.startup_mcp = Some(StartupMcp {
+        session: contract::SessionId(SESSION.to_owned()),
+        starting: None,
+        request: Some(id.to_owned()),
+        next_poll: None,
+    });
+    outbox.wait(id, Waiting::ConfigAsk);
+    outbox.insert(id.to_owned(), Kind::Command, Draft::default());
+
+    assert_eq!(outbox.waiting(id), Some(Waiting::ConfigAsk));
+    assert!(outbox.answered(id).is_some());
+    assert_eq!(outbox.settled(id), Some(Waiting::ConfigAsk));
+    assert_eq!(outbox.waiting(id), None);
+    assert!(outbox.startup_mcp.is_some());
 }
 
 #[test]
@@ -299,14 +320,21 @@ fn fresh() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }
@@ -568,15 +596,16 @@ fn a_second_wait_replaces_the_first_across_variants() {
 
 /// One session envelope from [`SESSION`], with no action id.
 fn session_envelope(kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -678,15 +707,16 @@ fn find_numbered(
     payload: serde_json::Value,
     commands: bool,
 ) {
-    let line = crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(*seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = crate::link::Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(*seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     });
     let mut rest = Vec::new();
     let mut asked = Vec::new();
@@ -701,18 +731,19 @@ fn find_numbered(
     assert!(rest.is_empty(), "{rest:?}");
     if commands {
         assert_eq!(asked.len(), 1, "{asked:?}");
-        let answer = crate::link::Line::Session(contract::Envelope {
-            kind: contract::events::EventKind::from_name("command_accepted"),
-            session_id: contract::SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: json!({"command_id": asked[0]["id"], "result": {"commands": []}})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+        let answer = crate::link::Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::from_name("command_accepted"),
+                contract::SessionId(SESSION.to_owned()),
+                0,
+                None,
+                None,
+                None,
+                json!({"command_id": asked[0]["id"], "result": {"commands": []}})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            )
         });
         assert!(app.on_line(answer).is_empty());
     } else {

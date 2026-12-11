@@ -44,6 +44,8 @@ impl WarmedJig {
     }
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 /// Refuses a jig example binary older than any file its sibling dep-info
 /// file lists. Cargo writes `<binary>.d` beside every built example naming
 /// each input the link depended on, so a source touched after a narrowed
@@ -72,6 +74,8 @@ fn assert_jig_fresh(binary: &Path) {
     }
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 /// The stale input for `binary`, or `None` when the binary is fresh or
 /// unchecked: no sibling dep-info file means unchecked, never stale. Any
 /// listed file missing or dated at or after the binary means stale, as does
@@ -126,6 +130,8 @@ fn sibling_dep_info(binary: &Path) -> PathBuf {
     binary.with_file_name(name)
 }
 
+// debt: ceiling two dep-info parsers, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// The dependencies in a dep-info file's first make rule (`target: deps`,
 /// backslash escapes), keeping every listed file: freshness follows cargo's
 /// own dirty rule, which is any input.
@@ -146,6 +152,8 @@ fn dep_info_deps(text: &str) -> Option<Vec<String>> {
     Some(deps)
 }
 
+// debt: ceiling two dep-info parsers, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// Split the escaped dependency words in cargo's first makefile rule.
 fn make_words(input: &str) -> Vec<String> {
     let mut words = Vec::new();

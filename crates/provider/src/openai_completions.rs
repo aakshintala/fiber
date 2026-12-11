@@ -163,7 +163,7 @@ fn body(endpoint: &Endpoint, request: &ModelRequest) -> Vec<u8> {
     let tools = wired_tools(endpoint, request);
     let compat = &endpoint.compat;
     let mut body = Map::new();
-    body.insert("model".into(), json!(endpoint.model));
+    body.insert("model".into(), json!(endpoint.request_model()));
     body.insert("messages".into(), Value::Array(messages(endpoint, request)));
     // OpenAI and OpenRouter (which falls back to it for sticky routing)
     // route the cache by this key (`docs/prompt-cache.md`, "Cache markers

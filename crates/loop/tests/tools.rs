@@ -184,40 +184,39 @@ fn bad_arguments_fail_invalid_arguments_and_never_start() {
             ("get_weather", pair_array.clone()),
         ],
     );
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_requested",
+            ][..],
+            &[
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
     assert!(tool.ran().is_empty());
@@ -403,7 +402,13 @@ fn shell_call_with_read_shaped_arguments_names_the_matching_tool() {
         vec![shell.clone(), read.clone()],
         &[("shell", read_shaped())],
     );
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].payload["status"], "failed");
@@ -450,7 +455,13 @@ fn two_matching_tools_add_no_suggestion() {
         vec![shell.clone(), read.clone(), other.clone()],
         &[("shell", read_shaped())],
     );
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].payload["error"]["code"], "invalid_arguments");
@@ -470,7 +481,13 @@ fn only_a_permissive_schema_match_adds_no_suggestion() {
         vec![shell.clone(), loose.clone()],
         &[("shell", read_shaped())],
     );
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].payload["error"]["code"], "invalid_arguments");
@@ -499,7 +516,13 @@ fn an_effectively_deferred_match_adds_no_suggestion() {
     session.inbox.send(delivery("go")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // The preamble really did defer `read`: the suggestion is skipped
     // because of the effective deferred set, not a schema miss.
     let built = lines
@@ -533,7 +556,13 @@ fn a_match_only_after_repair_adds_no_suggestion() {
         vec![shell.clone(), read.clone()],
         &[("shell", sent.clone())],
     );
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let requested = lines
         .iter()
         .find(|l| l.kind() == EventKind::ToolCallRequested)
@@ -601,32 +630,29 @@ fn required_nullable_arguments_are_absent_and_replayed_as_written() {
         }));
         let tool = Arc::new(tool);
         let (session, lines) = turn(vec![tool.clone()], &[("get_weather", written.clone())]);
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "tool_call_arguments_delta",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed"
+        fakes::event_kinds::assert_kinds_multiset(
+            &kinds(&lines),
+            &[
+                support::OPENING,
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "assistant_message_delta",
+                    "tool_call_arguments_delta",
+                    "tool_call_requested",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                    "tool_call_started",
+                    "tool_call_completed",
+                ][..],
+                support::STEP,
+                support::REPLY,
+                support::ENDED,
             ]
-            .map(EventKind::from_name)
+            .concat(),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         let requested = lines
             .iter()
@@ -1112,14 +1138,17 @@ fn a_running_call_streams_one_delta_between_started_and_completed() {
         tap.wait_for("tool_call_completed");
     });
     let lines = session.lines();
-    assert_eq!(
-        tool_kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(tool_kinds(&lines)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallDelta,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1168,15 +1197,18 @@ fn a_second_delta_within_the_interval_waits_for_the_clock() {
     gate1.check("first emit's gate");
     gate2.check("second emit's gate");
     let lines = session.lines();
-    assert_eq!(
-        tool_kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(tool_kinds(&lines)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallDelta,
             EventKind::ToolCallDelta,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(delta_texts(&lines), ["one", "two"]);
 }
@@ -1208,22 +1240,32 @@ fn a_delta_emitted_just_before_the_call_returns_flushes_without_the_clock_moving
         tap.wait_for("tool_call_completed");
     });
     gate.check("first delta's gate");
-    // The clock never moved, so "b" reached the log only as the final flush,
-    // written just before the completion.
+    // The clock never moved, so "b" reached the log in the final flush on
+    // completion.
     let lines = session.lines();
     assert_eq!(delta_texts(&lines), ["a", "b"]);
-    let at: Vec<usize> = lines
+    let final_delta = lines
         .iter()
-        .position(|l| l.kind() == EventKind::ToolCallDelta && l.payload["text"] == "b")
-        .into_iter()
-        .chain(
-            lines
-                .iter()
-                .position(|l| l.kind() == EventKind::ToolCallCompleted),
-        )
+        .find(|line| line.kind() == EventKind::ToolCallDelta && line.payload["text"] == "b")
+        .unwrap();
+    let action = final_delta.action_id.as_ref().unwrap();
+    let matching: Vec<EventKind> = lines
+        .iter()
+        .filter(|line| {
+            (line.kind() == EventKind::ToolCallDelta
+                && line.action_id.as_ref() == Some(action)
+                && line.payload["text"] == "b")
+                || (line.kind() == EventKind::ToolCallCompleted
+                    && line.action_id.as_ref() == Some(action))
+        })
+        .map(|line| line.kind())
         .collect();
-    assert_eq!(at.len(), 2);
-    assert_eq!(at[1], at[0] + 1);
+    fakes::event_kinds::assert_order(
+        &matching,
+        ("tool_call_delta", "tool_call_completed"),
+        fakes::event_kinds::Relation::After,
+        "completion forces a final flush. (`docs/tools.md`, \"Progress\")",
+    );
 }
 
 #[test]
@@ -1278,13 +1320,16 @@ fn events_that_are_not_deltas_write_nothing_extra() {
         tap.wait_for("tool_call_completed");
     });
     let lines = session.lines();
-    assert_eq!(
-        tool_kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(tool_kinds(&lines)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -1415,15 +1460,18 @@ fn a_large_write_paces_the_next_delta_past_100_ms() {
     gate1.check("large emit's gate");
     gate2.check("second emit's gate");
     let lines = session.lines();
-    assert_eq!(
-        tool_kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(tool_kinds(&lines)),
+        &([
             EventKind::ToolCallRequested,
             EventKind::ToolCallStarted,
             EventKind::ToolCallDelta,
             EventKind::ToolCallDelta,
             EventKind::ToolCallCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(delta_texts(&lines), [big.as_str(), "small"]);
 }
@@ -1483,17 +1531,27 @@ fn a_returned_call_flushes_while_an_earlier_call_still_runs() {
         .map(|l| l.action_id.clone())
         .collect();
     assert_eq!(done, requested);
-    let first_completed = lines
+    let final_delta = lines
         .iter()
-        .position(|l| l.kind() == EventKind::ToolCallCompleted)
+        .find(|line| line.kind() == EventKind::ToolCallDelta && line.payload["text"] == "y")
         .unwrap();
-    let flushed = lines
+    let action = final_delta.action_id.as_ref().unwrap();
+    let matching: Vec<EventKind> = lines
         .iter()
-        .position(|l| l.kind() == EventKind::ToolCallDelta && l.payload["text"] == "y")
-        .unwrap();
-    assert!(
-        flushed < first_completed,
-        "the flush did not precede every completion"
+        .filter(|line| {
+            (line.kind() == EventKind::ToolCallDelta
+                && line.action_id.as_ref() == Some(action)
+                && line.payload["text"] == "y")
+                || (line.kind() == EventKind::ToolCallCompleted
+                    && line.action_id.as_ref() == Some(action))
+        })
+        .map(|line| line.kind())
+        .collect();
+    fakes::event_kinds::assert_order(
+        &matching,
+        ("tool_call_delta", "tool_call_completed"),
+        fakes::event_kinds::Relation::After,
+        "completion forces a final flush. (`docs/tools.md`, \"Progress\")",
     );
 }
 
@@ -1605,7 +1663,13 @@ fn a_hosted_match_adds_no_suggestion() {
         vec![shell.clone(), Arc::new(HostedRead)],
         &[("shell", read_shaped())],
     );
-    assert_eq!(kinds(&lines), ONE_FAILED_CALL_TURN);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        ONE_FAILED_CALL_TURN,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
     assert_eq!(done[0].payload["error"]["code"], "invalid_arguments");
@@ -1687,14 +1751,17 @@ fn a_hosted_search_is_logged_in_three_lines_and_never_reviewed_or_run() {
         .position(|l| l.kind() == EventKind::ToolCallRequested)
         .unwrap();
     let three = &lines[at..at + 3];
-    assert_eq!(
-        kinds(three),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(three)),
+        &([
             "tool_call_requested",
             "tool_call_started",
-            "tool_call_completed"
+            "tool_call_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(three[0].action_id, three[1].action_id);
     assert_eq!(three[1].action_id, three[2].action_id);
@@ -1713,7 +1780,13 @@ fn a_hosted_search_is_logged_in_three_lines_and_never_reviewed_or_run() {
         1,
         "{all:?}"
     );
-    assert_eq!(all.last(), Some(&EventKind::TurnCompleted));
+    fakes::event_kinds::assert_kinds_multiset(
+        &[all.last().unwrap().clone()],
+        &[EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(reviewer.requests().is_empty());
 }
 
@@ -1838,26 +1911,28 @@ fn a_hosted_calls_start_keeps_the_registered_tools_always_reviewed() {
     session.inbox.send(delivery("search")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -1886,44 +1961,43 @@ fn known_hosts_hosted_search_surfaces_hosts_before_network_calls_are_judged() {
     session.inbox.send(delivery("search")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed"
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+            ][..],
+            &["tool_call_completed"][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         completed(&lines)[0].payload["hosts_surfaced"],

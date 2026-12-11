@@ -10,7 +10,7 @@ use super::{Landed, Paste};
 use crate::app::testkit::{SESSION as S_A, hello, now, session_line};
 use crate::app::{App, Effect};
 use crate::editor::Target;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use crate::stroke::Stroke;
@@ -44,22 +44,29 @@ fn attached() -> App {
 /// An app on home at 80x24.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -454,15 +461,16 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -603,32 +611,18 @@ fn a_rebound_paste_image_reads_only_in_input_and_steering() {
 
 /// The id of the single line a send carries.
 fn sent_id(effect: Effect) -> String {
-    match effect {
-        Effect::Send(lines) => {
-            assert_eq!(lines.len(), 1);
-            let line: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
-            line["id"]
-                .as_str()
-                .unwrap_or_else(|| panic!("no id"))
-                .to_owned()
-        }
-        Effect::SendTracked(sents) => {
-            assert_eq!(sents.len(), 1);
-            sents[0].id.0.clone()
-        }
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("nothing sent"),
+    let mut lines =
+        crate::app::testkit::sent_lines(effect).unwrap_or_else(|_| panic!("nothing sent"));
+    assert_eq!(lines.len(), 1);
+    let (tracked_id, line) = lines.pop().unwrap_or_default();
+    if let Some(id) = tracked_id {
+        return id;
     }
+    let line: Value = serde_json::from_str(&line).unwrap_or_else(|err| panic!("{err}"));
+    line["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no id"))
+        .to_owned()
 }
 
 /// Rejects the prompt `id` on the session: its draft comes back.

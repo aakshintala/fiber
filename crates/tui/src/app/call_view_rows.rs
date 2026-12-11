@@ -246,7 +246,10 @@ pub(in crate::app) fn build_frame(
     below: Vec<String>,
 ) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: title.to_owned(),
         command: command.to_owned(),
@@ -263,7 +266,7 @@ pub(in crate::app) fn build_frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "y copies the whole call".to_owned(),
+        footer: "↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close".to_owned(),
     }
 }
 
@@ -415,7 +418,7 @@ pub(in crate::app) fn row_text(cells: &[(String, Ink)]) -> String {
 /// The rows one frame draws in `height`: the top row, the notice rows
 /// and the footer leave this many body rows.
 pub(in crate::app) fn shown_height(height: usize, below: usize) -> usize {
-    height.saturating_sub(2 + below).max(1)
+    height.saturating_sub(3 + below).max(1)
 }
 
 /// The visible body rows: the first row shown and how many show in

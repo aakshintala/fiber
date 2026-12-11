@@ -56,15 +56,16 @@ fn live_named(
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -88,22 +89,9 @@ fn left(session: &str, how: &str) -> Line {
 
 /// The lines an effect sends, parsed; none for any other effect.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => commands(lines),
-        Effect::SendTracked(sents) => commands(sents.into_iter().map(|sent| sent.line).collect()),
-        Effect::None
-        | Effect::Quit
-        | Effect::ExitTracked(_)
-        | Effect::ListFiles
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::Copy(_)
-        | Effect::FindPause { .. }
-        | Effect::OpenLink(_)
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| commands(lines.into_iter().map(|(_, line)| line).collect()))
+        .unwrap_or_default()
 }
 
 /// The frame at 80x24, with the targets it drew.

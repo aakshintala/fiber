@@ -18,7 +18,7 @@ use fakes::MUST_SUCCEED_WITHIN;
 use std::collections::BTreeSet;
 use std::sync::{Arc, mpsc};
 
-use common::{Repos, Setup, approve, dep_dir, manifest, project, write};
+use common::{Repos, Setup, approve, dep_dir, load_session, manifest, project, write};
 use config::{Config, ProjectKey, Sources};
 use contract::events::CallStatus;
 use contract::hook::{AfterToolAnswer, AfterToolCall, AfterToolOutcome, Hooks};
@@ -117,7 +117,7 @@ fn load_at(
 }
 
 fn load(setup: &Setup, clock: Arc<FakeClock>) -> Arc<SessionExtensions> {
-    load_at(&setup.home(), &setup.workspace(), clock)
+    load_session(setup, clock)
 }
 
 /// Asks the session's `after_tool` hooks about a completed call whose

@@ -57,7 +57,11 @@ impl Temp {
     }
 
     fn dir_of(&self, project: &str, n: u64) -> PathBuf {
-        log::session_dir(&self.dir, project, &SessionId(id(n)))
+        log::session_dir(
+            &self.dir,
+            project,
+            &SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+        )
     }
 
     /// Session `n` in `project`, continuing session `from` when given: its
@@ -163,7 +167,7 @@ fn delete_removes_the_directory_and_is_accepted_with_no_result() {
     fs::create_dir_all(&worktree).unwrap();
     fs::write(worktree.join("file"), b"kept").unwrap();
     let row = RecentRow {
-        session_id: SessionId(id(1)),
+        session_id: SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
         ts: 1,
         project: "-p".to_owned(),
         workspace: "/w".to_owned(),
@@ -203,7 +207,7 @@ fn delete_removes_an_archived_session_and_keeps_its_row() {
     )
     .unwrap();
     let row = RecentRow {
-        session_id: SessionId(id(1)),
+        session_id: SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
         ts: 1,
         project: "-p".to_owned(),
         workspace: "/w".to_owned(),
@@ -690,7 +694,11 @@ fn a_dry_run_takes_no_lock_while_a_concurrent_open_races_it() {
     );
     let sessions = dir.parent().unwrap().to_path_buf();
     let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let opened = log::Log::open(&sessions, SessionId(id(1)), clock);
+    let opened = log::Log::open(
+        &sessions,
+        SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+        clock,
+    );
     let open_ok = opened.is_ok();
     drop(opened);
     release.send(()).unwrap_or(());
@@ -759,7 +767,7 @@ fn a_dry_run_keeps_the_feed_entry() {
     let temp = Temp::new();
     temp.session("-p", 1, None);
     let row = RecentRow {
-        session_id: SessionId(id(1)),
+        session_id: SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
         ts: 1,
         project: "-p".to_owned(),
         workspace: "/w".to_owned(),
@@ -1167,7 +1175,7 @@ fn a_crashed_feed_entry_is_dropped_by_delete() {
     let temp = Temp::new();
     temp.session("-p", 1, None);
     let row = RecentRow {
-        session_id: SessionId(id(1)),
+        session_id: SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
         ts: 1,
         project: "-p".to_owned(),
         workspace: "/w".to_owned(),

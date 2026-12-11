@@ -89,6 +89,8 @@ codes! {
     DepthExceeded = "depth_exceeded",
     /// A command repeats the id of one the session already accepted.
     DuplicateCommand = "duplicate_command",
+    /// A session extension's Lua VM could not be stopped at its timeout.
+    ExtensionAbandoned = "extension_abandoned",
     /// An extension failed to start or missed its deadline.
     ExtensionFailed = "extension_failed",
     /// An extension needs a newer `fiber` or a different extension API version.
@@ -220,6 +222,8 @@ codes! {
     RepositoryCodeSkipped = "repository_code_skipped",
     /// The reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one.
     ReviewerSelectionFailed = "reviewer_selection_failed",
+    /// The first prompt alone exceeded the reviewer model's context window.
+    ReviewerPromptDropped = "reviewer_prompt_dropped",
     /// The reviewer blocked a call while both layers of the notes are empty;
     /// the notice names the `reviewer-setup` skill.
     ReviewerSetup = "reviewer_setup",
@@ -233,6 +237,9 @@ codes! {
     SessionNotFound = "session_not_found",
     /// A process killed by a signal Fiber did not send.
     Signal = "signal",
+    /// A skill directory with `SKILL.md` remains under `.fiber/skills/` or
+    /// `skills/` in Fiber home.
+    SkillDirIgnored = "skill_dir_ignored",
     /// A skill's header does not parse or lacks `name` or `description`.
     SkillInvalid = "skill_invalid",
     /// Two skills share a name.

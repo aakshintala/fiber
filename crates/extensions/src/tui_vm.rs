@@ -2,7 +2,7 @@
 //! runs").
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,6 +44,34 @@ pub(crate) const SLOT_NAMES: [&str; 21] = [
 
 /// The slot names that take a suffix after the colon.
 pub(crate) const SLOT_PREFIXES: [&str; 4] = ["ledger_row:", "card:", "view:", "overlay:"];
+
+/// Built-in swapped views whose input and key handling belong to the terminal.
+const BUILT_IN_VIEW_SLOTS: &[&str] = &[
+    "view:settings",
+    "view:theme",
+    "view:tools",
+    "view:skills",
+    "view:rules",
+    "view:mcp",
+    "view:credential",
+    "view:doctor",
+    "view:keys",
+    "view:usage",
+    "view:quota",
+    "view:context",
+    "view:status",
+    "view:diff",
+    "view:release_notes",
+    "view:running_delegates",
+    "view:jobs",
+    "view:delegates",
+    "view:call",
+    "view:rewind",
+    "view:hooks",
+    "view:model_picker",
+    "view:login",
+    "view:logout",
+];
 
 /// Whether `name` is a slot name (`docs/tui.md`, "The slots").
 fn slot_name_ok(name: &str) -> bool {
@@ -88,7 +116,7 @@ pub struct Span {
 // `{ interval_ms }` table: the adapter normalizes it to the tick floor
 // at registration, while the VM stores the validated raw value.
 const PRELUDE: &str = r#"
-local create, loading, valid = ...
+local create, loading, valid, builtin_view = ...
 local slots, violations, key_bindings, key_rejections, commands, command_rejections, focus, focus_rejections = {}, {}, {}, {}, {}, {}, {}, {}
 local seen_keys = {}
 local resume, pack, unpack = coroutine.resume, table.pack, table.unpack
@@ -137,6 +165,13 @@ fiber = {
     if spec.key ~= nil then
       refuse("fiber.slot: `" .. shown .. "`: slots take no `key` field")
     end
+    local on_key = spec.on_key
+    if on_key ~= nil and builtin_view(name) then
+      key_rejections[#key_rejections + 1] = {
+        reason = "fiber.slot: `" .. shown .. "`: `on_key` is not registered on a built-in view; the view keeps its terminal key handling",
+      }
+      on_key = nil
+    end
     if spec.animate ~= nil then
       if type(spec.animate) ~= "table" then
         refuse("fiber.slot: `" .. shown .. "`: `animate` must be a table with `interval_ms`")
@@ -148,6 +183,21 @@ fiber = {
         if key ~= "interval_ms" then
           refuse("fiber.slot: `" .. shown .. "`: `animate` holds only `interval_ms`")
         end
+      end
+    end
+    -- A focused-slot key handler is optional and has its own timeout.
+    if on_key ~= nil then
+      if type(on_key) ~= "table" then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key` must be a table with `timeout` and `run`")
+      end
+      if on_key.timeout == nil then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key` is missing `timeout`")
+      end
+      if math.type(on_key.timeout) ~= "integer" or on_key.timeout <= 0 then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key.timeout` must be a whole number of milliseconds above 0")
+      end
+      if type(on_key.run) ~= "function" then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key.run` must be a function")
       end
     end
     -- A click handler is optional, and has its own timeout: it answers
@@ -167,7 +217,7 @@ fiber = {
         refuse("fiber.slot: `" .. shown .. "`: `on_click.run` must be a function")
       end
     end
-    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click }
+    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = on_key }
   end,
   -- A malformed binding records one rejection and skips that
   -- registration, leaving the extension loaded; the adapter reports
@@ -337,19 +387,20 @@ return slots, violations, key_bindings, key_rejections, commands, command_reject
 "#;
 
 /// A registered slot: its declared timeout, its renderer, the raw
-/// validated animation interval when the slot animates, and its click
-/// handler with its own declared timeout when the slot handles clicks.
+/// validated animation interval when the slot animates, and its optional
+/// input handlers with their own declared timeouts.
 struct Slot {
     timeout: Duration,
     render: Function,
     animate: Option<Duration>,
-    on_click: Option<ClickReg>,
+    on_click: Option<InputReg>,
+    on_key: Option<InputReg>,
 }
 
-/// A click handler: its callback with its own declared timeout, separate
-/// from the renderer's, so a slow click answer never spends the draw
-/// budget (`docs/extensions.md`, "Commands and screens").
-struct ClickReg {
+/// An input handler's callback with its own declared timeout, separate
+/// from the renderer's, so a slow answer never spends the draw budget
+/// (`docs/extensions.md`, "Commands and screens").
+struct InputReg {
     /// The declared timeout.
     timeout: Duration,
     /// The callback.
@@ -367,12 +418,41 @@ pub struct RenderOut {
     pub continues: bool,
 }
 
+/// The result of a TUI command or key/click handler. Boolean and nil
+/// returns retain their established handled/not-handled behavior; an open
+/// request carries the registered slot and its unmodified JSON value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuiHandlerResult {
+    /// The handler returned `true`, `false`, or `nil` (`nil` maps to false).
+    Handled(bool),
+    /// The handler opened one of this extension's registered view or overlay slots.
+    Open {
+        /// The full slot name, such as `view:inspector`.
+        slot: String,
+        /// The value table returned by the handler.
+        value: Value,
+    },
+    /// The active view or overlay's own key or click handler requested close.
+    Close,
+}
+
 /// One raw region rectangle from the `layout` slot. The terminal checks
 /// these Lua integers against its dimensions before casting them.
 pub type LayoutRect = contract::LayoutRect;
 
 type LayoutRegions = Vec<(String, LayoutRect)>;
 type LayoutBuiltin<'a> = dyn Fn(&Value, u16) -> LayoutRegions + 'a;
+
+/// One focused-slot input kind for `on_key`.
+#[derive(Debug, Clone, Copy)]
+pub enum OnKeyInput<'a> {
+    /// A key in the canonical grammar, such as `ctrl+o` or `esc`.
+    Key(&'a str),
+    /// Typed text, kept separate from named keys.
+    Text(&'a str),
+    /// The whole bracketed paste, not split into text events.
+    Paste(&'a str),
+}
 
 /// A whole-screen key binding's form (`docs/tui.md`, "Input and
 /// focus"): a `run` callback with its declared timeout, or an action
@@ -402,9 +482,8 @@ pub struct KeyBinding {
     pub form: KeyForm,
 }
 
-/// One skipped `fiber.key` registration: its reason names the offending
-/// field and, for a string key, its spelling, so the adapter reports it
-/// with one notice.
+/// One skipped key callback registration: its reason names the offending
+/// slot or key and field, so the adapter reports it with one notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyRejection {
     /// What was wrong, naming the offending field.
@@ -529,6 +608,11 @@ impl std::fmt::Debug for TuiVm {
 }
 
 impl TuiVm {
+    /// The bound applied while reading and initializing a TUI entry script.
+    pub fn load_timeout() -> Duration {
+        LOAD_TIMEOUT
+    }
+
     /// Runs `source`, the extension `name`'s entry script, and returns the VM
     /// holding the slots it registered. `fiber.slot` works only while the
     /// script runs.
@@ -602,6 +686,9 @@ impl TuiVm {
         let valid = lua
             .create_function(|_, name: String| Ok(slot_name_ok(&name)))
             .map_err(lua_error)?;
+        let builtin_view = lua
+            .create_function(|_, name: String| Ok(BUILT_IN_VIEW_SLOTS.contains(&name.as_str())))
+            .map_err(lua_error)?;
         let (
             registered,
             violations,
@@ -614,7 +701,7 @@ impl TuiVm {
         ): (Table, Table, Table, Table, Table, Table, Table, Table) = lua
             .load(PRELUDE)
             .set_name("=prelude")
-            .call((create, is_loading, valid))
+            .call((create, is_loading, valid, builtin_view))
             .map_err(lua_error)?;
 
         let script = lua
@@ -734,16 +821,12 @@ impl TuiVm {
                 })
                 .transpose()?;
             let on_click: Option<Table> = spec.raw_get("on_click").map_err(lua_error)?;
-            let on_click: Option<ClickReg> = on_click
-                .map(|table| {
-                    let timeout: mlua::Integer = table.raw_get("timeout").map_err(lua_error)?;
-                    let timeout = u64::try_from(timeout)
-                        .map(Duration::from_millis)
-                        .map_err(|_| shape("`on_click.timeout` must be a whole number above 0"))?;
-                    let run: Function = table.raw_get("run").map_err(lua_error)?;
-                    Ok::<ClickReg, Error>(ClickReg { timeout, run })
-                })
+            let on_click: Option<InputReg> = on_click
+                .map(|table| input_reg(table, "on_click"))
                 .transpose()?;
+            let on_key: Option<Table> = spec.raw_get("on_key").map_err(lua_error)?;
+            let on_key: Option<InputReg> =
+                on_key.map(|table| input_reg(table, "on_key")).transpose()?;
             slots.insert(
                 slot,
                 Slot {
@@ -751,6 +834,7 @@ impl TuiVm {
                     render,
                     animate,
                     on_click,
+                    on_key,
                 },
             );
         }
@@ -782,6 +866,18 @@ impl TuiVm {
             .collect()
     }
 
+    /// Each registered click handler and its declared timeout, by slot.
+    pub fn click_timeouts(&self) -> BTreeMap<String, Duration> {
+        self.slots
+            .iter()
+            .filter_map(|(name, slot)| {
+                slot.on_click
+                    .as_ref()
+                    .map(|click| (name.clone(), click.timeout))
+            })
+            .collect()
+    }
+
     /// The slot's raw validated animation interval, if it animates. Absent
     /// `animate` stores none; a present one stores its whole milliseconds
     /// above 0, unclamped: the adapter normalizes to the tick floor.
@@ -810,7 +906,7 @@ impl TuiVm {
             .collect()
     }
 
-    /// The skipped `fiber.key` registrations, taken once: the loader
+    /// The skipped key callback registrations, taken once: the loader
     /// reports each with one notice. A second call finds none.
     pub fn key_rejections(&self) -> Vec<KeyRejection> {
         self.key_rejections.take()
@@ -828,10 +924,23 @@ impl TuiVm {
             .collect()
     }
 
+    /// Each registered command and its declared timeout, by name.
+    pub fn command_timeouts(&self) -> BTreeMap<String, Duration> {
+        self.commands
+            .iter()
+            .map(|(name, command)| (name.clone(), command.timeout))
+            .collect()
+    }
+
     /// The skipped `fiber.command` registrations, taken once: the loader
     /// reports each with one notice. A second call finds none.
     pub fn command_rejections(&self) -> Vec<CommandRejection> {
         self.command_rejections.take()
+    }
+
+    /// The registered focus handler's declared timeout, if one exists.
+    pub fn focus_timeout(&self) -> Option<Duration> {
+        self.focus.as_ref().map(|focus| focus.timeout)
     }
 
     /// The skipped `fiber.on_focus` registrations, taken once: the loader
@@ -866,7 +975,7 @@ impl TuiVm {
     /// (`docs/extensions.md`, "Commands and screens"). Its return value
     /// is ignored: `true`, `false` and `nil` pass, and any other value is
     /// the existing wrong-shape failure. A `host.http` yield performs
-    /// blocking on this thread and resumes with the reply; any other
+    /// blocking on the VM thread and resumes with the reply; any other
     /// yield is a rejected host call the terminal cannot answer. A
     /// timeout switches the VM off: every later call is [`Error::TuiOff`].
     /// No registration answers done with no notice.
@@ -888,8 +997,8 @@ impl TuiVm {
                 Ok(input)
             })
             .map_err(lua_error)?;
-        // Only `host.http` answers on the terminal thread: the scoped
-        // global leaves renderers and key handlers without host calls.
+        // Only `host.http` answers on the VM thread: the scoped global
+        // leaves renderers and key handlers without host calls.
         let host_table = self.lua.create_table().map_err(lua_error)?;
         let tag = self.lua.create_table().map_err(lua_error)?;
         let failure = crate::host::failure::install(&self.lua).map_err(lua_error)?;
@@ -908,7 +1017,7 @@ impl TuiVm {
     }
 
     /// Drives the focus callback to its return, answering `host.http`
-    /// yields blocking on this thread and rejecting every other yield as
+    /// yields blocking on the VM thread and rejecting every other yield as
     /// a host call the terminal cannot answer. A finish past the deadline
     /// answers the timeout and switches the VM off, whatever path it took.
     fn drive_focus(
@@ -1008,7 +1117,7 @@ impl TuiVm {
         }
     }
 
-    // The shared deadline/arm/resume/off/match for key and click
+    // The shared deadline/arm/resume/off/match for command and input
     // callbacks: the caller looked up the handler and built the arg.
     fn run_callback(
         &mut self,
@@ -1017,7 +1126,8 @@ impl TuiVm {
         arg: Table,
         resume_msg: &'static str,
         shape_msg: &'static str,
-    ) -> Result<bool, Error> {
+        close_slot: Option<&str>,
+    ) -> Result<TuiHandlerResult, Error> {
         let thread = self.lua.create_thread(run).map_err(lua_error)?;
         self.deadline.arm(&thread).map_err(lua_error)?;
         // `None` when the timeout is too large to add to an `Instant`: such
@@ -1037,13 +1147,15 @@ impl TuiVm {
             self.off = true;
         }
         match result? {
-            mlua::Value::Boolean(handled) => Ok(handled),
-            mlua::Value::Nil => Ok(false),
+            mlua::Value::Boolean(handled) => Ok(TuiHandlerResult::Handled(handled)),
+            mlua::Value::Nil => Ok(TuiHandlerResult::Handled(false)),
+            mlua::Value::Table(returned) => {
+                callback_result_from(&self.lua, &self.slots, returned, close_slot, shape_msg)
+            }
             mlua::Value::LightUserData(_)
             | mlua::Value::Integer(_)
             | mlua::Value::Number(_)
             | mlua::Value::String(_)
-            | mlua::Value::Table(_)
             | mlua::Value::Function(_)
             | mlua::Value::Thread(_)
             | mlua::Value::UserData(_)
@@ -1052,17 +1164,18 @@ impl TuiVm {
         }
     }
 
-    /// Runs the `raw` binding's `run` with `session_id`, and returns
-    /// whether it handled the key. Only `true` handles; `false` and `nil`
-    /// do not, and any other value is the existing wrong-shape failure.
-    /// An action-only or unknown `raw` name is a programming error, not
-    /// the person's: it answers not-handled with no notice (`docs/tui.md`,
-    /// "When an extension fails").
+    /// Runs the `raw` binding's `run` with `session_id`. Boolean and nil
+    /// returns retain their established handled/not-handled behavior; an
+    /// open table returns a registered extension view or overlay. A close
+    /// table is not valid from a global key binding. An action-only or
+    /// unknown `raw` name is a programming error, not the person's: it
+    /// answers not-handled with no notice (`docs/tui.md`, "When an extension
+    /// fails").
     ///
     /// A timeout switches the VM off: every later call is [`Error::TuiOff`].
     /// It takes no builtin and no width: a key callback receives only its
     /// session.
-    pub fn run_key(&mut self, raw: &str, session_id: &str) -> Result<bool, Error> {
+    pub fn run_key(&mut self, raw: &str, session_id: &str) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
@@ -1070,7 +1183,7 @@ impl TuiVm {
             KeyReg::Run { raw: name, .. } => name == raw,
             KeyReg::Action { raw: name, .. } => name == raw,
         }) else {
-            return Ok(false);
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (*timeout, run.clone());
         let arg = self
@@ -1086,27 +1199,81 @@ impl TuiVm {
             timeout,
             arg,
             "a key handler makes no host call",
-            "a key handler returns only true, false or nil",
+            "a key handler returns only true, false, nil or a valid open table",
+            None,
         )
     }
 
-    /// Runs the `slot` click handler with the clicked `id` and `session_id`,
-    /// and returns whether it handled the click. Only `true` handles;
-    /// `false` and `nil` do not, and any other value is the existing
-    /// wrong-shape failure. A yielded handler makes no host call, like a
-    /// key handler. A slot with no handler, or an unknown slot, is a
+    /// Runs the focused `slot`'s `on_key` handler with one key, text or paste
+    /// value and the session on screen. Boolean and nil returns retain their
+    /// handled/not-handled behavior. An open table names one of this
+    /// extension's registered views or overlays; `{ close = true }` is
+    /// accepted only for a view or overlay slot's own handler. A slot with
+    /// no handler or an unknown slot is not handled.
+    ///
+    /// The input table has `session_id` and exactly one of `key`, `text` or
+    /// `paste`. A yielded handler makes no host call. A timeout switches the
+    /// VM off: every later call is [`Error::TuiOff`].
+    pub fn run_on_key(
+        &mut self,
+        slot: &str,
+        event: OnKeyInput<'_>,
+        session_id: Option<&str>,
+    ) -> Result<TuiHandlerResult, Error> {
+        if self.off {
+            return Err(Error::TuiOff);
+        }
+        let Some(on_key) = self
+            .slots
+            .get(slot)
+            .and_then(|registered| registered.on_key.as_ref())
+        else {
+            return Ok(TuiHandlerResult::Handled(false));
+        };
+        let (timeout, run) = (on_key.timeout, on_key.run.clone());
+        let arg = self
+            .lua
+            .create_table()
+            .and_then(|input| {
+                if let Some(session_id) = session_id {
+                    input.raw_set("session_id", session_id)?;
+                }
+                match event {
+                    OnKeyInput::Key(value) => input.raw_set("key", value)?,
+                    OnKeyInput::Text(value) => input.raw_set("text", value)?,
+                    OnKeyInput::Paste(value) => input.raw_set("paste", value)?,
+                }
+                Ok(input)
+            })
+            .map_err(lua_error)?;
+        self.run_callback(
+            run,
+            timeout,
+            arg,
+            "an on_key handler makes no host call",
+            "an on_key handler returns only true, false, nil, a valid open table or an allowed close table",
+            Some(slot),
+        )
+    }
+
+    /// Runs the `slot` click handler with the clicked `id` and `session_id`.
+    /// Boolean and nil returns retain their handled/not-handled behavior. An
+    /// open table names one of this extension's registered views or
+    /// overlays; `{ close = true }` is accepted only for a view or overlay
+    /// slot's own handler. A slot with no handler, or an unknown slot, is a
     /// terminal fallback, not a failure: it answers not-handled with no
     /// notice (`docs/tui.md`, "When an extension fails").
     ///
-    /// A home call sends no `session_id` key and Lua reads nil: no previous
-    /// session's identity is reused. A timeout switches the VM off: every
-    /// later call is [`Error::TuiOff`].
+    /// A yielded handler makes no host call, like a key handler. A home call
+    /// sends no `session_id` key and Lua reads nil: no previous session's
+    /// identity is reused. A timeout switches the VM off: every later call
+    /// is [`Error::TuiOff`].
     pub fn run_click(
         &mut self,
         slot: &str,
         id: &str,
         session_id: Option<&str>,
-    ) -> Result<bool, Error> {
+    ) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
@@ -1115,7 +1282,7 @@ impl TuiVm {
             .get(slot)
             .and_then(|registered| registered.on_click.as_ref())
         else {
-            return Ok(false);
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (click.timeout, click.run.clone());
         let arg = self
@@ -1134,17 +1301,19 @@ impl TuiVm {
             timeout,
             arg,
             "a click handler makes no host call",
-            "a click handler returns only true, false or nil",
+            "a click handler returns only true, false, nil, a valid open table or an allowed close table",
+            Some(slot),
         )
     }
 
     /// Runs the `name` command with `args` and the session on screen. The
     /// command receives `{ session_id, args }`, with no `session_id` key
-    /// on home (`docs/extensions.md`, "Commands and screens"). Its return
-    /// value is ignored: `true`, `false` and `nil` pass, and any other
-    /// value is the existing wrong-shape failure. A `run` that yields
-    /// makes no host call, like a key handler. An unknown `name` is a
-    /// stale dispatch, not a failure: it answers done with no notice
+    /// on home (`docs/extensions.md`, "Commands and screens"). Its legacy
+    /// boolean or nil return is ignored by the terminal. It may instead
+    /// return an open table for one of this extension's registered views or
+    /// overlays. A close table is not valid from a command. A `run` that
+    /// yields makes no host call, like a key handler. An unknown `name` is
+    /// a stale dispatch, not a failure: it answers done with no notice
     /// (`docs/tui.md`, "When an extension fails").
     ///
     /// A home call sends no `session_id` key and Lua reads nil: no previous
@@ -1155,12 +1324,12 @@ impl TuiVm {
         name: &str,
         session_id: Option<&str>,
         args: &str,
-    ) -> Result<(), Error> {
+    ) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
         let Some(registered) = self.commands.get(name) else {
-            return Ok(());
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (registered.timeout, registered.run.clone());
         let arg = self
@@ -1179,9 +1348,9 @@ impl TuiVm {
             timeout,
             arg,
             "a command handler makes no host call",
-            "a command handler returns only true, false or nil",
+            "a command handler returns only true, false, nil or a valid open table",
+            None,
         )
-        .map(|_| ())
     }
 
     /// Calls the renderer of `slot` for `session_id` with `input`, an object,
@@ -1340,9 +1509,9 @@ impl TuiVm {
 /// Runs `thread` once and returns its first value. Past `deadline` the result
 /// is a timeout, whatever came back, a finish after it included.
 // debt: a C call Lua cannot interrupt (a `__gc` finalizer, a backtracking
-// `string.find`) freezes the terminal, since no second thread can abandon
-// the VM; revisit when Part 3 measures a freeze, or when a TUI extension
-// may run untrusted Lua.
+// `string.find`) still runs to its end on the worker. The terminal abandons
+// a call at its callback deadline and a load at `load_timeout()`; revisit
+// when Part 3 measures a freeze, or when a TUI extension may run untrusted Lua.
 fn resume(
     deadline: &Deadline,
     thread: &Thread,
@@ -1366,6 +1535,100 @@ fn lua_error(e: mlua::Error) -> Error {
 
 fn shape(what: impl Into<String>) -> Error {
     Error::TuiShape(what.into())
+}
+
+/// Decodes a callback table without invoking a metamethod. Open requests
+/// name only view and overlay slots registered in this VM; a close request
+/// can come only from a registered extension view or overlay's own
+/// key/click handler, and the terminal applies it only to the active slot.
+fn callback_result_from(
+    lua: &Lua,
+    slots: &BTreeMap<String, Slot>,
+    returned: Table,
+    close_slot: Option<&str>,
+    shape_msg: &'static str,
+) -> Result<TuiHandlerResult, Error> {
+    let mut fields = BTreeSet::new();
+    for pair in returned.pairs::<mlua::Value, mlua::Value>() {
+        let (key, _) = pair.map_err(lua_error)?;
+        let mlua::Value::String(key) = key else {
+            return Err(shape(shape_msg));
+        };
+        let key = key.to_str().map_err(|_| shape(shape_msg))?.to_owned();
+        fields.insert(key);
+    }
+
+    if fields.len() == 2 && fields.contains("open") && fields.contains("value") {
+        let slot = match returned.raw_get::<mlua::Value>("open").map_err(lua_error)? {
+            mlua::Value::String(slot) => slot.to_str().map_err(|_| shape(shape_msg))?.to_owned(),
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::Table(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
+        };
+        if !extension_view_slot(&slot) || !slots.contains_key(&slot) {
+            return Err(shape(shape_msg));
+        }
+        let value = match returned
+            .raw_get::<mlua::Value>("value")
+            .map_err(lua_error)?
+        {
+            mlua::Value::Table(value) => lua
+                .from_value::<Value>(mlua::Value::Table(value))
+                .map_err(|_| shape(shape_msg))?,
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::String(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
+        };
+        return Ok(TuiHandlerResult::Open { slot, value });
+    }
+
+    if fields.len() == 1
+        && fields.contains("close")
+        && close_slot.is_some_and(|slot| extension_view_slot(slot) && slots.contains_key(slot))
+        && matches!(
+            returned
+                .raw_get::<mlua::Value>("close")
+                .map_err(lua_error)?,
+            mlua::Value::Boolean(true)
+        )
+    {
+        return Ok(TuiHandlerResult::Close);
+    }
+
+    Err(shape(shape_msg))
+}
+
+fn extension_view_slot(slot: &str) -> bool {
+    ["view:", "overlay:"].iter().any(|prefix| {
+        slot.strip_prefix(prefix)
+            .is_some_and(|suffix| !suffix.is_empty())
+    })
+}
+
+/// Reads one validated callback registration from a slot table.
+fn input_reg(table: Table, name: &str) -> Result<InputReg, Error> {
+    let timeout: mlua::Integer = table.raw_get("timeout").map_err(lua_error)?;
+    let timeout = u64::try_from(timeout)
+        .map(Duration::from_millis)
+        .map_err(|_| shape(format!("`{name}.timeout` must be a whole number above 0")))?;
+    let run: Function = table.raw_get("run").map_err(lua_error)?;
+    Ok(InputReg { timeout, run })
 }
 
 /// The lines a renderer returned. It reads with raw gets and raw lengths, so

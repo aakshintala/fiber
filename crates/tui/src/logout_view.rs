@@ -13,7 +13,8 @@ use crate::configure::LogoutRow;
 use crate::format;
 use crate::keys::Key;
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, shown_body_rows as shared_shown_body_rows, text_row,
+    Group, Item, area_from_size, blank_row, build, list_footer_for_view as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::mouse::{Target, TargetId};
 use crate::settings_view::{Act, Ctx};
@@ -117,8 +118,11 @@ impl Logout {
         if !matches!(*key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) {
             return Act::Stay;
         }
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(false, area.width);
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         // With no body row shown both selections stay put.
-        if shown_body_rows(ctx.height) == 0 {
+        if shown == 0 {
             return Act::Stay;
         }
         let targets = self.target_rows();
@@ -134,7 +138,7 @@ impl Logout {
             self.selected = crate::swapped::step_target(&targets, before, true);
         } else {
             // A page is the shown body rows less one, at least one.
-            let page = shown_body_rows(ctx.height).saturating_sub(1).max(1);
+            let page = shown.saturating_sub(1).max(1);
             if *key == Key::PageUp {
                 let land = before.saturating_sub(page);
                 // The nearest target at or above the landing row, else
@@ -171,7 +175,9 @@ impl Logout {
         if !matches!(self.mode, Mode::Rows) {
             return Act::Stay;
         }
-        let shown = shown_body_rows(ctx.height);
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(false, area.width);
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
             up,
@@ -284,7 +290,11 @@ impl Logout {
     pub(crate) fn click(&mut self, spot: Spot, _ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc
+            | Spot::Switch { .. }
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 if matches!(self.mode, Mode::Confirm { .. }) {
                     return Act::Stay;
@@ -294,11 +304,6 @@ impl Logout {
             }
         }
     }
-}
-
-/// Logout's list body rows, retaining the test module's existing helper seam.
-fn shown_body_rows(height: usize) -> usize {
-    shared_shown_body_rows(height, false)
 }
 
 /// One plain row per wrapped line of `text`.
@@ -328,7 +333,7 @@ impl Logout {
         }
         let width = overlay::width(u16::MAX, 96, area.width);
         let inner_w = overlay::inner(width);
-        let budget = usize::from(inner_w).saturating_sub(4);
+        let budget = crate::swapped::body_width(usize::from(inner_w));
         // One choice row per target, each exactly one row: the cut
         // names leave every tag a single row at any area width.
         let mut cut: Vec<(usize, String, bool)> = Vec::new();
@@ -346,11 +351,11 @@ impl Logout {
             .position(|(at, _, _)| *at == self.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
-        // Only a deletable target row takes clicks over its whole row;
-        // headings, the gap, the note and dim rows carry none. Dim rows
+        // Only a deletable target's drawn text takes clicks; headings,
+        // the gap, the note, the gutter and dim rows carry none. Dim rows
         // draw dim, focused or not.
         let dim = Style::new().add_modifier(Modifier::DIM);
-        for (row, (at, _, dimmed)) in choices.iter_mut().zip(cut.iter()) {
+        for (row, (at, name, dimmed)) in choices.iter_mut().zip(cut.iter()) {
             if *dimmed {
                 row.targets.clear();
                 row.spans = row
@@ -359,8 +364,11 @@ impl Logout {
                     .map(|span| Span::styled(span.content.clone().into_owned(), dim))
                     .collect();
             } else {
-                row.targets
-                    .push((0, u16::MAX, TargetId::View(Spot::Row(*at))));
+                row.targets.push((
+                    2,
+                    2u16.saturating_add(u16::try_from(format::width(name)).unwrap_or(u16::MAX)),
+                    TargetId::View(Spot::Row(*at)),
+                ));
             }
         }
         let mut choices = choices.into_iter();
@@ -406,7 +414,7 @@ impl Logout {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = overlay::legend(&[("↑↓", "move"), ("Enter", "delete"), ("Esc", "close")]);
+        let mut footer = shared_list_footer(false, area.width);
         let have: usize = footer
             .spans
             .iter()
@@ -415,7 +423,7 @@ impl Logout {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shown_body_rows(usize::from(area.height));
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -463,8 +471,8 @@ impl Logout {
                 Style::new(),
             ));
         }
-        body.truncate(shown_body_rows(usize::from(area.height)));
         let footer = overlay::legend(&[("Enter", "confirm"), ("Esc", "back")]);
+        body.truncate(shared_shown_body_rows(area, row.name(), &footer));
         let framed = overlay::Overlay {
             title: Some((row.name().to_owned(), Some(Span::raw("✕")))),
             close: Some(TargetId::View(Spot::Close)),

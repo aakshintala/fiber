@@ -14,7 +14,7 @@ use contract::signing::SignRequest;
 use extensions::Providers;
 use serde_json::json;
 
-use super::{add_lua, session_credential};
+use super::{Stage, add_lua, add_lua_with, session_credential};
 use fakes::Deadline;
 
 fn setup_home(name: &str) -> (fakes::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -102,6 +102,74 @@ fn an_unconfigured_model_is_left_out_and_a_setting_fills_it() {
         providers.resolve("acme/m").unwrap().model.base_url,
         "https://adb-1.example/v1"
     );
+}
+
+#[test]
+fn add_lua_with_reports_the_shared_composition_stages() {
+    let (_root, home, workspace) = setup_home("fiber-lua-stage-reports");
+    install_acme(&home);
+    let config = load_config(&home, &workspace, &[]);
+    let (providers, _) = Providers::load(&home).unwrap();
+    let extensions = extensions::SessionExtensions::load(
+        &home,
+        &config,
+        fakes::clock::FakeClock::new(),
+        Arc::new(fakes::NoLock),
+        None,
+    );
+    let mut stages = Vec::new();
+    let ((naming, returned_notices), composition) = add_lua_with(
+        &extensions,
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &|name| std::env::var(name).ok(),
+            fill: extensions::models_dev::PlaceholderFill::Individual,
+        },
+        &fakes::children::grouped_output,
+        &mut |stage, providers, notices| {
+            stages.push((stage, providers.data("acme").models.len(), notices.to_vec()));
+        },
+    )
+    .unwrap();
+
+    assert!(naming.contains(&("acme".to_owned(), "m".to_owned())));
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(stage, _, _)| stage.name())
+            .collect::<Vec<_>>(),
+        ["lua_add", "catalog_apply", "placeholder_fill"]
+    );
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(stage, _, _)| *stage)
+            .collect::<Vec<_>>(),
+        [
+            Stage::LuaAdded,
+            Stage::CatalogApplied,
+            Stage::PlaceholdersFilled
+        ]
+    );
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(_, count, _)| *count)
+            .collect::<Vec<_>>(),
+        [1, 1, 0]
+    );
+    assert!(stages[0].2.is_empty());
+    assert!(stages[1].2.is_empty());
+    assert_eq!(stages[2].2.len(), 1);
+    assert!(stages[2].2[0].message.contains("acme/m"));
+    assert!(stages[2].2[0].message.contains("workspace"));
+
+    assert_eq!(returned_notices, stages[2].2);
+    assert_eq!(composition.placeholder_notices, stages[2].2);
 }
 
 #[test]

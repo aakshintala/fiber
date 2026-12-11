@@ -10,14 +10,85 @@ use contract::events::{EventKind, PreambleReason};
 use contract::inbox::Answer;
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::{ErrorCode, SessionId, TurnId};
-use fakes::clock::FakeClock;
-use fakes::{Deadline, Scripted, ScriptedProvider};
+use fakes::{Deadline, Scripted};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
 
 thread_local! { static FAIL_RELOAD_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 pub(super) fn fail_reload_write() -> bool {
     FAIL_RELOAD_WRITE.with(|fail| fail.replace(false))
+}
+
+#[test]
+fn reload_invalidates_the_background_note_but_accounts_a_late_reply() {
+    use crate::compaction::{
+        BackgroundCoverage, BackgroundOutput, BackgroundPending, BackgroundUsage,
+    };
+    use contract::provider::{Input, InputSize};
+    use contract::{GenerationId, Seq};
+
+    let mut w = world();
+    w.looped.ensure_preamble().unwrap();
+    w.looped.conversation = vec![Input::User {
+        text: "covered context".into(),
+        images: Vec::new(),
+    }];
+    let turn = TurnId("t_reload_background".into());
+    let coverage = BackgroundCoverage::new(
+        Seq(w.looped.log.count().saturating_sub(1)),
+        &w.looped.log.dir().display().to_string(),
+        &w.looped.model.reference,
+        &w.looped.cache_key,
+        w.looped.conversation.clone(),
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: w.looped.model.reference.clone(),
+        prices: w.looped.model.cost.clone(),
+        subscription: w.looped.model.subscription,
+        lookup: w.looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    w.looped.compaction.background =
+        Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    let (ack, rx) = ack();
+    w.looped.apply_reload(prepared(), ack).unwrap();
+    assert!(
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&rx, "the reload acknowledgement")
+            .unwrap()
+            .is_none()
+    );
+    assert!(w.looped.compaction.background.is_none());
+
+    let mut reply = fakes::reply("late reloaded note");
+    reply.generation_id = Some(GenerationId("g_reload_background".into()));
+    reply.tokens.input = 7;
+    reply.cost = Some(1.5);
+    reply.input_size = InputSize {
+        bytes: 12,
+        media: false,
+    };
+    send.send(BackgroundOutput { reply: Ok(reply) }).unwrap();
+    w.looped.compaction.trigger_at = None;
+    w.looped.check_context(&turn).unwrap();
+
+    let late_usage = log::read(w.looped.log.dir())
+        .unwrap()
+        .into_iter()
+        .find(|line| {
+            line.payload
+                .get("generation_id")
+                .is_some_and(|id| id == "g_reload_background")
+        })
+        .unwrap_or_else(|| panic!("the invalidated reply's usage was recorded"));
+    assert_eq!(late_usage.payload["model"], "fake/model");
+    assert_eq!(late_usage.payload["cost"], 1.5);
+    assert!(
+        w.looped.conversation.iter().all(
+            |input| !matches!(input, Input::User { text, .. } if text == "late reloaded note")
+        )
+    );
 }
 
 #[test]
@@ -160,44 +231,16 @@ struct World {
     _home: fakes::TempDir,
 }
 fn world() -> World {
-    let home = fakes::TempDir::new("fiber-reload");
-    let clock = FakeClock::new();
-    let log = Arc::new(
-        log::Log::create(home.path(), SessionId("s_reload".into()), clock.clone()).unwrap(),
-    );
-    let (sender, inbox) = mpsc::channel();
-    let looped = Loop::start(
-        crate::Session {
-            log,
-            inbox,
-            provider: Arc::new(ScriptedProvider::new([Scripted::text("done")])),
-            model: crate::Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::PromptInputs::new(
-                home.path().into(),
-                "/bin/sh".into(),
-                "events.jsonl".into(),
-                clock,
-                fakes::CONTEXT_WINDOW,
-            ),
-            tools: Vec::new(),
-            permissions: crate::Permissions {
-                workspace: home.path().display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(EmptyRules),
-            },
-        },
-        None,
-    )
-    .unwrap();
+    let started = crate::test_world::Builder::new(vec![Scripted::text("done")])
+        .session_id("s_dcf1efa7715a3af0")
+        .events_path("events.jsonl")
+        .workspace_at_home()
+        .rules(Arc::new(EmptyRules))
+        .build();
     World {
-        looped,
-        inbox: sender,
-        _home: home,
+        looped: started.looped,
+        inbox: started.inbox,
+        _home: started.home,
     }
 }
 fn prepared() -> ReloadPrepared {

@@ -45,6 +45,48 @@ fn filler(index: &mut Index, seq: &mut u64, count: usize) {
     }
 }
 
+#[test]
+fn section_fallbacks_leave_a_pending_cut_unchanged() {
+    let mut index = Index::default();
+    let mut seq = 0;
+    filler(&mut index, &mut seq, PAGE_LINES);
+    assert_eq!(
+        push(&mut index, seq, "step_started", None, true),
+        Cut::Candidate
+    );
+    seq += 1;
+
+    // One event from every section, plus an unknown kind, leaves the
+    // pending cut available for the visible text that confirms it.
+    let kinds = [
+        "fiber_started",
+        "session_started",
+        "assistant_message_started",
+        "permission_resolved",
+        "interaction_requested",
+        "repository_code_offered",
+        "usage_recorded",
+        "preamble_built",
+        "opening_message",
+        "compaction_started",
+        "mcp_server_ready",
+        "extension_ui",
+        "job_started",
+        "command_accepted",
+        "future_kind",
+    ];
+    for kind in kinds {
+        assert_eq!(push(&mut index, seq, kind, None, true), Cut::None, "{kind}");
+        assert!(index.pending(), "{kind} keeps the pending cut");
+        seq += 1;
+    }
+
+    assert_eq!(
+        push(&mut index, seq, "text_completed", Some("a_m"), true),
+        Cut::AtCandidate
+    );
+}
+
 /// A page from `first` to `last` holding `lines`, no rows counted.
 fn page(first: u64, last: u64, lines: usize) -> Page {
     Page {

@@ -98,6 +98,31 @@ fn a_worktree_gitfile_reads() {
 }
 
 #[test]
+fn a_commondir_escape_reads() {
+    // Ruling (grants: round 4, https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320345513,
+    // following RULING-5187-2 https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320155503):
+    // this PR changes no shell-classifier verdict, so `repository_ok` keeps
+    // main's `gitfile_ok` verdict, which ignores `commondir`. A worktree
+    // `commondir` outside a `.git` component still reads here; a stricter
+    // guard belongs in its own ticket with a fence and a security review.
+    let (_dir, workspace) = workspace("fiber-shell-git-commondir-escape");
+    let repo = workspace.join("repo");
+    let target = repo.join(".git").join("worktrees").join("wt");
+    std::fs::create_dir_all(&target).unwrap();
+    let outside = workspace.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(
+        target.join("commondir"),
+        format!("{}\n", outside.to_str().unwrap()),
+    )
+    .unwrap();
+    let checkout = workspace.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    write_gitfile(&checkout, "gitdir: ../repo/.git/worktrees/wt\n");
+    assert!(repository_ok(&checkout));
+}
+
+#[test]
 fn an_unverifiable_gitfile_executes() {
     let (_dir, workspace) = workspace("fiber-shell-git-bad");
     // An absolute target with no `.git` component, a missing target, a

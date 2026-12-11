@@ -20,6 +20,9 @@ pub struct HubCommandLine {
     /// Minted by the client from random bytes. Acknowledgements name the
     /// command by it, as `command_id`.
     pub id: CommandId,
+    /// The source session for a hub `fork`; absent for other commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
     /// The command, as `command` and its `args`.
     #[serde(flatten)]
     pub command: HubCommand,
@@ -43,6 +46,8 @@ pub enum HubCommand {
     Sessions(SessionsArgs),
     /// Starts a session in the workspace.
     Start(Start),
+    /// Starts a new session in a workspace, continuing a source session's history.
+    Fork(Fork),
     /// Archives an exited session.
     Archive(Archive),
     /// Copies another harness's configuration into Fiber home, once.
@@ -176,6 +181,9 @@ pub struct SessionsArgs {
 pub struct Start {
     /// The workspace, any absolute path.
     pub workspace: String,
+    /// Ordered environment pairs for this session's tool commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
     /// A model reference as a person types one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -195,6 +203,31 @@ pub struct Start {
     /// The session's first prompt, sent after the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Vec<SentPart>>,
+}
+
+impl Start {
+    /// Builds a `start` request with only its required workspace set.
+    #[must_use]
+    pub fn new(workspace: String) -> Self {
+        Self {
+            workspace,
+            env: Vec::new(),
+            model: None,
+            overrides: None,
+            worktree: None,
+            continues: None,
+            supervised: None,
+            content: None,
+        }
+    }
+}
+
+/// The `args` of `fork`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fork {
+    /// The absolute workspace on the hub's machine.
+    pub workspace: String,
 }
 
 /// The `args` of `archive`.

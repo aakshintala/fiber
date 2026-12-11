@@ -50,6 +50,8 @@ pub struct SessionArgv {
     /// delegate tools take no new argument (`docs/delegates.md`, "The
     /// tools").
     pub added: Vec<PathBuf>,
+    /// Environment pairs requested for this session's tool commands.
+    pub env: Vec<String>,
     /// The session's environment came from the login-shell capture.
     pub login_shell: bool,
     /// A program drives the session (`docs/permissions.md`, "Supervised sessions").
@@ -75,6 +77,7 @@ impl Default for SessionArgv {
             delegate_id: None,
             depth: None,
             added: Vec::new(),
+            env: Vec::new(),
             login_shell: false,
             supervised: false,
         }
@@ -90,8 +93,8 @@ impl SessionArgv {
     /// `--workspace`, then `--model`, each `-c`, `--resume`, `--prompt`,
     /// `--credential`, `--worktree`, `--rewound-from`, `--continues`, `--forked-from`,
     /// `--forked-seq`, `--parent`,
-    /// `--delegate-id`, `--depth`, each `--added`, `--login-shell`,
-    /// `--supervised`, each only when set.
+    /// `--delegate-id`, `--depth`, each `--added`, each `--env`,
+    /// `--login-shell`, `--supervised`, each only when set.
     #[must_use]
     pub fn to_argv(&self) -> Vec<OsString> {
         let mut argv = vec![OsString::from("session")];
@@ -150,6 +153,9 @@ impl SessionArgv {
             let mut arg = OsString::from("--added=");
             arg.push(added);
             argv.push(arg);
+        }
+        for env in &self.env {
+            argv.push(OsString::from(format!("--env={env}")));
         }
         if self.login_shell {
             argv.push(OsString::from("--login-shell"));

@@ -78,7 +78,7 @@ fn text(output: &Output) -> String {
 
 fn hit(id: &str, name: &str, seq: u64, ts: u64, label: Label, snippet: &str) -> Hit {
     Hit {
-        session_id: SessionId(id.to_owned()),
+        session_id: SessionId::parse(id).expect("valid session ID"),
         name: name.to_owned(),
         seq: Seq(seq),
         ts,
@@ -187,7 +187,7 @@ fn no_hits_names_the_scope_searched() {
 #[test]
 fn hits_print_best_first_with_where_to_read_them() {
     let mut artifact = hit(
-        "s_past",
+        "s_0000000000000004",
         "retry work",
         4,
         1_700_000_004_000,
@@ -195,12 +195,12 @@ fn hits_print_best_first_with_where_to_read_them() {
         "full output: RETRY BUDGET exhausted",
     );
     artifact.artifact = Some(PathBuf::from(
-        "/h/projects/-w/sessions/s_past/artifacts/call_1.txt",
+        "/h/projects/-w/sessions/s_0000000000000004/artifacts/call_1.txt",
     ));
     let scan = FakeScan::new(Found {
         hits: vec![
             hit(
-                "s_0193",
+                "s_0000000000000193",
                 "find the retry budget",
                 7,
                 1_791_367_203_000,
@@ -208,7 +208,7 @@ fn hits_print_best_first_with_where_to_read_them() {
                 "retry budget",
             ),
             hit(
-                "s_past",
+                "s_0000000000000004",
                 "retry work",
                 1,
                 1_700_000_001_999,
@@ -228,15 +228,15 @@ fn hits_print_best_first_with_where_to_read_them() {
     assert_eq!(
         text(&output),
         "3 of 3 hits for \"retry budget\", best first.\n\
-         1. tool_input, session s_0193 \"find the retry budget\", seq 7, 2026-10-07T10:00:03Z\n\
-         \x20  read /h/projects/-w/sessions/s_0193/events.jsonl from offset 8\n\
+         1. tool_input, session s_0000000000000193 \"find the retry budget\", seq 7, 2026-10-07T10:00:03Z\n\
+         \x20  read /h/projects/-w/sessions/s_0000000000000193/events.jsonl from offset 8\n\
          \x20  retry budget\n\
-         2. message, session s_past \"retry work\", seq 1, 2023-11-14T22:13:21Z\n\
-         \x20  read /h/projects/-w/sessions/s_past/events.jsonl from offset 2\n\
+         2. message, session s_0000000000000004 \"retry work\", seq 1, 2023-11-14T22:13:21Z\n\
+         \x20  read /h/projects/-w/sessions/s_0000000000000004/events.jsonl from offset 2\n\
          \x20  We keep the Retry Budget at 3\n\
-         3. tool_output, session s_past \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
-         \x20  read /h/projects/-w/sessions/s_past/events.jsonl from offset 5\n\
-         \x20  artifact /h/projects/-w/sessions/s_past/artifacts/call_1.txt\n\
+         3. tool_output, session s_0000000000000004 \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
+         \x20  read /h/projects/-w/sessions/s_0000000000000004/events.jsonl from offset 5\n\
+         \x20  artifact /h/projects/-w/sessions/s_0000000000000004/artifacts/call_1.txt\n\
          \x20  full output: RETRY BUDGET exhausted\n"
     );
 }
@@ -244,7 +244,7 @@ fn hits_print_best_first_with_where_to_read_them() {
 #[test]
 fn the_header_counts_hits_past_the_limit() {
     let scan = FakeScan::new(Found {
-        hits: vec![hit("s_a", "a", 2, 0, Label::Message, "x")],
+        hits: vec![hit("s_0000000000000001", "a", 2, 0, Label::Message, "x")],
         total: 3,
         ..Found::default()
     });
@@ -269,8 +269,8 @@ fn a_name_longer_than_80_characters_is_cut() {
     let eighty_one = "é".repeat(81);
     let scan = FakeScan::new(Found {
         hits: vec![
-            hit("s_a", &eighty, 2, 0, Label::Message, "x"),
-            hit("s_b", &eighty_one, 1, 0, Label::Message, "x"),
+            hit("s_0000000000000001", &eighty, 2, 0, Label::Message, "x"),
+            hit("s_0000000000000002", &eighty_one, 1, 0, Label::Message, "x"),
         ],
         total: 2,
         ..Found::default()
@@ -279,11 +279,11 @@ fn a_name_longer_than_80_characters_is_cut() {
     let shown = text(&run(&scan, json!({"text": "x"})));
 
     assert!(
-        shown.contains(&format!("session s_a \"{eighty}\", seq 2")),
+        shown.contains(&format!("session s_0000000000000001 \"{eighty}\", seq 2")),
         "{shown}"
     );
     assert!(
-        shown.contains(&format!("session s_b \"{eighty}…\", seq 1")),
+        shown.contains(&format!("session s_0000000000000002 \"{eighty}…\", seq 1")),
         "{shown}"
     );
 }
@@ -292,7 +292,7 @@ fn a_name_longer_than_80_characters_is_cut() {
 fn control_characters_print_as_spaces_on_one_line() {
     let scan = FakeScan::new(Found {
         hits: vec![hit(
-            "s_a",
+            "s_0000000000000001",
             "two\nlines",
             2,
             0,
@@ -308,8 +308,8 @@ fn control_characters_print_as_spaces_on_one_line() {
     assert_eq!(
         shown,
         "1 of 1 hits for \"a b\", best first.\n\
-         1. tool_output, session s_a \"two lines\", seq 2, 1970-01-01T00:00:00Z\n\
-         \x20  read /h/projects/-w/sessions/s_a/events.jsonl from offset 3\n\
+         1. tool_output, session s_0000000000000001 \"two lines\", seq 2, 1970-01-01T00:00:00Z\n\
+         \x20  read /h/projects/-w/sessions/s_0000000000000001/events.jsonl from offset 3\n\
          \x20  a b c  d\n"
     );
 }
@@ -317,16 +317,17 @@ fn control_characters_print_as_spaces_on_one_line() {
 #[test]
 fn problems_follow_the_hits_with_the_rest_counted() {
     let scan = FakeScan::new(Found {
-        hits: vec![hit("s_a", "a", 2, 0, Label::Message, "x")],
+        hits: vec![hit("s_0000000000000001", "a", 2, 0, Label::Message, "x")],
         total: 1,
         problems: vec![
-            "Could not read: /h/projects/-w/sessions/s_b/events.jsonl, line 3: bad".to_owned(),
-            "/h/projects/-w/sessions/s_c is a link".to_owned(),
+            "Could not read: /h/projects/-w/sessions/s_0000000000000002/events.jsonl, line 3: bad"
+                .to_owned(),
+            "/h/projects/-w/sessions/s_0000000000000003 is a link".to_owned(),
         ],
         more_problems: 5,
     });
     let without_more = FakeScan::new(Found {
-        problems: vec!["/h/projects/-w/sessions/s_c is a link".to_owned()],
+        problems: vec!["/h/projects/-w/sessions/s_0000000000000003 is a link".to_owned()],
         ..Found::default()
     });
 
@@ -336,8 +337,8 @@ fn problems_follow_the_hits_with_the_rest_counted() {
     assert!(
         shown.ends_with(
             "   x\n\
-             Could not read: /h/projects/-w/sessions/s_b/events.jsonl, line 3: bad\n\
-             /h/projects/-w/sessions/s_c is a link\n\
+             Could not read: /h/projects/-w/sessions/s_0000000000000002/events.jsonl, line 3: bad\n\
+             /h/projects/-w/sessions/s_0000000000000003 is a link\n\
              And 5 more problems.\n"
         ),
         "{shown}"
@@ -345,7 +346,7 @@ fn problems_follow_the_hits_with_the_rest_counted() {
     assert_eq!(
         one,
         "No hits for \"x\" in this project's sessions.\n\
-         /h/projects/-w/sessions/s_c is a link\n"
+         /h/projects/-w/sessions/s_0000000000000003 is a link\n"
     );
 }
 
@@ -355,7 +356,7 @@ fn a_cancel_seen_after_the_scan_answers_cancelled() {
     let scan = Arc::new(FakeScan {
         queries: Mutex::new(Vec::new()),
         found: Found {
-            hits: vec![hit("s_a", "a", 2, 0, Label::Message, "x")],
+            hits: vec![hit("s_0000000000000001", "a", 2, 0, Label::Message, "x")],
             total: 1,
             ..Found::default()
         },
@@ -383,7 +384,14 @@ fn its_result_is_bounded_like_any_other() {
 #[test]
 fn a_crlf_pair_in_a_snippet_prints_as_one_space() {
     let scan = FakeScan::new(Found {
-        hits: vec![hit("s_a", "a", 2, 0, Label::Message, "say hi\r\nthen bye")],
+        hits: vec![hit(
+            "s_0000000000000001",
+            "a",
+            2,
+            0,
+            Label::Message,
+            "say hi\r\nthen bye",
+        )],
         total: 1,
         ..Found::default()
     });

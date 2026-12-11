@@ -27,7 +27,11 @@ pub enum Error {
     HookFailed(Box<contract::shapes::Failure>),
     /// The old log's last line is not `rewound` naming the new session,
     /// so there is no point for it to continue from.
-    #[error("Session `{}` was not rewound for session `{}`.", old.0, new.0)]
+    #[error(
+        "Session `{}` was not rewound for session `{}`.",
+        old.as_str(),
+        new.as_str()
+    )]
     NotRewound {
         /// The session asked to continue.
         old: SessionId,
@@ -39,6 +43,9 @@ pub enum Error {
     /// hiding the unfinished jobs (`docs/events.md`, "Change workspace").
     #[error("the inbox closed with jobs still running")]
     InboxClosed,
+    /// The status branch reader could not start.
+    #[error("could not start status-git branch reader: {0}")]
+    StatusGitSpawn(String),
 }
 
 impl Error {
@@ -50,7 +57,7 @@ impl Error {
             Self::RepositoryCode(failure) => failure.code.clone(),
             Self::HookFailed(failure) => failure.code.clone(),
             Self::NotRewound { .. } => ErrorCode::InvalidArguments,
-            Self::InboxClosed => ErrorCode::IoFailed,
+            Self::InboxClosed | Self::StatusGitSpawn(_) => ErrorCode::IoFailed,
         }
     }
 }

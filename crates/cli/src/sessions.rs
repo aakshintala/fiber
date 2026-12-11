@@ -119,9 +119,9 @@ fn run(
     })?;
     let target = match path {
         Some(path) => workspace.join(path),
-        None => workspace.join(&id.0),
+        None => workspace.join(id.as_str()),
     };
-    log::export(&sessions.join(&id.0), &target)?;
+    log::export(&sessions.join(id.as_str()), &target)?;
     write_line(out, &target.display().to_string())?;
     Ok(target)
 }
@@ -292,7 +292,7 @@ fn dry_run(
     {
         return Err(CliError::Rejected {
             code: ErrorCode::SessionHeld,
-            message: format!("Session `{}` is held by another process.", held.0),
+            message: format!("Session `{}` is held by another process.", held.as_str()),
         });
     }
     Ok(dry.sessions)
@@ -307,45 +307,45 @@ fn checked_dry_run(dry: &DryRun, target: &SessionId) -> Result<(), serde_json::E
     if dry.sessions.is_empty() {
         return Err(serde_json::Error::custom("the dry run names no sessions"));
     }
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeSet::<&str>::new();
     for id in &dry.sessions {
-        if !contract::is_minted_session_id(&id.0) {
+        if SessionId::parse(id.as_str()).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run names an id the hub never mints: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !seen.insert(&id.0) {
+        if !seen.insert(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run repeats a session: `{}`",
-                id.0
+                id.as_str()
             )));
         }
     }
-    if !seen.contains(&target.0) {
+    if !seen.contains(target.as_str()) {
         return Err(serde_json::Error::custom(format!(
             "the dry run omits the session: `{}`",
-            target.0
+            target.as_str()
         )));
     }
-    let mut held = BTreeSet::new();
+    let mut held = BTreeSet::<&str>::new();
     for id in &dry.held {
-        if !contract::is_minted_session_id(&id.0) {
+        if SessionId::parse(id.as_str()).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run holds an id the hub never mints: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !held.insert(&id.0) {
+        if !held.insert(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run repeats a held session: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !seen.contains(&id.0) {
+        if !seen.contains(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run holds a session it would not remove: `{}`",
-                id.0
+                id.as_str()
             )));
         }
     }
@@ -421,7 +421,7 @@ impl From<HubLine> for HubAnswer {
 /// `None` for any other line. A rejection without a usable code is
 /// `io_failed`; one without a message names the command.
 pub(crate) fn answer_of(line: &HubLine, id: &str, command: &str) -> Option<Result<Value, Failure>> {
-    // debt: a later #923 part deletes this wrapper once hub_status returns `CliError`.
+    // debt: delete this wrapper once `hub_status` returns `CliError`.
     matched(HubAnswer::from(line.clone()), id, || command.to_owned())
         .map(|r| r.map_err(Failure::from))
 }
@@ -492,6 +492,7 @@ pub(crate) fn request_value(
 ) -> Result<Value, CliError> {
     let line = HubCommandLine {
         id: CommandId(command_id.to_owned()),
+        session_id: None,
         command,
     };
     let bytes = serde_json::to_vec(&line).map_err(CliError::CommandEncode)?;
@@ -514,20 +515,9 @@ pub(crate) fn request_value(
     }
 }
 
-/// The `Failure` wrapper over [`request_value`] for the callers outside
-/// the sessions family, which still return `Failure`.
-pub(crate) fn request(
-    read: &mut BufReader<UnixStream>,
-    command_id: &str,
-    command: HubCommand,
-) -> Result<Value, Failure> {
-    // debt: a later #923 part deletes this wrapper once hub_pair, hub_token, hub_refresh and hub_list return `CliError`.
-    request_value(read, command_id, command).map_err(Failure::from)
-}
-
 fn print_ids(out: &mut dyn Write, ids: &[SessionId]) -> Result<(), CliError> {
     for id in ids {
-        write_line(out, &id.0)?;
+        write_line(out, id.as_str())?;
     }
     Ok(())
 }

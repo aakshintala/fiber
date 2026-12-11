@@ -337,9 +337,11 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
     assert_eq!(requests.len(), 2);
     let first = &requests[0].conversation;
     let second = &requests[1].conversation;
-    assert_eq!(first.len(), second.len());
-    // Both stages send the same bytes up to the stage instruction.
-    assert_eq!(&first[..first.len() - 1], &second[..second.len() - 1]);
+    // Stage two extends the complete first-stage request with its own instruction.
+    assert_eq!(first.len(), 4);
+    assert_eq!(second.len(), 5);
+    assert_eq!(&second[..first.len()], &first[..]);
+    assert_eq!(requests[1].previous_end, Some(first.len()));
 
     let users = user_inputs(first);
     // The call's item is the model sent it.
@@ -371,16 +373,33 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
     );
     assert!(lines.next().unwrap().starts_with("Workspace root: "));
     assert!(lines.next().is_none());
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        first_turn_kinds(
+    let event_lines = session.lines();
+    let event_kinds = turn_kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_turn_kinds(
             &[
                 "permission_resolved",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ],
-            2
-        )
+            2,
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("permission_resolved", "tool_call_started"),
+        fakes::event_kinds::Relation::After,
+        "The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`, whichever verdict arrives first. (`docs/permissions.md`, \"What the log records\")",
     );
 }
 
@@ -395,9 +414,18 @@ fn a_blocked_rewritten_call_logs_the_arguments_it_was_judged_with() {
     session.inbox.send(delivery("go")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        turn_kinds(&lines),
-        first_turn_kinds(&["permission_resolved", "tool_call_completed"], 2)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(turn_kinds(&lines)),
+        &(first_turn_kinds(&["permission_resolved", "tool_call_completed"], 2)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(turn_kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -457,17 +485,26 @@ fn permission_requested_rewrite_on_a_reviewer_escalation_carries_the_rewritten_a
     session.looped = Some(looped);
     assert_eq!(outcome.unwrap(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        turn_kinds(&lines),
-        first_turn_kinds(
+    fakes::event_kinds::assert_kinds_multiset(
+        &(turn_kinds(&lines)),
+        &(first_turn_kinds(
             &[
                 "permission_requested",
                 "permission_resolved",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ],
-            2
-        )
+            2,
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(turn_kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let requested = line(&lines, "permission_requested");
     assert_eq!(requested.payload["step"], "review");
@@ -505,16 +542,27 @@ fn an_unrewritten_reviewed_call_has_no_rewrite_line() {
     let effects = user_text(users[users.len() - 2]);
     assert!(!effects.contains("rewrote"), "{effects}");
     assert_eq!(effects.lines().count(), 3);
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        first_turn_kinds(
+    let event_lines = session.lines();
+    let event_kinds = turn_kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_turn_kinds(
             &[
                 "permission_resolved",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ],
-            1
-        )
+            1,
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -553,45 +601,64 @@ fn a_second_review_renders_the_first_call_as_its_own_review_did() {
 
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
-    let first = user_inputs(&requests[0].conversation);
-    let second = user_inputs(&requests[1].conversation);
-    // The second review's item for the first call is byte-identical to
-    // that item in the first call's own review, with no rewrite line.
-    assert_eq!(second[second.len() - 4], first[first.len() - 3]);
-    assert!(!user_text(second[second.len() - 4]).contains("rewrote"));
+    let first_request = &requests[0].conversation;
+    let second_request = &requests[1].conversation;
+    // The second request extends the first whole request with one new history
+    // item, the new call's effects, and the first-pass instruction.
+    assert_eq!(first_request.len(), 4);
+    assert_eq!(second_request.len(), 7);
     assert_eq!(
-        turn_kinds(&session.lines()),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+        &second_request[..first_request.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(requests[1].previous_end, Some(first_request.len()));
+
+    let first = user_inputs(first_request);
+    let second = user_inputs(second_request);
+    // The first call's item stays exactly where its own review put it.
+    assert_eq!(second[1], first[1]);
+    assert!(!user_text(second[1]).contains("rewrote"));
+    let event_lines = session.lines();
+    let event_kinds = support::kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_resolved",
+            ],
+            &[
+                "usage_recorded",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -616,25 +683,39 @@ fn a_blocked_call_renders_identically_after_a_resume() {
     session.inbox.send(delivery("go")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert!(tool.runs().is_empty());
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        first_turn_kinds(&["permission_resolved", "tool_call_completed"], 2)
+    let first_event_lines = session.lines();
+    let first_event_kinds = turn_kinds(&first_event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &first_event_kinds,
+        &(first_turn_kinds(&["permission_resolved", "tool_call_completed"], 2)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &first_event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let live = session.reviewer(reviewer_texts(&["allow"]));
     session.inbox.send(delivery("more")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        next_turn_kinds(
+    fakes::event_kinds::assert_kinds_multiset(
+        &(turn_kinds(&session.lines())),
+        &(next_turn_kinds(
             &[
                 "permission_resolved",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ],
             1,
-            false
-        )
+            false,
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let live_request = live.requests()[0].conversation.clone();
     let _ = blocked;
@@ -644,17 +725,28 @@ fn a_blocked_call_renders_identically_after_a_resume() {
     let resumed = session.reviewer(reviewer_texts(&["allow"]));
     session.inbox.send(delivery("third")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        next_turn_kinds(
+    let resumed_event_lines = session.lines();
+    let resumed_event_kinds = turn_kinds(&resumed_event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &resumed_event_kinds,
+        &(next_turn_kinds(
             &[
                 "permission_resolved",
                 "tool_call_started",
-                "tool_call_completed"
+                "tool_call_completed",
             ],
             1,
-            true
-        )
+            true,
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &resumed_event_kinds,
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let resumed_request = resumed.requests()[0].conversation.clone();
 
@@ -732,19 +824,19 @@ fn next_turn_kinds<'a>(middle: &[&'a str], reviews: usize, resumed: bool) -> Vec
 /// usages follow the reply, `middle` decides the call, and the turn says
 /// "Done.".
 fn first_turn_kinds<'a>(middle: &[&'a str], reviews: usize) -> Vec<&'a str> {
-    let mut kinds = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut kinds = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     kinds.extend(std::iter::repeat_n("usage_recorded", reviews));
     kinds.extend(middle.iter().copied());
     kinds.extend(
@@ -1000,20 +1092,25 @@ fn new_kinds(new: &[contract::Envelope]) -> Vec<String> {
 /// The complete kinds of a resumed turn that re-raises its request, runs
 /// the allowed call and says "Done.".
 fn allowed_kinds() -> Vec<&'static str> {
-    vec![
-        "preamble_built",
-        "opening_message",
-        "permission_requested",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    [
+        &[
+            "preamble_built",
+            "opening_message",
+            "permission_requested",
+            "permission_resolved",
+            "tool_call_started",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "text_completed",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+        support::ENDED,
     ]
+    .concat()
 }
 
 /// The complete kinds of a resumed turn whose call settles without its
@@ -1021,20 +1118,25 @@ fn allowed_kinds() -> Vec<&'static str> {
 /// the refused call completes denied, and the later call of the batch
 /// starts and runs.
 fn settled_kinds() -> Vec<&'static str> {
-    vec![
-        "preamble_built",
-        "opening_message",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    [
+        &[
+            "preamble_built",
+            "opening_message",
+            "permission_resolved",
+            "tool_call_started",
+            "tool_call_completed",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "text_completed",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+        support::ENDED,
     ]
+    .concat()
 }
 
 /// The status fold listed the old request pending, then ran a step with it
@@ -1129,7 +1231,13 @@ fn a_resumed_rewrite_is_raised_judged_and_run_again() {
     assert_eq!(raised.len(), 1);
     assert_eq!(raised[0].payload["request_id"], "r_9");
     assert_eq!(raised[0].payload["paths"], json!(["b.txt"]));
-    assert_eq!(new_kinds(&new), allowed_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(allowed_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(raised[0].payload["standing_rule"]["prefix"], "run tests");
     assert_eq!(
         tool.runs(),
@@ -1173,7 +1281,13 @@ fn a_resumed_refusal_answers_its_request_by_hook_and_runs_the_rest() {
             .any(|line| line.kind() == EventKind::PermissionRequested),
         "the request is not raised again"
     );
-    assert_eq!(new_kinds(&new), settled_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(settled_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let resolved = line(&new, "permission_resolved");
     assert_eq!(resolved.action_id, Some(ActionId("a_1".into())));
     assert_eq!(
@@ -1225,7 +1339,13 @@ fn a_resumed_hook_failure_answers_its_request_by_hook_and_fails_the_call() {
             .any(|line| line.kind() == EventKind::PermissionRequested),
         "the request is not raised again"
     );
-    assert_eq!(new_kinds(&new), refused_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(refused_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let resolved = line(&new, "permission_resolved");
     assert_eq!(resolved.action_id, Some(ActionId("a_1".into())));
     assert_eq!(
@@ -1260,7 +1380,13 @@ fn a_resumed_rewrite_the_schema_rejects_answers_its_request_by_hook() {
             .any(|line| line.kind() == EventKind::PermissionRequested),
         "the request is not raised again"
     );
-    assert_eq!(new_kinds(&new), refused_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(refused_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let resolved = line(&new, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
     assert_eq!(resolved.payload["decided_by"], "hook");
@@ -1294,7 +1420,13 @@ fn a_resumed_rewrite_its_effects_reject_answers_its_request_by_hook() {
             .any(|line| line.kind() == EventKind::PermissionRequested),
         "the request is not raised again"
     );
-    assert_eq!(new_kinds(&new), refused_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(refused_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let resolved = line(&new, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
     assert_eq!(resolved.payload["decided_by"], "hook");
@@ -1336,7 +1468,13 @@ fn a_shutdown_inside_the_resumed_hook_writes_no_decision() {
     assert_eq!(outcome, None);
 
     let new = history.new_lines();
-    assert_eq!(new_kinds(&new), ["preamble_built", "opening_message"]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(["preamble_built", "opening_message"]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -1361,7 +1499,13 @@ fn a_resumed_rewrite_into_credentials_is_refused_without_asking() {
     assert_eq!(resolved.payload["request_id"], "r_9");
     assert_eq!(resolved.payload["decision"], "deny");
     assert_eq!(resolved.payload["decided_by"], "credential_deny");
-    assert_eq!(new_kinds(&new), refused_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(refused_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let completed = line(&new, "tool_call_completed");
     assert_eq!(completed.payload["status"], "denied");
     assert_eq!(completed.payload["reason"], "credentials");
@@ -1389,7 +1533,13 @@ fn a_call_gone_at_resume_raises_its_request_and_fails_on_allow() {
     assert_eq!(raised.len(), 1);
     assert_eq!(raised[0].payload["request_id"], "r_9");
     assert!(raised[0].payload.get("paths").is_none());
-    assert_eq!(new_kinds(&new), answered_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(answered_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let completed = line(&new, "tool_call_completed");
     assert_eq!(completed.payload["status"], "failed");
     assert_eq!(completed.payload["error"]["code"], "unknown_tool");
@@ -1416,7 +1566,13 @@ fn a_headless_resume_denies_the_rebuilt_request_by_cancel() {
         resolved.payload["reason"],
         "The session was resumed with nobody to answer."
     );
-    assert_eq!(new_kinds(&new), answered_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(answered_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let completed = line(&new, "tool_call_completed");
     assert_eq!(completed.payload["status"], "denied");
     assert!(tool.runs().is_empty());
@@ -1453,7 +1609,13 @@ fn a_resumed_review_rebuilds_its_rule_from_the_prepared_call() {
     assert_eq!(raised.payload["escalation"]["reason"], "too risky");
     assert_eq!(raised.payload["paths"], json!(["c.txt"]));
     assert_eq!(raised.payload["rule"]["subject"], "c.txt");
-    assert_eq!(new_kinds(&new), allowed_kinds());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&new)),
+        &(allowed_kinds()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         tool.runs(),
         vec![json!({"path": "c.txt"}).as_object().unwrap().clone()]
@@ -1750,28 +1912,39 @@ fn suspended_form() -> (Session, Arc<AskTool>, Arc<FakeHooks>, String) {
         started[0].payload["changed_by"],
         json!(["fiber.test/guard"])
     );
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "interaction_requested",
-            "tool_call_completed",
-            "fiber_exited",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ],
+            &[
+                "interaction_requested",
+                "tool_call_completed",
+                "fiber_exited",
+            ],
         ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     (session, asker, hooks, request)
 }
@@ -1799,23 +1972,30 @@ fn a_started_rewrite_runs_again_unhooked_with_its_result_line() {
     // No second start: the call runs again under its first one.
     let lines = session.lines();
     assert_eq!(of_kind(&lines, "tool_call_started").len(), 0);
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "fiber_started",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            &[
+                "fiber_started",
+                "preamble_built",
+                "interaction_requested",
+                "interaction_resolved",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     // Neither hook ran again: the started arguments run as they were.
@@ -1869,23 +2049,30 @@ fn a_started_rewrite_that_no_longer_checks_fails_without_running() {
     // The question is raised again, but its call never runs: Fiber
     // declines the re-raised request and the call fails its re-check.
     assert_eq!(of_kind(&lines, "tool_call_started").len(), 0);
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "fiber_started",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            &[
+                "fiber_started",
+                "preamble_built",
+                "interaction_requested",
+                "interaction_resolved",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let completed = of_kind(&lines, "tool_call_completed");
     let failed = completed

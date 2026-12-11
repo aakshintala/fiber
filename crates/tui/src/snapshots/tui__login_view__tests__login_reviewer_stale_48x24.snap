@@ -16,6 +16,6 @@ expression: "text_of(&buf, 48, 24).join(\"\\n\")"
    Enter keeps it.
      1) fast-1
 
-   ↑↓ move · Enter save · Esc back
+   ↑↓ move · Enter/Space save · Esc back
 
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

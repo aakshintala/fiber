@@ -42,10 +42,12 @@ impl Loop {
         let result = result.and_then(|()| self.write_last_settled());
         let result = self.settled(result);
         // `fiber_exited` is the last line a process writes: no status
-        // follows it.
-        if let Some(status) = status {
-            status.stop();
-        }
+        // follows it. A status worker startup failure is a run failure too.
+        let result = if let Some(status) = status {
+            result.and(status.stop())
+        } else {
+            result
+        };
         let summary = std::mem::take(&mut self.summary);
         crate::Ran { summary, result }
     }
@@ -106,6 +108,7 @@ impl Loop {
                         command_id: None,
                     },
                     changed_by: None,
+                    git: None,
                 }),
         );
         let person = input

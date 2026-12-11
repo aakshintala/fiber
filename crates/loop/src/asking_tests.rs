@@ -315,7 +315,7 @@ impl Logged {
         let root = fakes::TempDir::new("fiber-suspend-lookup");
         let log = Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -358,6 +358,7 @@ fn declined(id: &str) -> Event {
     Event::InteractionResolved(InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Fiber,
+        git: None,
         answer: Answer::Declined { declined: True },
     })
 }
@@ -451,7 +452,7 @@ fn suspendable_loop() -> (
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -471,7 +472,7 @@ fn suspendable_loop() -> (
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -591,7 +592,7 @@ fn the_held_wait_writes_a_sent_shell_start_and_its_end_while_the_call_runs() {
         contract::inbox::Handshake::Written
     );
     let kinds = |home: &fakes::TempDir| -> Vec<contract::events::EventKind> {
-        log::read(&home.path().join("s_test"))
+        log::read(&home.path().join("s_05c85dd431fb8428"))
             .unwrap()
             .into_iter()
             .map(|line| line.kind())
@@ -722,7 +723,7 @@ fn dropping_the_release_cancels_each_inner_call_it_holds() {
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -764,7 +765,7 @@ fn dropping_the_release_cancels_each_inner_call_it_holds() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,

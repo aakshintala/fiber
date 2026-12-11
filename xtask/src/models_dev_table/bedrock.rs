@@ -76,7 +76,6 @@ pub(super) const BEDROCK: Package = Package {
         "eu.amazon.nova-lite-v1:0",
         "eu.amazon.nova-micro-v1:0",
         "eu.amazon.nova-pro-v1:0",
-        "eu.anthropic.claude-fable-5",
         "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
         "eu.anthropic.claude-haiku-5-5",
         "eu.anthropic.claude-opus-4-5-20251101-v1:0",
@@ -122,10 +121,8 @@ pub(super) const BEDROCK: Package = Package {
         "jp.anthropic.claude-haiku-5-5",
         "jp.anthropic.claude-opus-4-7",
         "jp.anthropic.claude-opus-4-8",
-        "jp.anthropic.claude-opus-5",
         "jp.anthropic.claude-opus-5-5",
         "jp.anthropic.claude-sonnet-4-6",
-        "jp.anthropic.claude-sonnet-5",
         "minimax.minimax-m2.5",
         "mistral.magistral-small-2509",
         "mistral.ministral-3-14b-instruct",
@@ -186,7 +183,6 @@ pub(super) const BEDROCK: Package = Package {
         ("au.anthropic.claude-opus-5-5", "anthropic-messages"),
         ("au.anthropic.claude-sonnet-4-6", "anthropic-messages"),
         ("au.anthropic.claude-sonnet-5", "anthropic-messages"),
-        ("eu.anthropic.claude-fable-5", "anthropic-messages"),
         (
             "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
             "anthropic-messages",
@@ -236,10 +232,8 @@ pub(super) const BEDROCK: Package = Package {
         ("jp.anthropic.claude-haiku-5-5", "anthropic-messages"),
         ("jp.anthropic.claude-opus-4-7", "anthropic-messages"),
         ("jp.anthropic.claude-opus-4-8", "anthropic-messages"),
-        ("jp.anthropic.claude-opus-5", "anthropic-messages"),
         ("jp.anthropic.claude-opus-5-5", "anthropic-messages"),
         ("jp.anthropic.claude-sonnet-4-6", "anthropic-messages"),
-        ("jp.anthropic.claude-sonnet-5", "anthropic-messages"),
         ("us.anthropic.claude-fable-5", "anthropic-messages"),
         ("us.anthropic.claude-fable-5-1", "anthropic-messages"),
         (
@@ -381,11 +375,6 @@ pub(super) const BEDROCK: Package = Package {
         ("eu.amazon.nova-lite-v1:0", NO_LEVELS, None),
         ("eu.amazon.nova-micro-v1:0", NO_LEVELS, None),
         ("eu.amazon.nova-pro-v1:0", NO_LEVELS, None),
-        (
-            "eu.anthropic.claude-fable-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
         (
             "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
             OFF_MINIMAL_LOW_MEDIUM_HIGH,
@@ -556,11 +545,6 @@ pub(super) const BEDROCK: Package = Package {
             None,
         ),
         (
-            "jp.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
-        (
             "jp.anthropic.claude-opus-5-5",
             LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
@@ -568,11 +552,6 @@ pub(super) const BEDROCK: Package = Package {
         (
             "jp.anthropic.claude-sonnet-4-6",
             OFF_LOW_MEDIUM_HIGH_MAX,
-            None,
-        ),
-        (
-            "jp.anthropic.claude-sonnet-5",
-            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         ("minimax.minimax-m2.5", NO_LEVELS, None),

@@ -13,9 +13,18 @@ the difference, and an accepted change appears in the pull request.
 Input is tested the same way: key presses are fed to the TUI's input handling,
 and the test asserts the commands it sends to the session.
 
+The `/feedback` overlay has a whole-screen `TestBackend` snapshot at 80 by
+24. A second screen test checks a path and URL that wrap but fit, and checks
+that `y` copies the complete original URL. Fallback coverage checks the full
+attach instruction below the link. Input tests also cover Esc, the frame's
+✕ and outside-click close.
+
 A few tests run the real binary in a pseudo-terminal, for what memory cannot
 show: raw mode, resize, the terminal restored on exit, and eight journeys that
-cross features. Two are in `crates/main/tests/screens/terminal.rs`: from a prompt
+cross features. The 80-by-24 test in `crates/main/tests/screens/overlay_scroll.rs`
+runs an over-budget feedback report to its final attach instruction, checks the
+scroll markers and fixed title and footer, then exits and checks the terminal
+is restored. Two are in `crates/main/tests/screens/terminal.rs`: from a prompt
 through an approval, a resize and a quit, and from a turn through a quit, a
 resume and a new answer. Five are in `crates/main/tests/screens/journeys.rs`: an image
 pasted, answered, closed and resumed; the model picker matched by display name,

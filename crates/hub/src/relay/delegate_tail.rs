@@ -39,7 +39,9 @@ pub(super) fn replay_delegate_tail(
     if last_forwarded_seq.is_some_and(|forwarded| forwarded >= boundary) {
         return DelegateTail::NotNeeded;
     }
-    let session_id = SessionId(session.to_owned());
+    let Ok(session_id) = SessionId::parse(session) else {
+        return DelegateTail::NotNeeded;
+    };
     let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, &session_id) else {
         return DelegateTail::NotNeeded;
     };

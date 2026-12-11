@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: "draw(&app, 40, 24).0"
 ---
-  Offer  repository code     Esc returns
+  Offer  repository code
  Hook db · tools/db.sh · 1/2
 
      echo a long line that keeps its ind

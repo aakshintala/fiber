@@ -12,6 +12,7 @@ use contract::ErrorCode;
 
 use super::App;
 use crate::ext::Bound;
+use crate::keys::Key;
 
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;
@@ -41,6 +42,7 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::ConnectionFailed, Kind::Condition),
     (ErrorCode::CredentialFailed, Kind::Event),
     (ErrorCode::CredentialMissing, Kind::Event),
+    (ErrorCode::ExtensionAbandoned, Kind::Event),
     (ErrorCode::ExtensionFailed, Kind::Event),
     (ErrorCode::ExtensionIncompatible, Kind::Event),
     (ErrorCode::ExtensionMissing, Kind::Event),
@@ -63,11 +65,13 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::NoModel, Kind::Event),
     (ErrorCode::ProtectedPathsRestored, Kind::Event),
     (ErrorCode::RepositoryCodeSkipped, Kind::Event),
+    (ErrorCode::ReviewerPromptDropped, Kind::Event),
     (ErrorCode::ReviewerSelectionFailed, Kind::Event),
     (ErrorCode::ReviewerSetup, Kind::Event),
     (ErrorCode::Sandbox, Kind::Event),
     (ErrorCode::SessionHeld, Kind::Event),
     (ErrorCode::SessionNotFound, Kind::Event),
+    (ErrorCode::SkillDirIgnored, Kind::Event),
     (ErrorCode::SkillInvalid, Kind::Event),
     (ErrorCode::SkillShadowed, Kind::Event),
     (ErrorCode::SkillsLarge, Kind::Event),
@@ -127,6 +131,8 @@ pub(crate) struct Notices {
     next: usize,
     stack: Vec<Notice>,
     overlay: Option<Overlay>,
+    /// The first body row shown while the notice overlay is open.
+    top: usize,
     /// While a drag selects, the first id pushed since it began: that
     /// notice and later ones wait for the release ("Notices": a notice that
     /// arrives during a drag waits for the release).
@@ -321,6 +327,7 @@ impl Notices {
             && dropped.contains(&id)
         {
             self.overlay = None;
+            self.top = 0;
         }
     }
 
@@ -468,6 +475,7 @@ impl Notices {
         self.stack.retain(|notice| notice.id != id);
         if self.overlay == Some(Overlay::One(id)) {
             self.overlay = None;
+            self.top = 0;
         }
     }
 
@@ -475,6 +483,7 @@ impl Notices {
     pub(crate) fn open(&mut self, id: usize) {
         if self.stack.iter().any(|notice| notice.id == id) {
             self.overlay = Some(Overlay::One(id));
+            self.top = 0;
         }
     }
 
@@ -482,12 +491,17 @@ impl Notices {
     pub(crate) fn open_all(&mut self) {
         if !self.stack.is_empty() {
             self.overlay = Some(Overlay::All);
+            self.top = 0;
         }
     }
 
     /// Closes the overlay; false when none was open.
     pub(crate) fn close(&mut self) -> bool {
-        self.overlay.take().is_some()
+        let closed = self.overlay.take().is_some();
+        if closed {
+            self.top = 0;
+        }
+        closed
     }
 
     /// The overlay's entries, newest first, while it is open.
@@ -528,6 +542,47 @@ impl App {
     /// The notice overlay's text while it is open.
     pub(crate) fn notice_overlay(&self) -> Option<Vec<String>> {
         self.notices.overlay()
+    }
+
+    /// The notice overlay's first shared-frame body row.
+    pub(crate) fn notice_overlay_top(&self) -> usize {
+        self.notices.top
+    }
+
+    /// Scrolls the notice text by `rows`, or by one displayed page.
+    pub(crate) fn scroll_notice_overlay(&mut self, down: bool, rows: Option<usize>) {
+        if self.notices.overlay.is_none() {
+            return;
+        }
+        let area = crate::view::notice_rows::overlay_area(self);
+        let top = self.notices.top;
+        self.notices.top = crate::view::notice_rows::scroll_top(self, area, top, rows, down);
+    }
+
+    /// Routes keys for the notice text: page, arrow and close keys only.
+    pub(crate) fn notice_overlay_key(&mut self, key: &Key) -> Option<crate::app::Effect> {
+        self.notices.overlay.as_ref()?;
+        if key == &Key::Esc {
+            self.notices.close();
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::PageUp {
+            self.scroll_notice_overlay(false, None);
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::PageDown {
+            self.scroll_notice_overlay(true, None);
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::Up {
+            self.scroll_notice_overlay(false, Some(1));
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::Down {
+            self.scroll_notice_overlay(true, Some(1));
+            return Some(crate::app::Effect::None);
+        }
+        None
     }
 
     /// The newest notice's text.

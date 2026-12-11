@@ -24,6 +24,8 @@ use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
+const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
 /// Installs a provider `fake` with `m` and `n` on `openai-responses` at
 /// the fake server, and makes `fake/m` the configured model. `n` takes
 /// `low` and `high`, defaulting to `low`.
@@ -308,7 +310,7 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -368,41 +370,33 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 2, "{seen:?}");
@@ -420,7 +414,7 @@ fn reasoning_stays_with_the_model_that_produced_it() {
     ])
     .unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -488,60 +482,63 @@ fn reasoning_stays_with_the_model_that_produced_it() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "reasoning_started",
-            "reasoning_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "reasoning_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "reasoning_started",
-            "reasoning_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "reasoning_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            &[
+                "reasoning_started",
+                "reasoning_delta",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "reasoning_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "turn_completed",
+            ],
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            &[
+                "reasoning_started",
+                "reasoning_delta",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "reasoning_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "turn_completed",
+            ],
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -550,7 +547,7 @@ fn an_unknown_model_is_rejected_and_changes_nothing() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -580,29 +577,23 @@ fn an_unknown_model_is_rejected_and_changes_nothing() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_rejected", "command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -615,7 +606,7 @@ fn an_unsupported_thinking_level_is_rejected() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -646,29 +637,23 @@ fn an_unsupported_thinking_level_is_rejected() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_rejected", "command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -681,7 +666,7 @@ fn a_resume_restores_the_switched_model_and_level() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -718,41 +703,33 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 
     let resumed = start_session(&setup, &id, &["--resume"]);
@@ -775,46 +752,37 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&second),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+    assert_kinds_multiset(
+        &second,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &[
+                "fiber_exited",
+                "fiber_started",
+                "extensions_loaded",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let built = second
         .iter()
@@ -836,48 +804,38 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&second),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &second,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &[
+                "fiber_exited",
+                "fiber_started",
+                "extensions_loaded",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 3, "{seen:?}");
@@ -970,7 +928,7 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
     let setup = Setup::new();
     let server = ProviderServer::start(replies).unwrap();
     install_hosted_provider(&setup, &server, from);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1021,16 +979,9 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
         (openai_reply, reply)
     };
     let expected = [
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-        ] as &[&str],
+        MODEL_SWITCH_START,
+        OPENING_TURN,
+        &["command_accepted"] as &[&str],
         first,
         &[
             "turn_completed",
@@ -1058,7 +1009,22 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
             .count(),
         1
     );
-    assert_eq!(kinds(&stream), expected);
+    assert_kinds_multiset(&stream, &expected, &[], None, COUNT_DOC);
+    // (`docs/events.md`, "`model_changed`"), lines 1058-1059:
+    // "`preamble_built` follows `session_started` or `fiber_started`,
+    // `reloaded`, or `model_changed`, before the next model request."
+    let changed_at = stream
+        .iter()
+        .position(|line| line["kind"] == "model_changed")
+        .unwrap();
+    let built_at = stream
+        .iter()
+        .position(|line| line["kind"] == "preamble_built" && line["payload"]["reason"] == "switch")
+        .unwrap();
+    assert!(
+        changed_at < built_at,
+        "`preamble_built` must follow `model_changed`: {stream:?}"
+    );
     let built = stream
         .iter()
         .rev()
@@ -1204,7 +1170,7 @@ fn a_switch_to_an_unloaded_lua_provider_sends_its_token() {
                run = function() return { token = \"tok-lp\", expires_at = 4102444800 } end } })\n",
         ),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1230,30 +1196,24 @@ fn a_switch_to_an_unloaded_lua_provider_sends_its_token() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            &["command_accepted", "model_changed"],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let changed = stream
         .iter()
@@ -1284,7 +1244,7 @@ fn a_provider_only_package_waits_until_its_model_is_used() {
         )),
     );
     config::write_model_cache(&setup.home(), "lp", &data["models"]).unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1321,7 +1281,7 @@ fn a_command_source_runs_once_across_switches() {
         &server,
         &json!({"command": ["sh", "-c", format!("echo x >> '{}'; echo other-key", marker.display())]}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1349,34 +1309,31 @@ fn a_command_source_runs_once_across_switches() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            &[
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "model_changed",
+            ],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert_eq!(fs::read_to_string(&marker).unwrap(), "x\n", "one run");
     assert_eq!(
@@ -1396,7 +1353,7 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
         fixed.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1411,13 +1368,18 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
     let message = rejected["payload"]["message"].as_str().unwrap();
     assert!(message.contains("`sh`"), "{message}");
     assert!(!message.contains("exit 1"), "{message}");
-    let before = log_kinds(&setup, &id);
-    // The complete ordered kinds so far: startup only, since a rejected
-    // switch writes no durable line.
-    assert_eq!(
-        before,
-        ["session_started", "fiber_started", "extensions_loaded"].map(str::to_owned),
-        "{before:?}"
+    // The kinds with counts so far: startup only, since a rejected switch
+    // writes no durable line.
+    let before = log_kinds(&setup, &id)
+        .into_iter()
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    assert_kinds_multiset(
+        &before,
+        &["session_started", "fiber_started", "extensions_loaded"],
+        &[],
+        None,
+        COUNT_DOC,
     );
     fs::write(&fixed, "").unwrap();
     model(&client, "c_2", "other/om", None);
@@ -1437,19 +1399,22 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_rejected",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            &[
+                "command_rejected",
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "fiber_exited",
+            ],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     // No turn ever started, so closing the session leaves no log behind.
     assert!(
@@ -1466,7 +1431,7 @@ fn sigterm_during_a_switchs_read_exits_143_and_kills_the_command() {
     let ready = Ready::new(setup.root.path());
     let script = format!("echo $$ > '{}'; exec sleep 30", ready.path().display());
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1496,28 +1461,21 @@ fn sigterm_during_a_switchs_read_exits_143_and_kills_the_command() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, then the
-    // exit, with no `model_changed`, since the switch died in its read.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    );
+    // The session log kinds with counts: the turn, then the exit, with no
+    // `model_changed`, since the switch died in its read.
+    let actual = log_kinds(&setup, &id)
+        .into_iter()
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// A SIGTERM held back until the switch's read blocks on its FIFO:
@@ -1538,7 +1496,7 @@ fn sigterm_while_a_switchs_read_is_held_exits_143_and_kills_the_command() {
         release.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1577,28 +1535,21 @@ fn sigterm_while_a_switchs_read_is_held_exits_143_and_kills_the_command() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, then the
-    // exit, with no `model_changed`, since the switch died in its read.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    );
+    // The session log kinds with counts: the turn, then the exit, with no
+    // `model_changed`, since the switch died in its read.
+    let actual = log_kinds(&setup, &id)
+        .into_iter()
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// A SIGTERM sent only after the switch's read resolves: the read wins
@@ -1619,7 +1570,7 @@ fn sigterm_after_a_switchs_read_resolves_keeps_model_changed_and_exits_143() {
         release.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1658,29 +1609,21 @@ fn sigterm_after_a_switchs_read_resolves_keeps_model_changed_and_exits_143() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, the
-    // applied switch, then the exit.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "fiber_exited",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    );
+    // The session log kinds with counts: the turn, the applied switch,
+    // then the exit.
+    let actual = log_kinds(&setup, &id)
+        .into_iter()
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["model_changed", "fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// An `openai-responses` stream calling `read` on `path`.
@@ -1708,7 +1651,7 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
     let link = keys.join("link");
     std::os::unix::fs::symlink(keys.join("c"), &link).unwrap();
     install_other(&setup, &server, &json!({"file": link}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1741,37 +1684,30 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            &["command_accepted", "model_changed"],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            &["step_started", "assistant_message_started"],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let resolved = stream
         .iter()
@@ -1870,7 +1806,7 @@ fn a_credential_sent_between_turns_switches_the_label() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -1935,70 +1871,55 @@ fn a_credential_sent_between_turns_switches_the_label() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &log_kinds(&setup, &id),
+        &[
+            &["session_started", "fiber_started", "extensions_loaded"][..],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
-        .map(str::to_owned)
-        .to_vec(),
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -2007,7 +1928,7 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -2056,66 +1977,50 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &[
+                "command_rejected",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &log_kinds(&setup, &id),
+        &[
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["turn_started", "step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -2124,8 +2029,8 @@ fn a_credential_switch_changes_no_other_running_session() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let first = doors::mint("s_");
-    let second = doors::mint("s_");
+    let first = ::support::mint("s_");
+    let second = ::support::mint("s_");
     let running = start_session(&setup, &first, &[]);
     let other = start_session(&setup, &second, &[]);
 
@@ -2186,41 +2091,32 @@ fn a_credential_switch_changes_no_other_running_session() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "model_changed"],
+            &[
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     // `docs/events.md`, "`clients`": one line for this full connection attaching.
     assert_eq!(
@@ -2230,64 +2126,48 @@ fn a_credential_switch_changes_no_other_running_session() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&peer_stream),
-        [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &peer_stream,
+        &[
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &[
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &second),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+    assert_kinds_multiset(
+        &log_kinds(&setup, &second),
+        &[
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["turn_started", "step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }

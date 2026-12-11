@@ -241,12 +241,43 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
         // `docs/tui.md`, "When an extension fails": the timeout switches the extension off, so both rows leave it for the surviving contender.
         grid.contents.matches("BETA-REPLACEMENT").count() == 2
             && !grid.contents.contains("ALPHA-CACHED")
-            && grid.contents.contains("extension_failed")
+            && (grid.contents.contains("extension_failed")
+                || grid.contents.contains("extension_abandoned"))
             && !grid.contents.contains("hook_failed")
             && !grid.contents.contains("command_conflict")
     });
     quit(run);
 }
+#[test]
+fn abandoned_session_command_notice_is_visible() {
+    let setup = Setup::new();
+    configure(&setup, None);
+    let dir = fixture_dir(&setup, "spinner", "", None);
+    std::fs::write(
+        dir.join("init.lua"),
+        "fiber.command('spin', { timeout = 50, run = function() setmetatable({}, { __gc = function() while true do end end }); collectgarbage() end })",
+    )
+    .unwrap();
+    setup.install_path(&dir, "0.0.0", None);
+
+    let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
+    run.ready(); // Existing mode/first-frame signal, not a grid match.
+    let from = run.output().len();
+    run.write(b"run the tool\r");
+    run.turn_finished(from);
+    run.write(b"/spin");
+    run.wait_screen("the extension command draft", |grid| {
+        grid.rows.iter().any(|row| row.contains("/spin"))
+    });
+    run.write(b"\r");
+    run.wait_screen("abandoned session extension notice", |grid| {
+        grid.contents.contains("extension_abandoned") && grid.contents.contains("spin")
+    });
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows the
+    // person an `extension_abandoned` notice.
+    quit(run);
+}
+
 #[test]
 fn load_failure_is_already_visible_in_the_first_frame() {
     let setup = Setup::new();
@@ -265,6 +296,40 @@ fn load_failure_is_already_visible_in_the_first_frame() {
     quit(run);
 }
 #[test]
+fn abandoned_tui_renderer_notice_is_visible() {
+    let setup = Setup::new();
+    configure(&setup, None);
+    install(
+        &setup,
+        "slow",
+        concat!(
+            "fiber.slot('ledger_row',{timeout=50,render=function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='LATE-ROW'}}} end})",
+        ),
+        None,
+    );
+    let mut run = turn(&setup);
+    run.wait_screen("abandoned renderer fallback", |grid| {
+        grid.contents.contains("builtin-marker")
+            && grid.contents.contains("extension_abandoned")
+            && grid.contents.contains("slow")
+            && !grid.contents.contains("LATE-ROW")
+    });
+    std::fs::write(
+        config::extensions_dir(&setup.home()).join("slow/tui/init.lua"),
+        source("REBUILT-AFTER-ABANDON"),
+    )
+    .unwrap();
+    run.write(b"/reload\r");
+    run.wait_screen("reload does not wait for an abandoned worker", |grid| {
+        grid.contents.contains("REBUILT-AFTER-ABANDON")
+    });
+    quit(run);
+}
+
+#[test]
 fn renderer_timeout_switches_off_with_one_extension_notice() {
     let setup = Setup::new();
     configure(&setup, None);
@@ -276,12 +341,13 @@ fn renderer_timeout_switches_off_with_one_extension_notice() {
     );
     let mut run = turn(&setup);
     run.wait_screen("timeout fallback", |grid| {
+        let timeout_notices = grid.contents.matches("extension_failed").count()
+            + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
-            && grid.contents.contains("extension_failed")
             && grid.contents.contains("slow")
             && !grid.contents.contains("hook_failed")
             // `docs/tui.md`, "When an extension fails": a timeout switches the extension off with one notice.
-            && grid.contents.matches("extension_failed").count() == 1
+            && timeout_notices == 1
     });
     quit(run);
 }
@@ -322,7 +388,11 @@ fn reload_rebuilds_a_timed_out_vm_from_changed_source() {
     );
     let mut run = turn(&setup);
     run.wait_screen("disabled VM notice", |grid| {
-        grid.contents.contains("extension_failed") && grid.contents.contains("builtin-marker")
+        let timeout_notices = grid.contents.matches("extension_failed").count()
+            + grid.contents.matches("extension_abandoned").count();
+        grid.contents.contains("builtin-marker")
+            && grid.contents.contains("slow")
+            && timeout_notices == 1
     });
     std::fs::write(
         config::extensions_dir(&setup.home()).join("slow/tui/init.lua"),

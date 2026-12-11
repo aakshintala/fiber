@@ -20,15 +20,16 @@ const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// A session line of `kind`.
 fn session_line(kind: &str, payload: Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -398,7 +399,7 @@ fn the_current_match_is_brighter() {
 }
 
 #[test]
-fn the_bar_cursor_sits_on_the_block_after_the_query() {
+fn the_bar_cursor_sits_on_a_blank_after_the_query() {
     let mut app = replied(40, 12, "needle");
     search(&mut app, "ab");
     let (buf, _) = draw(&app, 40, 12);
@@ -407,7 +408,7 @@ fn the_bar_cursor_sits_on_the_block_after_the_query() {
             .filter_map(|x| buf.cell((x, y)).map(|cell| cell.symbol().to_owned()))
             .collect()
     };
-    // The bar's content row: the block sits just past its query.
+    // The bar's content row: the blank sits just past its query.
     let (y, col) = (0..12u16)
         .find_map(|y| {
             row_text(y)
@@ -416,7 +417,9 @@ fn the_bar_cursor_sits_on_the_block_after_the_query() {
         })
         .expect("the bar is drawn");
     let x = u16::try_from(col + "⌕ ab".chars().count()).expect("a column");
-    assert_eq!(buf.cell((x, y)).map(|cell| cell.symbol()), Some("█"));
+    let cell = buf.cell((x, y)).expect("a cursor cell");
+    assert_eq!(cell.symbol(), " ");
+    assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
     assert_eq!(
         crate::view::cursor(&app, Rect::new(0, 0, 40, 12)),
         Some(ratatui::layout::Position::new(x, y))
@@ -433,12 +436,17 @@ fn the_cursor_hides_while_the_results_are_open() {
     assert_eq!(app.on_key(Key::CtrlF, now), Effect::None);
     assert!(app.results_open(), "the results are open");
     assert_eq!(crate::view::cursor(&app, Rect::new(0, 0, 40, 12)), None);
-    // Esc closes the view; the cursor sits on the bar's block again.
+    // Esc closes the view; the blank cursor sits on the bar again.
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     assert!(!app.results_open());
     let at = crate::view::cursor(&app, Rect::new(0, 0, 40, 12)).expect("the bar cursor");
     let (buf, _) = draw(&app, 40, 12);
-    assert_eq!(buf[(at.x, at.y)].symbol(), "█");
+    assert_eq!(buf[(at.x, at.y)].symbol(), " ");
+    assert!(
+        buf[(at.x, at.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 /// A bar with `query` and `count` for the direct draw tests.
@@ -575,7 +583,7 @@ fn the_bar_is_a_forty_column_slab_at_width_100() {
 }
 
 #[test]
-fn the_bar_draws_its_prefix_query_block_and_count() {
+fn the_bar_draws_its_prefix_query_reversed_space_and_count() {
     let bar = find_bar("ab", "1 of 1");
     let area = Rect::new(0, 0, 100, 10);
     let (buf, targets) = bar_into(area, &bar);
@@ -596,9 +604,16 @@ fn the_bar_draws_its_prefix_query_block_and_count() {
             "query {x}"
         );
     }
-    // The block in the text colour, with no dim.
-    assert_eq!(cell(first + 5).symbol(), "█");
-    assert_eq!(cell(first + 5).fg, Role::Text.color());
+    // The reversed space has no explicit foreground, keeps the slab
+    // background and is not dim.
+    assert_eq!(cell(first + 5).symbol(), " ");
+    assert_eq!(cell(first + 5).fg, ratatui::style::Color::Reset);
+    assert_eq!(cell(first + 5).bg, Role::Surface.color());
+    assert!(
+        cell(first + 5)
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!(
         !cell(first + 5)
             .modifier
@@ -670,7 +685,7 @@ fn a_count_cut_to_nothing_is_no_target_and_one_cell_is() {
 }
 
 #[test]
-fn an_overlong_query_cuts_at_the_left_and_keeps_the_block() {
+fn an_overlong_query_cuts_at_the_left_and_keeps_the_cursor() {
     let area = Rect::new(0, 0, 40, 10);
     let bar = find_bar(&format!("{}tail", "y".repeat(50)), "1 of 1");
     let (buf, _) = bar_into(area, &bar);
@@ -678,12 +693,17 @@ fn an_overlong_query_cuts_at_the_left_and_keeps_the_block() {
     let text: String = (0..40).map(|x| buf[(x, y)].symbol().to_owned()).collect();
     assert!(text.starts_with(" ⌕ yyy"), "{text:?}");
     assert!(
-        text.contains("tail█"),
+        text.contains("tail "),
         "the kept end and the block: {text:?}"
     );
-    // The cursor sits on the drawn block.
+    // The cursor sits on the drawn reversed space.
     let cursor = super::bar_cursor(&bar, area).expect("the cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 #[test]
@@ -698,12 +718,17 @@ fn a_multibyte_control_cuts_without_splitting_it() {
     let text: String = (0..41).map(|x| buf[(x, y)].symbol().to_owned()).collect();
     assert!(text.starts_with(" ⌕ azzz"), "{text:?}");
     assert!(
-        text.contains("zzz█"),
+        text.contains("zzz "),
         "the kept end and the block: {text:?}"
     );
     let cursor = super::bar_cursor(&bar, area).expect("the cursor");
     assert_eq!((cursor.x, cursor.y), (37, y));
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 #[test]
@@ -716,25 +741,35 @@ fn a_wide_query_cuts_on_a_grapheme_boundary() {
     let y = bar_row(&buf);
     let text: String = (0..41).map(|x| buf[(x, y)].symbol().to_owned()).collect();
     assert!(
-        text.contains("tail█"),
+        text.contains("tail "),
         "the kept end and the block: {text:?}"
     );
     let cursor = super::bar_cursor(&bar, area).expect("the cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert_eq!((cursor.x, cursor.y), (37, y));
 }
 
 #[test]
 fn a_fused_pair_measures_as_drawn_not_as_a_string() {
     // `لا` measures 1 cell as a whole string but draws 2: the cursor
-    // counts each drawn grapheme, so it sits on the block past both.
+    // counts each drawn grapheme, so it sits on the blank after both.
     let area = Rect::new(0, 0, 41, 10);
     let bar = find_bar("لا", "1 of 1");
     let (buf, _) = bar_into(area, &bar);
     let y = bar_row(&buf);
     let cursor = super::bar_cursor(&bar, area).expect("the cursor");
     assert_eq!((cursor.x, cursor.y), (5, y));
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 #[test]
@@ -748,7 +783,7 @@ fn an_empty_query_reads_type_to_search() {
     let text: String = (first..=last)
         .map(|x| buf[(x, y)].symbol().to_owned())
         .collect();
-    assert!(text.starts_with(" ⌕ █"), "{text:?}");
+    assert!(text.starts_with(" ⌕  "), "{text:?}");
     assert!(text.ends_with("type to search "), "{text:?}");
     let at = text[..text.find("type to search").expect("the hint")]
         .chars()
@@ -763,9 +798,9 @@ fn an_empty_query_reads_type_to_search() {
 }
 
 #[test]
-fn the_cursor_sits_on_the_drawn_block() {
-    // Every width, height and query: the cursor is the block the draw
-    // painted, so cursor and draw cannot disagree.
+fn the_cursor_sits_on_the_drawn_reversed_space() {
+    // Every width, height and query: the cursor is the reversed space the
+    // draw painted, so cursor and draw cannot disagree.
     let long = "q".repeat(50);
     for width in [6, 7, 39, 40, 41, 42, 80, 100] {
         for height in [1, 2, 4, 5, 6, 10] {
@@ -775,8 +810,19 @@ fn the_cursor_sits_on_the_drawn_block() {
                 let (buf, _) = bar_into(area, &bar);
                 let cursor = super::bar_cursor(&bar, area).expect("the cursor");
                 let at = (cursor.x, cursor.y);
-                assert_eq!(buf[at].symbol(), "█", "{width}x{height} {query:?}");
-                assert_eq!(buf[at].fg, Role::Text.color(), "{width}x{height} {query:?}");
+                assert_eq!(buf[at].symbol(), " ", "{width}x{height} {query:?}");
+                assert_eq!(
+                    buf[at].fg,
+                    ratatui::style::Color::Reset,
+                    "{width}x{height} {query:?}"
+                );
+                assert_eq!(buf[at].bg, Role::Surface.color());
+                assert!(
+                    buf[at]
+                        .modifier
+                        .contains(ratatui::style::Modifier::REVERSED),
+                    "{width}x{height} {query:?}"
+                );
                 assert!(
                     !buf[at].modifier.contains(ratatui::style::Modifier::DIM),
                     "{width}x{height} {query:?}"
@@ -890,12 +936,23 @@ fn the_bar_hides_while_the_results_are_open() {
     let text = super::super::text(&buf);
     assert!(
         text.lines().next().is_some_and(|row| {
-            // Past the grip's column.
+            // Past the grip's column; the title contains only the name and command.
             let row: String = row.chars().skip(1).collect();
-            row.starts_with(" Search  ⌕ needle") && row.ends_with("Esc returns")
+            row == " Search  ⌕ needle"
         }),
-        "the results top row draws without the bar over it: {text:?}"
+        "the results top row draws without the bar over it or an Esc affordance: {text:?}"
     );
+    app.set_size(80, 12);
+    let (footer_buf, _) = draw(&app, 80, 12);
+    let footer_text = super::super::text(&footer_buf);
+    assert!(
+        footer_text.lines().any(|row| {
+            row.contains("↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close")
+                && row.ends_with("Esc close")
+        }),
+        "the results footer draws the approved navigation and close labels: {footer_text:?}"
+    );
+    app.set_size(40, 12);
     assert!(
         targets
             .iter()
@@ -950,13 +1007,18 @@ fn the_bar_boxes_with_no_colour() {
     assert!(buf[(0, 0)].modifier.contains(ratatui::style::Modifier::DIM));
     // The text sits inside the sides.
     let text: String = (1..39).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    assert!(text.starts_with(" ⌕ ab█"), "{text:?}");
+    assert!(text.starts_with(" ⌕ ab "), "{text:?}");
     assert!(text.ends_with("1 of 1 "), "{text:?}");
     assert_eq!(targets.len(), 1);
     // The cursor sits on the drawn block, inside the sides too.
     let cursor = super::bar_cursor(&bar, area).expect("the cursor");
     assert_eq!((cursor.x, cursor.y), (6, y));
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 /// A click key minted for `id`, for the direct paint tests.

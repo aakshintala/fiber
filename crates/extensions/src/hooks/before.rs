@@ -262,10 +262,13 @@ fn shown_message(content: &[ContentPart], message: &BeforeMessage<'_>) -> Value 
     if let Some(sender) = message.sender {
         shown.insert(
             "from_session_id".into(),
-            Value::String(sender.from_session_id.0.clone()),
+            Value::String(sender.from_session_id.as_str().to_owned()),
         );
         if let Some(parent) = sender.parent_session_id {
-            shown.insert("parent_session_id".into(), Value::String(parent.0.clone()));
+            shown.insert(
+                "parent_session_id".into(),
+                Value::String(parent.as_str().to_owned()),
+            );
         }
     }
     Value::Object(shown)

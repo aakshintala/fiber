@@ -110,7 +110,7 @@ fn moving_wraps_at_both_ends() {
 fn paging_moves_by_the_fitting_actions_less_one() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
-    let shown = HEIGHT.saturating_sub(2);
+    let shown = HEIGHT.saturating_sub(3);
     let fitting = fits_from(0, &grown, shown);
     let mut screen = keys_screen();
     assert!(matches!(
@@ -241,7 +241,7 @@ fn esc_in_a_capture_returns_to_browse_applying_nothing() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
@@ -382,7 +382,7 @@ fn esc_at_a_prompt_cancels_everything() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
     assert!(below(&screen, &keys).is_empty());
 }
@@ -583,7 +583,7 @@ fn a_failed_save_shows_its_message_and_browses() {
     assert_eq!(below(&screen, &keys), ["Not saved: disk full"]);
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
@@ -775,7 +775,7 @@ fn a_click_above_the_window_resets_the_scroll_for_the_next_page() {
         press(&mut screen, &keys, &["pagedown"]),
         Outcome::Nothing
     ));
-    assert_eq!(selected(&screen, &keys), first_line(&keys, 11));
+    assert_eq!(selected(&screen, &keys), first_line(&keys, 10));
 }
 
 /// A wheel step clamps a selection sitting outside the window to the
@@ -797,7 +797,7 @@ fn wheel_clamps_a_selection_sitting_on_the_window_edge() {
     ));
     let frame = screen.frame(&keys, WIDTH, 8);
     assert_eq!(frame.list.top(), 3);
-    assert_eq!(frame.list.selected(), first_line(&keys, 5));
+    assert_eq!(frame.list.selected(), first_line(&keys, 4));
 }
 
 /// The wheel clamps at the last action: wheeling down to the bottom
@@ -819,7 +819,7 @@ fn wheel_clamps_at_the_last_action() {
         "the tail takes one line back inside the third-to-last action"
     );
     let total: usize = grown.iter().sum();
-    let shown = HEIGHT.saturating_sub(2);
+    let shown = HEIGHT.saturating_sub(3);
     let end = total.saturating_sub(shown);
     // The selected line always starts its action: that action's span
     // meets the window, so the selection shows even when the window
@@ -870,7 +870,7 @@ fn wheel_moves_short_steps_at_the_ends_and_holds_at_them() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
     let total: usize = grown.iter().sum();
-    let shown = HEIGHT.saturating_sub(2);
+    let shown = HEIGHT.saturating_sub(3);
     let end = total.saturating_sub(shown);
     let mut screen = keys_screen();
     let mut top = 0;
@@ -1009,7 +1009,7 @@ fn reflow_keeps_the_wheel_top_and_shows_the_selected_first_line() {
     assert_eq!(&grown_80[..2], &[2, 2], "wrapped actions sit in view");
     let grown_160 = heights(&keys, 160);
     let shown: usize = grown_160.iter().sum();
-    let height = shown.saturating_add(2);
+    let height = shown.saturating_add(3);
     let total_80: usize = grown_80.iter().sum();
     assert!(
         total_80.saturating_sub(shown) >= 3,
@@ -1160,8 +1160,8 @@ fn wheel_in_a_clash_keeps_the_prompt() {
 #[test]
 fn columns_share_the_draw_width_past_the_gutter_and_separators() {
     let keys = keys();
-    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; (16, 20, 40) is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
-    assert_eq!(columns(&keys, 80), (16, 20, 40));
+    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; (15, 20, 37) is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
+    assert_eq!(columns(&keys, 80), (15, 20, 37));
     // Where the share runs, the three columns with their two
     // single-space separators and the two gutter columns fill the draw
     // width exactly, so no key is cut and no column overlaps.
@@ -1169,16 +1169,16 @@ fn columns_share_the_draw_width_past_the_gutter_and_separators() {
         let (label, id, description) = columns(&keys, width);
         assert_eq!(
             label + 1 + id + 1 + description + 2,
-            width,
+            width.saturating_sub(4),
             "columns at {width}"
         );
     }
     // No overlap at any supported width: below three 1-wide columns
     // plus separators the layout is out of scope.
-    for width in 7..=200 {
+    for width in 11..=200 {
         let (label, id, description) = columns(&keys, width);
         assert!(
-            label + 1 + id + 1 + description + 2 <= width,
+            label + 1 + id + 1 + description + 2 <= width.saturating_sub(4),
             "columns at {width}"
         );
     }
@@ -1233,19 +1233,19 @@ fn delete_session_wraps_after_the_comma_at_80() {
 fn an_overlong_word_breaks_inside_at_a_narrow_width() {
     let keys = keys();
     let (label, id, description) = columns(&keys, 44);
-    assert_eq!((label, id, description), (6, 20, 14));
+    assert_eq!((label, id, description), (5, 18, 13));
     let delete_word = BINDINGS
         .iter()
         .position(|binding| binding.id == "delete_word")
         .expect("delete_word");
     assert_eq!(delete_word, 14);
     let grown = heights(&keys, 44);
-    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; grown[delete_word] == 6 is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
-    assert_eq!(grown[delete_word], 6);
+    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; grown[delete_word] == 8 is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
+    assert_eq!(grown[delete_word], 8);
     let screen = keys_screen();
     let frame = screen.frame(&keys, 44, HEIGHT);
     let start: usize = grown.iter().take(delete_word).sum();
-    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Backs");
+    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Back");
     assert_eq!(&frame.joins[start..start + 2], &[Join::Break, Join::Wrap]);
 }
 
@@ -1258,7 +1258,7 @@ fn the_focused_wrapped_row_fills_the_draw_width_whole() {
     use ratatui::layout::Rect;
     let keys = keys();
     let (label, id, description) = columns(&keys, WIDTH);
-    assert_eq!((label, id, description), (16, 20, 40));
+    assert_eq!((label, id, description), (15, 20, 37));
     let screen = keys_screen();
     let frame = screen.frame(&keys, WIDTH, HEIGHT);
     let grown = heights(&keys, WIDTH);
@@ -1283,7 +1283,7 @@ fn the_focused_wrapped_row_fills_the_draw_width_whole() {
         " ".repeat(description - 36)
     );
     for line in 0..grown[send] {
-        let y = u16::try_from(1 + line).expect("a row");
+        let y = u16::try_from(2 + line).expect("a row");
         let text: String = (0..80).map(|x| buf[(x, y)].symbol()).collect();
         let mark = if line == 0 { "› " } else { "  " };
         let key = if line == 0 {
@@ -1301,7 +1301,7 @@ fn the_focused_wrapped_row_fills_the_draw_width_whole() {
         } else {
             format!("during a turn{}", " ".repeat(description - 13))
         };
-        assert_eq!(text, format!("{mark}{key}{id}{rest}"), "line {line}");
+        assert_eq!(text, format!("  {mark}{key}{id}{rest}  "), "line {line}");
     }
 }
 
@@ -1338,14 +1338,14 @@ fn settle_moves_the_window_until_the_selection_fits_whole() {
 fn settle_clamps_a_past_the_end_selection_to_the_last_action() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
-    let shown = HEIGHT.saturating_sub(2);
+    let shown = HEIGHT.saturating_sub(3);
     let mut screen = keys_screen();
     screen.selected = BINDINGS.len();
     screen.top = 0;
     screen.settle(&grown, shown);
     assert_eq!(screen.selected, BINDINGS.len().saturating_sub(1));
     // The window moves down to show the last action's first line.
-    assert_eq!(screen.top, 44);
+    assert_eq!(screen.top, 47);
 }
 
 /// A window of nothing shown keeps the clamped top: with no rows to
@@ -1368,7 +1368,7 @@ fn place_with_nothing_shown_keeps_the_clamped_top() {
 #[test]
 fn columns_leave_no_spare_column_at_the_exact_share_boundary() {
     let keys = keys();
-    assert_eq!(columns(&keys, 52), (8, 20, 20));
+    assert_eq!(columns(&keys, 52), (7, 20, 17));
 }
 
 /// The natural column widths the share math rests on: longer label, id

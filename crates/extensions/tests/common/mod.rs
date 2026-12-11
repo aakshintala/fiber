@@ -4,6 +4,7 @@
 #![allow(dead_code, reason = "each test file uses a different part")]
 #![allow(
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     reason = "test helpers; a failure is the test's"
 )]
@@ -26,15 +27,37 @@ use contract::shapes::Failure;
 use contract::signing::{SignRequest, Signer};
 use extensions::{
     CopyHold, CredentialPair, Error, Fetch, Index, LuaExtension, LuaProvider, Origin, RepoItem,
-    Request, SessionOffer, Store, declared_items, hash, observe_load, plan,
+    Request, SessionExtensions, SessionOffer, Store, declared_items, hash, observe_load, plan,
 };
 use fakes::Deadline;
+use fakes::NoLock;
 use fakes::clock::FakeClock;
 use fakes::git::git;
 use serde_json::{Value, json};
 
 #[allow(unused_imports, reason = "each test file uses a different part")]
 pub(crate) use fakes::write_record;
+
+pub(crate) fn load_session(setup: &Setup, clock: Arc<FakeClock>) -> Arc<SessionExtensions> {
+    let config = Config::load(Sources {
+        home: setup.home(),
+        workspace: setup.workspace(),
+        project: ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .expect("the test home loads");
+    let home = setup.home();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
+        let _sent = tx.send(SessionExtensions::load(&home, &config, clock, locks, None));
+    });
+    Arc::new(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&rx)
+            .expect("waited for the extensions to load"),
+    )
+}
 
 pub(crate) fn set_source_mtime(dir: &Path, mtime: std::time::SystemTime) {
     for entry in std::fs::read_dir(dir).unwrap() {

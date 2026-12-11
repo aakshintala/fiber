@@ -79,7 +79,7 @@ impl Body {
 /// role, and the match tint keeps its mark.
 fn ink_of(style: &Style) -> Ink {
     if style.add_modifier.contains(Modifier::BOLD) {
-        return Ink::Heading;
+        return Ink::Strong;
     }
     if style.add_modifier.contains(Modifier::DIM) {
         return Ink::Muted;

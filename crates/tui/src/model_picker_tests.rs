@@ -1645,8 +1645,12 @@ fn the_checklist_view_counts_marks_and_keeps_its_footer() {
         view.footer,
         [
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "toggle"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "save"),
+            ("Ctrl+R", "refresh"),
             ("Esc", "close")
         ]
     );

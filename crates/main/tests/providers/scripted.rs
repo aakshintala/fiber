@@ -102,7 +102,9 @@ fn ask(setup: &Setup) -> Run {
     fiber(setup, &["ask", "--model", "scripted/s.json", "hi"])
 }
 
-const TEXT_TURN: [&str; 13] = [
+const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
+const TEXT_TURN_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -113,14 +115,16 @@ const TEXT_TURN: [&str; 13] = [
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const TEXT_TURN_END: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
 
-/// The resumed form of [`TEXT_TURN`]: no `session_started` and no
+/// The resumed form of a text turn: no `session_started` and no
 /// `opening_message`.
-const RESUMED_TURN: [&str; 11] = [
+const RESUMED_TURN_START: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -131,8 +135,166 @@ const RESUMED_TURN: [&str; 11] = [
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
+];
+const RESUMED_TURN_END: &[&str] = &["fiber_exited"];
+
+/// The hub stream's start-turn kinds, without retry lines or `clients`.
+const SCRIPTED_START_KINDS_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+];
+const SCRIPTED_START_KINDS_END: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+const DURABLE_TOOL_TURN_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const DURABLE_TOOL_TURN_END: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
     "fiber_exited",
 ];
+
+const REVIEWED_COMPACTION_LOG_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const REVIEWED_COMPACTION_LOG_MIDDLE: &[&str] = &[
+    "assistant_message_completed",
+    "usage_recorded",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "usage_recorded",
+    "compaction_started",
+    "assistant_message_started",
+];
+const REVIEWED_COMPACTION_LOG_END: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "compaction_completed",
+    "opening_message",
+    "usage_recorded",
+    "reviewer_kept",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+];
+const REVIEWED_COMPACTION_LOG_TAIL: &[&str] = &[
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// Checks only documented session-order positions.
+#[track_caller]
+fn assert_session_order(kinds: &[impl AsRef<str>]) {
+    let position = |kind: &str| kinds.iter().position(|actual| actual.as_ref() == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, \"`session_started`\")"
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            kinds.len() - 1,
+            r#"`fiber_exited` must be last (`docs/events.md`, "`fiber_exited`")"#
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, \"`preamble_built`\")"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn session_order_asserts_documented_positions() {
+    assert_session_order(&[
+        "session_started",
+        "fiber_started",
+        "preamble_built",
+        "fiber_exited",
+    ]);
+    for invalid in [
+        vec![
+            "fiber_started",
+            "session_started",
+            "preamble_built",
+            "fiber_exited",
+        ],
+        vec![
+            "session_started",
+            "fiber_started",
+            "preamble_built",
+            "fiber_exited",
+            "turn_completed",
+        ],
+        vec![
+            "preamble_built",
+            "session_started",
+            "fiber_started",
+            "fiber_exited",
+        ],
+        vec![
+            "session_started",
+            "preamble_built",
+            "fiber_started",
+            "fiber_exited",
+        ],
+    ] {
+        assert!(std::panic::catch_unwind(|| assert_session_order(&invalid)).is_err());
+    }
+}
 
 /// The `sessions` directory of the workspace's project.
 fn sessions(setup: &Setup) -> std::path::PathBuf {
@@ -215,7 +377,10 @@ fn a_scripted_text_step_answers_with_no_provider_installed() {
     );
     let run = ask(&setup);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.durable(), TEXT_TURN);
+    let durable = run.durable();
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     assert_eq!(run.of("text_completed")[0]["payload"]["text"], "Hello.");
     let usage = &run.of("usage_recorded")[0]["payload"];
     assert_eq!(usage["model"], "scripted/s.json");
@@ -285,31 +450,9 @@ fn a_sed_read_with_stderr_discarded_takes_the_fast_path_with_no_reviewer_call() 
     let durable = run.durable();
     assert!(!durable.contains(&"permission_requested"), "{durable:?}");
     assert!(!durable.contains(&"permission_resolved"), "{durable:?}");
-    assert_eq!(
-        durable,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let expected = [DURABLE_TOOL_TURN_START, DURABLE_TOOL_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     assert_eq!(
         run.of("text_completed").last().unwrap()["payload"]["text"],
         "Done."
@@ -523,7 +666,10 @@ fn a_scripted_session_records_no_credential_label() {
     script(&setup, "s.json", &json!({"steps": [{"text": "Hi."}]}));
     let run = ask(&setup);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.durable(), TEXT_TURN);
+    let durable = run.durable();
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     let built = run.of("preamble_built");
     assert_eq!(built.len(), 1, "{:?}", run.durable());
     assert!(
@@ -543,7 +689,10 @@ fn a_scripted_session_ignores_a_configured_label() {
     );
     let run = fiber(&setup, &["ask", "hi"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.durable(), TEXT_TURN);
+    let durable = run.durable();
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     let built = run.of("preamble_built");
     assert_eq!(built.len(), 1, "{:?}", run.durable());
     assert!(
@@ -559,7 +708,10 @@ fn a_scripted_resume_with_a_label_fails_credential_missing_before_the_session() 
     script(&setup, "s.json", &two_steps());
     let first = fiber(&setup, &["ask", "--model", "scripted/s.json", "one"]);
     assert_eq!(first.code, Some(0), "{}", first.stderr);
-    assert_eq!(first.durable(), TEXT_TURN);
+    let durable = first.durable();
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     let id = session_id(&first).to_owned();
     let events = sessions(&setup).join(&id).join("events.jsonl");
     let before = std::fs::read(&events).unwrap();
@@ -594,7 +746,10 @@ fn a_scripted_resume_without_a_label_records_none() {
 
     let second = fiber(&setup, &["ask", "--resume", &id, "two"]);
     assert_eq!(second.code, Some(0), "{}", second.stderr);
-    assert_eq!(second.durable(), RESUMED_TURN);
+    let durable = second.durable();
+    let expected = [RESUMED_TURN_START, RESUMED_TURN_END].concat();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     let built = second.of("preamble_built");
     assert_eq!(built.len(), 1, "{:?}", second.durable());
     assert!(
@@ -628,8 +783,11 @@ fn a_scripted_log_with_a_recorded_label_still_resumes() {
     let second = fiber(&setup, &["ask", "--resume", &id, "two"]);
     assert_eq!(second.code, Some(0), "{}", second.stderr);
     let mut expected = vec!["fiber_started", "extensions_loaded", "model_changed"];
-    expected.extend(RESUMED_TURN[2..].iter().copied());
-    assert_eq!(second.durable(), expected);
+    expected.extend(RESUMED_TURN_START[2..].iter().copied());
+    expected.extend(RESUMED_TURN_END.iter().copied());
+    let durable = second.durable();
+    support::assert_kinds_multiset(&durable, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&durable);
     let built = second.of("preamble_built");
     assert_eq!(built.len(), 1, "{:?}", second.durable());
     assert!(
@@ -647,24 +805,46 @@ fn a_scripted_log_with_a_recorded_label_still_resumes() {
     );
 }
 
-/// The hub stream of a scripted start turn through `turn_completed`: the
-/// full ordered list without any retry lines and without `clients`, which
-/// [`kinds_with_one_clients_line`] checks.
-const SCRIPTED_START_KINDS: [&str; 13] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-];
+#[test]
+fn a_delegate_starts_with_a_bare_scripted_role_target() {
+    let setup = Setup::new();
+    script(
+        &setup,
+        "s.json",
+        &json!({"steps": [
+            {"tool_calls": [{"name": "delegate_spawn", "arguments": {
+                "description": "child", "prompt": "say hello", "model": "child"
+            }}]},
+            {"text": "Parent done."},
+            {"text": "Parent done."},
+            {"text": "Parent done."}
+        ]}),
+    );
+    script(&setup, "r.json", &json!({"steps": [{"text": "allow"}]}));
+    script(
+        &setup,
+        "child.json",
+        &json!({"steps": [{"text": "Child done."}]}),
+    );
+    reviewed_by_script(
+        &setup,
+        json!({"model": "scripted/s.json", "roles": {"child": "scripted/child.json"}}),
+    );
+    write_json(
+        &setup.home().join("rules"),
+        &json!({"decision": "allow", "tool": "delegate_spawn", "prefix": ""}),
+    );
+
+    let run = ask(&setup);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(
+        run.of("delegate_started")
+            .iter()
+            .any(|line| { line["payload"]["model"] == "fiber:scripted/child.json" }),
+        "lines: {:?}",
+        run.lines
+    );
+}
 
 #[test]
 fn the_credential_command_on_a_scripted_session_is_rejected() {
@@ -696,7 +876,10 @@ fn the_credential_command_on_a_scripted_session_is_rejected() {
     let mut stream = until(&client, "turn_completed", |line| {
         line["kind"] == "turn_completed"
     });
-    assert_eq!(kinds_with_one_clients_line(&stream), SCRIPTED_START_KINDS);
+    let actual = kinds_with_one_clients_line(&stream);
+    let expected = [SCRIPTED_START_KINDS_START, SCRIPTED_START_KINDS_END].concat();
+    support::assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&actual);
 
     client.send(
         &json!({"id": "c_cred", "session_id": id, "command": "credential", "args": {"label": "x"}})
@@ -729,10 +912,13 @@ fn the_credential_command_on_a_scripted_session_is_rejected() {
         line["kind"] == "fiber_exited"
     });
     stream.extend(tail);
-    let mut expected: Vec<&str> = SCRIPTED_START_KINDS.to_vec();
+    let mut expected: Vec<&str> = SCRIPTED_START_KINDS_START.to_vec();
+    expected.extend(SCRIPTED_START_KINDS_END);
     expected.push("command_rejected");
     expected.extend(["command_accepted", "fiber_exited"]);
-    assert_eq!(kinds_with_one_clients_line(&stream), expected);
+    let actual = kinds_with_one_clients_line(&stream);
+    support::assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&actual);
 
     guard.wait_gone();
     drop(client);
@@ -742,10 +928,9 @@ fn the_credential_command_on_a_scripted_session_is_rejected() {
         .expect("the hub ran")
         .kill_and_wait();
     let kinds = log_kinds(&setup, &id);
-    assert_eq!(
-        kinds.iter().map(String::as_str).collect::<Vec<_>>(),
-        TEXT_TURN
-    );
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
 }
 
 #[test]
@@ -778,7 +963,10 @@ fn a_live_scripted_resume_with_a_label_is_rejected() {
     let stream = until(&client, "turn_completed", |line| {
         line["kind"] == "turn_completed"
     });
-    assert_eq!(kinds_with_one_clients_line(&stream), SCRIPTED_START_KINDS);
+    let actual = kinds_with_one_clients_line(&stream);
+    let expected = [SCRIPTED_START_KINDS_START, SCRIPTED_START_KINDS_END].concat();
+    support::assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&actual);
 
     let run = fiber(&setup, &["ask", "--resume", &id, "--credential", "x", "hi"]);
     assert_eq!(run.code, Some(1), "{}", run.stderr);
@@ -801,10 +989,9 @@ fn a_live_scripted_resume_with_a_label_is_rejected() {
         .expect("the hub ran")
         .kill_and_wait();
     let kinds = log_kinds(&setup, &id);
-    assert_eq!(
-        kinds.iter().map(String::as_str).collect::<Vec<_>>(),
-        TEXT_TURN
-    );
+    let expected = [TEXT_TURN_START, TEXT_TURN_END].concat();
+    support::assert_kinds_multiset(&kinds, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&kinds);
 }
 
 /// A reviewed shell call that reaches stage 2, then an automatic compaction,
@@ -885,46 +1072,17 @@ fn a_reviewed_call_then_a_compaction_marks_only_the_reviewer_lines() {
 
     let id = session_id(&run).to_owned();
     let log = log_lines(&setup, &id);
-    // The whole log in order, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "usage_recorded",
-            "compaction_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_completed",
-            "opening_message",
-            "usage_recorded",
-            "reviewer_kept",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    // The whole log's kinds with counts; only its documented session boundaries are ordered.
+    let actual = log_kinds(&setup, &id);
+    let expected = [
+        REVIEWED_COMPACTION_LOG_START,
+        REVIEWED_COMPACTION_LOG_MIDDLE,
+        REVIEWED_COMPACTION_LOG_END,
+        REVIEWED_COMPACTION_LOG_TAIL,
+    ]
+    .concat();
+    support::assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_session_order(&actual);
     let usages: Vec<&Value> = log
         .iter()
         .filter(|line| line["kind"] == "usage_recorded")

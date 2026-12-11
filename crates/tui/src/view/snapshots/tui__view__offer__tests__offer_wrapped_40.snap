@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: screen
 ---
-  Offer  repository code     Esc returns
+  Offer  repository code
 
  ▸ Hook fmt
    runs: cargo fmt --all -- --check
