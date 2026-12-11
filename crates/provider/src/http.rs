@@ -255,9 +255,16 @@ fn send(
         request = request.header(name, value);
     }
     let start = observed.map(|observe| observe.clock.now());
-    let response = request
-        .send(body)
-        .map_err(|e| Error::Connection(e.to_string()));
+    let response = request.send(body).map_err(|error| {
+        let message = error.to_string();
+        if net::timed_out(&error) {
+            Error::Timeout(message)
+        } else if net::tls_failed(&error) {
+            Error::Tls(message)
+        } else {
+            Error::Connection(message)
+        }
+    });
     (response, start)
 }
 

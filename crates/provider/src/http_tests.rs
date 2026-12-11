@@ -458,6 +458,60 @@ fn tls_runs_end_to_end_inside_the_tunnel() {
 }
 
 #[test]
+fn a_tls_handshake_failure_reports_tls_failed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = mpsc::channel();
+    let origin = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_write_timeout(Some(HANDSHAKE_WITHIN)).unwrap();
+        // A fatal TLS alert is wrapped in an I/O error by ureq's Rustls connector.
+        std::io::Write::write_all(&mut stream, &[0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28])
+            .unwrap();
+        match sent.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    let (result, _) = posted(
+        format!("https://127.0.0.1:{port}/v1"),
+        &[],
+        b"{}",
+        None,
+        &std::sync::Arc::default(),
+        None,
+    );
+    assert!(
+        Deadline::after(HANDSHAKE_WITHIN).recv(&received).is_ok(),
+        "the origin sent its TLS alert"
+    );
+    let error = result.expect_err("the TLS handshake failed");
+    assert!(
+        matches!(&error, crate::Error::Tls(_)),
+        "the send preserves the TLS failure variant: {error:?}"
+    );
+    assert_eq!(
+        error.code(),
+        contract::ErrorCode::TlsFailed,
+        "a failed TLS handshake reports tls_failed"
+    );
+    assert_eq!(error.should_retry(), None, "no response headers arrived");
+    let failure = error.failure(
+        "acme",
+        crate::LoginAdvice::Advised,
+        &crate::redact::Secrets::default(),
+    );
+    assert_eq!(failure.code, contract::ErrorCode::TlsFailed);
+    assert_eq!(failure.retry_after_ms, None);
+    assert!(failure.provider.is_none(), "no response body arrived");
+    fakes::within(
+        "the TLS alert server to return",
+        Deadline::after(HANDSHAKE_WITHIN),
+        move || origin.join(),
+    )
+    .unwrap();
+}
+
+#[test]
 fn cancelling_a_call_mid_stream_through_the_proxy_closes_the_tunnel() {
     let server = fakes::ProviderServer::start([fakes::Response::stream("data: {}\n\n")]).unwrap();
     server.hold();
@@ -905,19 +959,29 @@ fn posted_limited(
 }
 
 #[test]
-fn a_held_server_fails_the_call_as_a_dropped_connection() {
+fn a_held_server_fails_the_call_as_a_timeout() {
     let server = fakes::ProviderServer::start([fakes::Response::status(200, "{}")]).unwrap();
     server.hold();
     let result = posted_limited(
         format!("{}/v1", server.url()),
         stall_limits(),
         &std::sync::Arc::default(),
-    )
-    .map(|_| ());
-    assert!(
-        matches!(result, Err(crate::Error::Connection(_))),
-        "a held server fails the call as a dropped connection: {result:?}"
     );
+    let error = result.expect_err("the held response times out before its headers arrive");
+    assert!(
+        matches!(&error, crate::Error::Timeout(_)),
+        "the send preserves the timeout variant: {error:?}"
+    );
+    assert_eq!(error.code(), contract::ErrorCode::Timeout);
+    assert_eq!(error.should_retry(), None, "no response headers arrived");
+    let failure = error.failure(
+        "acme",
+        crate::LoginAdvice::Advised,
+        &crate::redact::Secrets::default(),
+    );
+    assert_eq!(failure.code, contract::ErrorCode::Timeout);
+    assert_eq!(failure.retry_after_ms, None);
+    assert!(failure.provider.is_none(), "no response body arrived");
 }
 
 #[test]
@@ -952,10 +1016,7 @@ fn a_stalled_error_body_is_a_dropped_connection_not_a_status() {
         panic!("a stalled 500 is a dropped connection, not a status: {result:?}");
     };
     assert_eq!(*should_retry, None);
-    assert_eq!(
-        result.unwrap_err().code(),
-        contract::ErrorCode::ConnectionFailed
-    );
+    assert_eq!(result.unwrap_err().code(), contract::ErrorCode::Timeout);
 }
 
 #[test]
@@ -977,7 +1038,7 @@ fn a_stalled_error_body_keeps_a_no_retry_veto() {
         panic!("a stalled 500 with x-should-retry: false was not stalled: {err:?}");
     };
     assert_eq!(*should_retry, Some(false));
-    assert_eq!(err.code(), contract::ErrorCode::ConnectionFailed);
+    assert_eq!(err.code(), contract::ErrorCode::Timeout);
     assert_eq!(err.should_retry(), Some(false));
     assert!(
         err.failure(

@@ -515,6 +515,14 @@ fn tls_failed_is_true_for_tls_errors() {
         ))),
         "a rustls error is a TLS failure"
     );
+    let wrapped = ureq::Error::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        rustls::Error::General("peer sent a fatal TLS alert".to_owned()),
+    ));
+    assert!(
+        super::tls_failed(&wrapped),
+        "a rustls error wrapped in an I/O error is a TLS failure"
+    );
 }
 
 #[test]
