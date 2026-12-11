@@ -625,10 +625,18 @@ fn resumed_session(
 ) -> Result<i32, Failure> {
     let folded = r#loop::resumed(dir.path());
     finish_identity_check(identity_check)?;
-    let folded = match folded {
+    let mut folded = match folded {
         Ok(folded) => folded,
         Err(e) => return Err(failed(e.code(), e)),
     };
+    // A per-run model resolves thinking as on a new session; its own suffix
+    // still wins, and the folded settings remain for `model_changed.before`.
+    if overrides
+        .iter()
+        .any(|setting| setting.starts_with("model="))
+    {
+        folded.thinking = None;
+    }
     // The per-run layer first (`--model`, then `-c model=`), then the
     // recorded model, then configuration's default. A
     // model that no longer resolves fails here, before any session line is

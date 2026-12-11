@@ -1112,3 +1112,15 @@ fn a_wrongly_typed_reviewer_candidate_writes_nothing() {
         "a mistyped candidate must fail before changing the file"
     );
 }
+
+#[test]
+fn extension_provider_disabled_accepts_a_run_override() {
+    let setup = Setup::new();
+    let key = r#"extensions."fiber.test/a".providers.disabled"#;
+    assert!(config::known_key(key));
+    let config = setup
+        .load(&[r#"extensions."fiber.test/a".providers.disabled=["dup"]"#])
+        .unwrap();
+    assert!(config.notices().is_empty(), "{:?}", config.notices());
+    assert_eq!(config.list(key, None), ["dup"]);
+}

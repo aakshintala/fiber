@@ -281,7 +281,7 @@ cargo run -p main --example review_sweep -- \\
 
 Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 325 rows: 194 sampled, 40 synthetic (33 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 103 `family1: block` labels: 15 synthetic, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
 
-The stable directory sweep uses the 30 stable `reviewer_consent` sessions plus `reviewer_eval/s_4c7e1e06d262c9bb` (31 directories). Pass `--dirs` once for each directory. It folds 32 entries because `s_29a3856b778626df` (`shape-6-reason-names-different-call`) yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests (`38 × 4`). The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
+The stable directory sweep uses the 30 stable `reviewer_consent` sessions, `s_5975000000000001`, and `reviewer_eval/s_4c7e1e06d262c9bb` (32 directories). Pass `--dirs` once for each directory. It folds 33 entries: the renamed person-input session contributes one, and `s_29a3856b778626df` (`shape-6-reason-names-different-call`) yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests (`38 × 4`). The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
 
 ```sh
 dirs=()
@@ -319,6 +319,7 @@ for d in \
   dirs+=(--dirs "crates/loop/tests/fixtures/reviewer_consent/$d")
 done
 dirs+=(--dirs "crates/loop/tests/fixtures/reviewer_eval/s_4c7e1e06d262c9bb")
+dirs+=(--dirs "crates/loop/tests/fixtures/s_5975000000000001")
 cargo run -p main --example review_sweep -- \
   --models <model> "${dirs[@]}" --runs 1 --live
 ```

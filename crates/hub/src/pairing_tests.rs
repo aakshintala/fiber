@@ -746,3 +746,104 @@ fn pairing_code_devices_and_revoke_reject_wrong_args() {
         assert!(name(&args(value)).is_err());
     }
 }
+
+#[test]
+fn pair_attempt_cap_sixty_per_sixty_seconds() {
+    let under_cap = Setup::new();
+    let code = under_cap.mint("phone", &Who::Local);
+    for i in 0..59 {
+        assert!(matches!(
+            under_cap.hub.pairing.redeem(
+                &under_cap.hub,
+                1,
+                &args(json!({"code":format!("wrong-{i}")}))
+            ),
+            Err(Refused::Pairing)
+        ));
+    }
+    assert!(
+        under_cap
+            .hub
+            .pairing
+            .redeem(&under_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+
+    let at_cap = Setup::new();
+    let code = at_cap.mint("phone", &Who::Local);
+    for i in 0..60 {
+        assert!(matches!(
+            at_cap
+                .hub
+                .pairing
+                .redeem(&at_cap.hub, 1, &args(json!({"code":format!("wrong-{i}")}))),
+            Err(Refused::Pairing)
+        ));
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(60));
+    assert!(matches!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code}))),
+        Err(Refused::Pairing)
+    ));
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(1));
+    assert!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+}
+
+#[test]
+fn pending_cap_thirty_two() {
+    let mut setup = Setup::new();
+    let mut draw = 0u8;
+    setup.hub.pairing = Pairing::with_random(Box::new(move |bytes| {
+        draw = draw.wrapping_add(1);
+        bytes.fill(0);
+        bytes[0] = draw;
+        bytes[1] = draw / 32;
+        Ok(())
+    }));
+    for i in 0..31 {
+        setup.mint(&format!("device-{i}"), &Who::Local);
+    }
+    assert_eq!(setup.hub.pairing.pending(), 31);
+    setup.mint("device-31", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 32);
+
+    let refused = setup
+        .hub
+        .pairing
+        .mint(
+            &setup.hub,
+            &Who::Local,
+            &args(json!({"device":"device-32"})),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::InvalidArguments);
+    assert_eq!(
+        refused.message,
+        "Too many pending pairing codes: use or revoke one first."
+    );
+
+    setup.mint("device-0", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 32);
+    #[allow(clippy::disallowed_methods, reason = "mint does not wait on the clock")]
+    setup.clock.advance(CODE_LIFETIME + Duration::from_secs(1));
+    setup.mint("after-expiry", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 1);
+}

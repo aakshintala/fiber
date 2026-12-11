@@ -90,9 +90,10 @@ pub struct Resumed {
     /// session keeps, beating the configured one (`docs/model-routing.md`,
     /// "Which credential a session uses"). `None` when the log holds none.
     pub credential: Option<String>,
-    /// The last `model_changed`'s `after.thinking`: a resumed session
-    /// treats it as its own choice (`docs/model-routing.md`, "Thinking").
-    /// `None` when the log holds none.
+    /// The last `preamble_built`'s thinking, or the last
+    /// `model_changed`'s `after.thinking` when it came later: a resumed
+    /// session treats it as its own choice (`docs/model-routing.md`,
+    /// "Thinking"). `None` when the log holds none.
     pub thinking: Option<String>,
     /// The settings the log last recorded: the last `preamble_built`'s, or
     /// the last `model_changed`'s `after` when it came later. `None` when

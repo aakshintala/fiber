@@ -483,6 +483,7 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
     } else if let Event::PreambleBuilt(built) = &event {
         resumed.model = Some(built.model.clone());
         resumed.credential.clone_from(&built.credential);
+        resumed.thinking.clone_from(&built.thinking);
         resumed.preamble = Some(built.clone());
         // The settings the log last recorded, for a resume that switches
         // the credential label (`docs/model-routing.md`, "Which credential

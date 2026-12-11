@@ -6,7 +6,7 @@ Any program that can hold a socket can drive Fiber: a script, a phone app, or an
 
 On the hub's own machine, open the local socket `run/hub` in Fiber home ([What each part holds](../state.md#what-each-part-holds)). No token travels there.
 
-From another machine, either forward that socket over SSH and add it as a `unix:` address, or connect to the hub's port over a websocket and [`pair`](../invocation.md#remote-clients) first ([Remote clients](../invocation.md#remote-clients)).
+From another machine, either forward that socket over SSH and add it as a `unix:` address, or connect to the hub's port over a websocket and authenticate with a device token or pair with a code ([Remote clients](../invocation.md#remote-clients)).
 
 ## The first exchange
 
