@@ -484,23 +484,37 @@ fn a_retained_frame_survives_a_later_frame_in_the_same_read() {
     );
 }
 
-/// A read that closes the needle's frame and opens the next takes no live
-/// snapshot, yet the closed frame is retained.
+/// Closing one frame and opening the next publishes the closed frame at
+/// once; the open tail holds only what follows.
 #[test]
 fn a_retained_frame_survives_the_next_frame_opening_in_the_same_read() {
     let mut shared = support::pty::Shared::new(20, 5);
-    let blank = live(&shared);
     shared.retain("notice");
     shared.publish(&[frame("notice"), BEGIN.to_vec(), b"\x1b[2Jpart".to_vec()].concat());
-    assert_eq!(
-        live(&shared),
-        blank,
-        "no live snapshot lands with a block open at the read's end"
-    );
-    let kept = kept(&shared).expect("the notice frame is retained");
+    let live_grid = live(&shared);
     assert!(
-        kept.contains("notice") && !kept.contains("part"),
-        "the retained grid is the closed frame alone: {kept:?}",
+        live_grid.contains("notice") && !live_grid.contains("part"),
+        "the live grid shows the closed frame, not the open tail: {live_grid:?}",
+    );
+    let kept_grid = kept(&shared).expect("the notice frame is retained");
+    assert!(
+        kept_grid.contains("notice") && !kept_grid.contains("part"),
+        "the retained grid is the closed frame alone: {kept_grid:?}",
+    );
+
+    let mut split = support::pty::Shared::new(20, 5);
+    split.retain("notice");
+    split.publish(&[frame("notice"), BEGIN.to_vec()].concat());
+    split.publish(b"\x1b[2Jpart");
+    assert_eq!(
+        live(&split),
+        live_grid,
+        "splitting the read leaves the same live grid",
+    );
+    assert_eq!(
+        kept(&split),
+        Some(kept_grid),
+        "splitting the read leaves the same retained grid",
     );
 }
 
