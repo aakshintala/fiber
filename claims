@@ -1054,3 +1054,8 @@ docs/user/resuming.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus
 docs/user/README.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
 docs/user/configuration.md	fiber-5989	grant	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 docs/user/README.md	fiber-5989	grant	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
+crates/hub/src/port.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/hub/src/pairing.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/hub/src/pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/hub/src/port_pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+docs/errors.md	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
