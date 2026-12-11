@@ -970,12 +970,6 @@ research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	ro
 .github/workflows/models-catalog.yml	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
 scripts/test-models-catalog-pr-filter	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
 scripts/test-script-selftests	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
-crates/extensions/src/manage.rs:407-407	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:565-566	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:669-669	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:688-689	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/tests/git_install.rs:269-270	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
@@ -1001,3 +995,10 @@ crates/hub/src/pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse
 crates/hub/src/port_pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 docs/errors.md	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 .github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T13:06:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
+crates/cli/src/extension_tests.rs:862-863	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:407-407	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:565-566	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:669-669	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:688-689	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/tests/git_install.rs:269-270	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
