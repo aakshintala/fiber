@@ -70,9 +70,11 @@ fn git_identity_command(workspace: &Path, program: &str) -> Command {
 fn identity_from_output(workspace: &Path, common: io::Result<Output>) -> Result<Identity, String> {
     match common {
         Ok(out) if out.status.success() => {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let raw = text.trim_end_matches('\n');
-            let path = PathBuf::from(raw);
+            let mut raw = out.stdout.as_slice();
+            while let [rest @ .., b'\n'] = raw {
+                raw = rest;
+            }
+            let path = PathBuf::from(OsString::from_vec(raw.to_vec()));
             Ok(Identity {
                 path: path.canonicalize().unwrap_or(path),
                 in_repository: true,
@@ -271,9 +273,9 @@ pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) fn parse_worktrees(workspace: &Path, stdout: &[u8]) -> Result<Vec<Worktree>, String> {
     let mut worktrees = Vec::new();
-    for line in String::from_utf8_lossy(stdout).lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            let root = PathBuf::from(path);
+    for line in stdout.split(|byte| *byte == b'\n') {
+        if let Some(path) = line.strip_prefix(b"worktree ") {
+            let root = PathBuf::from(OsString::from_vec(path.to_vec()));
             #[cfg(any(target_os = "linux", test))]
             let main = worktrees.is_empty();
             worktrees.push(Worktree {
