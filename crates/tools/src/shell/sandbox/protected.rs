@@ -27,6 +27,9 @@
 pub(crate) mod baseline;
 mod restore;
 
+#[cfg(test)]
+mod raw_names_tests;
+
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::fs::OpenOptions;

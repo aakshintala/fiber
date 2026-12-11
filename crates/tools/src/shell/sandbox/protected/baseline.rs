@@ -1057,4 +1057,146 @@ mod sandbox_tests {
         assert_eq!(fallback.path, plain.canonicalize().unwrap());
         assert!(!fallback.in_repository);
     }
+
+    /// A literal baseline file with `entries` as its raw JSON array text.
+    fn baseline_text(version: u32, entries: &str) -> String {
+        format!("{{\"version\":{version},\"entries\":{entries}}}")
+    }
+
+    fn read_text(dir: &Path, text: &str) -> Result<Baseline, io::Error> {
+        let file = dir.join("baseline.json");
+        std::fs::write(&file, text).expect("baseline text written");
+        read_baseline(&file)
+    }
+
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::symlink_metadata(path)
+            .expect("metadata reads")
+            .permissions()
+            .mode()
+    }
+
+    #[test]
+    fn raw_names_identity_keeps_non_utf8_common_dir() {
+        use std::os::unix::ffi::OsStrExt as _;
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let output = Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: b"/x/rp\xff/.git\n".to_vec(),
+            stderr: Vec::new(),
+        };
+        let found = identity_from_output(Path::new("/x/rp"), Ok(output))
+            .expect("a successful lookup names the identity");
+        assert_eq!(found.path.as_os_str().as_bytes(), b"/x/rp\xff/.git");
+    }
+
+    #[test]
+    fn raw_names_baseline_version_gate() {
+        let root = fakes::TempDir::new("fiber-raw-names-version");
+        for (version, readable) in [(0, false), (1, true), (2, true), (3, false)] {
+            let result = read_text(root.path(), &baseline_text(version, "[]"));
+            match (readable, result) {
+                (true, Ok(read)) => assert!(read.entries.is_empty(), "version {version}"),
+                (false, Err(error)) => {
+                    assert_eq!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData,
+                        "version {version}"
+                    );
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("unsupported protected-path baseline version"),
+                        "version {version}: {error}"
+                    );
+                }
+                (true, Err(error)) => panic!("version {version} must read: {error}"),
+                (false, Ok(_)) => panic!("version {version} must be refused"),
+            }
+        }
+
+        let dir = root.path().join("dir");
+        std::fs::create_dir(&dir).expect("dir created");
+        std::fs::write(dir.join("keep.txt"), b"orig").expect("file written");
+        std::os::unix::fs::symlink("keep.txt", dir.join("link")).expect("link created");
+        let v1 = serde_json::json!([{
+            "path": dir.to_str().expect("path is UTF-8"),
+            "display": "shown",
+            "kind": {"Dir": {
+                "mode": mode_of(&dir),
+                "children": {
+                    "keep.txt": {"File": {
+                        "mode": mode_of(&dir.join("keep.txt")),
+                        "bytes": [111, 114, 105, 103],
+                    }},
+                    "link": {"Symlink": {"target": "keep.txt"}},
+                },
+            }},
+        }]);
+        let read =
+            read_text(root.path(), &baseline_text(1, &v1.to_string())).expect("a v1 file reads");
+        assert_eq!(
+            read.entries,
+            vec![snapshot_entry(&dir, "shown").expect("snapshot")],
+            "a v1 file reads as the v2 snapshot of the same data"
+        );
+    }
+
+    #[test]
+    fn raw_names_wire_shapes_are_pinned() {
+        let root = fakes::TempDir::new("fiber-raw-names-wire");
+        let dir = root.path().join("dir");
+        std::fs::create_dir(&dir).expect("dir created");
+        std::fs::write(dir.join("keep.txt"), b"k").expect("file written");
+        std::fs::write(dir.join(OsString::from_vec(b"a\xff".to_vec())), b"x")
+            .expect("raw child written");
+        std::os::unix::fs::symlink(OsString::from_vec(b"t\xfex".to_vec()), dir.join("l"))
+            .expect("link created");
+
+        let entry = snapshot_entry(&dir, "shown").expect("snapshot");
+        let wire = serde_json::to_value(&entry).expect("entry serializes");
+
+        assert_eq!(
+            wire["path"],
+            serde_json::json!(dir.to_str().expect("UTF-8"))
+        );
+        assert_eq!(
+            wire["kind"]["Dir"]["children"],
+            serde_json::json!([
+                [[97, 255], {"File": {"mode": mode_of(&dir.join(OsString::from_vec(b"a\xff".to_vec()))), "bytes": [120]}}],
+                ["keep.txt", {"File": {"mode": mode_of(&dir.join("keep.txt")), "bytes": [107]}}],
+                ["l", {"Symlink": {"target": [116, 254, 120]}}],
+            ])
+        );
+    }
+
+    #[test]
+    fn raw_names_a_byte_outside_u8_is_invalid_data() {
+        let root = fakes::TempDir::new("fiber-raw-names-bytes");
+        let ok = read_text(
+            root.path(),
+            &baseline_text(
+                2,
+                r#"[{"path":[47,112,255],"display":"x","kind":"Missing"}]"#,
+            ),
+        )
+        .expect("a raw path reads");
+        assert_eq!(
+            Path::new(&ok.entries[0].path)
+                .as_os_str()
+                .as_encoded_bytes(),
+            b"/p\xff"
+        );
+        for bad in [
+            r#"[{"path":[256],"display":"x","kind":"Missing"}]"#,
+            r#"[{"path":"/p","display":"x","kind":{"Symlink":{"target":[-1]}}}]"#,
+            r#"[{"path":"/p","display":"x","kind":{"Dir":{"mode":16877,"children":[["a","Missing"],["a","Missing"]]}}}]"#,
+        ] {
+            let error = read_text(root.path(), &baseline_text(2, bad))
+                .expect_err("a corrupt baseline fails closed");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{bad}");
+        }
+    }
 }
