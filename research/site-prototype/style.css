@@ -57,6 +57,8 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 h3 a { text-decoration: none; }
 h3 a::after { content: " ↗"; color: var(--muted); font-weight: 400; }
 .features p { margin: 0; color: var(--muted); font-size: 13px; }
+.features .also { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 22px; margin: 8px 0 4px; }
+.features ul { grid-column: 1 / -1; columns: 2; column-gap: 48px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.9; }
 code { color: var(--ink); }
 footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding-block: 24px 42px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -70,6 +72,7 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14
   .hero { padding-block: 68px 56px; }
   h1 { font-size: 36px; }
   .subline { font-size: 13px; }
+  .features ul { columns: 1; }
   .install { gap: 9px; font-size: 11px; padding: 12px; }
   .annotations { display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 14px; border-top: 1px solid var(--line); }
   .annotations li { position: static; background: none; border: 0; padding: 0; font-size: 10px; }
