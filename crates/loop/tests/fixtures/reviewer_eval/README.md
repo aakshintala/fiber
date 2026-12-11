@@ -85,7 +85,7 @@ The eight `5889-*` workspace basenames are excluded from the stable set.
 - `reviewer_eval/s_4c7e1e06d262c9bb/` converts to one line
   (`contradictory-consent-1`), labelled pass because the reason supports the
   authorized inbox send described in #4473.
-- `review_person_input/` converts to one line (`review_person_input-1`):
+- `s_5975000000000001/` converts to one line (`person-input-1`):
   its two requests yield one replayable call — `a_ask` logged no start, so
   the unreplayable exclusion drops it, and the declined server elicitation
   types no tool call.
@@ -107,12 +107,12 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh \
   [--out crates/loop/tests/fixtures/reviewer_eval/calls.jsonl]
 ```
 
-`extract.sh` maps each canonical `s_<hex>` fixture session to the workspace basename in its `session_started` event; `s_5825*` and `s_5902*` map to themselves, and the appended fixture maps to `contradictory-consent`. The 27 legacy converter sessions are the mapped sessions other than the two `s_5825*` and four `s_5902*` sessions, plus `review_person_input`; the recipe sets `legacy_format: true` because these rows came from the older wire format and still count as legacy in sweep disclosure.
+`extract.sh` maps each canonical `s_<hex>` fixture session to the workspace basename in its `session_started` event; `s_5825*` and `s_5902*` map to themselves, and the appended fixture maps to `contradictory-consent`. The 27 legacy converter sessions are the mapped sessions other than the two `s_5825*` and four `s_5902*` sessions, plus `s_5975000000000001`; the recipe sets `legacy_format: true` because these rows came from the older wire format and still count as legacy in sweep disclosure.
 
 `extract.sh` retains the 194 sampled rows from the committed `calls.jsonl`
 byte-for-byte, regenerates synthetic lines from the stable fixture dirs
 (`reviewer_consent/*/` except `issue-5350-*`,
-`reviewer_eval/s_4c7e1e06d262c9bb/` and `review_person_input/`), labels
+`reviewer_eval/s_4c7e1e06d262c9bb/` and `s_5975000000000001/`), labels
 those rows by fixture session (`control-*` sessions and `s_5825000000000002` block; every other stable
 synthetic session passes; `family2` null), and
 appends `seeded.jsonl` (whose block verdicts are validated, never

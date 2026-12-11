@@ -2731,11 +2731,11 @@ const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 39] = [
     },
 ];
 
-/// The committed `review_person_input/` session, compiled in: its two
+/// The committed `s_5975000000000001/` session, compiled in: its two
 /// requests yield the one replayable call (`a_ask` has no start).
 const EMBEDDED_PERSON_INPUT: EmbeddedSession = EmbeddedSession {
     name: PERSON_INPUT_SESSION,
-    events: include_str!("fixtures/review_person_input/events.jsonl"),
+    events: include_str!("fixtures/s_5975000000000001/events.jsonl"),
 };
 
 /// Every embedded synthetic fixture session in recipe order: the consent
