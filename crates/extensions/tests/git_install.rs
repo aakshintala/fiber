@@ -268,6 +268,52 @@ fn a_git_marker_names_a_repository_inside_subgroups() {
 }
 
 #[test]
+fn issue_5944_first_party_short_name_installs_its_own_nightly_tag() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    let fiber_version = "0.0.1-nightly.20261211";
+    let own_tag = "v0.0.1-nightly.20261211";
+    let mut extension = manifest(name);
+    extension["fiber"] = json!("0.0.0");
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        own_tag,
+        &extension,
+        &[],
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let planned = plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        fiber_version,
+        &repos.origin(),
+        &*clock,
+    );
+    assert!(
+        planned.is_ok(),
+        "first-party short-name install returned {:?}",
+        planned.as_ref().err().map(Error::code)
+    );
+    planned.unwrap().commit().unwrap();
+    assert_eq!(versions(&setup)[name], own_tag);
+}
+
+#[test]
+fn issue_5944_third_party_name_still_rejects_only_nightly_tags() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/acme/nightly";
+    repos.tag(name, "", "v1.0.0-nightly.20261211", &manifest(name), &[]);
+
+    let err = install_named(&setup, &repos, name).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::ExtensionNotFound);
+    assert!(dirs(&setup).is_empty());
+}
+
+#[test]
 fn a_short_name_installs_the_first_party_extension() {
     let setup = Setup::new();
     let mut repos = Repos::new(&setup);
