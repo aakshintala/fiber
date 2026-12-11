@@ -990,6 +990,3 @@ crates/provider/src/error.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-701
 crates/provider/src/http_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 crates/provider/src/error_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 docs/errors.md	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
-docs/testing/fakes.md:284-284	fiber-5968	plan	2026-12-11T12:33:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
-docs/testing/fakes.md:289-317	fiber-5968	plan	2026-12-11T12:33:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
-docs/testing/fakes.md:319-320	fiber-5968	plan	2026-12-11T12:33:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
