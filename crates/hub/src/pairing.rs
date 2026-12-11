@@ -1,7 +1,7 @@
 //! Single-use pairing codes and the live identities revoked with device records.
 //! Implements `docs/invocation.md`, "Remote clients", and `docs/state.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io::Write as _;
 use std::net::Shutdown;
@@ -27,6 +27,8 @@ use crate::feed::close_connections;
 
 type Fill = Box<dyn FnMut(&mut [u8]) -> Result<(), ()> + Send>;
 const CODE_LIFETIME: Duration = Duration::from_secs(600);
+const PAIR_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
+const MAX_FAILED_PAIR_ATTEMPTS: u64 = 60;
 const CODE_LEN: usize = 10;
 const CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const NAME_MAX: usize = 64;
@@ -132,6 +134,7 @@ impl Live {
 struct State {
     pending: BTreeMap<String, Pending>,
     live: BTreeMap<u64, Live>,
+    failed: VecDeque<Instant>,
     fill: Fill,
     #[cfg(test)]
     pause: Option<(Pause, Box<dyn FnOnce() + Send>)>,
@@ -208,6 +211,11 @@ fn warn(hub: &Hub) {
         ),
     );
 }
+fn failed_attempt(state: &mut State, now: Instant) -> Refused {
+    state.failed.push_back(now);
+    Refused::Pairing
+}
+
 fn prune(state: &mut State, now: Instant) {
     state
         .pending
@@ -225,6 +233,7 @@ impl Pairing {
             state: Mutex::new(State {
                 pending: BTreeMap::new(),
                 live: BTreeMap::new(),
+                failed: VecDeque::new(),
                 fill,
                 #[cfg(test)]
                 pause: None,
@@ -292,23 +301,33 @@ impl Pairing {
         args: &Map<String, Value>,
     ) -> Result<(DeviceToken, Who), Refused> {
         let mut state = lock(&self.state);
-        prune(&mut state, hub.clock.now());
-        if args.len() != 1 {
+        let now = hub.clock.now();
+        prune(&mut state, now);
+        state
+            .failed
+            .retain(|failed| now.saturating_duration_since(*failed) <= PAIR_ATTEMPT_WINDOW);
+        if u64::try_from(state.failed.len()).unwrap_or(u64::MAX) >= MAX_FAILED_PAIR_ATTEMPTS {
             return Err(Refused::Pairing);
+        }
+        if args.len() != 1 {
+            return Err(failed_attempt(&mut state, now));
         }
         let code = args
             .get("code")
             .and_then(Value::as_str)
-            .ok_or(Refused::Pairing)?;
+            .ok_or_else(|| failed_attempt(&mut state, now))?;
         let hash = devices::sha256_hex(code.to_ascii_lowercase().as_bytes());
-        let pending = state.pending.remove(&hash).ok_or(Refused::Pairing)?;
+        let pending = state
+            .pending
+            .remove(&hash)
+            .ok_or_else(|| failed_attempt(&mut state, now))?;
         #[cfg(test)]
         pause(&mut state, Pause::AfterFound);
         let device = pending.device.0;
         if devices::exists(&hub.home, &device)
             .map_err(|e| Refused::Io(io_failure(hub, &device, e).message))?
         {
-            return Err(Refused::Pairing);
+            return Err(failed_attempt(&mut state, now));
         }
         let mut bytes = [0; 32];
         (state.fill)(&mut bytes)
