@@ -1169,8 +1169,9 @@ mod sandbox_tests {
             serde_json::json!(dir.to_str().expect("UTF-8"))
         );
         assert_eq!(
-            wire["kind"]["Dir"]["children"],
-            serde_json::json!([
+            wire.pointer("/kind/Dir/children")
+                .expect("children present"),
+            &serde_json::json!([
                 [[97, 255], {"File": {"mode": mode_of(&dir.join(OsString::from_vec(b"a\xff".to_vec()))), "bytes": [120]}}],
                 ["keep.txt", {"File": {"mode": mode_of(&dir.join("keep.txt")), "bytes": [107]}}],
                 ["l", {"Symlink": {"target": [116, 254, 120]}}],
