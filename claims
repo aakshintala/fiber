@@ -1064,3 +1064,6 @@ crates/tui/src/context_view_tests.rs:1387-1388	fiber-5919	plan	2026-12-11T16:46:
 crates/hub/src/lib_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/hub/src/connection_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/hub/src/*_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/support/src/peer.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
+crates/support/src/peer_tests.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
+crates/hub/src/connection_tests.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
