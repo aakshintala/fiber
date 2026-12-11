@@ -185,13 +185,17 @@ pub fn render_reviewed(
             let pushed = reviewed.len();
             for (item, entry) in started.input.iter().enumerate() {
                 if let InputItem::Message {
-                    content, sender, ..
+                    content,
+                    sender,
+                    git,
+                    ..
                 } = entry
                     && sender.origin == Origin::Driver
                     && let Some(seq) = seq
                 {
                     reviewed.push(person(
                         content,
+                        git.as_ref(),
                         Shown::Person(KeptMessage {
                             seq,
                             item: item as u64,
@@ -213,6 +217,7 @@ pub fn render_reviewed(
             {
                 reviewed.push(person(
                     &steering.content,
+                    steering.git.as_ref(),
                     Shown::Person(KeptMessage { seq, item: 0 }),
                 ));
             }
@@ -335,7 +340,12 @@ pub fn render_reviewed(
                     if !staged.link_broken {
                         reviewed.push(eliciting_reply(&staged));
                     }
-                    reviewed.push(person_answer(&resolved.answer, &staged.interaction, seq));
+                    reviewed.push(person_answer(
+                        &resolved.answer,
+                        &staged.interaction,
+                        resolved.git.as_ref(),
+                        seq,
+                    ));
                 }
                 (_, _, Some(_)) => {}
                 (_, _, None) => {}
@@ -540,11 +550,16 @@ fn channel_sentence(staged: &StagedAsk) -> String {
 
 /// A person's answer as the reviewer reads it, with the resolving line's
 /// identity: the `seq` of the resolving line, item zero.
-fn person_answer(answer: &Answer, staged: &Interaction, seq: Seq) -> Reviewed {
+fn person_answer(
+    answer: &Answer,
+    staged: &Interaction,
+    git: Option<&contract::events::PersonGit>,
+    seq: Seq,
+) -> Reviewed {
     Reviewed {
         shown: Shown::Person(KeptMessage { seq, item: 0 }),
         input: Input::User {
-            text: format!("The person: {}", answer_body(answer, staged)),
+            text: format!("{}: {}", person_header(git), answer_body(answer, staged)),
             images: Vec::new(),
         },
     }
@@ -699,13 +714,46 @@ fn kept_flags(reviewed: &[Reviewed], named: impl Fn(&KeptMessage) -> bool) -> Ve
 }
 
 /// A person's message as the reviewer reads it.
-fn person(content: &[ContentPart], shown: Shown) -> Reviewed {
+fn person(
+    content: &[ContentPart],
+    git: Option<&contract::events::PersonGit>,
+    shown: Shown,
+) -> Reviewed {
     Reviewed {
         shown,
         input: Input::User {
-            text: format!("The person: {}", crate::conversation::text(content)),
+            text: format!(
+                "{}: {}",
+                person_header(git),
+                crate::conversation::text(content)
+            ),
             images: Vec::new(),
         },
+    }
+}
+
+fn person_header(git: Option<&contract::events::PersonGit>) -> String {
+    let Some(git) = git else {
+        return "The person".to_owned();
+    };
+    let mut facts = Vec::new();
+    if let Some(branch) = &git.branch {
+        facts.push(format!("checked out: {branch}"));
+    }
+    if let Some(upstream) = &git.upstream {
+        facts.push(format!("tracking {upstream}"));
+    }
+    let mut details = facts.join(", ");
+    if !git.default.is_empty() {
+        if !details.is_empty() {
+            details.push_str("; ");
+        }
+        details.push_str(&format!("default branch: {}", git.default.join(", ")));
+    }
+    if details.is_empty() {
+        "The person".to_owned()
+    } else {
+        format!("The person ({details})")
     }
 }
 

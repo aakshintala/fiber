@@ -2954,6 +2954,7 @@ fn turn_start_is_shown_the_input_without_unknown_items() {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         },
         InputItem::Unknown,

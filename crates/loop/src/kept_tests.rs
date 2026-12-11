@@ -209,6 +209,7 @@ fn kept_ended_completions_load_tails_but_unstarted_does_not() {
                     origin: Origin::Fiber,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             })
         );
@@ -322,6 +323,7 @@ fn kept_completion_hooks_share_deduplicated_attribution() {
                     origin: Origin::Fiber,
                     command_id: None,
                 },
+                git: None,
                 changed_by: Some(vec!["shared".into(), "redactor".into()]),
             })
         );

@@ -1952,6 +1952,7 @@ mod window {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             }],
         })
@@ -2648,6 +2649,7 @@ fn a_prompt_image_renders_on_the_user_message_and_the_carry() {
                 origin: contract::shapes::Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     });
@@ -2689,6 +2691,7 @@ fn a_steered_image_renders_on_the_user_message_and_the_carry() {
             origin: contract::shapes::Origin::Driver,
             command_id: None,
         },
+        git: None,
         changed_by: None,
     });
     let mut conversation = Vec::new();
@@ -3843,6 +3846,7 @@ mod from_log {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }
     }
@@ -4433,6 +4437,7 @@ fn start_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -4562,6 +4567,7 @@ fn sent_message_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -4992,6 +4998,7 @@ fn a_message_in_a_rewind_summary_turn_is_not_kept() {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             },
         ],
@@ -5004,6 +5011,7 @@ fn a_message_in_a_rewind_summary_turn_is_not_kept() {
             origin: Origin::Driver,
             command_id: None,
         },
+        git: None,
         changed_by: None,
     });
     let completed = Event::TurnCompleted(contract::events::TurnCompleted {
@@ -5034,6 +5042,7 @@ fn a_steering_message_outside_a_rewind_summary_is_kept_and_carried() {
                 origin,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         })
     };
