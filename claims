@@ -989,8 +989,6 @@ crates/tools/src/web_fetch/download_tests.rs	fiber-5933	plan	2026-12-11T14:42:51
 crates/tui/src/remote_tests.rs	fiber-5933	plan	2026-12-11T14:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/user/resuming.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
 docs/user/README.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
-docs/user/configuration.md	fiber-5989	grant	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
-docs/user/README.md	fiber-5989	grant	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 crates/hub/src/port.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/pairing.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
@@ -1045,3 +1043,5 @@ docs/user/doctor.md:10-11	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-p
 .github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
+docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
