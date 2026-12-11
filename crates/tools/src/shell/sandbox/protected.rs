@@ -5,13 +5,15 @@
 //! home; each confined call ends by comparing the paths against it,
 //! restoring any difference and reporting it. Execution never holds the
 //! baseline lock, and the baseline stays fixed while any call is active
-//! (`docs/state.md`, "Projects").
+//! (`docs/state.md`, "Projects"). A restore that fails keeps the baseline:
+//! the next call fails before spawn until every path restores.
 //!
 //! The lock order is the short exclusive `baseline.lock`, then the
 //! non-blocking exclusive probe of `active.lock`. A call that finds no
-//! active holder snapshots the baseline and converts its active take to
-//! shared; a call that finds holders takes a shared active lock and reuses
-//! the baseline. The baseline lock is never held across execution; the
+//! active holder restores against the old baseline, snapshots a fresh one
+//! and converts its active take to shared; a call that finds holders takes a
+//! shared active lock, checks the live paths against the baseline without
+//! restoring, and reuses it. The baseline lock is never held across execution; the
 //! active shared lock lasts until the call's final report, including after
 //! adoption. The spawn builder opens a separate shared hold of the same
 //! lock for the confined child to inherit, so the baseline stays fixed
@@ -55,8 +57,8 @@ pub struct ProtectedPaths {
 }
 
 /// What `begin` hands the call: the guard that owns the end-of-call
-/// compare, restore and report, carrying any stale baseline the call
-/// recovered on its way in.
+/// compare, restore and report, carrying the paths a stale baseline
+/// restored on its way in.
 #[cfg(any(target_os = "linux", test))]
 #[derive(Debug)]
 pub(crate) struct Begin {
@@ -73,8 +75,9 @@ pub(crate) struct Guard {
     pub(crate) dir: baseline::StatePaths,
     /// The active lock, shared for the call's life.
     active: File,
-    /// What a stale baseline left behind, recovered on the way in and
-    /// reported with the call's own end.
+    /// What a stale baseline left behind, restored on the way in and
+    /// reported with the call's own end. Never holds a failure: a failed
+    /// restore refuses the call before this guard exists.
     pub(crate) recovered: Report,
     /// Approved writes whose baseline update could not be persisted. Their
     /// in-memory entries keep active calls from restoring stale bytes.
@@ -151,8 +154,10 @@ impl ProtectedPaths {
     /// Opens the handle for `workspace`'s project and recovers a stale
     /// baseline: when no active holder exists, compares the recorded paths
     /// against the baseline, restores any difference, reports it and drops
-    /// the baseline. A live baseline is left untouched. Returns the handle
-    /// and the startup report, when a stale baseline changed a path.
+    /// the baseline once every entry restored. A baseline whose restore
+    /// failed is kept, and the report names the failure. A live baseline is
+    /// left untouched. Returns the handle and the startup report, when a
+    /// stale baseline changed a path.
     pub fn open(
         home: &Path,
         workspace: &Path,
@@ -335,6 +340,12 @@ impl ProtectedPaths {
                     }
                     None => restore::compare_restore_report(&dir).map_err(setup)?,
                 };
+                // A restore that failed leaves the old baseline the only
+                // reference for the damaged path: snapshotting now would
+                // adopt the damage, so the call fails before spawn instead.
+                if !recovered.failed.is_empty() {
+                    return Err(restore_refusal(&recovered, &dir.baseline));
+                }
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
                 baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
@@ -356,16 +367,20 @@ impl ProtectedPaths {
                 // is compatible with the ending calls' own shared holds, and
                 // the holders of a brief exclusive take never wait, so this
                 // cannot deadlock.
-                if let Some(entries) = pending_entries(&self.pending, &dir) {
+                let entries = if let Some(entries) = pending_entries(&self.pending, &dir) {
                     baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                     clear_pending(&self.pending, &dir.dir);
+                    entries
                 } else {
                     match baseline::read_baseline(&dir.baseline) {
                         Ok(baseline)
                             if baseline::belongs_to_project(
                                 &baseline.entries,
                                 &dir.identity_marker,
-                            ) => {}
+                            ) =>
+                        {
+                            baseline.entries
+                        }
                         Ok(_) => {
                             return Err(SetupError {
                                 message: "the protected-path baseline belongs to another project identity".to_owned(),
@@ -381,6 +396,13 @@ impl ProtectedPaths {
                         }
                         Err(source) => return Err(setup(source)),
                     }
+                };
+                // A change an earlier call left unrestored must not run
+                // another command, and the active holders own the restore,
+                // so this call only looks.
+                let drift = unrestored(&entries);
+                if !drift.failed.is_empty() {
+                    return Err(restore_refusal(&drift, &dir.baseline));
                 }
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
@@ -486,8 +508,8 @@ impl ProtectedPaths {
 impl Guard {
     /// Compares the protected paths against the baseline, restores any
     /// difference and reports it, then releases both locks. Runs once, after
-    /// the call's final output is collected. The recovered stale baseline
-    /// joins the call's own end, each path named once. A compare or
+    /// the call's final output is collected. The paths a stale baseline
+    /// restored join the call's own end, each named once. A compare or
     /// baseline-read failure is never an empty report: it lands as a
     /// `failed` entry naming the baseline and its cause.
     pub(crate) fn finish(self) -> Report {
@@ -548,13 +570,10 @@ impl Guard {
                 restored.push(path);
             }
         }
-        let mut failed = recovered.failed;
-        for failure in end.failed {
-            if !failed.iter().any(|held| held.path == failure.path) {
-                failed.push(failure);
-            }
-        }
-        let report = Report { restored, failed };
+        let report = Report {
+            restored,
+            failed: end.failed,
+        };
         // Releasing the descriptor releases the shared active take.
         drop(active);
         report
@@ -562,8 +581,8 @@ impl Guard {
 }
 
 /// A stale-baseline recovery at session start: with no active holder,
-/// compares, restores, reports and drops the baseline. With holders, or
-/// with no baseline, recovers nothing.
+/// compares, restores and reports, then drops the baseline once every entry
+/// restored. With holders, or with no baseline, recovers nothing.
 fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
@@ -572,7 +591,9 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
         Ok(()) => {
             // No holder: the last call died before its end ran.
             let report = restore::compare_restore_report(dir)?;
-            if dir.baseline.exists() {
+            // A baseline whose restore failed is the only reference for the
+            // damaged path: keep it until a later restore succeeds.
+            if report.failed.is_empty() && dir.baseline.exists() {
                 std::fs::remove_file(&dir.baseline)?;
             }
             drop(baseline_file);
@@ -595,6 +616,46 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
             Ok(None)
         }
         Err(TryLockError::Error(source)) => Err(source),
+    }
+}
+
+/// Compares the live protected paths against `entries` without restoring
+/// or writing anything: one `failed` entry for each path that differs.
+#[cfg(any(target_os = "linux", test))]
+fn unrestored(entries: &[baseline::Entry]) -> Report {
+    let failed = entries
+        .iter()
+        .filter_map(|entry| {
+            let message = match baseline::snapshot_kind(Path::new(&entry.path)) {
+                Ok(kind) if kind == entry.kind => return None,
+                Ok(_) => {
+                    "it differs from the baseline while another confined call is active".to_owned()
+                }
+                Err(cause) => cause,
+            };
+            Some(RestoreFailure {
+                path: entry.display.clone(),
+                message,
+            })
+        })
+        .collect();
+    Report {
+        restored: Vec::new(),
+        failed,
+    }
+}
+
+/// The refusal for a call that starts while a protected path is not
+/// restored: the report's warning lines, then the two ways out.
+#[cfg(any(target_os = "linux", test))]
+fn restore_refusal(report: &Report, baseline: &Path) -> SetupError {
+    let mut lines = report.warning_lines();
+    lines.push(format!(
+        "The protected-path baseline is kept; confined calls fail until every protected path restores. Fix the cause above, or delete {} to accept the current state",
+        baseline.display()
+    ));
+    SetupError {
+        message: lines.join(" "),
     }
 }
 
