@@ -1314,3 +1314,5 @@ crates/tools/src/shell.rs	fiber-6027	grant	2026-12-11T21:52:30Z	roundhouse-7010-
 crates/tools/src/error/shell.rs	fiber-6027	grant	2026-12-11T21:52:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
 crates/tools/src/shell_tests.rs	fiber-6027	grant	2026-12-11T21:52:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
 docs/tools.md	fiber-6027	grant	2026-12-11T21:52:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
+research/harness-bench/results-deepswe-2026-12.md	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/pier_fiber_agent.py	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
