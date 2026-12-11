@@ -1045,3 +1045,10 @@ crates/tui/src/context_view_tests.rs:544-544	fiber-5919	plan	2026-12-11T15:20:21
 crates/tui/src/context_view_tests.rs:547-547	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/context_view_tests.rs:566-567	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/context_view_tests.rs:1387-1388	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
+crates/contract/src/codes.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/keeper.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/delegates.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+docs/errors.md	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+docs/tools.md	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
