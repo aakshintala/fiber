@@ -388,15 +388,14 @@ impl Timeline {
         let Some(last) = self.events.back_mut() else {
             return false;
         };
-        match &last.kind {
-            TimelineEventKind::DriverZeroWake {
-                horizon: last_horizon,
-            } if last_horizon == horizon => {
-                last.repeats = last.repeats.saturating_add(1);
-                true
-            }
-            _ => false,
+        let continues_run = matches!(
+            &last.kind,
+            TimelineEventKind::DriverZeroWake { horizon: last_horizon } if last_horizon == horizon
+        );
+        if continues_run {
+            last.repeats = last.repeats.saturating_add(1);
         }
+        continues_run
     }
 
     #[cfg(not(test))]
