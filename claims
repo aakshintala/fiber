@@ -838,3 +838,8 @@ crates/main/tests/support/pty.rs:1595-1599	fiber-5875	plan	2026-12-11T08:34:25Z	
 docs/testing/screens.md:84-86	fiber-5875	plan	2026-12-11T08:34:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/tools/src/shell/sed.rs	fiber-5913	grant	2026-12-11T08:58:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
 crates/fakes/Cargo.toml	fiber-5913	grant	2026-12-11T08:58:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
+crates/tui/src/app/attention.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
+crates/tui/src/turn.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
+crates/tui/src/window/live.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
+crates/tui/src/app/attention_tests.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
+crates/tui/src/event_loop_attention_tests.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
