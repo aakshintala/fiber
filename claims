@@ -1000,8 +1000,6 @@ scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-701
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
-docs/user/extensions.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
-docs/user/README.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 crates/tui/src/app/attach_fold.rs:35-38	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:45-46	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:47-48	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
@@ -1103,3 +1101,5 @@ crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-
 crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/errors.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/tools.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+docs/user/README.md:11-11	fiber-5992	plan	2026-12-11T15:36:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
+docs/user/extensions.md	fiber-5992	plan	2026-12-11T15:36:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
