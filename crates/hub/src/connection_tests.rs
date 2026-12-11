@@ -2075,6 +2075,41 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
 }
 
 #[test]
+fn rate_accepted_sessionless_subscribe_clears_the_unanswered_count() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let (stream, _peer) = UnixStream::pair().unwrap();
+    let writer = Arc::new(Mutex::new(stream));
+    lock(&hub.unanswered).insert(
+        Hub::writer_key(&writer),
+        Arc::new(Mutex::new(crate::connection::Unanswered::default())),
+    );
+
+    let subscribe = command("c_sub", "subscribe", json!({}));
+    let subscribe = classify(&serde_json::to_vec(&subscribe).unwrap())
+        .expect("the session-less subscribe is a valid hub command");
+    assert!(hub.track_command(
+        &writer,
+        &subscribe.id,
+        &subscribe.command,
+        subscribe.session_id.as_deref(),
+    ));
+    assert_eq!(hub.unanswered_count(), 1, "the subscribe was received");
+
+    let answer = json!({"command_id": "c_sub"});
+    hub.response_written(
+        &writer,
+        HubEventKind::CommandAccepted,
+        answer.as_object().unwrap(),
+    );
+    assert_eq!(
+        hub.unanswered_count(),
+        0,
+        "an accepted session-less subscribe releases its slot",
+    );
+}
+
+#[test]
 fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
     let temp = Temp::new();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
