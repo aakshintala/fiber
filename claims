@@ -1067,3 +1067,10 @@ crates/hub/src/*_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-p
 crates/support/src/peer.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
 crates/support/src/peer_tests.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
 crates/hub/src/connection_tests.rs	fiber-5996	grant	2026-12-11T17:14:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+crates/tools/src/shell/sandbox/protected/restore.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+crates/tools/src/shell/sandbox/protected/raw_names.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+crates/tools/src/shell/sandbox/protected/raw_names_tests.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+crates/tools/src/shell/keeper_lock_tests.rs	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
+docs/sandbox.md	fiber-5948	plan	2026-12-11T17:15:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
