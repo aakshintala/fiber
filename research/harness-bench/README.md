@@ -1,5 +1,9 @@
 # Harness benchmark
 
+## Current results
+
+The earlier Harbor setup notes below predate the completed #5795 and #5821 runs. See [Harbor results for #5795](results-full-2026-12.md) and [DeepSWE Pier results for #5821](results-deepswe-2026-12.md). The Pier procedure appears at the end of this README.
+
 This directory prepares the Harbor side of a local comparison between Fiber and Codex CLI. It contains an unattended Fiber agent adapter, a token-usage reader, and empty result tables. No trial has run, and this README does not report trial results.
 
 ## Scope and selected tasks
@@ -138,3 +142,17 @@ All results remain pending owner card `1207-sur-d8ac`. Empty cells are intention
 |---|---|---|---|---|---|---|
 | `terminal-bench/regex-log` | `chatgpt.com` | pending | pending | pending | pending | pending |
 | `datacurve/anko-typed-variable-bindings` | `chatgpt.com` | pending | pending | pending | pending | pending |
+
+## Pier run for #5821
+
+The #5821 comparison runs the 9 DeepSWE tasks through Pier 0.3.1. Each cell uses the pinned task directory under `$HOME/src/ref/deep-swe/tasks`; Pier reads its image from that task's `task.toml`. The completed results are in [DeepSWE results for #5821](results-deepswe-2026-12.md).
+
+Run the 54 cells from the repository root with the existing local Codex subscription login. Do not use API keys or Runta:
+
+```sh
+BENCH_QUOTA_BIN="$HOME/.agents/bin/quota" \
+DEEPSWE_TASKS_DIR="$HOME/src/ref/deep-swe/tasks" \
+bash research/harness-bench/run_pier_trials.sh
+```
+
+Both arms run with the sandbox off. Task and verifier commands have no internet; Pier lets only the agent reach `chatgpt.com` through its filtered proxy. The runner checks the quota before each pending cell. At 39% or lower, it exits 75 and keeps the expected-cell manifest so the run can resume. It moves incomplete attempts aside and counts a cell only when it has one terminal verifier result.
