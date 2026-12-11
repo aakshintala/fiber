@@ -1089,8 +1089,6 @@ docs/errors.md:355-355	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-7010-plus
 docs/errors.md:416-416	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
-docs/permissions.md:321-321	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
-docs/permissions.md:734-735	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
 crates/contract/src/codes.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/src/keeper.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/src/delegates.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
