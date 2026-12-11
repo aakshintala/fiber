@@ -843,3 +843,11 @@ crates/tui/src/turn.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plu
 crates/tui/src/window/live.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
 crates/tui/src/app/attention_tests.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
 crates/tui/src/event_loop_attention_tests.rs	fiber-5912	grant	2026-12-11T09:20:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5912-title-frame-order	
+crates/loop/src/reviewer/request.rs	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+crates/loop/src/reviewer/request_tests.rs	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+crates/loop/src/reviewer.rs	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+crates/loop/src/reviewer_tests.rs	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+crates/loop/tests/reviewer.rs	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+docs/permissions.md	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+docs/prompt-cache.md	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
+docs/testing/fakes.md	fiber-5713	plan	2026-12-11T09:26:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
