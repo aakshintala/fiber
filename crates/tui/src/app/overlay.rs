@@ -317,7 +317,7 @@ impl Tail {
     }
 }
 
-/// The pre-install candidate: the pages the install moves into the
+/// The visible run folded once: the pages the install moves into the
 /// screen, with the last busy the fold reported. The install moves
 /// this object instead of refolding the run, and the count phase never
 /// touches it again.
