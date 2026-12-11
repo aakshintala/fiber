@@ -1117,3 +1117,5 @@ crates/support/src/peer_tests.rs:855-855	fiber-5996	plan	2026-12-11T17:31:52Z	ro
 crates/support/src/peer_tests.rs:859-860	fiber-5996	plan	2026-12-11T17:31:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
 crates/support/src/peer_tests.rs:863-863	fiber-5996	plan	2026-12-11T17:31:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
 crates/support/src/peer_tests.rs:867-868	fiber-5996	plan	2026-12-11T17:31:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5996-caller-walk-depth1	
+crates/jobs/src/delegate/run.rs	fiber-6009	grant	2026-12-11T17:39:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run_tests.rs	fiber-6009	grant	2026-12-11T17:39:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
