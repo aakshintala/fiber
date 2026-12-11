@@ -356,8 +356,8 @@ fn turn_finished_pairs_with_the_first_frame_after_its_title() {
     let (_setup, mut run, mut terminal) = attached_run();
     terminal.write_all(b"before").unwrap();
     let from = run.wait_bytes_any(b"before", "the preceding output");
-    let still_working = frame("still working");
-    let completed = frame("completed");
+    let still_working = frame("⠋ Working");
+    let completed = frame("▣ completed");
     let output = [
         still_working.clone(),
         support::pty::FINISHED_TITLE.to_vec(),
@@ -373,7 +373,7 @@ fn turn_finished_pairs_with_the_first_frame_after_its_title() {
     );
     assert_eq!(finished.frame(), from.frame() + 1);
     // settled: turn_finished returned only after the first post-title frame showed completion.
-    assert!(run.screen().contents.contains("completed"));
+    assert!(run.screen().contents.contains("▣ completed"));
 }
 
 /// A title match's Mark keeps the last frame completed before its bytes,
