@@ -617,6 +617,36 @@ fn wait_exited_after_kill_returns_error_within_bound() {
 }
 
 #[test]
+fn kill_after_reap_sends_no_signal() {
+    let id =
+        SessionId::parse(("s_0123456789abcd03".to_owned()).as_str()).expect("canonical session ID");
+    let (signal_tx, signal_rx) = mpsc::channel();
+    *support::lock(&KILL_SIGNAL) = Some((id.clone(), signal_tx));
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let started = Arc::new(Mutex::new(
+        spawn(&id, command).expect("the session command starts"),
+    ));
+    let reaped = Arc::clone(&started);
+    fakes::wait_until(
+        "the session child to be reaped",
+        Deadline::after(WAIT),
+        move || support::lock(&reaped).exited().is_some(),
+    );
+
+    support::lock(&started).kill();
+
+    if let Ok(process_group) = Deadline::after(Duration::from_millis(100)).recv(&signal_rx) {
+        panic!("kill emitted SIGKILL for reaped process group {process_group}");
+    }
+}
+
+#[test]
 fn kill_signals_the_spawned_process_group_and_waits_for_exit() {
     let root = fakes::TempDir::new("hub-spawn-kill-group");
     let id =

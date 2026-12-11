@@ -25,6 +25,12 @@ use crate::{Environment, Environments, Started, Starter};
 #[cfg(test)]
 static DRAIN_READING: Mutex<Option<(SessionId, std::sync::mpsc::Sender<()>)>> = Mutex::new(None);
 
+/// Tests only: observes the process group at the exact point `kill` emits
+/// its signal. Keyed by session id so concurrent foreign spawns leave a
+/// different test's sender alone.
+#[cfg(test)]
+static KILL_SIGNAL: Mutex<Option<(SessionId, std::sync::mpsc::Sender<u32>)>> = Mutex::new(None);
+
 /// Starts the internal session command: `<exe> session --id <id>
 /// --workspace <workspace> [--model <model>]`, never `--prompt`, or with
 /// `--resume` for a session the log holds. Whoever starts a session
@@ -281,11 +287,17 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
+    #[cfg(test)]
+    let kill_signal = support::lock(&KILL_SIGNAL)
+        .take_if(|(wanted, _)| *wanted == *id)
+        .map(|(_, sender)| sender);
     let shared: Arc<(Mutex<State>, Condvar)> = Arc::new((
         Mutex::new(State {
             process_group: Some(child.id()),
             #[cfg(test)]
             reading,
+            #[cfg(test)]
+            kill_signal,
             ..State::default()
         }),
         Condvar::new(),
@@ -343,6 +355,9 @@ struct State {
     pre_session_line: Option<String>,
     /// A one-shot observer registered before the drain settles.
     pre_session_watch: Option<Box<dyn FnOnce(String) + Send>>,
+    /// Tests only: receives the group id exactly when `kill` emits its signal.
+    #[cfg(test)]
+    kill_signal: Option<std::sync::mpsc::Sender<u32>>,
     /// Tests only: fired by the drain with no lock held just before its
     /// first read.
     #[cfg(test)]
@@ -387,8 +402,14 @@ impl Started for Spawned {
             state.killed = true;
             state.process_group
         };
+        #[cfg(test)]
+        let kill_signal = support::lock(&self.state.0).kill_signal.clone();
         self.state.1.notify_all();
         if let Some(group) = group {
+            #[cfg(test)]
+            if let Some(sender) = kill_signal {
+                sender.send(group).unwrap_or(());
+            }
             support::group::signal(group, rustix::process::Signal::KILL).unwrap_or(());
         }
     }
