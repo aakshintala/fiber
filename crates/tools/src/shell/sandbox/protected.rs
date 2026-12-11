@@ -41,9 +41,8 @@ use contract::clock::Clock;
 
 type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 
-/// Failed restores of this session whose marker and baseline invalidation
-/// both failed to persist, by state directory. The last signal a call that
-/// reuses the baseline can read.
+/// Failed restores of this session whose marker failed to persist, by state
+/// directory. The only signal a call that reuses the baseline can read.
 type UnrestoredPaths = Arc<Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>>;
 
 /// One session's handle on the protected paths of its project. The handle
@@ -88,8 +87,8 @@ pub(crate) struct Guard {
     /// Approved writes whose baseline update could not be persisted. Their
     /// in-memory entries keep active calls from restoring stale bytes.
     pending: PendingBaselines,
-    /// A failed restore that no file could record, kept so this session's
-    /// reusing calls still fail closed.
+    /// A failed restore whose marker could not be written, kept so this
+    /// session's reusing calls still fail closed.
     unrestored: UnrestoredPaths,
 }
 
@@ -595,31 +594,19 @@ impl Guard {
                     let mut report = report;
                     if !record_restore_failure(&dir, &mut report) {
                         // No marker, so a call that reuses the baseline
-                        // while others run would never learn the restore
-                        // failed. Emptying the baseline makes that call fail
-                        // closed, as an unpersisted approved write does. A
-                        // baseline already missing refuses on its own. When
-                        // neither write lands, only this session's memory
-                        // can refuse.
+                        // while others run could not learn the restore
+                        // failed from a file. The baseline stays untouched:
+                        // it is the only record of the damaged paths, and
+                        // recovery needs it once the cause is fixed. This
+                        // session remembers the failure and refuses its own
+                        // reusing calls.
                         //
                         // debt: a call in another session still reuses the
                         // baseline; upgrade when state gains a second
                         // channel that survives a read-only directory.
                         // Trigger: a report of a read-only Fiber state
                         // directory.
-                        match baseline::invalidate_baseline(&dir.baseline) {
-                            Err(source) if source.kind() != io::ErrorKind::NotFound => {
-                                report.failed.push(RestoreFailure {
-                                    path: "baseline.json".to_owned(),
-                                    message: format!(
-                                        "stale baseline could not be invalidated: {source}"
-                                    ),
-                                });
-                                unrestored_lock(&unrestored)
-                                    .insert(dir.dir.clone(), report.failed.clone());
-                            }
-                            _ => {}
-                        }
+                        unrestored_lock(&unrestored).insert(dir.dir.clone(), report.failed.clone());
                     }
                     drop(file);
                     report
