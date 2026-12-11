@@ -5,9 +5,9 @@
 //! A failed step puts every previous version back, so a failed install
 //! leaves nothing behind.
 
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -266,7 +266,7 @@ fn place(
     record: &Record,
 ) -> Result<(Vec<ProviderData>, Paths), Error> {
     let root = config::extensions_dir(home);
-    fs::create_dir_all(&root).map_err(io(&root))?;
+    support::private_fs::create_private_dir(&root).map_err(io(&root))?;
     overlap(source, &root)?;
     let stem = unique_name(&format!(".{dir}"));
     let paths = Paths {
@@ -495,7 +495,15 @@ fn write_journal(dir: &Path, committed: bool, steps: &[Step]) -> Result<(), Erro
         })
         .collect();
     let text = serde_json::json!({ "committed": committed, "steps": body }).to_string();
-    let mut file = File::create(&tmp).map_err(io(&tmp))?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(io(&tmp))?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(io(&tmp))?;
     file.write_all(text.as_bytes()).map_err(io(&tmp))?;
     file.sync_all().map_err(io(&tmp))?;
     fs::rename(&tmp, &path).map_err(io(&path))
@@ -556,11 +564,7 @@ fn write_record(dir: &Path, record: &Record) -> Result<(), Error> {
     if fs::symlink_metadata(&file).is_ok() {
         fs::remove_file(&file).map_err(io(&file))?;
     }
-    let mut out = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&file)
-        .map_err(io(&file))?;
+    let mut out = support::private_fs::create_private_file(&file).map_err(io(&file))?;
     out.write_all(record.to_json().to_string().as_bytes())
         .map_err(io(&file))
 }
@@ -611,7 +615,7 @@ pub(crate) fn slug(name: &str) -> Result<String, Error> {
 
 /// Copies a directory tree, keeping symbolic links as links.
 pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Error> {
-    fs::create_dir_all(to).map_err(io(to))?;
+    support::private_fs::create_private_dir(to).map_err(io(to))?;
     for entry in fs::read_dir(from).map_err(io(from))? {
         let entry = entry.map_err(io(from))?;
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
@@ -621,7 +625,7 @@ pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Error> {
         } else if kind.is_symlink() {
             symlink(fs::read_link(&src).map_err(io(&src))?, &dst).map_err(io(&dst))?;
         } else {
-            fs::copy(&src, &dst).map_err(io(&dst))?;
+            support::private_fs::copy_private(&src, &dst).map_err(io(&dst))?;
         }
     }
     Ok(())

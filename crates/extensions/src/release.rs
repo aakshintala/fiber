@@ -8,8 +8,9 @@
 
 mod unpack;
 
-use std::fs::{self};
+use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use contract::clock::Clock;
@@ -74,7 +75,8 @@ pub(crate) fn stage_docs_from(
     scratch: &Path,
 ) -> Result<PathBuf, Error> {
     let into = scratch.join("docs");
-    fs::create_dir(&into).map_err(io(&into))?;
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700).create(&into).map_err(io(&into))?;
     unpack(archive, &into, DOCS, &LIMITS)?;
     if into.read_dir().map_err(io(&into))?.next().is_none() {
         return Err(bad(DOCS, "holds no entries".into()));
@@ -505,7 +507,8 @@ fn swap_docs(
 /// Unpacks `archive` into a new `<scratch>/<sub>/`.
 fn unpack_into(scratch: &Scratch, archive: &[u8], name: &str, sub: &str) -> Result<PathBuf, Error> {
     let into = scratch.path().join(sub);
-    fs::create_dir(&into).map_err(io(&into))?;
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700).create(&into).map_err(io(&into))?;
     unpack(archive, &into, name, &LIMITS)?;
     Ok(into)
 }

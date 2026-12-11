@@ -260,7 +260,7 @@ fn a_copy_keeps_the_mode_of_a_script() {
     .unwrap()
     .permissions()
     .mode();
-    assert_eq!(mode & 0o111, 0o111);
+    assert_eq!(mode & 0o777, 0o700);
 }
 
 #[test]
