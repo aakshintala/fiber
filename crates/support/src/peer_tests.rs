@@ -58,6 +58,8 @@ struct Script {
     unreadable_euid: Vec<Pid>,
     unreadable_argv: Vec<Pid>,
     invalid_argv: Vec<Pid>,
+    denied_cmdline: Vec<Pid>,
+    missing_cmdline: Vec<Pid>,
     exit_states: HashMap<Pid, ExitState>,
     /// A process exit can change its child's parent immediately before the
     /// walk re-reads that parent.
@@ -199,6 +201,26 @@ impl ProcessRead for Script {
         self.argv_reads.borrow_mut().push(pid);
         if self.unreadable_argv.contains(&pid) {
             return Err(scripted_read_error(pid, "argv"));
+        }
+        if self.missing_cmdline.contains(&pid) {
+            // The process exited: its child is reparented as the read fails.
+            if let Some((child, parent)) = self.reparent_on_exit.get(&pid) {
+                self.reparented.borrow_mut().insert(*child, Some(*parent));
+            }
+            return Err(ReadError::Unreadable {
+                pid,
+                what: "cmdline",
+                error_kind: std::io::ErrorKind::NotFound,
+                raw_os_error: Some(2),
+            });
+        }
+        if self.denied_cmdline.contains(&pid) {
+            return Err(ReadError::Unreadable {
+                pid,
+                what: "cmdline",
+                error_kind: std::io::ErrorKind::PermissionDenied,
+                raw_os_error: Some(13),
+            });
         }
         if self.invalid_argv.contains(&pid) {
             return Err(ReadError::Unreadable {
@@ -645,6 +667,63 @@ fn walk_does_not_resolve_a_non_invalid_empty_cmdline_error() {
         super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
         Pid(50),
         "argv",
+        std::io::ErrorKind::NotFound,
+        Some(2),
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn walk_does_not_resolve_a_cmdline_error_that_is_neither_empty_nor_missing() {
+    let mut read = empty_argv_tree();
+    read.invalid_argv.clear();
+    read.denied_cmdline.push(Pid(50));
+    read.exit_states.insert(Pid(50), ExitState::Dead);
+    read.reparent_on_exit.insert(Pid(50), (Pid(100), Pid(60)));
+    let clock = Manual::new();
+
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
+        Pid(50),
+        "cmdline",
+        std::io::ErrorKind::PermissionDenied,
+        Some(13),
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn walk_rereads_the_parent_once_after_a_missing_cmdline() {
+    let mut read = empty_argv_tree();
+    read.invalid_argv.clear();
+    read.missing_cmdline.push(Pid(50));
+    read.reparent_on_exit.insert(Pid(50), (Pid(100), Pid(60)));
+    let clock = Manual::new();
+
+    let bounded = super::walk_ancestors_until(
+        Pid(100),
+        Pid(70),
+        &read,
+        clock.as_ref(),
+        |_| false,
+        |_| false,
+    )
+    .expect("a changed parent resumes the walk");
+    assert_eq!(bounded.walk.parent_pid, Some(Pid(60)));
+
+    let unchanged = {
+        let mut read = empty_argv_tree();
+        read.invalid_argv.clear();
+        read.missing_cmdline.push(Pid(50));
+        read
+    };
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &unchanged, clock.as_ref(), |_| false, |_| false)
+            .unwrap_err(),
+        Pid(50),
+        "cmdline_exiting",
         std::io::ErrorKind::NotFound,
         Some(2),
         1,

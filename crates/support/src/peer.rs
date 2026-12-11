@@ -514,15 +514,7 @@ where
                             matched_pids.push(ancestor.pid);
                         }
                     }
-                    Err(error)
-                        if matches!(
-                            error,
-                            ReadError::Unreadable {
-                                error_kind: std::io::ErrorKind::InvalidData,
-                                ..
-                            }
-                        ) =>
-                    {
+                    Err(error) if is_empty_cmdline(&error) || is_missing_cmdline(&error) => {
                         let new_parent =
                             resolve_empty_argv(ancestor.pid, child, index + 1, error, read, clock)?;
                         if new_parent != ancestor.pid {
@@ -558,6 +550,50 @@ where
     }
 }
 
+/// A `cmdline` read of a live process that returned no words.
+fn is_empty_cmdline(error: &ReadError) -> bool {
+    matches!(
+        error,
+        ReadError::Unreadable {
+            error_kind: std::io::ErrorKind::InvalidData,
+            ..
+        }
+    )
+}
+
+/// A `cmdline` read that finds the process gone: `/proc/<pid>/cmdline` is
+/// `NotFound` once the process has exited.
+fn is_missing_cmdline(error: &ReadError) -> bool {
+    matches!(
+        error,
+        ReadError::Unreadable {
+            what: "cmdline",
+            error_kind: std::io::ErrorKind::NotFound,
+            ..
+        }
+    )
+}
+
+/// Re-reads `child`'s parent once after `pid`'s argument vector proved
+/// unreadable because `pid` is exiting or gone. A changed parent proves the
+/// child was reparented and the walk continues from it; an unchanged or
+/// unreadable parent leaves the walk incomplete as `cmdline_exiting` with the
+/// original error.
+fn reread_exiting_parent(
+    pid: Pid,
+    child: Pid,
+    mut original: IncompleteWalk,
+    read: &dyn ProcessRead,
+) -> Result<Pid, IncompleteWalk> {
+    match read.parent(child) {
+        Ok(parent) if parent != pid => Ok(parent),
+        Ok(_) | Err(_) => {
+            original.what = "cmdline_exiting";
+            Err(original)
+        }
+    }
+}
+
 fn resolve_empty_argv(
     pid: Pid,
     child: Pid,
@@ -566,20 +602,18 @@ fn resolve_empty_argv(
     read: &dyn ProcessRead,
     clock: &dyn Clock,
 ) -> Result<Pid, IncompleteWalk> {
+    let missing = is_missing_cmdline(&error);
     let original = IncompleteWalk::from_read_error(error, depth, child);
+    if missing {
+        // The process is already gone, so there is no state to wait for.
+        return reread_exiting_parent(pid, child, original, read);
+    }
     let deadline = clock.now() + Duration::from_millis(100);
     loop {
         match read.exit_state(pid) {
             Ok(ExitState::Alive) => return Err(original),
             Ok(ExitState::Dead) | Err(_) => {
-                let parent = read.parent(child).map_err(|error| {
-                    IncompleteWalk::from_read_error(error, depth.saturating_sub(1), child)
-                })?;
-                return if parent == pid {
-                    Err(original)
-                } else {
-                    Ok(parent)
-                };
+                return reread_exiting_parent(pid, child, original, read);
             }
             Ok(ExitState::Exiting) => {
                 let now = clock.now();
@@ -708,8 +742,10 @@ fn parse_exit_state(bytes: &[u8], pid: Pid) -> Result<ExitState, ReadError> {
         .ok_or_else(invalid)?;
     let mut fields = after.split_whitespace();
     let state = fields.next().ok_or_else(invalid)?;
+    // After the state come ppid, pgrp, session, tty_nr and tpgid, then flags
+    // (field 9 of `proc_pid_stat(5)`); minflt follows it.
     let flags = fields
-        .nth(6)
+        .nth(5)
         .and_then(|field| field.parse::<u64>().ok())
         .ok_or_else(invalid)?;
     if matches!(state, "Z" | "X") {
