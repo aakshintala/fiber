@@ -975,7 +975,7 @@ fn journey_question_form_answered_then_declined() {
     assert!(shows(&card, "you answered"), "the answers land in the card");
     assert!(shows(&card, "Thanks."), "the turn goes on to its text");
     let __pty_mark_31 = run.turn_finished(__pty_mark_30);
-    let answered = run.wait_screen(__pty_mark_31, "the closed turn", |screen| {
+    let answered = run.wait_screen(__pty_mark_30, "the closed turn", |screen| {
         shows(screen, "Thanks.")
             && shows(screen, "▣ completed")
             && !shows(screen, "Esc to interrupt")
