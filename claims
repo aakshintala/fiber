@@ -60,10 +60,6 @@ research/harness-bench/README.md	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse
 crates/tui/src/context_view.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/context_view_tests.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
-docs/performance.md	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/lower.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench_tests.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 docs/releasing.md	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 scripts/release-pack	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 crates/main/tests/commands/release_pack.rs	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
@@ -923,3 +919,12 @@ crates/hub/src/rewind_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-
 crates/doors/src/hub/listed_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/tui/src/app/hub_version_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/extensions/tests/oauth.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+docs/performance.md:162-164	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/judge.rs:54-61	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/judge.rs:155-158	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/judge.rs:699-700	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/judge.rs:706-706	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/judge.rs:1713-1718	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench/lower.rs:128-128	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench_tests.rs:4150-4175	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+xtask/src/bench_tests.rs:4177-4182	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
