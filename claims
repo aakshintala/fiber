@@ -990,3 +990,5 @@ docs/releasing.md:28-29	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plu
 docs/releasing.md:32-36	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 scripts/release-pack:258-260	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 scripts/release-pack:275-275	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
+crates/loop/src/status.rs	fiber-5959	grant	2026-12-11T11:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
+crates/loop/src/status_tests.rs	fiber-5959	grant	2026-12-11T11:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
