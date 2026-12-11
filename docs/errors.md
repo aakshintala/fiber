@@ -40,9 +40,11 @@ A failed model call adds two optional fields:
   a bad key with "Missing Authentication header"), which is why they sit here
   and not in `message`. For an extension provider whose `credential()` or
   `sign()` failed, `message` is the first line of the extension's error and
-  `status` is absent. Before it is stored, every credential value and every
-  header value the credential, `credential()` or `sign()` supplied is replaced
-  with `[redacted]`. Fiber's `message` then names the provider and the function, such as "codex's credential() failed. Run `fiber login codex`." or, for a provider `fiber login` cannot fix, "bedrock's credential() failed.", and a `credential()` that fails at startup adds the same `provider` to `fiber_exited.error`.
+  `status` is absent. Before storing a failure, Fiber replaces every credential
+  value and every header value supplied by `credential()` or `sign()` with
+  `[redacted]`. It also replaces fixed request-header values of 8 or more
+  characters; shorter values and values Fiber builds itself stay. Fiber's
+  `message` then names the provider and the function, such as "codex's credential() failed. Run `fiber login codex`." or, for a provider `fiber login` cannot fix, "bedrock's credential() failed.", and a `credential()` that fails at startup adds the same `provider` to `fiber_exited.error`.
 - A delegate that ends on a failed model call carries that call's `provider` on its `job_completed.error`. What the model is told about the job adds the line `Provider said: <provider.message>` after Fiber's message (`docs/delegates.md`).
 
 A hub `command_rejected` for `delete` with `code: session_held` also carries
@@ -386,7 +388,7 @@ the lines that carry it.
 | `orphaned` | job | the job's keeper died before it wrote the job's end, or the session had no keeper (`docs/tools.md`, "The keeper") | — |
 | `output_cap` | job | a job's output file passed 5 GB | — |
 | `output_truncated` | tool call, turn, compaction | a reply was cut off by the output-token limit, so its calls did not run | — |
-| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients") | — |
+| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients"), or the hub's attempt limit was reached | — |
 | `path_changed` | tool call | a symbolic link changed between the permission decision and the read or write | — |
 | `permissions_tightened` | notice | startup removed group or other permissions from a Fiber-home directory | event |
 | `paused_too_long` | turn | a reply was still paused (`pause_turn`) after 5 continuations in a row; send the request again or simplify it | — |

@@ -213,6 +213,18 @@ fn person_git_repo(workspace: &std::path::Path, branch: &str) {
 }
 
 #[test]
+fn person_git_preserves_pipe_in_branch_name_without_upstream() {
+    let root = fakes::TempDir::new("status-person-git-pipe-branch");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "evil|attacker");
+
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("branch metadata is available");
+    assert_eq!(git.branch.as_deref(), Some("evil|attacker"));
+    assert_eq!(git.upstream, None);
+}
+
+#[test]
 fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
     let root = fakes::TempDir::new("status-person-git-fallbacks");
     let origin = root.path().join("origin");

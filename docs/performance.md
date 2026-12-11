@@ -159,9 +159,8 @@ cluster its stored runs reach. The fast class is `AMD EPYC 9V45 96-Core
 Processor`, which gates; the middle class is `Intel(R) Xeon(R)
 Platinum 8370C CPU @ 2.80GHz`, which stays advisory; the slow class is
 `AMD EPYC 7763 64-Core Processor`, which gates; `AMD EPYC 9V74
-80-Core Processor`, which stays advisory; and `Intel(R) Xeon(R) 6975P-C` gates on non-attach rows except session start and the new-session terminal's first
-frame while #5169 and #5170 remain open; attach rows stay advisory until #5132. #5125 will remeasure the two timing
-rows after both issues land and remove this exception. `INTEL(R) XEON(R)
+80-Core Processor`, which stays advisory; and `Intel(R) Xeon(R) 6975P-C` gates
+on non-attach rows; attach rows stay advisory until #5132. `INTEL(R) XEON(R)
 PLATINUM 8573C` has no class, and any other model, an empty string or a missing
 CPU is unknown: all stay advisory, and the comment says why. A model gates
 only with at least 5 stored files; turning another model on later is a pull

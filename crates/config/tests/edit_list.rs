@@ -518,3 +518,26 @@ fn an_empty_slice_writes_nothing() {
     assert!(!wrote);
     assert!(!setup.project().exists());
 }
+
+#[test]
+fn an_extension_provider_key_can_be_edited_as_a_string_list() {
+    let setup = Setup::new();
+    let key_path = format!("extensions.\"{MEMORY_FULL}\".providers.disabled");
+    let wrote = edit_list(
+        &setup.home(),
+        &setup.workspace(),
+        &key(),
+        Layer::Project,
+        &[edit(&key_path, "dup", ListChange::Add)],
+    )
+    .unwrap();
+    assert!(wrote);
+    let root: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(setup.project()).unwrap()).unwrap();
+    assert_eq!(
+        root,
+        json!({"extensions": {MEMORY_FULL: {"providers": {"disabled": ["dup"]}}}})
+    );
+    let config = setup.load(&[]).unwrap();
+    assert!(config.notices().is_empty(), "{:?}", config.notices());
+}

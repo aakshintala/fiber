@@ -2302,7 +2302,7 @@ struct TempRoots {
     _home: fakes::TempDir,
     /// The staged `reviewer_consent/` root.
     consent: std::path::PathBuf,
-    /// The staged `review_person_input/` session directory.
+    /// The staged `s_5975000000000001/` session directory.
     person: std::path::PathBuf,
     /// The staged reviewer-eval fixture root.
     reviewer_eval: std::path::PathBuf,
@@ -2312,7 +2312,7 @@ struct TempRoots {
 fn temp_roots() -> TempRoots {
     let home = fakes::TempDir::new("fiber-sweep-fold");
     let consent = home.path().join("reviewer_consent");
-    let person = home.path().join("review_person_input");
+    let person = home.path().join("s_5975000000000001");
     let reviewer_eval = home.path().join("reviewer_eval");
     std::fs::create_dir_all(&consent).unwrap();
     std::fs::create_dir_all(&person).unwrap();

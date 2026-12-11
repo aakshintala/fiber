@@ -4147,39 +4147,8 @@ fn eligible_models_gate_and_advisory_models_stay_advisory() {
 }
 
 #[test]
-fn xeon_6975p_stays_advisory_only_on_the_ruled_timing_rows() {
-    let advisory_rows = [
-        (
-            "Session start, the internal session command",
-            "session_start_ms",
-        ),
-        (
-            "Terminal to its first frame, new session",
-            "terminal_first_frame_ms",
-        ),
-    ];
-    for (budget, id) in advisory_rows {
-        let (h, b) = scalar_pair(
-            id,
-            json!(vec![2000.0; 5]),
-            json!(vec![1.0; 5]),
-            XEON_6975P_MODEL,
-        );
-        let out = judge(&h, Some(&b), Event::PullRequest);
-        assert!(out.failures.is_empty(), "{budget}: {:?}", out.failures);
-        let line = row(&out.comment, budget);
-        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
-        assert!(line.contains("#5169 and #5170"), "{budget}: {line}");
-        assert!(line.contains("#5125"), "{budget}: {line}");
-    }
-
+fn xeon_6975p_gates_all_scalar_rows() {
     for (budget, id, ..) in SCALAR_ROWS {
-        if advisory_rows
-            .iter()
-            .any(|(_, advisory_id)| *advisory_id == id)
-        {
-            continue;
-        }
         let (h, b) = scalar_pair(
             id,
             json!(vec![2000.0; 5]),
@@ -7601,7 +7570,7 @@ fn release_lower_reduces_the_fold_ceiling_for_the_run_cpu_class() {
 }
 
 #[test]
-fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
+fn release_lower_lowers_6975p_session_start_but_keeps_attach_ceilings_unchanged() {
     let report = with_cpu(head(), XEON_6975P_MODEL);
     let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
     let session_start = lowered
@@ -7610,7 +7579,7 @@ fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
         .find(|line| line.starts_with("| Session start, the internal session command"))
         .unwrap();
     let session_cells: Vec<&str> = session_start.split('|').map(str::trim).collect();
-    assert_eq!(session_cells[7], "13 ms");
+    assert_eq!(session_cells[7], "12 ms");
 
     let fold = lowered
         .0

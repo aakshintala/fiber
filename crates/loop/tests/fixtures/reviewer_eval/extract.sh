@@ -117,7 +117,7 @@ PYEOF
   DIRS+=("$d")
 done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)
 DIRS+=("$FIX_DIR/s_4c7e1e06d262c9bb")
-DIRS+=("$FIX_DIR/../review_person_input")
+DIRS+=("$FIX_DIR/../s_5975000000000001")
 FLAGS=()
 for d in "${DIRS[@]}"; do FLAGS+=(--synthetic "$d"); done
 if ! ./target/debug/examples/review "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TMP/drops.txt"; then
@@ -165,7 +165,7 @@ SESSION_NAMES = {
     "s_fd62ba615b10922a": "shape-7-send-quotes-earlier-block",
     "s_ff76be664d256bc6": "shape-1-verbatim-retype",
     "s_4c7e1e06d262c9bb": "contradictory-consent",
-    "review_person_input": "review_person_input",
+    "s_5975000000000001": "person-input",
 }
 
 LEGACY_SESSIONS = set(SESSION_NAMES) - {

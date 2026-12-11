@@ -12,6 +12,11 @@ impl Pages {
         self.open.turns.last().filter(|turn| turn.is_open())
     }
 
+    /// Whether the latest resident turn ended with `turn_completed`.
+    pub(crate) fn latest_turn_is_done(&self) -> bool {
+        self.turns().last().is_some_and(Turn::is_done)
+    }
+
     /// The running turn's start: the running summary's `started`, which a
     /// page cut never resets (`docs/tui.md`, "History and paging").
     pub(crate) fn running_started(&self) -> Option<u64> {

@@ -404,7 +404,18 @@ pub fn plan<'c>(
         Request::Path(path) => ctx.add_path(&mut plan, path, None)?,
         Request::Install(typed) => {
             let name = full_name(typed);
-            ctx.add_git(&mut plan, &name, None, true, None, false)?;
+            let tag = if name != typed.as_str() {
+                let (repo, _) = split(&name)?;
+                let tags = ctx.origin.tags(repo, ctx.clock)?;
+                Some(
+                    own_release_tag(&tags, fiber_version)
+                        .or_else(|| newest(&tags))
+                        .ok_or_else(|| Error::NoTag { name: name.clone() })?,
+                )
+            } else {
+                None
+            };
+            ctx.add_git(&mut plan, &name, tag, true, None, false)?;
             name
         }
         Request::Update(typed) => {
@@ -563,6 +574,11 @@ struct Ctx<'a, 'c> {
     clock: &'c dyn Clock,
 }
 
+fn own_release_tag(tags: &[String], fiber_version: &str) -> Option<String> {
+    let own_tag = format!("v{fiber_version}");
+    tags.contains(&own_tag).then_some(own_tag)
+}
+
 impl Ctx<'_, '_> {
     fn requested(&self, name: &str, asked: bool) -> bool {
         asked || self.installed.iter().any(|i| i.name == name && i.requested)
@@ -666,7 +682,7 @@ impl Ctx<'_, '_> {
         self.add_git(plan, &member.name, Some(tag), false, None, true)
     }
 
-    /// Fetches `name` at `tag`, or at its newest tag when none, and stages it.
+    /// Fetches `name` at `tag`, or at its newest tag, and stages it.
     /// With `pin`, no tag is listed: the recorded version is fetched at
     /// the recorded commit, with no change list. With `update_all`, this
     /// staging is the no-name update's member for `name`: its tag is
@@ -685,8 +701,10 @@ impl Ctx<'_, '_> {
         self.slug_free(plan, name)?;
         let tag = match tag {
             Some(tag) => tag,
-            None => newest(&self.origin.tags(repo, self.clock)?)
-                .ok_or_else(|| Error::NoTag { name: name.into() })?,
+            None => {
+                let tags = self.origin.tags(repo, self.clock)?;
+                newest(&tags).ok_or_else(|| Error::NoTag { name: name.into() })?
+            }
         };
         let clone = plan.scratch.path().join(slug(name)?);
         remove(&clone)?;

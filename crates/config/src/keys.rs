@@ -967,6 +967,16 @@ pub const KEYS: &[Key] = &[
         ),
     ),
     key(
+        "extensions.*.providers.disabled",
+        StrList,
+        YES,
+        None,
+        untabbed(
+            "Extension disabled providers",
+            "The extension's provider names to leave out.",
+        ),
+    ),
+    key(
         "extensions.*.hook_timeout_ms",
         Count,
         NO,

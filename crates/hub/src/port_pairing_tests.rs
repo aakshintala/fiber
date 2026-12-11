@@ -169,6 +169,41 @@ fn pair_returns_a_token_named_after_the_device_and_writes_its_record() {
 }
 
 #[test]
+fn pair_attempt_cap_over_quota_closes_pairing_failed() {
+    let temp = Temp::new();
+    let (port, hub, got, done) = serve_with_port(&temp, vec![], FakeClock::new());
+    let client = helloed(port, None);
+    let code = mint(&hub, "phone");
+    for i in 0_u64..60 {
+        assert!(
+            hub.pairing
+                .redeem(
+                    &hub,
+                    i,
+                    &crate::testkit::args(json!({"code":format!("wrong-{i}")}))
+                )
+                .is_err()
+        );
+    }
+
+    client.text(&json!({"id":"p","command":"pair","args":{"code":code}}).to_string());
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    let refused = text(deadline, &client);
+    assert_eq!(refused["kind"], "command_rejected");
+    assert_eq!(refused["payload"]["code"], "pairing_failed");
+    assert_eq!(
+        deadline.recv_or_fail(&client.rx, "over-quota pair closes"),
+        Item::Close(1008, "pairing_failed".to_owned())
+    );
+    assert_eq!(
+        deadline.recv_or_fail(&client.rx, "over-quota pair EOF"),
+        Item::Eof
+    );
+    drop(client);
+    stop(&hub, &got, &done);
+}
+
+#[test]
 fn an_uppercased_code_pairs() {
     let temp = Temp::new();
     let (port, hub, got, done) = serve_with_port(&temp, vec![], FakeClock::new());
