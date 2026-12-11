@@ -746,3 +746,62 @@ fn pairing_code_devices_and_revoke_reject_wrong_args() {
         assert!(name(&args(value)).is_err());
     }
 }
+
+#[test]
+fn pair_attempt_cap_sixty_per_sixty_seconds() {
+    let under_cap = Setup::new();
+    let code = under_cap.mint("phone", &Who::Local);
+    for i in 0..59 {
+        assert!(matches!(
+            under_cap.hub.pairing.redeem(
+                &under_cap.hub,
+                1,
+                &args(json!({"code":format!("wrong-{i}")}))
+            ),
+            Err(Refused::Pairing)
+        ));
+    }
+    assert!(
+        under_cap
+            .hub
+            .pairing
+            .redeem(&under_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+
+    let at_cap = Setup::new();
+    let code = at_cap.mint("phone", &Who::Local);
+    for i in 0..60 {
+        assert!(matches!(
+            at_cap
+                .hub
+                .pairing
+                .redeem(&at_cap.hub, 1, &args(json!({"code":format!("wrong-{i}")}))),
+            Err(Refused::Pairing)
+        ));
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(60));
+    assert!(matches!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code}))),
+        Err(Refused::Pairing)
+    ));
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(1));
+    assert!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+}
