@@ -2281,6 +2281,36 @@ fn install_preview(app: &mut App, all: &[contract::Envelope]) {
     app.install_tail();
 }
 
+#[test]
+fn attach_fold_reuses_empty_preview_pages_for_the_first_tail_response() {
+    let mut seq = 0;
+    let all = envelopes(&turn(&mut seq, "a_m", "tail reply"));
+    let mut app = reading();
+
+    let args = app.tail_next().expect("the tail read continues");
+    let empty_cache = std::sync::Arc::clone(
+        &app.preview
+            .as_ref()
+            .expect("tail_next seeds the empty preview")
+            .pages
+            .ext
+            .cache,
+    );
+    app.tail_lines(doors(&all, &args));
+    assert!(
+        std::sync::Arc::ptr_eq(
+            &empty_cache,
+            &app.preview
+                .as_ref()
+                .expect("the tail answer builds the candidate")
+                .pages
+                .ext
+                .cache,
+        ),
+        "the first tail response reuses the empty preview's page cache"
+    );
+}
+
 /// The attached screen's conversation rows as text.
 fn row_texts(app: &App) -> Vec<String> {
     app.lines().iter().map(ToString::to_string).collect()

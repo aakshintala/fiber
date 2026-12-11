@@ -317,7 +317,7 @@ impl Tail {
     }
 }
 
-/// The visible run folded once: the pages the install moves into the
+/// The pre-install candidate: the pages the install moves into the
 /// screen, with the last busy the fold reported. The install moves
 /// this object instead of refolding the run, and the count phase never
 /// touches it again.
@@ -326,6 +326,8 @@ pub(super) struct Preview {
     pub(super) pages: Pages,
     /// The last busy the fold reported.
     pub(super) busy: Option<bool>,
+    /// Whether this candidate has folded any tail lines yet.
+    pub(super) has_folded_lines: bool,
 }
 
 impl App {
