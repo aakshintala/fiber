@@ -997,3 +997,4 @@ docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-701
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
+docs/testing/fakes.md	fiber-5968	grant	2026-12-11T12:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
