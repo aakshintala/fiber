@@ -1350,8 +1350,11 @@ fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
     // The reply stays drawn, so the grid check before the finished
     // title is order-free; the rail holds the reply card.
     run.wait_screen(from, "the reply", |screen| shows(screen, "Hel"));
-    let rail_mark = run.turn_finished(from);
-    let screen = run.wait_screen(rail_mark, "the rail", |s| settled(s, SettledScreen::Rail));
+    // `turn_finished` pairs the title with its completed frame, which may
+    // already satisfy this rail predicate. Keep waiting from the second-turn
+    // write so that paired frame is eligible even when no later frame draws.
+    let _finished_mark = run.turn_finished(from);
+    let screen = run.wait_screen(from, "the rail", |s| settled(s, SettledScreen::Rail));
     assert!(
         settled(&screen, SettledScreen::Rail),
         "incomplete rail screen"
