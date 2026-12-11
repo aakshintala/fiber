@@ -209,7 +209,7 @@ class PierFiberAgent(BaseAgent):
         return (
             f"printf '%s' {shlex.quote(instruction)} "
             f"| {CONTAINER_BINARY_PATH} ask --model {shlex.quote(model_name)} "
-            f"-c model_reasoning_effort=high - "
+            f"-c thinking=high - "
             f"> {EVENTS_CONTAINER_PATH}"
         )
 

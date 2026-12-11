@@ -399,7 +399,7 @@ class PierFiberRunTest(unittest.TestCase):
     def test_command_for_asks_for_thinking_high(self):
         command = ADAPTER.PierFiberAgent.command_for("fix the task", "codex/gpt-6-luna")
 
-        self.assertIn(" -c model_reasoning_effort=high - ", command)
+        self.assertIn(" -c thinking=high - ", command)
 
     def test_run_uses_pier_filtered_proxy_for_probe_and_agent(self):
         with tempfile.TemporaryDirectory() as temp:
