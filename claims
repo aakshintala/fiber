@@ -1023,3 +1023,4 @@ docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-p
 docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 docs/user/README.md:11-11	fiber-5990	plan	2026-12-11T15:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
 docs/user/resuming.md	fiber-5990	plan	2026-12-11T15:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
+docs/permissions.md	fiber-5994	grant	2026-12-11T15:14:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
