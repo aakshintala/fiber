@@ -1095,3 +1095,11 @@ docs/user/README.md:11-11	fiber-5991	plan	2026-12-11T15:32:56Z	roundhouse-7010-p
 docs/user/mcp.md	fiber-5991	plan	2026-12-11T15:32:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5991-user-mcp	
 docs/permissions.md:321-321	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
 docs/permissions.md:734-735	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
+crates/contract/src/codes.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/keeper.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/delegates.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/session_command.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+docs/errors.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+docs/tools.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
