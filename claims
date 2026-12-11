@@ -971,8 +971,6 @@ docs/releasing.md:28-29	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plu
 docs/releasing.md:32-36	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 scripts/release-pack:258-260	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 scripts/release-pack:275-275	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-crates/loop/src/status.rs	fiber-5959	grant	2026-12-11T11:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
-crates/loop/src/status_tests.rs	fiber-5959	grant	2026-12-11T11:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
 crates/main/src/parts.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/main/src/hub_command.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/contract/src/codes.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
@@ -986,3 +984,7 @@ crates/main/tests/session_turns/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	r
 crates/loop/tests/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 docs/model-routing.md	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 crates/config/src/import.rs	fiber-5933	grant	2026-12-11T11:43:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/loop/src/status.rs:1427-1427	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
+crates/loop/src/status.rs:1436-1436	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
+crates/loop/src/status.rs:1463-1463	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
+crates/loop/src/status_tests.rs:214-215	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
