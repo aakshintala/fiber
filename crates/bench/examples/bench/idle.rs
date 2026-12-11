@@ -152,6 +152,15 @@ fn measure_session(
     .inspect_err(|error| {
         notes.push(error.clone());
     })?;
+    run::poll(
+        ctx.clock,
+        READY,
+        "workspace-identity thread to exit",
+        || linux::threads(pid).map(|threads| !linux::has_thread_named(&threads, "fiber-workspace")),
+    )
+    .inspect_err(|error| {
+        notes.push(error.clone());
+    })?;
     let (switches, rss, split, idle_threads) = idle_window(ctx, pid, notes)?;
     let mut client = Client::connect(&ctx.home.socket(id))?;
     client.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#)?;
