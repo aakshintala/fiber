@@ -957,9 +957,6 @@ research/site-prototype/index.html:63-64	fiber-5957	plan	2026-12-11T11:54:04Z	ro
 research/site-prototype/index.html:67-68	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 research/site-prototype/index.html:71-80	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
-.github/workflows/models-catalog.yml	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
-scripts/test-models-catalog-pr-filter	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
-scripts/test-script-selftests	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
