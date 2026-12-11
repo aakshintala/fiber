@@ -189,6 +189,13 @@ pub fn timed_out(error: &ureq::Error) -> bool {
     )
 }
 
+/// Whether `error` is a TLS handshake or verification failure from ureq's
+/// enabled rustls stack.
+#[must_use]
+pub fn tls_failed(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::Tls(_) | ureq::Error::Rustls(_))
+}
+
 /// One call's handle on its socket: keeping the handle lets another thread
 /// close a read blocked inside the client, and reporting the stop keeps a
 /// stopped call from opening further sockets.
@@ -289,18 +296,19 @@ impl Error {
     /// The stable code a consumer switches on.
     pub fn code(&self) -> contract::ErrorCode {
         match self {
-            Self::Resolve { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::Connect { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::ProxyScheme { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::ProxyRefused { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::Tls { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::Upgrade { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::Accept => contract::ErrorCode::ConnectionFailed,
-            Self::ReplyTooLong => contract::ErrorCode::ConnectionFailed,
+            Self::Resolve { .. }
+            | Self::Connect { .. }
+            | Self::ProxyScheme { .. }
+            | Self::Accept
+            | Self::ReplyTooLong
+            | Self::Stopped => contract::ErrorCode::ConnectionFailed,
+            Self::ProxyRefused { .. } | Self::Upgrade { .. } => contract::ErrorCode::HttpError,
+            Self::Tls { .. } => contract::ErrorCode::TlsFailed,
+            Self::Io(error) if error.kind() == io::ErrorKind::TimedOut => {
+                contract::ErrorCode::Timeout
+            }
             Self::Io(_) => contract::ErrorCode::ConnectionFailed,
-            Self::Stopped => contract::ErrorCode::ConnectionFailed,
-            Self::Stalled { .. } => contract::ErrorCode::ConnectionFailed,
-            Self::ConnectTimedOut { .. } => contract::ErrorCode::ConnectionFailed,
+            Self::Stalled { .. } | Self::ConnectTimedOut { .. } => contract::ErrorCode::Timeout,
         }
     }
 }

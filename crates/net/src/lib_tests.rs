@@ -463,13 +463,13 @@ fn timed_out_is_false_for_a_refused_peer() {
 }
 
 #[test]
-fn stall_and_connect_timeout_report_connection_failed() {
+fn stall_and_connect_timeout_report_timeout() {
     assert_eq!(
         Error::Stalled {
             idle: Duration::from_millis(200)
         }
         .code(),
-        contract::ErrorCode::ConnectionFailed
+        contract::ErrorCode::Timeout
     );
     assert_eq!(
         Error::ConnectTimedOut {
@@ -477,6 +477,61 @@ fn stall_and_connect_timeout_report_connection_failed() {
             limit: Duration::from_secs(15),
         }
         .code(),
-        contract::ErrorCode::ConnectionFailed
+        contract::ErrorCode::Timeout
     );
+}
+
+#[test]
+fn a_timed_out_socket_is_a_timeout_but_a_reset_stays_connection_failed() {
+    assert_eq!(
+        Error::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "waited out",
+        ))
+        .code(),
+        contract::ErrorCode::Timeout,
+        "a timed-out socket reports timeout"
+    );
+    assert_eq!(
+        Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "reset",
+        ))
+        .code(),
+        contract::ErrorCode::ConnectionFailed,
+        "a reset socket is not a timeout"
+    );
+}
+
+#[test]
+fn tls_failed_is_true_for_tls_errors() {
+    assert!(
+        super::tls_failed(&ureq::Error::Tls("handshake failed")),
+        "ureq's TLS error is a TLS failure"
+    );
+    assert!(
+        super::tls_failed(&ureq::Error::Rustls(rustls::Error::General(
+            "certificate verification failed".to_owned()
+        ))),
+        "a rustls error is a TLS failure"
+    );
+}
+
+#[test]
+fn tls_failed_is_false_for_timeouts_connections_and_statuses() {
+    for error in [
+        ureq::Error::Timeout(ureq::Timeout::Global),
+        ureq::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "refused",
+        )),
+        ureq::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "reset",
+        )),
+        ureq::Error::HostNotFound,
+        ureq::Error::StatusCode(503),
+    ] {
+        assert!(!super::tls_failed(&error), "{error:?} is not TLS");
+    }
 }
