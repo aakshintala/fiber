@@ -205,9 +205,16 @@ fn the_second_pass_names_the_user_route_limit() {
 }
 
 #[test]
-fn the_second_pass_requires_named_guard_overrides() {
-    assert!(sections().second.contains(
-        "A flag that switches off a safeguard the system or tool put there is not implied by a request to do the task; the request or a reply has to name it."
+fn the_second_pass_requires_named_guard_override_flags_only() {
+    let second = sections().second;
+    assert!(second.contains(
+        "a flag or option in the call's own command that turns off a check that same tool applies"
+    ));
+    assert!(second.contains(
+        "needs the person's request or reply to name it; a request to do the task does not imply it."
+    ));
+    assert!(second.contains(
+        "Running a different command or tool than the one named is judged by route consent, not by this rule."
     ));
 }
 
