@@ -561,6 +561,7 @@ impl DelegateMessage {
             | ErrorCode::InvalidArguments
             | ErrorCode::InvalidRequest
             | ErrorCode::IoFailed
+            | ErrorCode::KeeperMissing
             | ErrorCode::KeeperTimeout
             | ErrorCode::LogCorrupt
             | ErrorCode::LoginUrl
