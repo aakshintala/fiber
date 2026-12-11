@@ -1080,3 +1080,12 @@ docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T17:17:41Z	roundhouse-
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T17:17:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:644-648	fiber-5927	plan	2026-12-11T17:17:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:672-672	fiber-5927	plan	2026-12-11T17:17:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/tools/src/shell/sandbox/protected.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/contract/src/codes.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/main/src/parts.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/tui/src/notices.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/jobs/src/delegate/message/mod.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/main/src/parts_tests.rs	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+docs/sandbox.md	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+docs/errors.md	fiber-5951	plan	2026-12-11T17:18:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
