@@ -1511,3 +1511,9 @@ crates/tui/src/remote.rs:1032-1032	fiber-5933	plan	2026-12-11T22:22:05Z	roundhou
 crates/tui/src/remote_tests.rs:1092-1093	fiber-5933	plan	2026-12-11T22:22:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/errors.md:394-395	fiber-5933	plan	2026-12-11T22:22:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/state.md:73-74	fiber-5933	plan	2026-12-11T22:22:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/extensions/src/repository/content.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/extensions/src/repository/content_tests.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/main/src/case/run.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/main/src/case/run_tests.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/main/src/configure/remote.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/main/src/configure/remote_tests.rs	fiber-5933	plan	2026-12-11T22:26:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
