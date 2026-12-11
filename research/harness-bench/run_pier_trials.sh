@@ -8,7 +8,7 @@ export PYTHONPATH="$repo_root/research/harness-bench${PYTHONPATH:+:$PYTHONPATH}"
 base="${TMPDIR:-/tmp}/fiber-5821-pier"
 manifest="$base/expected-cells.tsv"
 attempts_dir="$base/attempts"
-tasks_dir="${DEEPSWE_TASKS_DIR:-$HOME/src/ref/frontier-harness-eval/tasks}"
+tasks_dir="${DEEPSWE_TASKS_DIR:-$HOME/src/ref/deep-swe/tasks}"
 pier="${BENCH_PIER_BIN:-$HOME/.local/bin/pier}"
 
 # These IDs and revisions come from FrontierHarness Eval v1.0's benchmark.json.
@@ -37,8 +37,10 @@ checksum_tmp="$base/task-checksums.tsv.tmp"
 : > "$checksum_tmp"
 for task in "${tasks[@]}"; do
   task_dir="$tasks_dir/${task##*/}"
-  if [[ ! -f "$task_dir/task.toml" || ! -f "$task_dir/instruction.md" ]]; then
-    printf 'task files are missing for %s under %s\n' "$task" "$tasks_dir" >&2
+  if [[ ! -f "$task_dir/task.toml" || ! -f "$task_dir/instruction.md" \
+    || ! -d "$task_dir/environment" || ! -f "$task_dir/tests/test.sh" ]]; then
+    printf 'Pier task is missing task.toml, instruction.md, environment/, or tests/test.sh: %s\n' \
+      "$task_dir" >&2
     exit 1
   fi
   python3 - "$task" "$task_dir" <<'PY' >> "$checksum_tmp"
@@ -167,7 +169,7 @@ run_cell() {
       model="codex/gpt-6-luna"
       pier_env=(
         --ae "FIBER_HOME=${FIBER_HOME:-$HOME/.fiber}"
-        --ae "FIBER_BIN_DIR=${FIBER_BIN_DIR:-$HOME/.local/bin}"
+        --ae "FIBER_BIN_DIR=${FIBER_BIN_DIR:-$repo_root/target/x86_64-unknown-linux-musl/release}"
         --ae "FIBER_CODEX_EXTENSION_SRC=${FIBER_CODEX_EXTENSION_SRC:-$repo_root/providers/codex}"
       )
       ;;

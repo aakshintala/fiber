@@ -2,6 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+export BENCH_TEST_REPO_ROOT="$repo_root"
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/fiber-5821-pier-trials.XXXXXX")
 trap 'rm -rf "$test_root"' EXIT
 
@@ -49,7 +50,8 @@ case "$agent:$model" in
   pier_fiber_agent:PierFiberAgent:codex/gpt-6-luna)
     [[ "${#agent_envs[@]}" == 3 ]]
     [[ "${agent_envs[0]}" == FIBER_HOME=* ]]
-    [[ "${agent_envs[1]}" == FIBER_BIN_DIR=* ]]
+    [[ "${agent_envs[1]}" == \
+      "FIBER_BIN_DIR=$BENCH_TEST_REPO_ROOT/target/x86_64-unknown-linux-musl/release" ]]
     [[ "${agent_envs[2]}" == FIBER_CODEX_EXTENSION_SRC=* ]]
     ;;
   pier_codex_agent:PierCodexAgent:openai/gpt-6-luna)
@@ -76,8 +78,7 @@ export BENCH_QUOTA_COUNT="$test_root/quota-count"
 export BENCH_PIER_BIN="$test_root/pier"
 export BENCH_PIER_RUNS="$test_root/pier-runs"
 export BENCH_PIER_FAILED="$test_root/pier-failed"
-export DEEPSWE_TASKS_DIR="$test_root/tasks"
-mkdir -p "$HOME/.local/bin" "$TMPDIR" "$DEEPSWE_TASKS_DIR"
+mkdir -p "$HOME/.local/bin" "$TMPDIR" "$HOME/src/ref/deep-swe/tasks"
 : > "$BENCH_PIER_RUNS"
 
 for task in \
@@ -90,9 +91,11 @@ for task in \
   meriyah-explicit-resource-declarations \
   python-statemachine-state-data-scoping \
   scc-bounded-memory-spilling; do
-  mkdir -p "$DEEPSWE_TASKS_DIR/$task"
-  printf 'schema_version = "1.3"\n' > "$DEEPSWE_TASKS_DIR/$task/task.toml"
-  printf 'task instructions\n' > "$DEEPSWE_TASKS_DIR/$task/instruction.md"
+  mkdir -p "$HOME/src/ref/deep-swe/tasks/$task/environment" \
+    "$HOME/src/ref/deep-swe/tasks/$task/tests"
+  printf 'schema_version = "1.3"\n' > "$HOME/src/ref/deep-swe/tasks/$task/task.toml"
+  printf 'task instructions\n' > "$HOME/src/ref/deep-swe/tasks/$task/instruction.md"
+  printf '#!/bin/sh\nexit 0\n' > "$HOME/src/ref/deep-swe/tasks/$task/tests/test.sh"
 done
 
 run_runner() {
