@@ -180,7 +180,8 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
         crate::session_extensions::RepositoryScope::default(),
     )
     .unwrap();
-    let fiber_binary = std::env::current_exe().unwrap();
+    let fiber_path = std::env::current_exe().unwrap();
+    let fiber_binary = fiber_path.clone();
     let fiber_path = root.path().join("fiber");
     std::fs::copy(&fiber_binary, &fiber_path).unwrap();
     std::fs::copy(&fiber_path, fiber_path.with_file_name("fiber-keeper")).unwrap();
