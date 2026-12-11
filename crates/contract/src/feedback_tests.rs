@@ -231,6 +231,7 @@ fn doctor_report_is_a_value_the_reader_returns_unchanged() {
         model: DoctorModel {
             name: Some("mock/m".to_owned()),
             provider: Some("mock".to_owned()),
+            reviewer_model_missing: true,
             credential: None,
         },
         providers: vec![DoctorProvider {
@@ -255,5 +256,14 @@ fn doctor_report_is_a_value_the_reader_returns_unchanged() {
     let expected = report.clone();
     let reader: super::ReadDoctor = Arc::new(move || Ok(report.clone()));
 
-    assert_eq!(reader().expect("the report is available"), expected);
+    let actual = reader().expect("the report is available");
+    assert!(actual.model.reviewer_model_missing);
+    assert_eq!(
+        super::doctor_reviewer_line(&actual.model),
+        Some("reviewer model is not set: run `fiber setup --reviewer-model <provider/model>`")
+    );
+    let mut configured_model = actual.model.clone();
+    configured_model.reviewer_model_missing = false;
+    assert_eq!(super::doctor_reviewer_line(&configured_model), None);
+    assert_eq!(actual, expected);
 }

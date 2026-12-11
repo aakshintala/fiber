@@ -3103,6 +3103,7 @@ fn wheel_over_doctor_stays_with_the_report_not_the_conversation() {
         model: contract::feedback::DoctorModel {
             name: Some("fake/m".to_owned()),
             provider: Some("fake".to_owned()),
+            reviewer_model_missing: false,
             credential: None,
         },
         providers: Vec::new(),
