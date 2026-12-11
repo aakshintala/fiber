@@ -12,12 +12,9 @@ What a release measures is `docs/performance.md`.
 ## Versions
 
 Fiber's version follows SemVer and lives in the `main` package's
-`Cargo.toml` (`crates/main/Cargo.toml`). The first release is `0.0.1`. Its
-git tag is `v0.0.1`.
+`Cargo.toml` (`crates/main/Cargo.toml`). The first release is `1.0.0`. Its
+git tag is `v1.0.0`.
 
-Before 1.0, a change that breaks something a person or a supervisor relies on
-bumps the minor number: the event stream's `schema_version`, a configuration
-key, a command, a flag or an exit code. Anything else bumps the patch number.
 From 1.0, a breaking change bumps the major number.
 
 `fiber --version` prints the version and the commit, such as
@@ -25,15 +22,17 @@ From 1.0, a breaking change bumps the major number.
 released version and its own commit. A build with no git history, such as a
 source tarball or a mutation-testing copy, prints `fiber <version>`.
 
-Stable releases are versioned by PR: 0.0.N until the public launch, which is
-0.1.0.
+Stable releases are versioned by PR, starting at `1.0.0`, and follow SemVer.
 
 A nightly pre-release is built from main once a day, only when main changed
-since the last nightly, for example `0.0.N-nightly.YYYYMMDD`. A nightly is a
-pre-release of the next stable version: with `Cargo.toml` at `0.0.0`, the
-first nightly is `0.0.1-nightly.YYYYMMDD`, and SemVer sorts it below `0.0.1`.
-On one base version, two nightly tags sort by their `YYYYMMDD` identifier, so
-the later date sorts higher under SemVer.
+since the last nightly. Before the first release, a tree at `0.0.0` produces
+`1.0.0-nightly.YYYYMMDD`. After a stable release, nightlies use the next
+minor version as a pre-release: a tree at `1.0.0` produces
+`1.1.0-nightly.YYYYMMDD`, and a tree at `1.3.0` produces
+`1.4.0-nightly.YYYYMMDD`. Historical `0.x.y` trees other than `0.0.0` keep
+their patch-plus-one nightly version. On one base version, two nightly tags
+sort by their `YYYYMMDD` identifier, so the later date sorts higher under
+SemVer.
 
 A stable release is cut when there is something worth installing, never on a
 schedule.
