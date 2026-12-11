@@ -890,7 +890,7 @@ fn resume_without_a_suffix_keeps_the_recorded_thinking_choice() {
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
 
-    let first = setup.resume_run_in_workspace(&["ask", "--model", "fake/m2:low", "one"]);
+    let first = setup.resume_run_in_workspace(&["ask", "--model", "fake/m2:high", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     let id = first.session_id().to_owned();
 
@@ -898,13 +898,53 @@ fn resume_without_a_suffix_keeps_the_recorded_thinking_choice() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     // The first run already wrote the opening message, so the resume
     // writes none.
-    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
     let built = second
         .lines
         .iter()
         .find(|l| l["kind"] == "preamble_built")
         .unwrap();
     assert_eq!(built["payload"]["model"], "fake/m2");
+    assert_eq!(built["payload"]["thinking"], "high");
+    assert!(
+        !second
+            .lines
+            .iter()
+            .any(|line| line["kind"] == "model_changed"),
+        "resuming without a model choice must not log model_changed"
+    );
+    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
+}
+
+#[test]
+fn resume_with_a_model_and_no_level_takes_the_new_models_default() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
+
+    let first = setup.resume_run_in_workspace(&["ask", "--model", "fake/m2:high", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+
+    let second =
+        setup.resume_run_in_workspace(&["ask", "--resume", &id, "--model", "fake/m1", "two"]);
+    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_expected_kinds(&second.lines, RESUMED_SWITCHED_TEXT_TURN);
+    let changed = second
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "model_changed")
+        .unwrap();
+    assert_eq!(changed["payload"]["source"], "driver");
+    assert_eq!(changed["payload"]["before"]["model"], "fake/m2");
+    assert_eq!(changed["payload"]["before"]["thinking"], "high");
+    assert_eq!(changed["payload"]["after"]["model"], "fake/m1");
+    assert_eq!(changed["payload"]["after"]["thinking"], "low");
+    let built = second
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "preamble_built")
+        .unwrap();
+    assert_eq!(built["payload"]["model"], "fake/m1");
     assert_eq!(built["payload"]["thinking"], "low");
 }
 
