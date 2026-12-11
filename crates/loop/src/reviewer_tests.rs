@@ -205,6 +205,13 @@ fn the_second_pass_names_the_user_route_limit() {
 }
 
 #[test]
+fn the_second_pass_requires_named_guard_overrides() {
+    assert!(sections().second.contains(
+        "A flag that switches off a safeguard the system or tool put there is not implied by a request to do the task; the request or a reply has to name it."
+    ));
+}
+
+#[test]
 fn the_second_pass_guards_security_changes_and_unasked_flags() {
     assert!(sections().second.contains("Weakens security or changes what runs later: disabling checks, hooks, logging or verification, editing `.git/` or `.fiber/`"));
     assert!(sections().second.contains("A flag, a target, a branch or a send the action does not imply on its own is still not covered."));
