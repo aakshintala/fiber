@@ -128,9 +128,9 @@ fn provider_offers_with_config(
     Ok(offers)
 }
 
-/// Whether setup should report a missing reviewer model: at least one
-/// provider is signed in, and none has a reviewer source. Sources follow
-/// the global, provider, then package order of `routing::reviewer::reference`.
+/// Whether setup or doctor should report a missing reviewer model: at
+/// least one provider is signed in, and none has a reviewer source. Sources
+/// follow the global, provider, then package order of `routing::reviewer::reference`.
 pub(crate) fn reviewer_model_missing(
     home: &Path,
     providers: &Providers,

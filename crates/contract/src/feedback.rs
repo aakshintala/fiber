@@ -251,10 +251,17 @@ pub struct DoctorModel {
     pub name: Option<String>,
     /// The provider that resolved the model, if it is installed.
     pub provider: Option<String>,
-    /// Whether no reviewer model is configured for any signed-in provider.
+    /// Whether no signed-in provider has a reviewer model source.
     pub reviewer_model_missing: bool,
     /// The selected credential label and source, when the provider is known.
     pub credential: Option<DoctorCredential>,
+}
+
+/// The reviewer-model finding shared by the plain-text CLI and `/doctor`.
+pub fn doctor_reviewer_line(model: &DoctorModel) -> Option<&'static str> {
+    model
+        .reviewer_model_missing
+        .then_some("reviewer model is not set: run `fiber setup --reviewer-model <provider/model>`")
 }
 
 /// How ready one provider's credential source is, without validating it.

@@ -251,6 +251,9 @@ pub(crate) fn startup(
     checked.providers();
     checked.permissions();
     checked.mcp();
+    if let Ok(missing) = crate::setup::reviewer_model_missing(home, display, &config, env) {
+        checked.model.reviewer_model_missing = missing;
+    }
     if config::models_dev_enabled(&config) {
         checked.lines.extend(
             extensions::models_dev::match_counts(home, &providers)

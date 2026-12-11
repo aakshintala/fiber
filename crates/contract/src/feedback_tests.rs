@@ -258,5 +258,12 @@ fn doctor_report_is_a_value_the_reader_returns_unchanged() {
 
     let actual = reader().expect("the report is available");
     assert!(actual.model.reviewer_model_missing);
+    assert_eq!(
+        super::doctor_reviewer_line(&actual.model),
+        Some("reviewer model is not set: run `fiber setup --reviewer-model <provider/model>`")
+    );
+    let mut configured_model = actual.model.clone();
+    configured_model.reviewer_model_missing = false;
+    assert_eq!(super::doctor_reviewer_line(&configured_model), None);
     assert_eq!(actual, expected);
 }
