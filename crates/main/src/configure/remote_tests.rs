@@ -863,6 +863,38 @@ fn remote_config_files_allow_only_the_views_paths() {
 }
 
 #[test]
+fn remote_config_writes_are_private_only_inside_fiber_home() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dirs = Dirs::new();
+    let home = dirs.home();
+    let workspace = dirs.workspace("one");
+    let seam = Seam::new(home.clone());
+    let ordinary = workspace.join("ordinary");
+    fs::write(&ordinary, "{}").unwrap();
+    let workspace_mode = fs::metadata(ordinary).unwrap().permissions().mode() & 0o777;
+    for (path, mode) in [
+        (home.join("config.json"), 0o600),
+        (dirs.project_file(&workspace), 0o600),
+        (workspace.join(".fiber/config.json"), workspace_mode),
+    ] {
+        seam.write_config(&workspace, &path, "{}", "missing")
+            .unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
+        let mut lock = path.as_os_str().to_owned();
+        lock.push(".lock");
+        assert_eq!(
+            fs::metadata(lock).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+}
+
+#[test]
 fn remote_config_versions_cover_missing_stale_and_byte_changes() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");

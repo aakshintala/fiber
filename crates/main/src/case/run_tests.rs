@@ -32,6 +32,29 @@ fn the_case_config_is_written_whole_into_a_missing_home() {
 }
 
 #[test]
+fn case_config_and_settings_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = fakes::TempDir::new("fiber-case-private-config");
+    let home = root.path().join("home");
+    write_config(&home.join("config.json"), &json!({})).unwrap();
+    write_settings(&home, &json!({"hooks": {}})).unwrap();
+    for file in [home.join("config.json"), home.join("config/hooks.json")] {
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), "{}");
+    }
+    for dir in [&home, &home.join("config")] {
+        assert_eq!(
+            fs::metadata(dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+}
+
+#[test]
 fn an_unwritable_home_names_the_home() {
     let root = fakes::TempDir::new("fiber-case-config-unwritable");
     let home = root.path().join("home");
