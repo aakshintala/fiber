@@ -1113,3 +1113,4 @@ crates/hub/src/spawn_tests.rs:108-109	fiber-5961	plan	2026-12-11T15:56:24Z	round
 crates/hub/src/spawn_tests.rs:610-611	fiber-5961	plan	2026-12-11T15:56:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 crates/hub/src/spawn_tests.rs:618-619	fiber-5961	plan	2026-12-11T15:56:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-11T15:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
+run/fiber-5922-results.md	fiber-5922	grant	2026-12-11T16:02:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5922-busy-turn-rss	
