@@ -965,7 +965,6 @@ crates/main/src/parts.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-p
 crates/main/src/hub_command.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/contract/src/codes.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/tui/src/notices.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-docs/testing/fakes.md	fiber-5968	grant	2026-12-11T11:36:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
 crates/loop/src/history.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 crates/loop/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 crates/main/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
