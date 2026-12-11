@@ -985,3 +985,4 @@ crates/main/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-p
 crates/main/tests/session_turns/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 crates/loop/tests/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 docs/model-routing.md	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+crates/config/src/import.rs	fiber-5933	grant	2026-12-11T11:43:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
