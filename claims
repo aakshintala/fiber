@@ -1390,3 +1390,7 @@ crates/mcp/src/timing_tests.rs:189-189	fiber-6020	plan	2026-12-11T23:39:31Z	roun
 crates/mcp/src/timing_tests.rs:191-191	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
 crates/mcp/src/timing_tests.rs:365-365	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
 crates/mcp/src/timing_tests.rs:367-367	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/fakes/src/temp_dir.rs	fiber-5933	plan	2026-12-11T23:45:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/fakes/src/temp_dir_tests.rs	fiber-5933	plan	2026-12-11T23:45:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/extensions/tests/git_install.rs	fiber-5933	plan	2026-12-11T23:45:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+crates/log/tests/writing.rs	fiber-5933	plan	2026-12-11T23:45:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
