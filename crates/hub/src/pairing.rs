@@ -29,6 +29,7 @@ type Fill = Box<dyn FnMut(&mut [u8]) -> Result<(), ()> + Send>;
 const CODE_LIFETIME: Duration = Duration::from_secs(600);
 const PAIR_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_FAILED_PAIR_ATTEMPTS: u64 = 60;
+const MAX_PENDING_CODES: usize = 32;
 const CODE_LEN: usize = 10;
 const CODE_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const NAME_MAX: usize = 64;
@@ -262,6 +263,17 @@ impl Pairing {
             return Err(Refusal {
                 code: ErrorCode::InvalidArguments,
                 message: format!("Device {} is already paired; revoke it first.", device.0),
+            });
+        }
+        if state.pending.len() >= MAX_PENDING_CODES
+            && !state
+                .pending
+                .values()
+                .any(|pending| pending.device.0 == device.0)
+        {
+            return Err(Refusal {
+                code: ErrorCode::InvalidArguments,
+                message: "Too many pending pairing codes: use or revoke one first.".to_owned(),
             });
         }
         for _ in 0..8 {
