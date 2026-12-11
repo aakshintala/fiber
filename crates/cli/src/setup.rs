@@ -28,6 +28,8 @@ pub struct SetupFlags {
     /// The default model, written with
     /// `fiber setup --model <model> --thinking <level>`.
     pub model: Option<String>,
+    /// The model that reviews calls, written verbatim to global `reviewer.model`.
+    pub reviewer_model: Option<String>,
     /// Its thinking level, written with the default model.
     pub thinking: Option<String>,
     /// Sources whose configuration to import, each as `fiber import`

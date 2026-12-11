@@ -85,6 +85,7 @@ impl Startup {
             model: DoctorModel {
                 name: None,
                 provider: None,
+                reviewer_model_missing: false,
                 credential: None,
             },
             providers: Vec::new(),
@@ -230,6 +231,7 @@ pub(crate) fn startup(
         model: DoctorModel {
             name: None,
             provider: None,
+            reviewer_model_missing: false,
             credential: None,
         },
         providers: Vec::new(),

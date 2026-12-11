@@ -251,6 +251,8 @@ pub struct DoctorModel {
     pub name: Option<String>,
     /// The provider that resolved the model, if it is installed.
     pub provider: Option<String>,
+    /// Whether no reviewer model is configured for any signed-in provider.
+    pub reviewer_model_missing: bool,
     /// The selected credential label and source, when the provider is known.
     pub credential: Option<DoctorCredential>,
 }

@@ -81,6 +81,18 @@ impl Setup {
     fn write_config(&self, value: &Value) {
         fs::write(self.home().join("config.json"), value.to_string()).unwrap();
     }
+
+    fn set_reviewer_default(&self, name: &str, reviewer_model: &str) {
+        let path = self
+            .home()
+            .join("extensions")
+            .join(name)
+            .join("providers")
+            .join(format!("{name}.json"));
+        let mut data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        data["reviewer_model"] = Value::String(reviewer_model.to_owned());
+        fs::write(path, data.to_string()).unwrap();
+    }
 }
 
 fn models(id: &str) -> Value {
@@ -481,6 +493,25 @@ fn step_model_flags_write_and_complain() {
         String::from_utf8(err)
             .unwrap()
             .contains("--thinking needs a model")
+    );
+}
+
+#[test]
+fn step_model_writes_a_reviewer_model_verbatim_without_catalog_validation() {
+    let setup = Setup::new();
+    let flags = SetupFlags {
+        reviewer_model: Some("not-installed/a-model-nobody-picked".to_owned()),
+        ..Default::default()
+    };
+    let mut err = Vec::new();
+    assert_eq!(
+        step_model(&setup.home(), None, &flags, None, &mut err).unwrap(),
+        0
+    );
+    assert!(err.is_empty());
+    assert_eq!(
+        config::get_global(&setup.home(), "reviewer.model").unwrap(),
+        Some(json!("not-installed/a-model-nobody-picked"))
     );
 }
 
@@ -1408,6 +1439,182 @@ fn setup_hub_failures_name_the_step() {
     );
 }
 
+const REVIEWER_GAP: &str =
+    "no reviewer model is set: run fiber setup --reviewer-model <provider/model>";
+
+#[test]
+fn setup_headless_run_reports_a_missing_reviewer_and_applies_its_flag() {
+    if let Some(case @ ("reviewer-gap" | "reviewer-flag")) = child_case().as_deref() {
+        child_case_marker(case);
+        let flags = if case == "reviewer-flag" {
+            SetupFlags {
+                reviewer_model: Some("unknown/model-chosen-by-the-user".to_owned()),
+                ..Default::default()
+            }
+        } else {
+            SetupFlags::default()
+        };
+        let code = child_setup(&flags);
+        if case == "reviewer-flag" {
+            child_dump(
+                case,
+                &fs::read_to_string(child_home().join("config.json")).unwrap_or_default(),
+            );
+        }
+        child_report(case, code);
+        return;
+    }
+
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    let output = spawn_child(
+        &setup,
+        "setup_headless_run_reports_a_missing_reviewer_and_applies_its_flag",
+        "reviewer-gap",
+        &[
+            ("FIBER_HOME", setup.home().to_str().unwrap()),
+            ("HOME", setup.root.path().join("person").to_str().unwrap()),
+        ],
+        &[],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(child_result(&stdout, "reviewer-gap"), 0);
+    assert!(child_segment(&stderr, "### case reviewer-gap\n").contains(REVIEWER_GAP));
+
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    let output = spawn_child(
+        &setup,
+        "setup_headless_run_reports_a_missing_reviewer_and_applies_its_flag",
+        "reviewer-flag",
+        &[
+            ("FIBER_HOME", setup.home().to_str().unwrap()),
+            ("HOME", setup.root.path().join("person").to_str().unwrap()),
+        ],
+        &[],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(child_result(&stdout, "reviewer-flag"), 0);
+    assert!(
+        !child_segment(&stderr, "### case reviewer-flag\n").contains(REVIEWER_GAP),
+        "{stderr:?}"
+    );
+    assert!(
+        stderr.contains("skipped model: run fiber setup --model <model>"),
+        "{stderr:?}"
+    );
+    let config = child_segment(&stderr, "### dump reviewer-flag\n");
+    assert!(
+        config.contains("unknown/model-chosen-by-the-user"),
+        "{config:?}"
+    );
+}
+
+#[test]
+fn setup_headless_run_is_silent_when_any_signed_in_provider_has_a_reviewer() {
+    let Some(case) = child_case() else {
+        for (case, source) in [
+            ("reviewer-global", "global"),
+            ("reviewer-provider", "provider"),
+            ("reviewer-package", "package"),
+            ("reviewer-mixed", "mixed"),
+        ] {
+            let setup = Setup::new();
+            setup.install("fake", models("m"));
+            store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+            match source {
+                "global" => setup.write_config(&json!({
+                    "reviewer": {"model": "chosen/model"}
+                })),
+                "provider" => setup.write_config(&json!({
+                    "providers": {"fake": {"reviewer_model": "chosen"}}
+                })),
+                "package" => setup.set_reviewer_default("fake", "chosen"),
+                "mixed" => {
+                    setup.install("other", models("other-model"));
+                    setup.set_reviewer_default("other", "chosen");
+                    store_credential(
+                        &setup.home(),
+                        "other",
+                        "default",
+                        &Secret::new("other-key".into()),
+                    )
+                    .unwrap();
+                }
+                _ => unreachable!(),
+            }
+            let output = spawn_child(
+                &setup,
+                "setup_headless_run_is_silent_when_any_signed_in_provider_has_a_reviewer",
+                case,
+                &[
+                    ("FIBER_HOME", setup.home().to_str().unwrap()),
+                    ("HOME", setup.root.path().join("person").to_str().unwrap()),
+                ],
+                &[],
+                None,
+            );
+            assert_eq!(output.status.code(), Some(0), "{case}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                !child_segment(&stderr, &format!("### case {case}\n")).contains(REVIEWER_GAP),
+                "{source}: {stderr:?}"
+            );
+        }
+        return;
+    };
+    child_case_marker(&case);
+    let code = child_setup(&SetupFlags::default());
+    child_report(&case, code);
+}
+
+#[test]
+fn setup_terminal_run_reports_a_missing_reviewer() {
+    if child_case().as_deref() == Some("reviewer-terminal") {
+        child_case_marker("reviewer-terminal");
+        let flags = SetupFlags {
+            model: Some("fake/m".to_owned()),
+            completions: Completions::No,
+            hub: Hub::No,
+            ..Default::default()
+        };
+        let code = child_run_terminal(&flags, &mut Cursor::new("\n".to_owned()));
+        child_report("reviewer-terminal", code);
+        return;
+    }
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    let output = spawn_child(
+        &setup,
+        "setup_terminal_run_reports_a_missing_reviewer",
+        "reviewer-terminal",
+        &[
+            ("FIBER_HOME", setup.home().to_str().unwrap()),
+            ("HOME", setup.root.path().join("person").to_str().unwrap()),
+            ("WORKSPACE", setup.workspace().to_str().unwrap()),
+        ],
+        &["SHELL"],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(child_result(&stdout, "reviewer-terminal"), 0);
+    assert!(
+        child_segment(&stderr, "### case reviewer-terminal\n").contains(REVIEWER_GAP),
+        "{stderr:?}"
+    );
+}
+
 fn child_setup(flags: &SetupFlags) -> i32 {
     setup(
         flags,
@@ -1628,7 +1835,7 @@ fn setup_terminal_run_without_answers_skips_every_step() {
          skipped import: run fiber import\n\
          skipped model: run fiber setup --model <model>\n\
          skipped completions: run fiber setup --completions <shell>\n\
-         Register the hub as a login service? [y/N]: "
+         Register the hub as a login service? [y/N]: no reviewer model is set: run fiber setup --reviewer-model <provider/model>\n"
     );
 }
 
