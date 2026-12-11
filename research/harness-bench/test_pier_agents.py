@@ -38,6 +38,46 @@ class StubNetworkAllowlist:
         self.domains = list(domains or [])
 
 
+class StubCodex(StubBaseAgent):
+    @staticmethod
+    def name():
+        return "codex"
+
+    def version(self):
+        return "fake-codex"
+
+    async def setup(self, environment):
+        await environment.exec(command="codex parent setup")
+
+    async def run(self, instruction, environment, context):
+        auth_path = self.extra_env.get("CODEX_AUTH_JSON_PATH")
+        if auth_path and not Path(auth_path).is_file():
+            raise ValueError(
+                f"CODEX_AUTH_JSON_PATH points to non-existent file: {auth_path}"
+            )
+        await environment.exec(
+            command="codex exec --dangerously-bypass-approvals-and-sandbox"
+        )
+        context.n_input_tokens = 12
+        context.n_cache_tokens = 5
+        context.n_output_tokens = 7
+
+
+def load_pier_codex():
+    return load_module("pier_codex_agent_tested", HERE / "pier_codex_agent.py")
+
+
+class CodexPierEnvironment(FakeEnvironment):
+    async def exec(self, *, command):
+        if command == "codex parent setup":
+            self.commands.append(command)
+            return types.SimpleNamespace(return_code=0, stdout="", stderr="")
+        if command == "codex exec --dangerously-bypass-approvals-and-sandbox":
+            self.commands.append(command)
+            return types.SimpleNamespace(return_code=0, stdout="", stderr="")
+        return await super().exec(command=command)
+
+
 def install_pier_stubs():
     pier = types.ModuleType("pier")
     pier.__path__ = []
@@ -45,6 +85,10 @@ def install_pier_stubs():
     agents.__path__ = []
     base = types.ModuleType("pier.agents.base")
     base.BaseAgent = StubBaseAgent
+    installed = types.ModuleType("pier.agents.installed")
+    installed.__path__ = []
+    codex = types.ModuleType("pier.agents.installed.codex")
+    codex.Codex = StubCodex
     models = types.ModuleType("pier.models")
     models.__path__ = []
     agent_models = types.ModuleType("pier.models.agent")
@@ -56,6 +100,8 @@ def install_pier_stubs():
             "pier": pier,
             "pier.agents": agents,
             "pier.agents.base": base,
+            "pier.agents.installed": installed,
+            "pier.agents.installed.codex": codex,
             "pier.models": models,
             "pier.models.agent": agent_models,
             "pier.models.agent.network": network,
@@ -65,6 +111,80 @@ def install_pier_stubs():
 
 install_pier_stubs()
 ADAPTER = load_module("pier_fiber_agent_tested", HERE / "pier_fiber_agent.py")
+
+
+class PierCodexSetupTest(unittest.TestCase):
+    def test_parent_setup_runs_before_repo_local_identity(self):
+        adapter = load_pier_codex()
+        with tempfile.TemporaryDirectory() as temp:
+            agent = adapter.PierCodexAgent(
+                logs_dir=Path(temp) / "logs",
+                model_name="openai/gpt-6-luna",
+                extra_env={},
+            )
+            environment = CodexPierEnvironment()
+            self.addCleanup(environment.cleanup)
+
+            asyncio.run(agent.setup(environment))
+
+            self.assertEqual(
+                environment.commands,
+                [
+                    "codex parent setup",
+                    "git rev-parse --is-inside-work-tree",
+                    'git config user.name "bench"',
+                    'git config user.email "bench@example.invalid"',
+                ],
+            )
+
+    def test_missing_opt_in_auth_file_refuses_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "auth.json"
+            agent = load_pier_codex().PierCodexAgent(
+                logs_dir=Path(temp) / "logs",
+                model_name="openai/gpt-6-luna",
+                extra_env={"CODEX_AUTH_JSON_PATH": str(missing)},
+            )
+            environment = CodexPierEnvironment()
+            self.addCleanup(environment.cleanup)
+            context = types.SimpleNamespace(
+                n_input_tokens=None, n_cache_tokens=None, n_output_tokens=None
+            )
+
+            with self.assertRaisesRegex(
+                ValueError, "CODEX_AUTH_JSON_PATH points to non-existent file"
+            ):
+                asyncio.run(agent.run("fix the task", environment, context))
+
+            self.assertEqual(environment.commands, [])
+
+    def test_inherited_run_uses_bypass_flag_and_populates_tokens(self):
+        with tempfile.TemporaryDirectory() as temp:
+            agent = load_pier_codex().PierCodexAgent(
+                logs_dir=Path(temp) / "logs",
+                model_name="openai/gpt-6-luna",
+                extra_env={},
+            )
+            environment = CodexPierEnvironment()
+            self.addCleanup(environment.cleanup)
+            context = types.SimpleNamespace(
+                n_input_tokens=None, n_cache_tokens=None, n_output_tokens=None
+            )
+
+            asyncio.run(agent.run("fix the task", environment, context))
+
+            self.assertIn(
+                "codex exec --dangerously-bypass-approvals-and-sandbox",
+                environment.commands,
+            )
+            self.assertEqual(
+                (
+                    context.n_input_tokens,
+                    context.n_cache_tokens,
+                    context.n_output_tokens,
+                ),
+                (12, 5, 7),
+            )
 
 
 class PierFiberSetupTest(unittest.TestCase):
