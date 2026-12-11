@@ -1385,3 +1385,24 @@ fn a_result_without_a_call_has_no_action_target_or_enter_action() {
     assert!(!screen.contains("Enter open"), "{screen}");
     insta::assert_snapshot!("context_result_without_call_80x24", screen);
 }
+
+#[test]
+fn paging_tool_results_frames_decode_content_only_once() {
+    let mut fold = ContextFold::default();
+    for line in crate::paging_session(1).lines() {
+        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
+        fold.fold(&event);
+    }
+    let result_count = fold.results_history.len();
+    fold.page = Page::ToolResults;
+
+    super::reset_stored_content_decodes();
+    let _ = frame(&fold, Rate::default(), None, List::default(), 160);
+    assert_eq!(super::stored_content_decodes(), result_count);
+    let _ = frame(&fold, Rate::default(), None, List::default(), 160);
+    assert_eq!(
+        super::stored_content_decodes(),
+        result_count,
+        "a subsequent frame must not decode the stored content again"
+    );
+}

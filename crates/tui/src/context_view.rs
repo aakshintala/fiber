@@ -353,6 +353,21 @@ enum StoredContent {
     Plain(Vec<serde_json::Value>),
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static STORED_CONTENT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn reset_stored_content_decodes() {
+    STORED_CONTENT_DECODES.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+fn stored_content_decodes() -> usize {
+    STORED_CONTENT_DECODES.with(std::cell::Cell::get)
+}
+
 impl StoredContent {
     fn compress(content: Vec<serde_json::Value>) -> Self {
         if content.is_empty() {
@@ -373,6 +388,8 @@ impl StoredContent {
     }
 
     fn decode(&self) -> Vec<serde_json::Value> {
+        #[cfg(test)]
+        STORED_CONTENT_DECODES.with(|count| count.set(count.get().saturating_add(1)));
         match self {
             Self::Compressed(bytes) => {
                 let mut decoder = ZlibDecoder::new(bytes.as_ref());
