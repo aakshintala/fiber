@@ -601,6 +601,35 @@ struct FrameSnapshot {
     grid: Grid,
 }
 
+/// What a whole frame positively shows about the current turn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TurnFrameState {
+    Completed,
+    Running,
+}
+
+/// The state a whole frame proves, if it visibly identifies the turn as
+/// complete or running. A running line wins over an older completed row,
+/// since that row can belong to the prior turn.
+fn turn_frame_state(grid: &Grid) -> Option<TurnFrameState> {
+    const SPINNERS: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "●"];
+    let running = grid.rows.iter().any(|row| {
+        let row = row.trim_start();
+        row.starts_with("↻ Retrying in")
+            || SPINNERS.iter().any(|spinner| {
+                row.strip_prefix(spinner)
+                    .is_some_and(|rest| rest.starts_with(" Working"))
+            })
+    });
+    if running {
+        Some(TurnFrameState::Running)
+    } else if grid.contents.contains("▣ completed") {
+        Some(TurnFrameState::Completed)
+    } else {
+        None
+    }
+}
+
 /// What the reader shares with the test: every byte read from the master
 /// since spawn, the parser and grid rebuilt from it, the tail of a query
 /// still arriving, a resize the next chunk has not applied yet, and
@@ -811,11 +840,28 @@ impl Shared {
         Mark { byte, frame }
     }
 
-    /// The first frame whose complete output boundary is at or after `byte`.
-    fn frame_at_or_after(&self, byte: usize) -> Option<&FrameSnapshot> {
+    /// The last frame drawn after `after_frame` and before `byte`.
+    fn last_frame_before(&self, byte: usize, after_frame: u64) -> Option<&FrameSnapshot> {
         self.frames
             .iter()
-            .find(|snapshot| snapshot.byte_end >= byte)
+            .rev()
+            .find(|snapshot| snapshot.frame > after_frame && snapshot.byte_end < byte)
+    }
+
+    /// The first frame at or after `byte` that positively shows the turn's
+    /// state. Status-only repaints do not decide the pairing.
+    fn first_turn_frame_at_or_after(
+        &self,
+        byte: usize,
+        after_frame: u64,
+    ) -> Option<(&FrameSnapshot, TurnFrameState)> {
+        self.frames.iter().find_map(|snapshot| {
+            if snapshot.frame > after_frame && snapshot.byte_end >= byte {
+                turn_frame_state(&snapshot.grid).map(|state| (snapshot, state))
+            } else {
+                None
+            }
+        })
     }
 
     /// Publishes a complete frame at its output boundary.
@@ -1716,46 +1762,65 @@ impl Run {
         self.wait_bytes_any(TITLE, "the end of the first frame")
     }
 
-    /// The turn started from `from` finished: the finished-title bytes and
-    /// the first complete frame at or after them belong to this turn. The
-    /// title can precede the completed paint under load, so this waits for
-    /// that frame under one bound. An incomplete first frame fails at once;
-    /// a later paint cannot stand in for the state the title reports.
+    /// The turn started from `from` finished: first pair the last frame
+    /// completed before the title's end when it shows the turn completed;
+    /// otherwise pair with the first completed frame at or after the title.
+    /// Status-only repaints are skipped, while a frame that positively shows
+    /// a running turn fails at once. All waits share one bound, and a deadline
+    /// failure names the last complete frame.
     #[track_caller]
     pub(crate) fn turn_finished(&mut self, from: Mark) -> Mark {
         let wait = self.deadline.start_wait();
         loop {
-            let (finished, frame, ended, raw_mode_ready) = {
+            let (finished, before, after, ended, raw_mode_ready, last_frame) = {
                 let shared = self.shared.lock().unwrap();
                 let end = exact_end(&shared.output, from.byte, FINISHED_TITLE);
-                let frame = end
-                    .and_then(|end| shared.frame_at_or_after(end))
-                    .map(|snapshot| snapshot.grid.clone());
+                let before = end
+                    .and_then(|end| shared.last_frame_before(end, from.frame))
+                    .filter(|frame| {
+                        turn_frame_state(&frame.grid) == Some(TurnFrameState::Completed)
+                    })
+                    .map(|_| ());
+                let after = end
+                    .and_then(|end| shared.first_turn_frame_at_or_after(end, from.frame))
+                    .map(|(frame, state)| (state, frame.grid.contents.clone()));
                 (
                     end.map(|end| shared.mark_at(end)),
-                    frame,
+                    before,
+                    after,
                     shared.ended,
                     has_raw_mode_ready(&shared.output),
+                    shared
+                        .frames
+                        .last()
+                        .map(|frame| frame.grid.contents.clone())
+                        .unwrap_or_default(),
                 )
             };
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if let (Some(finished), Some(grid)) = (finished, frame) {
-                assert!(
-                    grid.contents.contains("completed"),
-                    "the first frame at or after the finished title does not show completed: {}",
-                    grid.contents
-                );
+            if let (Some(finished), Some(())) = (finished, before) {
                 return finished;
             }
+            if let (Some(finished), Some((state, frame))) = (finished, after) {
+                match state {
+                    TurnFrameState::Completed => return finished,
+                    TurnFrameState::Running => {
+                        panic!(
+                            "the first decisive frame after the finished title shows the turn still running:\n{frame}"
+                        );
+                    }
+                }
+            }
             if ended {
-                panic!("the terminal ended while waiting for the finished title and its frame");
+                panic!(
+                    "the terminal ended while waiting for the finished title and its completed frame; last frame:\n{last_frame}"
+                );
             }
             if wait.recv(&self.wakes).is_err() {
                 panic!(
-                    "waited until the deadline for the finished title and its completed frame; output: {:?}",
-                    String::from_utf8_lossy(&self.output())
+                    "waited until the deadline for the finished title and its completed frame; last frame:\n{last_frame}"
                 );
             }
         }
