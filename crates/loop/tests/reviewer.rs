@@ -3619,6 +3619,53 @@ fn a_timeout_retries_once_then_escalates() {
     assert_eq!(tool.ran().len(), 1);
 }
 
+/// The callback's own deadline escalates immediately, without a reviewer retry.
+#[test]
+fn a_callback_deadline_timeout_escalates_without_retry() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
+        code: ErrorCode::Timeout,
+        message: "host.model: the callback's deadline passed".into(),
+        retry_after_ms: None,
+        provider: None,
+    })]);
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    let lines = go(&mut session);
+    answered.join().unwrap();
+
+    assert_eq!(reviewer.requests().len(), 1);
+    assert_eq!(
+        line(&lines, "permission_requested").payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {
+                "code": "timeout",
+                "message": "host.model: the callback's deadline passed",
+            },
+        })
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert_eq!(tool.ran().len(), 1);
+}
+
 /// With no attempts configured, a transient failure is never retried.
 #[test]
 fn a_reviewer_with_no_retry_attempts_sends_once() {

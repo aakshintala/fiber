@@ -165,7 +165,7 @@ policy is `docs/model-routing.md`, "When a model call fails".
 | `rate_limited` | HTTP 429 other than a quota or billing error; an OpenRouter in-flight budget 402 that carries a `Retry-After` in seconds; an AWS throttling exception ("Recognising an AWS exception") | yes |
 | `provider_unavailable` | HTTP 5xx, including 503 and 529 overload, HTTP 408 and HTTP 409; an AWS server or model-stream exception ("Recognising an AWS exception") | yes |
 | `connection_failed` | DNS, refusal, reset, drop or another transport failure without a more specific code; or a listed hub connection failed outside a TLS failure, timeout or HTTP-status refusal | yes |
-| `timeout` | the model call's 15-second per-address connect limit or 300-second idle limit elapsed, or a listed hub connection timed out | yes |
+| `timeout` | a connection or read that timed out: the model call's 15-second per-address connect limit or 300-second idle limit elapsed, or a listed hub connection deadline passed | yes |
 | `tls_failed` | the model call's TLS handshake or certificate verification failed, or a listed hub's TLS handshake or verification failed | yes |
 | `stream_incomplete` | a stream that ended before its protocol's terminal event, an `openai-responses` terminal event whose status is `in_progress` or `queued`, or an error inside an HTTP 200 response that no other code matches | yes |
 | `quota_exceeded` | quota, billing or a subscription limit, as an HTTP status or inside the stream ("Recognising a quota or billing error") | never |

@@ -641,7 +641,7 @@ whose reason ends in the opposite verdict word.
 
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
-connection, a timeout, or a stream that ended early) is sent once more before
+connection, a connection or read that timed out, or a stream that ended early) is sent once more before
 it counts as a failure. The wait before it is `retry.initial_delay_ms`, or the
 wait the provider asked for when that is longer. A wait over
 `retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
@@ -669,7 +669,7 @@ questions stops reading them.
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
+after its one retry ("Its verdict"), the reviewer's deadline passing, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
