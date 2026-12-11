@@ -1087,3 +1087,4 @@ docs/user/commands.md:577-585	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-70
 docs/user/doctor.md:10-11	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 .github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
+crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
