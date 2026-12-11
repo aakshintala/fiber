@@ -994,3 +994,6 @@ crates/extensions/src/manage.rs:669-669	fiber-5944	plan	2026-12-11T12:04:26Z	rou
 crates/extensions/src/manage.rs:688-689	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 crates/extensions/tests/git_install.rs:269-270	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
+crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
+crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
