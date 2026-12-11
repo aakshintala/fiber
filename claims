@@ -961,16 +961,6 @@ crates/main/src/session_extensions.rs	fiber-5933	plan	2026-12-11T11:01:39Z	round
 crates/main/src/startup.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/state.md	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/errors.md	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-crates/extensions/src/resolve_tests.rs:263-264	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-crates/main/tests/commands/release_pack.rs:1258-1260	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-crates/main/tests/commands/release_pack.rs:1262-1262	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-crates/main/tests/commands/release_pack.rs:1268-1268	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-docs/releasing.md:15-16	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-docs/releasing.md:18-20	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-docs/releasing.md:28-29	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-docs/releasing.md:32-36	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-scripts/release-pack:258-260	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
-scripts/release-pack:275-275	fiber-5928	plan	2026-12-11T11:10:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
 crates/main/src/parts.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/main/src/hub_command.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/contract/src/codes.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
