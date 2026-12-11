@@ -427,6 +427,7 @@ fn a_run_that_cannot_be_locked_is_io_failed_and_not_logged() {
 fn a_live_hub_on_the_socket_means_exit_0_with_no_error_line() {
     let temp = Temp::new();
     fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::normalize_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join("hub");
     let live = UnixListener::bind(&socket).unwrap();
     let result = serve_in(&temp.dir, Mode::OnDemand, || Ok(Duration::from_secs(1)));
