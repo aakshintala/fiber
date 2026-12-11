@@ -100,7 +100,7 @@ impl Index {
                 }),
             );
         }
-        support::write_atomic(file, Value::Object(map).to_string().as_bytes(), 0o666)
+        support::private_fs::write_private_file(file, Value::Object(map).to_string().as_bytes())
             .map_err(io_error(file))?;
         self.dirty = false;
         Ok(())

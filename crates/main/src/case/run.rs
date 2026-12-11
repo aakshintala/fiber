@@ -123,7 +123,12 @@ fn write_settings(home: &Path, settings: &Value) -> Result<(), String> {
 fn write_config(path: &Path, config: &Value) -> Result<(), String> {
     let bytes =
         serde_json::to_vec(config).map_err(|error| format!("config: cannot encode: {error}"))?;
-    config::write_atomic(path, &bytes, 0o666).map_err(|error| error.to_string())
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{}: no parent", path.display()))?;
+    support::private_fs::create_private_dir(parent)
+        .and_then(|()| support::private_fs::write_private_file(path, &bytes))
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 pub(super) fn report(name: &str, failures: &[String]) -> i32 {
