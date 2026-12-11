@@ -17,7 +17,11 @@ use serde::{Deserialize, Serialize};
 
 /// The baseline file's format version. The format is private Fiber state,
 /// never a wire format.
-const BASELINE_VERSION: u32 = 1;
+const BASELINE_VERSION: u32 = 2;
+
+/// The version an older Fiber wrote, which names and targets as lossy text.
+/// A file left behind by one is still read; the next call writes version 2.
+const LEGACY_BASELINE_VERSION: u32 = 1;
 
 /// The maximum time to resolve a project's Git identity.
 pub const BASELINE_IDENTITY_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
@@ -573,8 +577,9 @@ fn discover_registered_modules(
 /// the project's main checkout, and what the baseline recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Entry {
-    /// The absolute path.
-    pub(crate) path: String,
+    /// The absolute path, as the raw bytes the filesystem holds.
+    #[serde(with = "super::raw_names::path")]
+    pub(crate) path: PathBuf,
     /// The report name, relative to the owning worktree.
     pub(crate) display: String,
     /// What the baseline recorded.
@@ -597,13 +602,15 @@ pub(crate) enum EntryKind {
     Dir {
         /// The Unix permission bits.
         mode: u32,
-        /// The entries by file name.
-        children: BTreeMap<String, EntryKind>,
+        /// The entries by raw file name.
+        #[serde(with = "super::raw_names::children")]
+        children: BTreeMap<OsString, EntryKind>,
     },
     /// A symlink: its target, exactly as `read_link` read it.
     Symlink {
-        /// The link's target.
-        target: String,
+        /// The link's target, as the raw bytes `read_link` returned.
+        #[serde(with = "super::raw_names::path")]
+        target: PathBuf,
     },
     /// The path held nothing when the baseline was taken.
     Missing,
@@ -770,7 +777,7 @@ fn absolute(path: &Path) -> PathBuf {
 /// missing path that cannot be read fails closed.
 pub(crate) fn snapshot_entry(path: &Path, shown: &str) -> Result<Entry, String> {
     Ok(Entry {
-        path: path.to_string_lossy().into_owned(),
+        path: path.to_path_buf(),
         display: shown.to_owned(),
         kind: snapshot_kind(path)?,
     })
@@ -789,9 +796,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
     if meta.file_type().is_symlink() {
         let target = std::fs::read_link(path)
             .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-        return Ok(EntryKind::Symlink {
-            target: target.to_string_lossy().into_owned(),
-        });
+        return Ok(EntryKind::Symlink { target });
     }
     if meta.file_type().is_dir() {
         let mut children = BTreeMap::new();
@@ -800,8 +805,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
         for entry in entries {
             let entry = entry
                 .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            children.insert(name, snapshot_kind(&entry.path())?);
+            children.insert(entry.file_name(), snapshot_kind(&entry.path())?);
         }
         return Ok(EntryKind::Dir {
             mode: unix_mode(&meta),
@@ -883,7 +887,7 @@ pub(crate) fn read_baseline(path: &Path) -> Result<Baseline, io::Error> {
     let bytes = std::fs::read(path)?;
     let baseline: Baseline = serde_json::from_slice(&bytes)
         .map_err(|source| io::Error::new(io::ErrorKind::InvalidData, source))?;
-    if baseline.version != BASELINE_VERSION {
+    if !matches!(baseline.version, LEGACY_BASELINE_VERSION | BASELINE_VERSION) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(

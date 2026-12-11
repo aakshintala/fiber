@@ -76,7 +76,7 @@ fn raw_names_non_utf8_child_deleted_from_a_protected_dir_is_restored_by_its_byte
     );
     assert_eq!(
         listing(&fiber),
-        vec![OsString::from("keep.txt"), raw(b"a\xffb")]
+        vec![raw(b"a\xffb"), OsString::from("keep.txt")]
     );
     assert_eq!(report.restored, vec![".fiber".to_owned()]);
 }

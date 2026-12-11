@@ -25,6 +25,7 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+mod raw_names;
 mod restore;
 
 #[cfg(test)]
