@@ -349,28 +349,37 @@ fn byte_marks_preserve_either_marker_order() {
     }
 }
 
-/// The finished-title match carries the last frame completed before its
-/// bytes, even when frame and title share a reader chunk.
+/// A finished title may precede the completed paint; the helper waits for
+/// the first complete frame at or after the title under its single bound.
 #[test]
-fn a_finished_title_mark_pairs_with_its_complete_frame() {
+fn turn_finished_pairs_with_the_first_frame_after_its_title() {
     let (_setup, mut run, mut terminal) = attached_run();
     terminal.write_all(b"before").unwrap();
     let from = run.wait_bytes_any(b"before", "the preceding output");
-    let output = [frame("completed"), support::pty::FINISHED_TITLE.to_vec()].concat();
+    let still_working = frame("still working");
+    let completed = frame("completed");
+    let output = [
+        still_working.clone(),
+        support::pty::FINISHED_TITLE.to_vec(),
+        completed,
+    ]
+    .concat();
     terminal.write_all(&output).unwrap();
 
-    let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
-    assert_eq!(finished.byte(), b"before".len() + output.len());
+    let finished = run.turn_finished(from);
+    assert_eq!(
+        finished.byte(),
+        b"before".len() + still_working.len() + support::pty::FINISHED_TITLE.len()
+    );
     assert_eq!(finished.frame(), from.frame() + 1);
-    // settled: the same-chunk title-frame pairing keeps this completed frame under its title mark.
+    // settled: turn_finished returned only after the first post-title frame showed completion.
     assert!(run.screen().contents.contains("completed"));
-    assert_eq!(run.turn_finished(from), finished);
 }
 
-/// A title mark inside one reader chunk pairs with the last frame completed
-/// before its bytes, not a later frame completed in that same chunk.
+/// A title match's Mark keeps the last frame completed before its bytes,
+/// while a later frame in the same reader chunk is still published.
 #[test]
-fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
+fn a_title_mark_retains_the_preceding_frame_generation_in_one_chunk() {
     let mut shared = support::pty::Shared::new(20, 5);
     shared.publish(b"before");
     let from = shared
@@ -393,17 +402,19 @@ fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
     assert!(shared.grid().contents.contains("later"));
 }
 
-/// Completion is checked on the title's paired frame, not by waiting for
-/// an unrelated later paint.
+/// The first frame after a finished title is authoritative: an incomplete
+/// paint fails immediately rather than waiting for a later completed frame.
 #[test]
-fn turn_finished_fails_immediately_when_its_paired_grid_is_incomplete() {
+fn turn_finished_fails_immediately_when_its_first_post_title_frame_is_incomplete() {
     let (_setup, mut run, mut terminal) = attached_run();
     let from = run.write(b"request");
     terminal
         .write_all(
             &[
-                frame("still working"),
+                frame("completed"),
                 support::pty::FINISHED_TITLE.to_vec(),
+                frame("still working"),
+                frame("completed"),
             ]
             .concat(),
         )
@@ -411,15 +422,40 @@ fn turn_finished_fails_immediately_when_its_paired_grid_is_incomplete() {
 
     let failure =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.turn_finished(from)))
-            .expect_err("the paired frame does not show a completed turn");
+            .expect_err("the first frame after the title does not show a completed turn");
     let message = failure
         .downcast_ref::<String>()
         .map(String::as_str)
         .or_else(|| failure.downcast_ref::<&str>().copied())
         .unwrap_or_default();
     assert!(
-        message.contains("completed"),
-        "failure names the missing completion: {message}"
+        message.contains("first frame at or after the finished title"),
+        "failure names the incomplete post-title frame: {message}"
+    );
+}
+
+/// If output ends after the title but before a following complete frame,
+/// the helper reports that it cannot prove completion.
+#[test]
+fn turn_finished_fails_when_the_terminal_ends_before_its_post_title_frame() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    let from = run.write(b"request");
+    terminal
+        .write_all(&[BEGIN, support::pty::FINISHED_TITLE].concat())
+        .unwrap();
+    drop(terminal);
+
+    let failure =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.turn_finished(from)))
+            .expect_err("the terminal ended before publishing a frame after its title");
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains("terminal ended while waiting for the finished title and its frame"),
+        "failure names the incomplete terminal stream: {message}"
     );
 }
 

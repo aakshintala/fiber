@@ -619,7 +619,7 @@ pub(crate) struct Shared {
     ended: bool,
     /// The frame generation advances only when a complete grid is published.
     frame: u64,
-    /// Complete frame history, needed to pair a title match with its frame.
+    /// Complete frame history, used to resolve frames relative to a byte mark.
     frames: Vec<FrameSnapshot>,
     /// The output length at the last grid snapshot: the bytes a
     /// replay needs to reach the snapshotted grid.
@@ -811,13 +811,11 @@ impl Shared {
         Mark { byte, frame }
     }
 
-    /// The grid paired with `frame`, if that frame has been published.
-    fn grid_at_frame(&self, frame: u64) -> Option<&Grid> {
+    /// The first frame whose complete output boundary is at or after `byte`.
+    fn frame_at_or_after(&self, byte: usize) -> Option<&FrameSnapshot> {
         self.frames
             .iter()
-            .rev()
-            .find(|snapshot| snapshot.frame == frame)
-            .map(|snapshot| &snapshot.grid)
+            .find(|snapshot| snapshot.byte_end >= byte)
     }
 
     /// Publishes a complete frame at its output boundary.
@@ -1719,22 +1717,48 @@ impl Run {
     }
 
     /// The turn started from `from` finished: the finished-title bytes and
-    /// their paired frame come from the same loop cycle. The title marks the
-    /// end of the finished turn, so this checks that frame immediately for
-    /// `completed` and never waits for a later paint.
+    /// the first complete frame at or after them belong to this turn. The
+    /// title can precede the completed paint under load, so this waits for
+    /// that frame under one bound. An incomplete first frame fails at once;
+    /// a later paint cannot stand in for the state the title reports.
     #[track_caller]
     pub(crate) fn turn_finished(&mut self, from: Mark) -> Mark {
-        let finished = self.wait_bytes(from, FINISHED_TITLE, "the finished title");
-        let shared = self.shared.lock().unwrap();
-        let grid = shared
-            .grid_at_frame(finished.frame)
-            .unwrap_or_else(|| panic!("the finished title has no paired complete frame"));
-        assert!(
-            grid.contents.contains("completed"),
-            "the frame paired with the finished title does not show completed: {}",
-            grid.contents
-        );
-        finished
+        let wait = self.deadline.start_wait();
+        loop {
+            let (finished, frame, ended, raw_mode_ready) = {
+                let shared = self.shared.lock().unwrap();
+                let end = exact_end(&shared.output, from.byte, FINISHED_TITLE);
+                let frame = end
+                    .and_then(|end| shared.frame_at_or_after(end))
+                    .map(|snapshot| snapshot.grid.clone());
+                (
+                    end.map(|end| shared.mark_at(end)),
+                    frame,
+                    shared.ended,
+                    has_raw_mode_ready(&shared.output),
+                )
+            };
+            if raw_mode_ready {
+                self.release_pending_input();
+            }
+            if let (Some(finished), Some(grid)) = (finished, frame) {
+                assert!(
+                    grid.contents.contains("completed"),
+                    "the first frame at or after the finished title does not show completed: {}",
+                    grid.contents
+                );
+                return finished;
+            }
+            if ended {
+                panic!("the terminal ended while waiting for the finished title and its frame");
+            }
+            if wait.recv(&self.wakes).is_err() {
+                panic!(
+                    "waited until the deadline for the finished title and its completed frame; output: {:?}",
+                    String::from_utf8_lossy(&self.output())
+                );
+            }
+        }
     }
 
     /// Resizes the terminal to `cols` by `rows`: the size is recorded

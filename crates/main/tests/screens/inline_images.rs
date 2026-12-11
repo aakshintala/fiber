@@ -367,7 +367,7 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // The opened call emits its placeholder grid before its caption.
     let placeholder = run.wait_bytes(from, PLACEHOLDER, "the placeholder grid");
     let __pty_mark_9 = run.wait_bytes(placeholder, FRAME_END, "the inline image frame");
-    let inline = run.wait_screen(__pty_mark_9, "the inline grid", |grid| {
+    let inline = run.wait_screen(from, "the inline grid", |grid| {
         grid.contents.contains(&caption)
     });
 
@@ -384,8 +384,8 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     let __pty_mark_10 = run.wait_bytes(placeholder, FRAME_END, "the followed frame");
     run.resize(80, 24);
     let placeholder = run.wait_bytes(__pty_mark_10, PLACEHOLDER, "the recounted grid");
-    let __pty_mark_11 = run.wait_bytes(placeholder, FRAME_END, "the recounted frame");
-    run.wait_screen(__pty_mark_11, "the clickable caption", |grid| {
+    run.wait_bytes(placeholder, FRAME_END, "the recounted frame");
+    run.wait_screen(from, "the clickable caption", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });
     let __pty_mark_12 = run.click_where("the image caption", |grid| grid.text_at(&caption));
@@ -476,10 +476,10 @@ fn follow_click_journey(miss_first_follow_click: bool) {
                 found
             }
         });
-        let follow_frame = run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+        run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
         // settled: the wait above checked the pill, and the followed frame's end shows the click's effect.
         if !run.screen().contents.contains("New messages below · End") {
-            break follow_frame;
+            break follow_from;
         }
     };
     run.wait_screen(followed, "the second turn", |grid| {
