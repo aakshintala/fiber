@@ -411,10 +411,10 @@ fn turn_finished_fails_immediately_when_its_first_post_title_frame_is_incomplete
     terminal
         .write_all(
             &[
-                frame("completed"),
+                frame("⠋ Working"),
                 support::pty::FINISHED_TITLE.to_vec(),
-                frame("still working"),
-                frame("completed"),
+                frame("⠋ Working"),
+                frame("▣ completed"),
             ]
             .concat(),
         )
@@ -429,7 +429,8 @@ fn turn_finished_fails_immediately_when_its_first_post_title_frame_is_incomplete
         .or_else(|| failure.downcast_ref::<&str>().copied())
         .unwrap_or_default();
     assert!(
-        message.contains("first frame at or after the finished title"),
+        message
+            .contains("first decisive frame after the finished title shows the turn still running"),
         "failure names the incomplete post-title frame: {message}"
     );
 }
@@ -454,7 +455,7 @@ fn turn_finished_fails_when_the_terminal_ends_before_its_post_title_frame() {
         .or_else(|| failure.downcast_ref::<&str>().copied())
         .unwrap_or_default();
     assert!(
-        message.contains("terminal ended while waiting for the finished title and its frame"),
+        message.contains("terminal ended while waiting for the finished title and its completed frame; last frame:"),
         "failure names the incomplete terminal stream: {message}"
     );
 }
