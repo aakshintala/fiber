@@ -1672,12 +1672,12 @@ pub(crate) fn run_sampled(
 
 /// The committed synthetic fixture roots `run_synthetic` converts: the
 /// `reviewer_consent/` directory, the `reviewer_eval/` root and the single
-/// `review_person_input/` session.
+/// `s_5975000000000001/` session.
 fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     (
         fixtures.join("reviewer_consent"),
-        fixtures.join("review_person_input"),
+        fixtures.join("s_5975000000000001"),
         fixtures.join("reviewer_eval"),
     )
 }
@@ -1745,7 +1745,7 @@ pub(crate) fn is_reviewer_5889_session(name: &str) -> bool {
 
 /// Resolves a `--synthetic` dir to its committed fixture directory,
 /// rejecting anything else with an error naming the dir: only the named
-/// committed consent sessions, the `review_person_input/` session and the
+/// committed consent sessions, the `s_5975000000000001/` session and the
 /// single reviewer-eval case convert, so no owner directory or environment
 /// value reaches the converter through a flag.
 fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
@@ -1852,7 +1852,7 @@ pub(crate) fn run_synthetic(
 }
 
 /// Folds the compiled fixture bytes under a canonical directory ID, then
-/// restores the committed fixture name in each emitted synthetic identity.
+/// applies the committed fixture identity to each emitted synthetic row.
 pub(crate) fn fold_person_input(
     events: &str,
     ctx: &ScrubCtx,
@@ -1944,9 +1944,9 @@ pub(crate) struct EmbeddedSession {
     pub(crate) events: &'static str,
 }
 
-/// The committed `review_person_input/` session name the converter's test
+/// The committed `s_5975000000000001/` session name the converter's test
 /// seam accepts beside the consent sessions.
-pub(crate) const PERSON_INPUT_SESSION: &str = "review_person_input";
+pub(crate) const PERSON_INPUT_SESSION: &str = "s_5975000000000001";
 
 /// Converts embedded synthetic fixture sessions to unlabelled
 /// synthetic-kind lines: the converter's test seam. Each session stages
