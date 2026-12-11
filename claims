@@ -829,6 +829,9 @@ crates/main/tests/support/pty.rs:1556-1556	fiber-5875	plan	2026-12-11T00:51:18Z	
 crates/main/tests/support/pty.rs:1578-1593	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/support/pty.rs:1595-1599	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 docs/testing/screens.md:84-86	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
-crates/bench/examples/bench/idle.rs	fiber-5909	grant	2026-12-11T02:54:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
-crates/bench/examples/bench/linux.rs	fiber-5909	grant	2026-12-11T02:54:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
-crates/bench/examples/bench/linux_tests.rs	fiber-5909	grant	2026-12-11T02:54:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/idle.rs:154-155	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/linux.rs:281-282	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/linux.rs:282-283	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/linux.rs:292-292	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/linux.rs:295-295	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
+crates/bench/examples/bench/linux_tests.rs:247-248	fiber-5909	plan	2026-12-11T03:55:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5909-identity-idle-window	
