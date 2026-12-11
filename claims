@@ -1017,13 +1017,6 @@ crates/tools/src/shell/sandbox/sandbox_tests.rs:2414-2414	fiber-5948	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:2475-2475	fiber-5948	plan	2026-12-11T17:41:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
 crates/tools/src/shell/sandbox/sandbox_tests.rs:2504-2504	fiber-5948	plan	2026-12-11T17:41:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
 docs/sandbox.md:104-104	fiber-5948	plan	2026-12-11T17:41:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5948-sandbox	
-crates/jobs/src/delegate/run.rs:289-290	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:349-350	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:370-371	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:372-373	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:379-379	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:385-386	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run_tests.rs:829-830	fiber-6009	plan	2026-12-11T17:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
 .github/workflows/journey-report.yml:6-7	fiber-5945	plan	2026-12-11T17:57:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5945-nightly-install	
 .github/workflows/journey-report.yml:20-20	fiber-5945	plan	2026-12-11T17:57:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5945-nightly-install	
 .github/workflows/release.yml:27-27	fiber-5945	plan	2026-12-11T17:57:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5945-nightly-install	
@@ -1199,3 +1192,10 @@ crates/hub/src/retire.rs:44-44	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7
 crates/hub/src/retire.rs:433-434	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/invocation.md:1164-1165	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/state.md:324-325	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/jobs/src/delegate/run.rs:289-290	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run.rs:349-350	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run.rs:370-371	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run.rs:372-373	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run.rs:379-379	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run.rs:385-386	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
+crates/jobs/src/delegate/run_tests.rs:829-830	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
