@@ -848,11 +848,6 @@ crates/main/tests/support/pty.rs:1556-1556	fiber-5875	plan	2026-12-11T09:49:19Z	
 crates/main/tests/support/pty.rs:1578-1593	fiber-5875	plan	2026-12-11T09:49:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/support/pty.rs:1595-1599	fiber-5875	plan	2026-12-11T09:49:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 docs/testing/screens.md:84-86	fiber-5875	plan	2026-12-11T09:49:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
-crates/extensions/src/providers.rs	fiber-4527	grant	2026-12-11T09:53:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ext/4527-provider-name-clash	
-crates/config/src/keys.rs	fiber-4527	grant	2026-12-11T09:53:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ext/4527-provider-name-clash	
-docs/configuration.md	fiber-4527	grant	2026-12-11T09:53:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ext/4527-provider-name-clash	
-docs/extensions.md	fiber-4527	grant	2026-12-11T09:53:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ext/4527-provider-name-clash	
-crates/extensions/src/hooks_tests.rs	fiber-4527	grant	2026-12-11T09:53:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ext/4527-provider-name-clash	
 crates/net/src/lib.rs	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/net/src/lib_tests.rs	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/net/src/websocket/handshake_tests.rs	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
