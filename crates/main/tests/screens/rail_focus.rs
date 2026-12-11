@@ -131,9 +131,15 @@ fn hint_lift_checks(grid: &Grid, raised: &Colour, flat: &Colour) -> (bool, bool,
 /// deadline and fast-fail path; the report leads the one failure panic, so
 /// it comes first, then the wait's name, then the screen dump.
 #[track_caller]
-fn wait_hint_lifted(run: &mut Run, after: Mark, raised: &Colour, flat: &Colour) -> Grid {
+fn wait_hint_lifted(
+    run: &mut Run,
+    after: Mark,
+    first_bg_before_mark: Option<Colour>,
+    raised: &Colour,
+    flat: &Colour,
+) -> Grid {
     let last = std::cell::Cell::new((false, false, false));
-    let first_bg = std::cell::Cell::new(None);
+    let first_bg = std::cell::Cell::new(first_bg_before_mark);
     run.wait_screen_leading(
         after,
         "the hint and the lifted first card",
@@ -317,7 +323,7 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
 
     // ← focuses the on-screen card: the hint shows and its bg lifts.
     let __pty_mark_3 = run.write(b"\x1b[D");
-    let grid = wait_hint_lifted(&mut run, __pty_mark_3, &raised, &flat);
+    let grid = wait_hint_lifted(&mut run, __pty_mark_3, None, &raised, &flat);
     let plus_flat = plus_bg(&grid);
     let done_flat = done_bg(&grid);
 
@@ -577,7 +583,7 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
         "the wait starts with no time left"
     );
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, mark, &raised, &flat)
+        wait_hint_lifted(&mut run, mark, None, &raised, &flat)
     }));
     let message = result
         .unwrap_err()
@@ -647,7 +653,7 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
         "the second wait starts with no time left"
     );
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, mark, &raised, &flat)
+        wait_hint_lifted(&mut run, mark, None, &raised, &flat)
     }));
     let message = result
         .unwrap_err()
@@ -705,6 +711,10 @@ fn spent_wait_message_with_a_painted_first_card(raised: &Colour, flat: &Colour) 
     terminal_side
         .write_all(b"\x1b[48;2;1;2;3m  first live\x1b[0m")
         .unwrap();
+    let painted = run.wait_screen_any("the fed card's paint", |grid| {
+        grid.contents.contains("first live") && first_card_bg(grid).is_some()
+    });
+    let first_bg = first_card_bg(&painted);
     let mark = run.wait_bytes_any(b"first live\x1b[0m", "the fed card");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
@@ -713,7 +723,7 @@ fn spent_wait_message_with_a_painted_first_card(raised: &Colour, flat: &Colour) 
     )]
     clock.advance(support::WAITS);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, mark, raised, flat)
+        wait_hint_lifted(&mut run, mark, first_bg, raised, flat)
     }));
     result
         .unwrap_err()

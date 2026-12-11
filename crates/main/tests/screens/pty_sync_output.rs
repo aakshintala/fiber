@@ -362,7 +362,7 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
     assert_eq!(finished.byte(), b"before".len() + output.len());
     assert_eq!(finished.frame(), from.frame() + 1);
-    // settled: Frame and title share one write, and finished preserves their same-chunk pairing.
+    // settled: the same-chunk title-frame pairing keeps this completed frame under its title mark.
     assert!(run.screen().contents.contains("completed"));
     assert_eq!(run.turn_finished(from), finished);
 }
@@ -389,6 +389,7 @@ fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
         .expect("the finished title follows the completed frame");
     assert_eq!(finished.frame(), from.frame() + 1);
     assert_eq!(shared.frame(), finished.frame() + 1);
+    // settled: the same-chunk title-frame pairing puts `later` after the title's paired frame.
     assert!(shared.grid().contents.contains("later"));
 }
 

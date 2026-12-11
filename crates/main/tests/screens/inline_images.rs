@@ -424,9 +424,8 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // session's text-only turn.
     let __pty_mark_14 = run.write(b"\x1b[27u");
     let __pty_mark_15 = run.write(b"second");
-    let prompt = run.wait_bytes(__pty_mark_15, b"second", "the input box echo");
-    let __pty_mark_16 = run.wait_bytes(prompt, FRAME_END, "the input box frame");
-    run.wait_screen(__pty_mark_16, "the box holds the prompt", |grid| {
+    run.wait_bytes(__pty_mark_15, b"second", "the input box echo");
+    run.wait_screen(__pty_mark_15, "the box holds the prompt", |grid| {
         grid.contents.contains("second")
     });
     let __pty_mark_17 = run.write(b"\r");
@@ -606,9 +605,8 @@ fn image_only_paste_draws_inline_in_its_prompt_bubble() {
     });
     let from = run.output().len();
     let __pty_mark_25 = run.write(b"\r");
-    let placeholder = run.wait_bytes(__pty_mark_25, PLACEHOLDER, "the image-only prompt grid");
-    let __pty_mark_26 = run.wait_bytes(placeholder, FRAME_END, "the image-only prompt frame");
-    let grid = run.wait_screen(__pty_mark_26, "the image-only prompt bubble", |grid| {
+    run.wait_bytes(__pty_mark_25, PLACEHOLDER, "the image-only prompt grid");
+    let grid = run.wait_screen(__pty_mark_25, "the image-only prompt bubble", |grid| {
         grid.contents.contains("120×80") && grid.contents.contains("Seen.")
     });
     assert!(
