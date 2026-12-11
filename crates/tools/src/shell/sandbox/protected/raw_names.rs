@@ -69,14 +69,14 @@ impl<'de> Deserialize<'de> for Name {
 
 /// A path or symlink target, as `#[serde(with = ...)]`.
 pub(super) mod path {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use serde::{Deserialize, Deserializer, Serializer};
 
     use super::{Name, serialize_name};
 
     pub(in super::super) fn serialize<S: Serializer>(
-        value: &PathBuf,
+        value: &Path,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serialize_name(value.as_os_str(), serializer)
