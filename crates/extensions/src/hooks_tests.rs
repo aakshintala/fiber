@@ -1266,6 +1266,158 @@ fn registering(provider: &str) -> String {
     )
 }
 
+fn registering_model(provider: &str, model: &str) -> String {
+    format!(
+        "fiber.provider(\"{provider}\", {{ models = {{ timeout = 1000, run = function() return {{{{ id = \"{model}\", protocol = \"openai-responses\", base_url = \"http://127.0.0.1:1/v1\", context_window = 1000 }}}} end }} }})\n"
+    )
+}
+
+#[test]
+fn two_extensions_registering_one_provider_name_clash() {
+    let home = Home::new();
+    let registration = registering("dup");
+    home.install("a", None, &[("dup", &registration)]);
+    home.install("b", None, &[("dup", &registration)]);
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+
+    let (mut providers, load_notices) = crate::Providers::load(&home.home()).unwrap();
+    assert!(load_notices.is_empty(), "{load_notices:?}");
+    let notices = providers.add_session(
+        &session,
+        &home.config(&[]),
+        &|_, _| unreachable!("no credential command runs"),
+        &|_| None,
+    );
+
+    assert!(providers.get("dup").is_none());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert_eq!(notices[0].extension, None);
+    assert_eq!(
+        notices[0].message,
+        "Extensions `fiber.test/a` and `fiber.test/b` both register the provider `dup`, so neither provides it."
+    );
+}
+
+#[test]
+fn provider_disabled_for_one_owner_leaves_the_other_extension_with_the_provider() {
+    let home = Home::new();
+    let a_registration = registering_model("dup", "from-a");
+    let b_registration = registering_model("dup", "from-b");
+    home.install("a", None, &[("dup", &a_registration)]);
+    home.install("b", None, &[("dup", &b_registration)]);
+    home.edit_manifest("b", |manifest| {
+        manifest["providers"] = json!({"dup": ["http://127.0.0.1:1/v1"]});
+    });
+    config::store_credential(
+        &home.home(),
+        "dup",
+        "default",
+        &config::Secret::new("test-key".to_owned()),
+    )
+    .unwrap();
+    let overrides = ["extensions.\"fiber.test/a\".providers.disabled=[\"dup\"]"];
+    let session = home.load(&overrides);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+
+    let (mut providers, load_notices) = crate::Providers::load(&home.home()).unwrap();
+    assert!(load_notices.is_empty(), "{load_notices:?}");
+    let config = home.config(&overrides);
+    let notices = providers.add_session(
+        &session,
+        &config,
+        &|_, _| unreachable!("no credential command runs"),
+        &|_| None,
+    );
+
+    assert_eq!(providers.extension_of("dup"), Some("fiber.test/b"));
+    assert_eq!(providers.get("dup").unwrap().models[0].id, "from-b");
+    assert!(notices.is_empty(), "{notices:?}");
+}
+
+#[test]
+fn provider_disabled_without_a_clash_is_not_registered() {
+    let home = Home::new();
+    let marker = home.root.path().join("provider-vm-started");
+    let marker_text = marker.to_string_lossy();
+    let registration = format!(
+        "host.fs.write({marker_text:?}, \"started\")\n{}",
+        registering_model("dup", "should-not-run")
+    );
+    home.install("a", None, &[("dup", &registration)]);
+    home.edit_manifest("a", |manifest| {
+        manifest["providers"] = json!({"dup": ["http://127.0.0.1:1/v1"]});
+    });
+    config::store_credential(
+        &home.home(),
+        "dup",
+        "default",
+        &config::Secret::new("test-key".to_owned()),
+    )
+    .unwrap();
+    let overrides = ["extensions.\"fiber.test/a\".providers.disabled=[\"dup\"]"];
+    let session = home.load(&overrides);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    assert!(
+        !marker.exists(),
+        "provider Lua stays lazy during session load"
+    );
+
+    let (mut providers, load_notices) = crate::Providers::load(&home.home()).unwrap();
+    assert!(load_notices.is_empty(), "{load_notices:?}");
+    let config = home.config(&overrides);
+    let notices = providers.add_session(
+        &session,
+        &config,
+        &|_, _| unreachable!("no credential command runs"),
+        &|_| None,
+    );
+
+    assert!(providers.get("dup").is_none());
+    assert!(providers.extension_of("dup").is_none());
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(!marker.exists(), "disabled provider Lua must not start");
+}
+
+#[test]
+fn a_three_owner_provider_name_clash_is_grouped_once_and_stays_silent() {
+    let home = Home::new();
+    let registration = registering("dup");
+    home.install("a", None, &[("dup", &registration)]);
+    home.install("b", None, &[("dup", &registration)]);
+    home.install("c", None, &[("dup", &registration)]);
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+
+    let (mut providers, load_notices) = crate::Providers::load(&home.home()).unwrap();
+    assert!(load_notices.is_empty(), "{load_notices:?}");
+    let config = home.config(&[]);
+    let notices = providers.add_session(
+        &session,
+        &config,
+        &|_, _| unreachable!("no credential command runs"),
+        &|_| None,
+    );
+
+    assert!(providers.get("dup").is_none());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].message,
+        "Extensions `fiber.test/a`, `fiber.test/b` and `fiber.test/c` both register the provider `dup`, so neither provides it."
+    );
+    assert!(
+        providers
+            .add_session(
+                &session,
+                &config,
+                &|_, _| unreachable!("no credential command runs"),
+                &|_| None,
+            )
+            .is_empty()
+    );
+}
+
 #[test]
 fn lua_providers_lists_each_registered_provider_in_provider_name_order() {
     let home = Home::new();

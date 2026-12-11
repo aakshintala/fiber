@@ -1447,6 +1447,11 @@ to session artifacts.
   does not start with a dot, and is not `local`.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
+  A listener allows 60 failed `pair` attempts in any sliding 60-second window.
+  Once 60 failures are in that window, the listener refuses another attempt
+  as `pairing_failed` and closes the connection. The hub allows at most 32
+  pending pairing codes. A request to mint another code is refused
+  `invalid_arguments` with `Too many pending pairing codes: use or revoke one first.`
 - **A device token is presented, never placed in a URL.** A remote
   connection's first command is `authenticate` or `pair`. Anything else, or
   a token the hub does not hold, is answered `unauthenticated` and the

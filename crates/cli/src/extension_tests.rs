@@ -860,6 +860,7 @@ fn first_party_install_rejects_a_staged_dependency_with_an_unreadable_addendum()
         || {
             let setup = Setup::new();
             let repo = first_party_repo();
+            fakes::git::git(repo.path(), &["tag", "--delete", "v0.1.0"]);
             let c = "github.com/aakshintala/fiber/c";
             let dir = repo.path().join("c");
             write_file(&dir.join("extension.json"), &serde_json::json!({"name":c,"version":"0.2.0","fiber":"0.1.0","api":1,"providers":{"pc":["https://example.com"]}}).to_string());

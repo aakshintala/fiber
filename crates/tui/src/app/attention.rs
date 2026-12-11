@@ -30,7 +30,7 @@ enum Latest {
     /// the row still shows an earlier state.
     Waiting { session: SessionId, seen: bool },
     /// A session whose turn finished.
-    Finished,
+    Finished { session: SessionId },
 }
 
 impl App {
@@ -61,7 +61,9 @@ impl App {
                         seen,
                     }
                 }
-                crate::attention::Reason::Finished => Latest::Finished,
+                crate::attention::Reason::Finished => Latest::Finished {
+                    session: line.session,
+                },
             });
         }
     }
@@ -89,7 +91,13 @@ impl App {
         match &self.attention.latest {
             None => None,
             Some(Latest::Waiting { session, seen }) => self.waiting_title(session, *seen),
-            Some(Latest::Finished) => Some("✓ fiber · finished".to_owned()),
+            Some(Latest::Finished { session }) => {
+                if self.session() == Some(session) && self.pages().latest_turn_is_done() {
+                    Some("✓ fiber · finished".to_owned())
+                } else {
+                    None
+                }
+            }
         }
     }
 
@@ -103,7 +111,7 @@ impl App {
     pub(super) fn reconcile_attention(&mut self) {
         let session = match &self.attention.latest {
             Some(Latest::Waiting { session, .. }) => session.clone(),
-            Some(Latest::Finished) | None => return,
+            Some(Latest::Finished { .. }) | None => return,
         };
         // Whether a row is listed, and whether it still waits: copied out
         // so the row's borrow ends before the title clears below.
@@ -154,7 +162,7 @@ impl App {
     /// finished title, never a waiting one (`docs/tui.md`, "Getting the
     /// person's attention").
     pub(crate) fn attention_seen(&mut self) {
-        if matches!(self.attention.latest, Some(Latest::Finished)) {
+        if matches!(self.attention.latest, Some(Latest::Finished { .. })) {
             self.attention.latest = None;
         }
     }

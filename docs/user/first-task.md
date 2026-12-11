@@ -14,6 +14,6 @@ Small and concrete wins the first time: ask for a summary of the repository, or 
 
 `fiber resume` opens a session in the terminal, resuming it if it has exited. `fiber continue` opens the most recent session in the project. With no id, `fiber resume` opens home at the session list.
 
-## What the friends release has no plan mode, todo list or file undo
+## What 1.0.0 does not do
 
-The friends release ships without plan mode, without a todo list, and without file undo. It says so here so nothing surprises you mid-task. For undo, use git: commit before the session starts, and the diff is yours to keep or revert.
+Fiber has no plan mode, todo list or file undo. To undo a file change, use git: commit before the session, then keep or revert the diff.

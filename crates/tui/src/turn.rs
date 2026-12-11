@@ -214,6 +214,12 @@ impl Turn {
         self.ended.is_none()
     }
 
+    /// Whether the turn ended with a `turn_completed` line, which draws
+    /// its completed outcome rather than the cut-short line.
+    pub(crate) fn is_done(&self) -> bool {
+        matches!(self.ended.as_ref(), Some((Ending::Done(_), _)))
+    }
+
     /// Closes the card.
     pub(crate) fn complete(&mut self, done: TurnCompleted, ts: u64) {
         self.ended = Some((Ending::Done(done), ts));
