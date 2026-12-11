@@ -1017,8 +1017,6 @@ docs/user/commands.md:577-585	fiber-5943	plan	2026-12-11T15:56:19Z	roundhouse-70
 docs/user/doctor.md:10-11	fiber-5943	plan	2026-12-11T15:56:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-11T15:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
 run/fiber-5922-results.md	fiber-5922	grant	2026-12-11T16:02:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5922-busy-turn-rss	
-docs/performance.md	fiber-5920	grant	2026-12-11T16:18:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
-xtask/src/bench_tests.rs	fiber-5920	grant	2026-12-11T16:18:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
 crates/contract/src/codes.rs:267-268	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/doors/src/error.rs:104-106	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/doors/src/error_tests.rs:47-48	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
@@ -1103,3 +1101,18 @@ docs/errors.md:416-416	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus
 docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:644-648	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+docs/performance.md:85-85	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+docs/performance.md:90-91	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+docs/performance.md:93-93	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+docs/performance.md:173-173	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:5943-5944	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:5990-5993	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:5996-5997	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6088-6097	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6116-6116	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6144-6145	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6146-6146	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6158-6158	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6159-6160	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6163-6163	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
+xtask/src/bench_tests.rs:6165-6166	fiber-5920	plan	2026-12-11T16:33:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5920-ceiling-min-budget	
