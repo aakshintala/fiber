@@ -980,7 +980,6 @@ crates/hub/src/connection_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundho
 crates/hub/src/port_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/invocation.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/state.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
-research/compaction/provider.md	fiber-5701	grant	2026-12-11T14:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5701	
 crates/hub/src/spawn.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 crates/hub/src/spawn_tests.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 scripts/test-release-signing	fiber-5964	grant	2026-12-11T14:12:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
@@ -1035,3 +1034,4 @@ docs/user/first-task.md:17-17	fiber-5958	plan	2026-12-11T14:32:30Z	roundhouse-70
 docs/user/first-task.md:19-19	fiber-5958	plan	2026-12-11T14:32:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/user/hub-clients.md:9-9	fiber-5958	plan	2026-12-11T14:32:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/user/login.md:5-5	fiber-5958	plan	2026-12-11T14:32:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
+research/compaction/provider.md	fiber-5701	plan	2026-12-11T14:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5701	
