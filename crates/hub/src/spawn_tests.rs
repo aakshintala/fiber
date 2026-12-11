@@ -29,6 +29,16 @@ use crate::{Environment, Environments, Started, Starter};
 const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 const WAIT: Duration = DRAIN_DEADLINE;
 
+static KILL_SIGNAL_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+struct KillSignalHookCleanup;
+
+impl Drop for KillSignalHookCleanup {
+    fn drop(&mut self) {
+        support::lock(&KILL_SIGNAL).take();
+    }
+}
+
 fn exited_line(code: &str, message: &str) -> String {
     serde_json::json!({
         "kind": "fiber_exited",
@@ -100,12 +110,14 @@ fn failure_of(state: &Arc<(Mutex<State>, Condvar)>) -> Option<Failure> {
 /// Starts a test drain with the same reading acknowledgement as `spawn`.
 fn drained_started(id: &SessionId, child: Child) -> Spawned {
     let process_group = child.id();
+    let process_group_identity = support::group::start_time(process_group);
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
     let state = Arc::new((
         Mutex::new(State {
             process_group: Some(process_group),
+            process_group_identity,
             reading,
             ..State::default()
         }),
@@ -608,12 +620,118 @@ fn wait_exited_after_kill_returns_error_within_bound() {
         .recv_or_fail(&done_rx, "the killed drain to finish")
         .expect("the stopped drain has an error verdict");
     assert_eq!(failure.code, ErrorCode::IoFailed);
+    fakes::kill_group(pid, "KILL").expect("the remaining group id is valid");
+    assert!(
+        fakes::group_empties(pid, fakes::Deadline::after(WAIT)),
+        "the same-group child is cleaned up"
+    );
     group.stand_down(fakes::Deadline::after(WAIT));
     drop(foreign);
     assert!(
         fakes::matching_exits(marker, fakes::Deadline::after(WAIT)),
         "the foreign stdout holder is gone"
     );
+}
+
+#[test]
+fn foreign_spawn_leaves_another_sessions_kill_signal_hook_armed() {
+    let _serial = support::lock(&KILL_SIGNAL_TEST_LOCK);
+    let _cleanup = KillSignalHookCleanup;
+    let root = fakes::TempDir::new("hub-foreign-spawn-kill-hook");
+    let ready = fakes::children::Ready::new(root.path());
+    let marker = "hub-foreign-spawn-kill-hook-holder";
+    let foreign = fakes::Watchdog::matching(marker);
+    let wanted_id = SessionId::parse("s_0123456789abcd04").expect("canonical session ID");
+    let foreign_id = SessionId::parse("s_0123456789abcd05").expect("canonical session ID");
+    let (signal_tx, signal_rx) = mpsc::channel();
+    *support::lock(&KILL_SIGNAL) = Some((wanted_id, signal_tx));
+    let (reading_tx, reading_rx) = mpsc::channel();
+    *support::lock(&DRAIN_READING) = Some((foreign_id.clone(), reading_tx));
+    let script = format!(
+        "echo $$ > '{}'; exec sleep 600 # {marker}",
+        ready.path().display()
+    );
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let started = spawn(&foreign_id, command).expect("the foreign session starts");
+    let pid = ready.wait(Deadline::after(WAIT))[0];
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(WAIT).recv_or_fail(&reading_rx, "the foreign drain to begin reading stdout");
+    assert!(
+        started.exited().is_none(),
+        "the foreign session is unreaped"
+    );
+
+    started.kill();
+    let hook = Deadline::after(Duration::from_millis(100)).recv(&signal_rx);
+    fakes::wait_until(
+        "the foreign session to be reaped",
+        Deadline::after(WAIT),
+        move || started.exited().is_some(),
+    );
+    assert!(
+        fakes::group_empties(pid, Deadline::after(WAIT)),
+        "the foreign process group is empty"
+    );
+    group.stand_down(Deadline::after(WAIT));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, Deadline::after(WAIT)),
+        "the foreign session command is gone"
+    );
+    assert!(
+        matches!(hook, Err(mpsc::RecvTimeoutError::Timeout)),
+        "the foreign spawn must leave the other session's hook silent, got {hook:?}"
+    );
+}
+
+#[test]
+fn kill_after_reap_sends_no_signal() {
+    let _serial = support::lock(&KILL_SIGNAL_TEST_LOCK);
+    let _cleanup = KillSignalHookCleanup;
+    let id =
+        SessionId::parse(("s_0123456789abcd03".to_owned()).as_str()).expect("canonical session ID");
+    let (signal_tx, signal_rx) = mpsc::channel();
+    *support::lock(&KILL_SIGNAL) = Some((id.clone(), signal_tx));
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let started = Arc::new(Mutex::new(
+        spawn(&id, command).expect("the session command starts"),
+    ));
+    let reaped = Arc::clone(&started);
+    fakes::wait_until(
+        "the session child to be reaped",
+        Deadline::after(WAIT),
+        move || support::lock(&reaped).exited().is_some(),
+    );
+
+    support::lock(&started).kill();
+
+    match Deadline::after(Duration::from_millis(100)).recv(&signal_rx) {
+        Ok(process_group) => {
+            panic!("kill emitted SIGKILL for reaped process group {process_group}")
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the signal hook was disconnected"),
+    }
+}
+
+#[test]
+fn process_group_identity_requires_the_same_start_time() {
+    assert!(matches_process_group_identity(Some(42), Some(42)));
+    assert!(!matches_process_group_identity(Some(42), Some(41)));
+    assert!(!matches_process_group_identity(Some(42), Some(43)));
+    assert!(!matches_process_group_identity(None, None));
 }
 
 #[test]
