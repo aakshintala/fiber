@@ -842,11 +842,8 @@ fn no_color_paint_keeps_box_cells_and_their_modifiers() {
     look.paint(&mut buf);
     let symbols: Vec<&str> = buf.content.iter().map(|cell| cell.symbol()).collect();
     assert_eq!(symbols, ["┌", "─", "│", "x"]);
-    for x in 0..4 {
-        assert_eq!(
-            (buf.content[x].fg, buf.content[x].bg),
-            (Color::Reset, Color::Reset)
-        );
+    for cell in buf.content.iter().take(4) {
+        assert_eq!((cell.fg, cell.bg), (Color::Reset, Color::Reset));
     }
     assert_eq!(buf.content[2].modifier, Modifier::DIM | Modifier::BOLD);
 }
