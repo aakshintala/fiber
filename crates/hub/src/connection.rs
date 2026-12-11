@@ -566,7 +566,16 @@ impl Hub {
         let accepted = match kind {
             HubEventKind::CommandAccepted => true,
             HubEventKind::CommandRejected => false,
-            _ => return,
+            HubEventKind::HubHello
+            | HubEventKind::Attention
+            | HubEventKind::DeviceChanged
+            | HubEventKind::SessionLeft
+            | HubEventKind::SessionDeleted
+            | HubEventKind::SessionArchived
+            | HubEventKind::StreamClosed
+            | HubEventKind::StreamReopened
+            | HubEventKind::Keepers
+            | HubEventKind::Unknown(_) => return,
         };
         if let Some(id) = payload.get("command_id").and_then(Value::as_str) {
             self.complete_command(writer, id, accepted);

@@ -2048,7 +2048,7 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
         let line: Value = serde_json::from_slice(buf).unwrap();
         let id = line["payload"]["command_id"].as_str().unwrap().to_owned();
         forwarded_tx.send(id).unwrap_or(());
-        let _ = release_rx.recv();
+        release_rx.recv().unwrap();
     }));
     let mut client = Client::connect(&hub);
     client.hello();
