@@ -347,7 +347,7 @@ fn issue_5944_first_party_short_name_falls_back_to_newest_stable_tag() {
 }
 
 #[test]
-fn issue_5944_stable_short_name_prefers_its_own_tag_over_newer_stable() {
+fn issue_5944_stable_short_name_prefers_its_own_tag_but_full_name_uses_newest() {
     let setup = Setup::new();
     let mut repos = Repos::new(&setup);
     let name = "github.com/aakshintala/fiber/providers/muse";
@@ -379,6 +379,18 @@ fn issue_5944_stable_short_name_prefers_its_own_tag_over_newer_stable() {
     .commit()
     .unwrap();
     assert_eq!(versions(&setup)[name], "v0.1.0");
+
+    plan(
+        &setup.home(),
+        &Request::Install(name.into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.2.0");
 }
 
 #[test]
