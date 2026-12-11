@@ -7,6 +7,7 @@
 
 use fakes::ProviderServer;
 use serde_json::{Value, json};
+use std::path::Path;
 
 use super::support::pty::{Grid, Run};
 use super::support::{
@@ -192,10 +193,11 @@ fn queued_delegate_steering_journey() {
             run.write(b"go\r");
             // The delegate's model request is recorded and unanswered:
             // its turn is open for as long as the test holds it.
-            assert!(
-                delegate_provider.await_requests(1, setup.deadline.start_wait()),
-                "the held delegate model request"
-            );
+            let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+            if !delegate_provider.await_requests(1, setup.deadline.start_wait()) {
+                let report = delegate_request_failure_report(&sessions, &run.screen());
+                panic!("{report}");
+            }
             let requests = delegate_provider.requests();
             assert_eq!(requests.len(), 1);
             assert_eq!(requests[0].method, "POST");
@@ -344,5 +346,38 @@ fn queued_delegate_steering_journey() {
             drop(control);
             quit_journey(run);
         }),
+    );
+}
+
+fn delegate_request_failure_report(sessions: &Path, grid: &Grid) -> String {
+    format!(
+        "the held delegate model request; session event tails:\n{}\nscreen:\n{}",
+        super::support::session_logs_tail(sessions),
+        grid.contents
+    )
+}
+
+#[test]
+fn failure_report_includes_the_wait_session_logs_and_screen() {
+    let sessions = fakes::TempDir::new("delegate-steering-report");
+    let session = sessions.path().join("s_delegate");
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::write(
+        session.join("events.jsonl"),
+        "{\"kind\":\"delegate_started\"}\n",
+    )
+    .unwrap();
+
+    let mut parser = vt100::Parser::new(3, 48, 0);
+    parser.process(b"delegate screen evidence");
+    let grid = Grid::of(&parser);
+    let report = delegate_request_failure_report(sessions.path(), &grid);
+
+    assert_eq!(
+        report,
+        format!(
+            "the held delegate model request; session event tails:\nsession s_delegate:\n{{\"kind\":\"delegate_started\"}}\nscreen:\n{}",
+            grid.contents
+        )
     );
 }
