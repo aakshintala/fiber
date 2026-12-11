@@ -936,17 +936,6 @@ docs/testing/fakes.md	fiber-5713	plan	2026-12-11T10:18:32Z	roundhouse-7010-plus-
 crates/extensions/src/manage.rs	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 crates/extensions/tests/git_install.rs	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 docs/extensions.md	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-docs/performance.md:162-164	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs:54-61	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs:155-158	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs:699-700	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs:706-706	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/judge.rs:1713-1718	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench/lower.rs:128-128	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench_tests.rs:4150-4175	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench_tests.rs:4177-4182	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench_tests.rs:7604-7604	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
-xtask/src/bench_tests.rs:7613-7613	fiber-5918	plan	2026-12-11T10:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 crates/support/src/private_fs.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/support/src/private_fs_tests.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/support/src/lib.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
