@@ -665,6 +665,11 @@ fn a_verdict_still_unreadable_escalates() {
 
 /// A reviewer request that fails with a transport timeout, which Fiber
 /// retries once.
+///
+/// Retention criterion: the eleven fixtures that use this are kept as
+/// transport timeouts because none of them scripts the callback-deadline
+/// sentence "host.model: the callback's deadline passed". Only the dedicated
+/// deadline test scripts that sentence, with `should_retry` `Some(false)`.
 fn timed_out() -> Scripted {
     Scripted::failed(Failure {
         code: ErrorCode::Timeout,
