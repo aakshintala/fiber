@@ -72,6 +72,8 @@ fn each_retried_code_retries() {
         ErrorCode::ProviderUnavailable,
         ErrorCode::ConnectionFailed,
         ErrorCode::StreamIncomplete,
+        ErrorCode::Timeout,
+        ErrorCode::TlsFailed,
     ] {
         assert!(
             matches!(
@@ -91,6 +93,7 @@ fn each_never_retried_code_fails_unchanged() {
         ErrorCode::AuthenticationFailed,
         ErrorCode::ContextOverflow,
         ErrorCode::Refused,
+        ErrorCode::HttpError,
         ErrorCode::ModelNotFound,
         ErrorCode::InvalidRequest,
         ErrorCode::PausedTooLong,
@@ -142,6 +145,8 @@ fn should_retry_false_stops_a_retried_code() {
         ErrorCode::ProviderUnavailable,
         ErrorCode::ConnectionFailed,
         ErrorCode::StreamIncomplete,
+        ErrorCode::Timeout,
+        ErrorCode::TlsFailed,
     ] {
         let failed = fail_code(retry.decide(&failure(code.clone()), Some(false), 0));
         assert_eq!(failed.code, code, "{code:?} stops on false");

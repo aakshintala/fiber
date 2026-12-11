@@ -255,9 +255,16 @@ fn send(
         request = request.header(name, value);
     }
     let start = observed.map(|observe| observe.clock.now());
-    let response = request
-        .send(body)
-        .map_err(|e| Error::Connection(e.to_string()));
+    let response = request.send(body).map_err(|error| {
+        let message = error.to_string();
+        if net::timed_out(&error) {
+            Error::Timeout(message)
+        } else if net::tls_failed(&error) {
+            Error::Tls(message)
+        } else {
+            Error::Connection(message)
+        }
+    });
     (response, start)
 }
 
@@ -375,11 +382,9 @@ fn status_error(
     secrets: &Secrets,
 ) -> Error {
     let meta = status_meta(response.headers());
-    // A stalled error body is a dropped connection, retried as one,
-    // keeping the `x-should-retry` header's effect: a timeout becomes
-    // `Stalled`, carrying the veto when the headers sent one. Any
-    // other read failure keeps today's empty body and the status's
-    // code.
+    // A stalled error body reports `timeout`; `Stalled` keeps the response
+    // shape and the `x-should-retry` veto. Any other read failure keeps
+    // today's empty body and the status's code.
     let body = match response.into_body().read_to_string() {
         Ok(body) => body,
         Err(error) => {

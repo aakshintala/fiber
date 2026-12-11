@@ -2622,3 +2622,61 @@ fn an_aws_exception_inside_the_stream_maps_to_its_code() {
         assert_eq!(said.message, message, "{name}");
     }
 }
+
+#[test]
+fn connection_timeout_tls_and_stalled_errors_keep_their_failure_shape() {
+    for (error, code, should_retry) in [
+        (
+            Error::Connection("refused".to_owned()),
+            ErrorCode::ConnectionFailed,
+            None,
+        ),
+        (
+            Error::Timeout("deadline passed".to_owned()),
+            ErrorCode::Timeout,
+            None,
+        ),
+        (
+            Error::Tls("certificate rejected".to_owned()),
+            ErrorCode::TlsFailed,
+            None,
+        ),
+        (
+            Error::Stalled {
+                message: "idle bound elapsed".to_owned(),
+                should_retry: Some(false),
+            },
+            ErrorCode::Timeout,
+            Some(false),
+        ),
+    ] {
+        assert_eq!(error.code(), code, "{error:?}");
+        assert_eq!(error.should_retry(), should_retry, "{error:?}");
+        let failure = error.failure("acme", crate::LoginAdvice::Advised, &Secrets::default());
+        assert_eq!(failure.code, code, "{error:?}");
+        assert_eq!(failure.retry_after_ms, None, "{error:?}");
+        assert!(failure.provider.is_none(), "{error:?}");
+        if matches!(&error, Error::Stalled { .. }) {
+            assert_eq!(
+                error.to_string(),
+                "could not be reached: idle bound elapsed."
+            );
+        }
+    }
+}
+
+#[test]
+fn timeout_and_tls_sign_credentials_keep_the_unreachable_message() {
+    for code in [ErrorCode::Timeout, ErrorCode::TlsFailed] {
+        let error = Error::Sign(contract::signing::Error::Credential {
+            code: code.clone(),
+            message: "endpoint handshake failed".to_owned(),
+        });
+        let failure = error.failure("acme", crate::LoginAdvice::Advised, &Secrets::default());
+        assert_eq!(failure.code, code);
+        assert_eq!(
+            failure.message,
+            "acme's credential() failed: the token endpoint could not be reached."
+        );
+    }
+}

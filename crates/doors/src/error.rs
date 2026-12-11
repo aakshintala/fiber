@@ -101,9 +101,8 @@ impl Error {
             Self::StoredAddress { .. } | Self::MissingDefault { .. } => ErrorCode::ConfigInvalid,
             Self::MissingToken { .. } => ErrorCode::CredentialMissing,
             Self::Config(error) => error.code(),
-            Self::Unreachable { .. } | Self::Unix { .. } | Self::Hello { .. } => {
-                ErrorCode::ConnectionFailed
-            }
+            Self::Unreachable { source, .. } => source.code(),
+            Self::Unix { .. } | Self::Hello { .. } => ErrorCode::ConnectionFailed,
             Self::Refused { .. } => ErrorCode::AuthenticationFailed,
             Self::Local(_) => ErrorCode::IoFailed,
         }
