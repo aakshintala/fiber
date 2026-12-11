@@ -112,15 +112,18 @@ impl Endpoint {
     }
 
     /// The secrets to redact from a logged failure: the raw key's value,
-    /// cloned, and every fixed request-header value. Header values and
-    /// credentials the signer supplies join per attempt in `http`.
+    /// cloned, and every fixed request-header value of 8 or more characters.
+    /// Header values and credentials the signer supplies join per attempt in
+    /// `http`.
     pub fn secrets(&self) -> Secrets {
         let mut secrets = Secrets::default();
         if let Some(key) = &self.key {
             secrets.add(key.clone());
         }
         for (name, value) in &self.headers {
-            secrets.add_header(name, value);
+            if value.chars().count() >= 8 {
+                secrets.add_header(name, value);
+            }
         }
         secrets
     }

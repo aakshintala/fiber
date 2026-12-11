@@ -287,21 +287,40 @@ fn an_error_inside_a_200_stream_is_stored_redacted() {
 
 #[test]
 fn declared_and_fiber_built_header_values_stay() {
-    for protocol in protocols() {
-        let server = ProviderServer::start([Response::status(
-            400,
-            r#"{"error":{"message":"fiber sent application/json"}}"#,
-        )])
-        .unwrap();
-        let mut endpoint = endpoint(protocol.name, &server);
-        endpoint.headers = vec![("originator".to_owned(), "fiber".to_owned())];
-        let (failure, _) = failed((protocol.call)(&endpoint, &request()));
-        assert_eq!(
-            failure.provider.as_ref().unwrap().message.as_str(),
+    let cases = [
+        (
+            "originator",
+            "fiber",
             "fiber sent application/json",
-            "{}",
-            protocol.name
-        );
+            "fiber sent application/json",
+        ),
+        (
+            "x-declared",
+            "ééé1234",
+            "declared ééé1234; built application/json",
+            "declared ééé1234; built application/json",
+        ),
+        (
+            "x-declared",
+            "12345678",
+            "declared 12345678; built application/json",
+            "declared [redacted]; built application/json",
+        ),
+    ];
+    for protocol in protocols() {
+        for (name, value, body, expected) in cases {
+            let body = serde_json::json!({"error": {"message": body}}).to_string();
+            let server = ProviderServer::start([Response::status(400, body)]).unwrap();
+            let mut endpoint = endpoint(protocol.name, &server);
+            endpoint.headers = vec![(name.to_owned(), value.to_owned())];
+            let (failure, _) = failed((protocol.call)(&endpoint, &request()));
+            assert_eq!(
+                failure.provider.as_ref().unwrap().message.as_str(),
+                expected,
+                "{} with {name}: {value}",
+                protocol.name
+            );
+        }
     }
 }
 
