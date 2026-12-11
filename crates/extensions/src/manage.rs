@@ -404,7 +404,8 @@ pub fn plan<'c>(
         Request::Path(path) => ctx.add_path(&mut plan, path, None)?,
         Request::Install(typed) => {
             let name = full_name(typed);
-            ctx.add_git(&mut plan, &name, None, true, None, false)?;
+            let prefer_own = name != typed.as_str();
+            ctx.add_git(&mut plan, &name, None, true, None, false, prefer_own)?;
             name
         }
         Request::Update(typed) => {
@@ -418,7 +419,7 @@ pub fn plan<'c>(
             match &have.provenance {
                 Provenance::Path(path) => ctx.add_path(&mut plan, path, Some(&name))?,
                 Provenance::Git { .. } => {
-                    ctx.add_git(&mut plan, &name, None, true, None, false)?;
+                    ctx.add_git(&mut plan, &name, None, true, None, false, false)?;
                     name
                 }
             }
@@ -451,7 +452,7 @@ pub fn plan<'c>(
                 .map(|i| plan.damaged.remove(i))
                 .is_some()
             {
-                ctx.add_git(&mut plan, &name, None, true, None, false)?;
+                ctx.add_git(&mut plan, &name, None, true, None, false, false)?;
                 name
             } else {
                 let Some(have) = listing.installed.iter().find(|i| i.name == name) else {
@@ -463,7 +464,15 @@ pub fn plan<'c>(
                         let version = have.version.clone();
                         let asked = have.requested;
                         let commit = commit.clone();
-                        ctx.add_git(&mut plan, &name, Some(version), asked, Some(&commit), false)?;
+                        ctx.add_git(
+                            &mut plan,
+                            &name,
+                            Some(version),
+                            asked,
+                            Some(&commit),
+                            false,
+                            false,
+                        )?;
                         name
                     }
                 }
@@ -561,6 +570,11 @@ struct Ctx<'a, 'c> {
     /// then still constrain resolution.
     update_all: bool,
     clock: &'c dyn Clock,
+}
+
+fn own_release_tag(tags: &[String], fiber_version: &str) -> Option<String> {
+    let own_tag = format!("v{fiber_version}");
+    tags.contains(&own_tag).then_some(own_tag)
 }
 
 impl Ctx<'_, '_> {
@@ -663,10 +677,11 @@ impl Ctx<'_, '_> {
         }
         let (repo, _) = split(&member.name)?;
         let tag = newest_within(&member.name, &minima, &self.origin.tags(repo, self.clock)?)?;
-        self.add_git(plan, &member.name, Some(tag), false, None, true)
+        self.add_git(plan, &member.name, Some(tag), false, None, true, false)
     }
 
-    /// Fetches `name` at `tag`, or at its newest tag when none, and stages it.
+    /// Fetches `name` at `tag`, or at its own release tag for a first-party
+    /// short-name install, else at its newest tag, and stages it.
     /// With `pin`, no tag is listed: the recorded version is fetched at
     /// the recorded commit, with no change list. With `update_all`, this
     /// staging is the no-name update's member for `name`: its tag is
@@ -680,13 +695,22 @@ impl Ctx<'_, '_> {
         asked: bool,
         pin: Option<&str>,
         update_all: bool,
+        prefer_own: bool,
     ) -> Result<(), Error> {
         let (repo, dir) = split(name)?;
         self.slug_free(plan, name)?;
         let tag = match tag {
             Some(tag) => tag,
-            None => newest(&self.origin.tags(repo, self.clock)?)
-                .ok_or_else(|| Error::NoTag { name: name.into() })?,
+            None => {
+                let tags = self.origin.tags(repo, self.clock)?;
+                let own = if prefer_own {
+                    own_release_tag(&tags, self.fiber_version)
+                } else {
+                    None
+                };
+                own.or_else(|| newest(&tags))
+                    .ok_or_else(|| Error::NoTag { name: name.into() })?
+            }
         };
         let clone = plan.scratch.path().join(slug(name)?);
         remove(&clone)?;
@@ -880,7 +904,7 @@ impl Ctx<'_, '_> {
         }
         let (repo, _) = split(dep)?;
         let tag = pick(dep, wants, &self.origin.tags(repo, self.clock)?)?;
-        self.add_git(plan, dep, Some(tag), false, None, false)
+        self.add_git(plan, dep, Some(tag), false, None, false, false)
     }
 
     /// Each reachable extension's dependencies and, for an installed one the
