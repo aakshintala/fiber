@@ -986,7 +986,6 @@ crates/provider/src/error.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-701
 crates/provider/src/http_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 crates/provider/src/error_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 docs/errors.md	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
-.github/workflows/release.yml	fiber-5964	grant	2026-12-11T12:47:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
 crates/loop/tests/fixtures/s_5975000000000001/events.jsonl	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 crates/loop/tests/support/review.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 crates/loop/tests/review_jig.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
@@ -1001,3 +1000,4 @@ crates/hub/src/pairing.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-
 crates/hub/src/pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 crates/hub/src/port_pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 docs/errors.md	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
+.github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T13:06:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
