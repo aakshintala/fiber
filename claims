@@ -990,3 +990,4 @@ crates/provider/src/error.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-701
 crates/provider/src/http_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 crates/provider/src/error_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 docs/errors.md	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+.github/workflows/release.yml	fiber-5964	grant	2026-12-11T12:47:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
