@@ -161,6 +161,8 @@ fn retry_info(error: Error) -> Error {
         }
         other @ (Error::Status { .. }
         | Error::Connection(_)
+        | Error::Timeout(_)
+        | Error::Tls(_)
         | Error::Stalled { .. }
         | Error::StreamIncomplete(_)
         | Error::ReplyFailed { .. }
@@ -169,5 +171,32 @@ fn retry_info(error: Error) -> Error {
         | Error::QuotaExceeded(_)
         | Error::Refused(_)
         | Error::Sign(_)) => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retry_info;
+    use crate::Error;
+    use contract::ErrorCode;
+
+    #[test]
+    fn retry_info_preserves_timeout_and_tls_codes() {
+        for (error, code, message) in [
+            (
+                Error::Timeout("idle bound elapsed".to_owned()),
+                ErrorCode::Timeout,
+                "timed out: idle bound elapsed.",
+            ),
+            (
+                Error::Tls("certificate rejected".to_owned()),
+                ErrorCode::TlsFailed,
+                "TLS failed: certificate rejected.",
+            ),
+        ] {
+            let forwarded = retry_info(error);
+            assert_eq!(forwarded.code(), code);
+            assert_eq!(forwarded.to_string(), message);
+        }
     }
 }

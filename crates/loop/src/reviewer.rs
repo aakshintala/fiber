@@ -225,6 +225,11 @@ pub(crate) fn reviewer_retry(
     should_retry: Option<bool>,
     retried: bool,
 ) -> crate::Decision {
+    if failure.code == ErrorCode::Timeout
+        && failure.message == "host.model: the callback's deadline passed"
+    {
+        return crate::Decision::Fail(failure.clone());
+    }
     if retried || policy.attempts == 0 {
         return crate::Decision::Fail(failure.clone());
     }

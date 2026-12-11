@@ -265,6 +265,8 @@ codes! {
     SwitchPending = "switch_pending",
     /// A deadline passed.
     Timeout = "timeout",
+    /// The TLS handshake or verification for a model call or hub connection failed.
+    TlsFailed = "tls_failed",
     /// A `web_fetch` download larger than 10 MiB.
     TooLarge = "too_large",
     /// Full tool definitions take more than 10% of the context window.

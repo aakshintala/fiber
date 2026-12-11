@@ -2,7 +2,7 @@
 //! (`docs/dependencies.md`, "Written ourselves"). Only `data` matters to
 //! Fiber's protocols: each names its event inside the JSON.
 
-use std::io::BufRead;
+use std::io::{BufRead, ErrorKind};
 
 use crate::Error;
 
@@ -19,9 +19,13 @@ pub(crate) fn read(
     let mut has_data = false;
     loop {
         line.clear();
-        let read = stream
-            .read_line(&mut line)
-            .map_err(|e| Error::Connection(e.to_string()))?;
+        let read = stream.read_line(&mut line).map_err(|error| {
+            if error.kind() == ErrorKind::TimedOut {
+                Error::Timeout(error.to_string())
+            } else {
+                Error::Connection(error.to_string())
+            }
+        })?;
         if read == 0 {
             return Ok(());
         }
