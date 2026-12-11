@@ -12,6 +12,7 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use contract::events::{EventKind, TurnOutcome, UsageRecorded};
 use contract::shapes::Failure;
@@ -284,7 +285,12 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
         ],
         None,
         vec![tool.clone() as Arc<dyn contract::tool::Tool>],
-    );
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
     let prices = contract::provider::Cost {
         input: 2.0,
         output: 10.0,
@@ -293,15 +299,21 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
         tiers: Vec::new(),
     };
     let reviewer = session.reviewer_priced(
-        vec![Scripted::failed_after(
-            Failure {
-                code: ErrorCode::InvalidRequest,
-                message: "the reviewer timed out".into(),
-                retry_after_ms: None,
-                provider: None,
-            },
-            call_usage("gen_review"),
-        )],
+        // The send and its one retry both time out.
+        ["gen_review", "gen_review_retry"]
+            .into_iter()
+            .map(|generation| {
+                Scripted::failed_after(
+                    Failure {
+                        code: ErrorCode::Timeout,
+                        message: "the reviewer timed out".into(),
+                        retry_after_ms: None,
+                        provider: None,
+                    },
+                    call_usage(generation),
+                )
+            })
+            .collect(),
         r#loop::BlockLimits::default(),
         Some(prices.clone()),
     );
@@ -326,6 +338,7 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
                 "usage_recorded",
                 "assistant_message_completed",
                 "usage_recorded",
+                "usage_recorded",
                 "permission_requested",
                 "permission_resolved",
                 "tool_call_started",
@@ -348,7 +361,11 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
     let tokens = &call_usage("gen_review").tokens;
     let want = (2.0 * tokens.input as f64 + 10.0 * tokens.output as f64) / 1_000_000.0;
     assert_eq!(review.payload["cost"].as_f64(), Some(want));
-    assert_eq!(reviewer.requests().len(), 1);
+    let retry = &lines[12];
+    assert_eq!(retry.kind(), EventKind::UsageRecorded);
+    assert_eq!(retry.payload["generation_id"], "gen_review_retry");
+    assert_eq!(retry.payload["cost"].as_f64(), Some(want));
+    assert_eq!(reviewer.requests().len(), 2);
     assert_eq!(tool.ran().len(), 1);
 }
 

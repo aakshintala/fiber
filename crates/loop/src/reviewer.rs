@@ -219,6 +219,17 @@ fn unwrap_verdict(verdict: &str) -> &str {
 /// policy with one attempt, so no new configuration key is needed. The
 /// `Fail` failure is the policy's, so an over-cap wait carries code
 /// `rate_limited`.
+///
+/// Retry behaviour is unchanged by the transport error codes: a transport
+/// `Timeout` and `TlsFailed` retry once through the model-call policy;
+/// `HttpError` and the callback deadline (`should_retry` `Some(false)`) do
+/// not.
+///
+/// Producer audit: the only `Timeout` producers that reach this function are
+/// transport timeouts from the net and extension transports, including the
+/// extension `host.http` global bound, which reports `Timeout`. No
+/// production reviewer verdict-deadline `Timeout` exists (`reviewer.rs:509-539`,
+/// `retry.rs:331`, `reviewer.rs:1247`, `cancel.rs:205`).
 pub(crate) fn reviewer_retry(
     policy: &crate::Retry,
     failure: &Failure,

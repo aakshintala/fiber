@@ -52,11 +52,12 @@ use crate::connection::{Hub, Refused, lock, reject};
 use crate::retire::{AckOrder, Retire, report};
 
 pub(crate) use ack::Ack;
+pub(crate) use ack::Verdict;
 #[cfg(test)]
 pub(crate) use ack::ack_parses;
 #[cfg(test)]
 pub(crate) use ack::acknowledgement_and_seq;
-use ack::{Settled, Verdict, kept_has, muted, settle};
+use ack::{Settled, kept_has, muted, settle};
 pub(crate) use relays::Relays;
 
 /// Private metadata the hub adds after parsing a local client's command.

@@ -686,6 +686,28 @@ fn session_logs_tail_names_each_session_in_sorted_order() {
 }
 
 #[test]
+fn failure_report_includes_the_wait_session_logs_and_screen() {
+    let sessions = fakes::TempDir::new("delegate-steering-report");
+    let session = sessions.path().join("s_delegate");
+    fs::create_dir_all(&session).unwrap();
+    fs::write(
+        session.join("events.jsonl"),
+        "{\"kind\":\"delegate_started\"}\n",
+    )
+    .unwrap();
+
+    let report = support::journey::delegate_request_failure_report_from_screen(
+        sessions.path(),
+        "delegate screen evidence",
+    );
+
+    assert_eq!(
+        report,
+        "the held delegate model request; session event tails:\nsession s_delegate:\n{\"kind\":\"delegate_started\"}\nscreen:\ndelegate screen evidence"
+    );
+}
+
+#[test]
 fn stderr_drain_keeps_a_live_snapshot_of_the_full_text() {
     let snapshot = Arc::new(Mutex::new(String::new()));
     let mut pipe = io::Cursor::new(b"first line\nsecond line\n".to_vec());
@@ -2835,6 +2857,7 @@ mod fiber_binary_tests {
         include_str!("../session_turns/continue_session.rs"),
         include_str!("../session_turns/from_session.rs"),
         include_str!("../session_turns/history_page_failed.rs"),
+        include_str!("../session_turns/keeper_missing.rs"),
         include_str!("../session_turns/main.rs"),
         include_str!("../session_turns/quit_after_completed.rs"),
         include_str!("../session_turns/reload.rs"),

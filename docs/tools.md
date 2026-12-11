@@ -1194,7 +1194,9 @@ hub.
   that runs neither has no keeper. The keeper is the separate
   `fiber-keeper` executable, installed beside `fiber` and started with its
   session ID. `fiber` resolves it next to its own executable; it does not
-  fall back to a `fiber keeper` subcommand. A signal to the session's
+  fall back to a `fiber keeper` subcommand. Fiber checks that the keeper is
+  present and runnable once at session start, and fails the start if it is not.
+  A signal to the session's
   process group does not reach it. It is the parent of every command's
   process group and every Fiber delegate, and it reaps them. Each Fiber
   delegate gets a keeper-created Unix socketpair as stdin. The keeper holds

@@ -3,8 +3,10 @@ name: Journey report (nightly)
 # Reports the nightly's journey failures (docs/ci.md, "The journey suite").
 # The nightly publish uploads the failures file; this workflow reads that
 # artifact and files one issue per failing journey, through the same report
-# step as main. It acts only on a successful nightly run: a skipped nightly
-# uploads nothing, and the report writes nothing.
+# step as main. It acts on a nightly run that succeeded or failed, so a failed
+# install smoke (docs/ci.md, "The nightly install smoke") does not hide the
+# night's journey failures. A skipped nightly uploads nothing, and the report
+# writes nothing; neither does a run that failed before the upload.
 on:
   workflow_run:
     workflows: [Release]
@@ -17,7 +19,7 @@ jobs:
   journey_report:
     name: Report nightly journey failures
     if: >-
-      github.event.workflow_run.conclusion == 'success'
+      contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)
       && (github.event.workflow_run.event == 'schedule'
         || github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-24.04

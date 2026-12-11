@@ -1,0 +1,167 @@
+#!/bin/bash
+# The checks of the nightly install smoke (`docs/ci.md`, "The nightly install
+# smoke"). `.github/workflows/release.yml` job `nightly-install-smoke`
+# installs a published nightly with its `install.sh` in a clean container,
+# then runs one check per step. Each check decides here, so the self-test
+# `scripts/test-nightly-install-smoke` can drive it against a stub `fiber`.
+#
+# Usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>
+#
+# <version> is the bare nightly version, such as 1.1.0-nightly.20261211.
+# Exit 0 prints `nightly-install-smoke: <check>: ok`; exit 1 prints the
+# reason on stderr; a bad argument exits 2. The script never relies on
+# `PATH`: the installer's `--no-path` leaves it alone, so it runs
+# `$HOME/.local/bin/fiber`. Written for bash 3.2 (macOS) as well as 5.
+set -euo pipefail
+
+# The shell check's command prints this sum; the command text does not
+# hold it, so an echo of the arguments cannot satisfy the check.
+marker=20005945
+
+check=${1:-}
+version=${2:-}
+case $check in
+  install | extension | doctor | shell) ;;
+  *)
+    echo "usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>" >&2
+    exit 2
+    ;;
+esac
+if [ -z "$version" ] || [ "$#" -ne 2 ]; then
+  echo "usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>" >&2
+  exit 2
+fi
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+bin="$HOME/.local/bin"
+fiber_home="${FIBER_HOME:-$HOME/.fiber}"
+fixture="$root/scripts/nightly-install-smoke.json"
+
+fail() {
+  echo "nightly-install-smoke: $check: $*" >&2
+  exit 1
+}
+
+# Every `fiber` call runs in an empty directory that is not a repository,
+# with no input.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/cwd"
+fiber() {
+  (cd "$work/cwd" && "$bin/fiber" "$@" < /dev/null)
+}
+
+# One leading `v` is dropped from a listed version: a git install records
+# the tag `v<version>`, a release install the bare version.
+row_version_ok() {
+  [ "${1#v}" = "$version" ]
+}
+
+# Every row of the listing is `<name> <version> <commit>` at this version.
+# The listing is in $list; the names seen end up in $seen, one per line.
+check_rows() {
+  seen=
+  local line name row_version commit extra
+  while IFS= read -r line; do
+    case $line in
+      *[![:space:]]*) ;;
+      *) continue ;;
+    esac
+    name='' row_version='' commit='' extra=''
+    read -r name row_version commit extra <<< "$line"
+    if [ -z "$commit" ] || [ -n "$extra" ]; then
+      fail "the listing row is not '<name> <version> <commit>': $line"
+    fi
+    row_version_ok "$row_version" || fail "$name is at $row_version, not $version"
+    seen="$seen$name
+"
+  done <<< "$list"
+}
+
+check_install() {
+  [ -f "$bin/fiber" ] && [ -x "$bin/fiber" ] || fail "$bin/fiber is not an executable file"
+  [ -f "$bin/fiber-keeper" ] && [ -x "$bin/fiber-keeper" ] || fail "$bin/fiber-keeper is not an executable file"
+  local line got
+  line=$(fiber --version 2>&1) || fail "fiber --version exited non-zero: $line"
+  case $line in
+    "fiber "*) ;;
+    *) fail "fiber --version printed '$line', not 'fiber <version> (<commit>)'" ;;
+  esac
+  got=${line#fiber }
+  got=${got%% *}
+  [ "$got" = "$version" ] || fail "fiber --version is $got, not $version"
+
+  list=$(fiber extension list 2>&1) || fail "fiber extension list exited non-zero: $list"
+  case $list in
+    *[![:space:]]*) ;;
+    *) fail "fiber extension list printed nothing" ;;
+  esac
+  check_rows
+
+  # The first-party set is every directory under providers/ and
+  # extensions/ of the checkout, which is this nightly's own commit.
+  local kind dir want
+  for kind in providers extensions; do
+    for dir in "$root/$kind"/*/; do
+      [ -d "$dir" ] || continue
+      want="github.com/aakshintala/fiber/$kind/$(basename "$dir")"
+      printf '%s' "$seen" | grep -Fxq -- "$want" || fail "no row for $want"
+    done
+  done
+}
+
+check_extension() {
+  local out
+  out=$(fiber extension install hooks 2>&1) || fail "fiber extension install hooks exited non-zero: $out"
+  case $out in
+    *"installed github.com/aakshintala/fiber/extensions/hooks"*) ;;
+    *) fail "fiber extension install hooks did not report installing hooks: $out" ;;
+  esac
+  list=$(fiber extension list 2>&1) || fail "fiber extension list exited non-zero: $list"
+  check_rows
+  printf '%s' "$seen" | grep -Fxq -- "github.com/aakshintala/fiber/extensions/hooks" ||
+    fail "no row for github.com/aakshintala/fiber/extensions/hooks after the install"
+}
+
+check_doctor() {
+  local out
+  out=$(fiber doctor 2>&1) || fail "fiber doctor exited non-zero: $out"
+  case $out in
+    *"reviewer model is not set"*) fail "fiber doctor has a reviewer finding: $out" ;;
+  esac
+  # With no signed-in provider the finding is silent too, so the doctor
+  # must show the provider the install step's token signs in.
+  printf '%s\n' "$out" | grep -Fxq 'databricks: key found' ||
+    fail "fiber doctor does not show databricks as found: $out"
+  out=$(fiber config get reviewer.model 2>&1) || fail "fiber config get reviewer.model exited non-zero: $out"
+  case $out in
+    *"scripted/$fixture"*) ;;
+    *) fail "reviewer.model is not scripted/$fixture: $out" ;;
+  esac
+}
+
+check_shell() {
+  local command
+  command=$(jq -r '.steps[0].tool_calls[0].arguments.command // empty' "$fixture") ||
+    fail "$fixture has no first tool call command"
+  [ -n "$command" ] || fail "$fixture has no first tool call command"
+  # The session runs in `auto`, where a shell call is reviewed and the
+  # reviewer is the same script. A standing rule keeps it off that path.
+  mkdir -p "$fiber_home"
+  jq -nc --arg prefix "$command" '{decision: "allow", tool: "shell", prefix: $prefix}' >> "$fiber_home/rules"
+
+  if ! fiber ask 'Run the smoke command.' > "$work/events" 2> "$work/errors"; then
+    fail "fiber ask exited non-zero: $(tail -c 2000 "$work/errors")"
+  fi
+  jq -en --arg marker "$marker" '
+    [inputs | select(.kind == "tool_call_completed"
+        and (.payload.content | tostring | contains($marker)))] as $calls
+    | ($calls | length) > 0 and all($calls[]; .payload.status == "completed")
+  ' "$work/events" > /dev/null ||
+    fail "no completed tool call printed $marker, or one that did not complete"
+  jq -en 'any(inputs; .kind == "turn_completed" and .payload.outcome == "completed")' "$work/events" > /dev/null ||
+    fail "no turn completed"
+}
+
+"check_$check"
+echo "nightly-install-smoke: $check: ok"
