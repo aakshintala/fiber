@@ -386,7 +386,7 @@ the lines that carry it.
 | `orphaned` | job | the job's keeper died before it wrote the job's end, or the session had no keeper (`docs/tools.md`, "The keeper") | — |
 | `output_cap` | job | a job's output file passed 5 GB | — |
 | `output_truncated` | tool call, turn, compaction | a reply was cut off by the output-token limit, so its calls did not run | — |
-| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients") | — |
+| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients"), or the hub's attempt limit was reached | — |
 | `path_changed` | tool call | a symbolic link changed between the permission decision and the read or write | — |
 | `paused_too_long` | turn | a reply was still paused (`pause_turn`) after 5 continuations in a row; send the request again or simplify it | — |
 | `provider_unavailable` | model call, turn | a provider server error or overload | — |
