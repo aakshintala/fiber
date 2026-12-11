@@ -928,3 +928,9 @@ xtask/src/bench/judge.rs:1713-1718	fiber-5918	plan	2026-12-11T09:57:05Z	roundhou
 xtask/src/bench/lower.rs:128-128	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 xtask/src/bench_tests.rs:4150-4175	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 xtask/src/bench_tests.rs:4177-4182	fiber-5918	plan	2026-12-11T09:57:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+crates/extensions/src/timing_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/src/process_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/src/host_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/src/host/script_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/src/lua/vm_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/src/case/format_tests.rs	fiber-5927	plan	2026-12-11T09:58:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
