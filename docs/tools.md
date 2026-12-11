@@ -1447,6 +1447,7 @@ backend.
   included, after 5 minutes. Both fail with `timeout`.
 - An address that does not accept a connection within 15 seconds is skipped
   for the next; when none connects, the fetch fails with `connection_failed`.
+- A TLS handshake or certificate failure fails with `tls_failed`.
 - A status other than 2xx fails with `http_error`, giving the status and the
   start of the body.
 - Redirects are followed, to any host, for at most 10 hops. Fiber judges only
