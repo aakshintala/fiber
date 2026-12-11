@@ -877,3 +877,6 @@ research/harness-bench/run_pier_trials.sh	fiber-5821	plan	2026-12-11T09:34:59Z	r
 research/harness-bench/test_pier_trials.sh	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
 research/harness-bench/results-deepswe-2026-12.md	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
 research/harness-bench/README.md	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
+crates/tui/src/context_view.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
+crates/tui/src/context_view_tests.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
+crates/tui/src/app/attach_fold.rs	fiber-5919	grant	2026-12-11T09:36:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
