@@ -292,9 +292,39 @@ fn compiler_index_covers_the_reported_layouts() {
                 tests: &["other_test"],
             }],
             expected: vec![],
-            filter_error: Some(
-                "crates/log/tests/unmatched.rs: compiler index maps this file to no tests",
-            ),
+            filter_error: None,
+            unrun: false,
+        },
+        Layout {
+            bug: "#6029",
+            name: "test functions all compiled out on this platform",
+            path: "crates/log/tests/linux_only.rs",
+            source: "#[cfg(target_os = \"linux\")]\n#[test]\nfn linux_only() {}\n",
+            changed_line: 2,
+            changed_expected: None,
+            extra_sources: vec![],
+            suites: vec![Suite {
+                key: "linux_only",
+                binary_id: "log::linux_only",
+                kind: "test",
+                dependencies: &["crates/log/tests/linux_only.rs"],
+                tests: &[],
+            }],
+            expected: vec![],
+            filter_error: None,
+            unrun: false,
+        },
+        Layout {
+            bug: "#6029",
+            name: "test target this platform does not build",
+            path: "crates/log/tests/gated_target.rs",
+            source: "#[test] fn gated() {}\n",
+            changed_line: 0,
+            changed_expected: None,
+            extra_sources: vec![],
+            suites: vec![],
+            expected: vec![],
+            filter_error: None,
             unrun: false,
         },
     ];
@@ -501,4 +531,51 @@ fn members_with_unrun() -> Members {
         main.unrun_tests = vec!["crates/main/tests/main_journeys.rs".to_owned()];
     }
     members
+}
+
+#[test]
+fn bug_filter_plans_only_the_compiled_part_of_a_mixed_set() {
+    let temp = fakes::TempDir::new("xtask-index-mixed");
+    let compiled = "crates/log/tests/portable.rs";
+    let gated = "crates/log/tests/linux_only.rs";
+    let sources = [
+        (compiled, "#[test] fn portable() {}\n"),
+        (
+            gated,
+            "#[cfg(target_os = \"linux\")]\n#[test]\nfn linux_only() {}\n",
+        ),
+    ]
+    .map(|(path, source)| RustFile {
+        krate: "log".to_owned(),
+        path: path.to_owned(),
+        rel: path.trim_start_matches("crates/log/").to_owned(),
+        source: source.to_owned(),
+    });
+    let index = index_for(
+        temp.path(),
+        &[
+            Suite {
+                key: "portable",
+                binary_id: "log::portable",
+                kind: "test",
+                dependencies: &["crates/log/tests/portable.rs"],
+                tests: &["portable"],
+            },
+            Suite {
+                key: "linux_only",
+                binary_id: "log::linux_only",
+                kind: "test",
+                dependencies: &["crates/log/tests/linux_only.rs"],
+                tests: &[],
+            },
+        ],
+    );
+    let files = [gated.to_owned(), compiled.to_owned()];
+    let (expression, packages) = test_filter(&files, &members(), &sources, &index)
+        .expect("a file the platform compiles out is dropped, not an error");
+    assert_eq!(
+        expression,
+        filter(&[test("log", "log::portable", false, "portable")])
+    );
+    assert_eq!(packages, vec!["log".to_owned()]);
 }
