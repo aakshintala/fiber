@@ -291,6 +291,8 @@ struct Conns {
     zero_since: Option<Instant>,
 }
 
+const MAX_CONNECTIONS: usize = 32;
+
 /// How one counted connection shuts down: a local socket, or a
 /// websocket's shared sink.
 pub(crate) enum Closer {
@@ -480,6 +482,26 @@ impl Hub {
         let mut conns = lock(&self.conns);
         if stop.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
             return Accept::Exiting;
+        }
+        let remote = conns
+            .open
+            .iter()
+            .filter(|(_, closer)| matches!(closer, Closer::Web(_)))
+            .count();
+        if remote >= MAX_CONNECTIONS {
+            drop(conns);
+            let hello = line(self, HubEventKind::HubHello, hello_payload(self));
+            web.text(&hello).unwrap_or(());
+            let refusal = rejection(
+                None,
+                &ErrorCode::Busy,
+                "The hub is at its connection limit.",
+            );
+            let refusal = line(self, HubEventKind::CommandRejected, refusal);
+            web.text(&refusal).unwrap_or(());
+            web.close(1008, "busy");
+            web.shut();
+            return Accept::Dropped;
         }
         let counted = self.register_with(|| Ok(Closer::Web(Arc::clone(web))), &mut conns);
         drop(conns);
