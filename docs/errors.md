@@ -388,6 +388,7 @@ the lines that carry it.
 | `output_truncated` | tool call, turn, compaction | a reply was cut off by the output-token limit, so its calls did not run | — |
 | `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients") | — |
 | `path_changed` | tool call | a symbolic link changed between the permission decision and the read or write | — |
+| `permissions_tightened` | notice | startup removed group or other permissions from a Fiber-home directory | event |
 | `paused_too_long` | turn | a reply was still paused (`pause_turn`) after 5 continuations in a row; send the request again or simplify it | — |
 | `provider_unavailable` | model call, turn | a provider server error or overload | — |
 | `quota_exceeded` | model call, turn | a quota, billing or subscription limit | — |

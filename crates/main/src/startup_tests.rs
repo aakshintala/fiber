@@ -75,16 +75,17 @@ fn session_start_tightens_home_and_run_with_named_notices() {
         std::fs::metadata(&run).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    for directory in [home, run] {
-        assert!(
-            parts
-                .mcp
-                .notices
-                .iter()
-                .any(|notice| notice.message.contains(&directory.display().to_string())),
-            "no startup notice names {}",
-            directory.display()
-        );
+    for directory in [&home, &run] {
+        let notices: Vec<_> = parts
+            .mcp
+            .notices
+            .iter()
+            .filter(|notice| notice.code.name() == "permissions_tightened")
+            .filter(|notice| {
+                notice.message == format!("Permissions were tightened for {}.", directory.display())
+            })
+            .collect();
+        assert_eq!(notices.len(), 1, "one notice names {}", directory.display());
     }
 }
 
@@ -94,6 +95,43 @@ fn home_failure_keeps_its_code_and_sentence() {
         .unwrap_err();
     assert_eq!(failure.code, ErrorCode::Usage);
     assert_eq!(failure.message, "FIBER_HOME is empty.");
+}
+
+#[test]
+fn session_start_refuses_a_home_owned_by_another_user() {
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::Arc;
+
+    use crate::credential::Labels;
+    use crate::parts::parts_in;
+    use crate::session_extensions::RepositoryScope;
+
+    let home = std::path::PathBuf::from("/");
+    if std::fs::metadata(&home).unwrap().uid() == rustix::process::geteuid().as_raw() {
+        return;
+    }
+    let temp = fakes::TempDir::new("fiber-startup-foreign-home");
+    let failure = match parts_in(
+        home,
+        temp.path().to_path_buf(),
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    ) {
+        Err(failure) => failure,
+        Ok(_) => panic!("a session must refuse a home owned by another user"),
+    };
+
+    assert_eq!(failure.code, ErrorCode::IoFailed);
+    assert!(failure.message.contains("/"), "{}", failure.message);
 }
 
 #[test]

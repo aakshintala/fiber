@@ -71,6 +71,13 @@ Fiber home is one root under the home directory: no XDG split, no
 One person owns one Fiber home. There are no group permissions and no
 multi-user sharing.
 
+## File permissions
+
+Fiber creates directories with mode `0700` and files with mode `0600`.
+Files that must run use mode `0700`. At startup, Fiber removes group and
+other permissions from existing state directories and shows one notice for
+each changed directory. Fiber refuses a directory owned by another user.
+
 ## Projects
 
 A project is a git repository, identified by git's shared directory (the

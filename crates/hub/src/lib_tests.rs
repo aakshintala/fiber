@@ -544,3 +544,72 @@ fn serve_captures_first_then_reports_the_fallback() {
     );
     assert_eq!(lines[2]["code"], "hub_stopped");
 }
+
+#[test]
+fn serve_tightens_existing_dirs_and_logs_each_change() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = Temp::new();
+    let run = temp.dir.join("run");
+    let logs = temp.dir.join("logs");
+    let crashes = temp.dir.join("crashes");
+    let devices = temp.dir.join("hub/devices");
+    for directory in [&run, &logs, &crashes, &devices] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let error = serve_in(&temp.dir, Mode::OnDemand, || {
+        Err(failure(ErrorCode::InvalidArguments, "stop after startup"))
+    })
+    .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::InvalidArguments);
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        assert_eq!(
+            fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{} stays private",
+            directory.display()
+        );
+    }
+    let tightened: Vec<_> = log_lines(&temp.dir)
+        .into_iter()
+        .filter(|line| line["code"] == "permissions_tightened")
+        .collect();
+    assert_eq!(tightened.len(), 5, "one line per changed directory");
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        assert_eq!(
+            tightened
+                .iter()
+                .filter(|line| {
+                    line["message"]
+                        == format!("Permissions were tightened for {}.", directory.display())
+                })
+                .count(),
+            1,
+            "one line names {}",
+            directory.display()
+        );
+    }
+}
+
+#[test]
+fn serve_refuses_a_home_owned_by_another_user() {
+    use std::os::unix::fs::MetadataExt;
+
+    let home = PathBuf::from("/");
+    if fs::metadata(&home).unwrap().uid() == rustix::process::geteuid().as_raw() {
+        return;
+    }
+
+    let error = serve_in(&home, Mode::OnDemand, || {
+        panic!("ownership is checked before the hub starts")
+    })
+    .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(error.to_string().contains("/"), "{error}");
+}
