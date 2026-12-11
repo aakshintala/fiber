@@ -246,6 +246,18 @@ fn threads_skip_a_tid_whose_status_disappeared() {
 }
 
 #[test]
+fn threads_treat_only_not_found_and_esrch_status_errors_as_vanished() {
+    for (os_error, vanished) in [(2, true), (3, true), (4, false)] {
+        let error = std::io::Error::from_raw_os_error(os_error);
+        assert_eq!(
+            super::thread_vanished(&error),
+            vanished,
+            "os error {os_error}"
+        );
+    }
+}
+
+#[test]
 fn threads_skip_a_tid_whose_status_vanishes_with_esrch_and_idle_check_reports_it() {
     let root = fakes::TempDir::new("linux-threads-esrch");
     let task = root.path().join("task");
@@ -269,7 +281,10 @@ fn threads_skip_a_tid_whose_status_vanishes_with_esrch_and_idle_check_reports_it
     .unwrap();
     assert_eq!(after.keys().copied().collect::<Vec<_>>(), vec![4102]);
 
-    let before = BTreeMap::from([(4101, named(0, 0, "fiber-workspace"))]);
+    let before = BTreeMap::from([
+        (4101, named(0, 0, "fiber-workspace")),
+        (4102, named(12, 3, "survivor")),
+    ]);
     let mut notes = Vec::new();
     idle_switches(&before, &after, &mut notes);
     assert_eq!(
