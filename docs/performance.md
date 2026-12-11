@@ -82,15 +82,15 @@ a 20-thousand-token one fit the same ceiling.
 | Session, memory kept after the busy turn | 16,176 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
 | Session, memory kept after 10 busy turns, each followed by its compaction | the memory kept after the first, plus 1 MiB RssAnon | Linux x86_64 | picked | — | — | — | — | — |
 | Terminal, memory kept after attaching a 10 MiB session | 12,048 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
-| Listing 1,000 sessions in one project, warm cache | 50 ms | Linux x86_64 | picked | 72 ms | 34 ms | 109 ms | 82 % | 74 % |
+| Listing 1,000 sessions in one project, warm cache | 50 ms | Linux x86_64 | picked | 50 ms | 34 ms | — | 82 % | 74 % |
 | `session_list`, waiting for every running session's status | 2 s for the whole call, up to 1,000 running sessions | Linux x86_64 | picked | 1 ms | 1 ms | 72 ms | 0 % | 0 % |
 | Sandbox setup for one confined shell call | 3 ms | Linux x86_64 | measured | — | — | — | — | — |
 | `paging` jig, its session at scale 1 and 160 by 48 | 17,592 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | `paging` jig, open pass and first frame | 1,347 ms | Linux x86_64 | measured | 725 ms | 828 ms | 1049 ms | 11 % | 4 % |
-| `paging` jig, slowest frame that loaded pages | 7 ms | Linux x86_64 | measured | 8 ms | 5 ms | 10 ms | 16 % | 4 % |
-| `paging` jig, slowest jump frame | 11 ms | Linux x86_64 | measured | 9 ms | 9 ms | 13 ms | 11 % | 5 % |
+| `paging` jig, slowest frame that loaded pages | 7 ms | Linux x86_64 | measured | 7 ms | 5 ms | 7 ms | 16 % | 4 % |
+| `paging` jig, slowest jump frame | 11 ms | Linux x86_64 | measured | 9 ms | 9 ms | 11 ms | 11 % | 5 % |
 | `paging` jig, slowest re-count at a new width | 123 ms | Linux x86_64 | measured | 67 ms | 77 ms | 106 ms | 16 % | 8 % |
-| `paging` jig, slowest append frame | 3 ms | Linux x86_64 | measured | 7 ms | 4 ms | 6 ms | 56 % | 32 % |
+| `paging` jig, slowest append frame | 3 ms | Linux x86_64 | measured | 3 ms | 4 ms | 3 ms | 56 % | 32 % |
 | `paging` jig at scale 16, slowest re-count at a new width | 24 times the same run's scale-1 re-count | Linux x86_64 | picked | — | — | — | — | — |
 | `paging` jig at scale 16, a search of the whole session with no match | 24 times the same run's scale-1 search | Linux x86_64 | picked | — | — | — | — | — |
 | Terminal, wheel to frame, the `paging` jig's session at scale 1, 160 by 48 | 16 ms | Linux x86_64 | picked | 7 ms | 6 ms | 9 ms | 21 % | 12 % |
@@ -170,7 +170,13 @@ columns, and the ordinary Ceiling cell stays as advisory reference data. A new t
 Except for owner-ruled flat ceilings, each class ceiling is the maximum stored
 sample for that metric across every model in the class, rounded up to the next whole
 millisecond, so it covers every stored sample as well as every per-file
-median. Each tolerance is `100 * (maximum per-file median / minimum per-file
+median. For every gating class (fast, slow, and 6975P-C on non-attach rows),
+the class ceiling is the lower of that value and the row's budget, so no class
+cell accepts a measurement the budget refuses. When a class's own stored
+median for a row is over the row's budget, the ceiling is not raised: the
+class is advisory for that row, its ceiling cell carries `—`, and a ticket
+tracks it. The slow class is advisory for the listing row on that rule
+(#6010). Each tolerance is `100 * (maximum per-file median / minimum per-file
 median - 1)` for the gated model and row, rounded upward to a whole percent:
 fast uses 9V45, slow uses 7763 only, so the advisory 9V74 never widens 7763's
 tolerance. A per-file median under the 1 ms quantum counts as 1 ms,
