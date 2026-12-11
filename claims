@@ -1021,8 +1021,6 @@ scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-701
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
-docs/user/README.md:11-11	fiber-5990	plan	2026-12-11T15:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
-docs/user/resuming.md	fiber-5990	plan	2026-12-11T15:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
 docs/permissions.md	fiber-5994	grant	2026-12-11T15:14:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
 docs/user/extensions.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 docs/user/README.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
