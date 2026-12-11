@@ -13,12 +13,29 @@
 )]
 
 use std::fs;
+use std::path::Path;
 
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
 use super::pty::{Grid, Run};
 use super::{Setup, write_json};
+
+/// The report for a missing delegate model request: its wait name, recent
+/// session event tails and the current terminal screen. The screen is read
+/// here so a journey only asks for this report on the failure path.
+pub(crate) fn delegate_request_failure_report(run: &Run, sessions: &Path) -> String {
+    delegate_request_failure_report_from_screen(sessions, &run.screen())
+}
+
+/// Composes the delegate-request failure report from captured diagnostics.
+fn delegate_request_failure_report_from_screen(sessions: &Path, grid: &Grid) -> String {
+    format!(
+        "the held delegate model request; session event tails:\n{}\nscreen:\n{}",
+        super::session_logs_tail(sessions),
+        grid.contents
+    )
+}
 
 /// The spinner glyphs of the working line: braille frames, or `●` under
 /// reduced motion.
@@ -482,4 +499,30 @@ pub(crate) fn working_elapsed(contents: &str) -> bool {
 pub(crate) fn stalled() -> Response {
     let prefix = "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Working\"}\n\n";
     Response::stall(200, prefix, prefix.len() + 100000).header("content-type", "text/event-stream")
+}
+
+#[cfg(test)]
+#[test]
+fn failure_report_includes_the_wait_session_logs_and_screen() {
+    let sessions = fakes::TempDir::new("delegate-steering-report");
+    let session = sessions.path().join("s_delegate");
+    fs::create_dir_all(&session).unwrap();
+    fs::write(
+        session.join("events.jsonl"),
+        "{\"kind\":\"delegate_started\"}\n",
+    )
+    .unwrap();
+
+    let mut parser = vt100::Parser::new(3, 48, 0);
+    parser.process(b"delegate screen evidence");
+    let grid = Grid::of(&parser);
+    let report = delegate_request_failure_report_from_screen(sessions.path(), &grid);
+
+    assert_eq!(
+        report,
+        format!(
+            "the held delegate model request; session event tails:\nsession s_delegate:\n{{\"kind\":\"delegate_started\"}}\nscreen:\n{}",
+            grid.contents
+        )
+    );
 }
