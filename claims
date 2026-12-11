@@ -1052,3 +1052,7 @@ crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-
 crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/errors.md	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/tools.md	fiber-5929	plan	2026-12-11T15:22:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
+crates/bench/examples/bench/main.rs	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
+crates/bench/examples/bench/idle.rs	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
+docs/performance.md	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
+.github/workflows/ci.yml	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
