@@ -280,7 +280,8 @@ pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
 }
 
 fn thread_vanished(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::NotFound || error.raw_os_error() == Some(3)
+    error.kind() == std::io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error())
 }
 
 fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {

@@ -247,7 +247,11 @@ fn threads_skip_a_tid_whose_status_disappeared() {
 
 #[test]
 fn threads_treat_only_not_found_and_esrch_status_errors_as_vanished() {
-    for (os_error, vanished) in [(2, true), (3, true), (4, false)] {
+    for (os_error, vanished) in [
+        (2, true),
+        (rustix::io::Errno::SRCH.raw_os_error(), true),
+        (4, false),
+    ] {
         let error = std::io::Error::from_raw_os_error(os_error);
         assert_eq!(
             super::thread_vanished(&error),
@@ -271,8 +275,11 @@ fn threads_skip_a_tid_whose_status_vanishes_with_esrch_and_idle_check_reports_it
 
     let after = super::threads_in_with(&task, |path| {
         if path == vanished_status.as_path() {
-            let error = std::io::Error::from_raw_os_error(3);
-            assert_eq!(error.raw_os_error(), Some(3));
+            let error = std::io::Error::from_raw_os_error(rustix::io::Errno::SRCH.raw_os_error());
+            assert_eq!(
+                error.raw_os_error(),
+                Some(rustix::io::Errno::SRCH.raw_os_error())
+            );
             Err(error)
         } else {
             std::fs::read_to_string(path)
