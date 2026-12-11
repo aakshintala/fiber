@@ -934,9 +934,6 @@ research/site-prototype/index.html:63-64	fiber-5957	plan	2026-12-11T11:54:04Z	ro
 research/site-prototype/index.html:67-68	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 research/site-prototype/index.html:71-80	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
-crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
-crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
-crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/hub/src/connection.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/connection_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/port_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
