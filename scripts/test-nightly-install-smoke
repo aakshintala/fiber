@@ -418,4 +418,210 @@ printf '{"decision":"allow","tool":"shell","prefix":"expr 1 + 1"}\n' >"$home/.fi
 expect_ok "shell with an unrelated rule already there" shell "$V"
 [ "$(wc -l <"$home/.fiber/rules" | tr -d ' ')" -eq 2 ] || fail "shell did not append to the existing rules"
 
+# --- the workflow wiring -----------------------------------------------
+# The jobs are wiring: each decision above lives in the script, and the
+# checks below pin the lines that decide whether a job runs and what it may
+# touch. `.github/workflows/release.yml` jobs `nightly-install-smoke` and
+# `nightly-install-smoke-report`.
+release=.github/workflows/release.yml
+
+# A job's block: its header line to the next job header, no YAML parser.
+job_block() {
+  awk -v job="$1" '
+    $0 == "  " job ":" { on = 1; print; next }
+    on && /^  [A-Za-z_][A-Za-z0-9_-]*:$/ { exit }
+    on { print }
+  ' "$release"
+}
+job_block nightly-install-smoke >"$tmp/smoke-job"
+job_block nightly-install-smoke-report >"$tmp/report-job"
+job_block nightly-failure >"$tmp/failure-job"
+[ -s "$tmp/smoke-job" ] || fail "job nightly-install-smoke is missing from $release"
+[ -s "$tmp/report-job" ] || fail "job nightly-install-smoke-report is missing from $release"
+[ -s "$tmp/failure-job" ] || fail "job nightly-failure is missing from $release"
+
+pin() {
+  grep -Fq -- "$2" "$1" || fail "$3: '$2' is missing"
+}
+pin_absent() {
+  if grep -Fq -- "$2" "$1"; then fail "$3: '$2' is present"; fi
+}
+
+# The smoke runs only for a published nightly, after the publish succeeded.
+pin "$tmp/smoke-job" "needs: [nightly-preflight, nightly-publish]" "smoke needs"
+pin "$tmp/smoke-job" "needs.nightly-preflight.outputs.nightly-needed == 'publish'" "smoke if"
+pin "$tmp/smoke-job" "needs.nightly-preflight.result == 'success'" "smoke if"
+pin "$tmp/smoke-job" "needs.nightly-publish.result == 'success'" "smoke if"
+# A clean container, a bounded apt step, a checkout with no credential, the
+# published installer and its exact flags.
+pin "$tmp/smoke-job" "container: ubuntu:24.04" "smoke container"
+pin "$tmp/smoke-job" "timeout-minutes: 20" "smoke job bound"
+pin "$tmp/smoke-job" "timeout-minutes: 5" "smoke apt bound"
+pin "$tmp/smoke-job" "apt-get \$APT_OPTS update" "smoke apt"
+pin "$tmp/smoke-job" "persist-credentials: false" "smoke checkout"
+# shellcheck disable=SC2016 # the dollar signs are literal workflow text.
+pin "$tmp/smoke-job" 'curl -fsSL "https://github.com/aakshintala/fiber/releases/download/v$VERSION/install.sh" | sh -s -- --channel nightly --no-path --' "smoke install"
+# shellcheck disable=SC2016 # the dollar sign is literal workflow text.
+pin "$tmp/smoke-job" '--reviewer-model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --no-hub' "smoke install"
+for check in install extension doctor shell; do
+  pin "$tmp/smoke-job" "bash scripts/nightly-install-smoke $check \"\$VERSION\"" "smoke $check step"
+done
+# No issue token in the container, and the dummy credential only on the
+# steps that need it: the install and the doctor.
+pin_absent "$tmp/smoke-job" "permissions:" "smoke job"
+pin_absent "$tmp/smoke-job" "issues:" "smoke job"
+[ "$(grep -c 'DATABRICKS_TOKEN:' "$tmp/smoke-job")" -eq 2 ] || fail "DATABRICKS_TOKEN is not set on exactly the install and doctor steps"
+awk '/- name:/ { name = $0 } /DATABRICKS_TOKEN:/ { print name }' "$tmp/smoke-job" >"$tmp/token-steps"
+[ "$(wc -l <"$tmp/token-steps" | tr -d ' ')" -eq 2 ] || fail "DATABRICKS_TOKEN steps: $(cat "$tmp/token-steps")"
+if grep -Fiq 'shell' "$tmp/token-steps"; then fail "the shell step sets DATABRICKS_TOKEN"; fi
+
+# The reporter acts only on a scheduled run whose smoke ran, holds the one
+# permission it needs and checks nothing out.
+pin "$tmp/report-job" "needs: [nightly-preflight, nightly-install-smoke]" "reporter needs"
+pin "$tmp/report-job" "if: always() && github.event_name == 'schedule' && needs.nightly-install-smoke.result != 'skipped'" "reporter if"
+pin "$tmp/report-job" "TITLE: Nightly headless install smoke failed" "reporter title"
+pin "$tmp/report-job" "RESULT: \${{ needs.nightly-install-smoke.result }}" "reporter result"
+pin "$tmp/report-job" "permissions:" "reporter permissions"
+pin "$tmp/report-job" "issues: write" "reporter permissions"
+pin_absent "$tmp/report-job" "actions/checkout" "reporter"
+pin_absent "$tmp/report-job" "contents:" "reporter"
+# The generic failure issue does not also file for the smoke.
+pin_absent "$tmp/failure-job" "- nightly-install-smoke" "nightly-failure needs"
+# A smoke failure turns the run red; the journey report still runs.
+pin .github/workflows/journey-report.yml "contains(fromJSON('[\"success\",\"failure\"]'), github.event.workflow_run.conclusion)" "journey report if"
+pin_absent .github/workflows/journey-report.yml "github.event.workflow_run.conclusion == 'success'" "journey report if"
+
+# --- the reporter step ---------------------------------------------------
+# The step's own script runs against a stub `gh`. The lookup runs the real
+# `-q` expression over the case's open issues, so an issue with another
+# title is not matched.
+awk -v name="Open, comment on or close the smoke issue" '
+  index($0, "- name: " name) { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print substr($0, indent + 3)
+  }
+' "$tmp/report-job" >"$tmp/report-step.sh"
+[ -s "$tmp/report-step.sh" ] || fail "the reporter step's script was not found in $release"
+
+mkdir "$tmp/ghbin"
+cat >"$tmp/ghbin/gh" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$STUB_CALLS"
+case "$1 $2" in
+  "issue list")
+    while [ $# -gt 0 ]; do
+      if [ "$1" = -q ]; then
+        jq -r "$2" "$STUB_ISSUES"
+        exit 0
+      fi
+      shift
+    done
+    exit 1
+    ;;
+  "issue create" | "issue comment" | "issue close")
+    previous=
+    for arg in "$@"; do
+      if [ "$previous" = --body-file ]; then cat "$arg" >>"$STUB_BODIES"; fi
+      previous=$arg
+    done
+    exit 0
+    ;;
+  *)
+    echo "unexpected gh call: $*" >&2
+    exit 1
+    ;;
+esac
+EOF
+chmod 755 "$tmp/ghbin/gh"
+
+title="Nightly headless install smoke failed"
+run_url=https://github.example/aakshintala/fiber/actions/runs/7
+
+# report <case> <result> <open issues json>
+report() {
+  local dir="$tmp/report-$1"
+  mkdir "$dir"
+  printf '%s\n' "$3" >"$dir/issues.json"
+  : >"$dir/bodies"
+  rc=0
+  (
+    cd "$dir"
+    env PATH="$tmp/ghbin:$PATH" GH_TOKEN=test GITHUB_REPOSITORY=aakshintala/fiber \
+      TITLE="$title" RUN_URL="$run_url" RESULT="$2" VERSION="$V" \
+      STUB_CALLS="$dir/calls" STUB_ISSUES="$dir/issues.json" STUB_BODIES="$dir/bodies" \
+      bash --noprofile --norc -eo pipefail "$tmp/report-step.sh"
+  ) >"$dir/out" 2>"$dir/err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "reporter $1: exit $rc: $(cat "$dir/err")"
+  : >>"$dir/calls"
+  grep -v '^issue list ' "$dir/calls" >"$dir/writes" || true
+}
+
+expect_lookups() {
+  [ "$(grep -c '^issue list ' "$tmp/report-$1/calls")" -eq "$2" ] || fail "reporter $1: $(grep -c '^issue list ' "$tmp/report-$1/calls") lookups, wanted $2"
+}
+
+expect_writes_equal() {
+  local dir="$tmp/report-$1"
+  shift
+  printf '%s\n' "$@" >"$dir/wanted"
+  if [ "$#" -eq 0 ]; then : >"$dir/wanted"; fi
+  cmp -s "$dir/wanted" "$dir/writes" || fail "reporter $(basename "$dir"): writes were
+$(cat "$dir/writes")
+wanted
+$(cat "$dir/wanted")"
+}
+
+none='[]'
+exact="[{\"number\":77,\"title\":\"$title\"}]"
+other='[{"number":5,"title":"Nightly release failed"},{"number":6,"title":"Nightly headless install smoke failed again"}]'
+both="[{\"number\":5,\"title\":\"Nightly release failed\"},{\"number\":77,\"title\":\"$title\"}]"
+
+create="issue create --repo aakshintala/fiber --title $title --label bug --body-file body.md"
+comment="issue comment --repo aakshintala/fiber 77 --body-file body.md"
+
+report failure-none failure "$none"
+expect_lookups failure-none 1
+expect_writes_equal failure-none "$create"
+grep -Fq "$run_url" "$tmp/report-failure-none/bodies" || fail "the issue body lacks the run URL"
+grep -Fq "$V" "$tmp/report-failure-none/bodies" || fail "the issue body lacks the version"
+grep -Fq 'stays published' "$tmp/report-failure-none/bodies" || fail "the issue body lacks the recovery rule"
+grep -Fq 'closes this issue' "$tmp/report-failure-none/bodies" || fail "the issue body lacks the closing rule"
+
+report failure-open failure "$exact"
+expect_lookups failure-open 1
+expect_writes_equal failure-open "$comment"
+grep -Fq "$run_url" "$tmp/report-failure-open/bodies" || fail "the comment body lacks the run URL"
+
+report failure-both failure "$both"
+expect_writes_equal failure-both "$comment"
+
+report cancelled-none cancelled "$none"
+expect_writes_equal cancelled-none "$create"
+report cancelled-open cancelled "$exact"
+expect_writes_equal cancelled-open "$comment"
+
+report failure-other failure "$other"
+expect_writes_equal failure-other "$create"
+
+report success-open success "$exact"
+expect_lookups success-open 1
+grep -Eq '^issue close --repo aakshintala/fiber 77 --comment .*'"$V" "$tmp/report-success-open/writes" || fail "success did not close issue 77 with a comment naming the version: $(cat "$tmp/report-success-open/writes")"
+[ "$(wc -l <"$tmp/report-success-open/writes" | tr -d ' ')" -eq 1 ] || fail "success wrote more than the close"
+
+report success-none success "$none"
+expect_lookups success-none 1
+expect_writes_equal success-none
+
+report success-other success "$other"
+expect_writes_equal success-other
+
+for result in skipped neutral ""; do
+  report "result-${result:-empty}" "$result" "$exact"
+  [ ! -s "$tmp/report-result-${result:-empty}/calls" ] || fail "reporter with result '$result' called gh: $(cat "$tmp/report-result-${result:-empty}/calls")"
+done
+
 echo "scripts/test-nightly-install-smoke: ok"
