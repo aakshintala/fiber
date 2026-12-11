@@ -928,14 +928,6 @@ crates/hub/src/pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-
 crates/hub/src/port_pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/errors.md	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-crates/contract/src/codes.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-crates/main/src/keeper.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-crates/main/src/delegates.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-crates/main/src/session_command.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-docs/errors.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-docs/tools.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-11T15:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
 crates/hub/src/lib_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/hub/src/connection_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
