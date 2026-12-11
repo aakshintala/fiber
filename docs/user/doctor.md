@@ -10,7 +10,7 @@ The model line names the default model and the provider it needs. When it says n
 
 A provider block lists that provider's credentials. A line that carries a fix names the `fiber login` command that stores the key; run it ([Commands and flags]). A provider whose credential comes from its own tool, such as Bedrock's AWS profile or Vertex's gcloud configuration, shows the label it reads, marked `(not checked)`: doctor does not run that tool, so a profile shown here can still fail when a session starts ([Commands and flags]).
 
-The permissions and MCP server lines need no action unless a line names a server Fiber cannot use ([Commands and flags]).
+The permission mode and MCP server count are informational ([Commands and flags]).
 
 The hub lines say whether the hub is running and, when it is, describe the environment its sessions get ([A session's environment](../invocation.md#a-sessions-environment)).
 
