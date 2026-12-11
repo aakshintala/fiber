@@ -918,3 +918,8 @@ crates/tools/src/error_tests.rs	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-
 crates/tools/src/web_fetch_tests.rs	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/errors.md	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/model-routing.md	fiber-5927	plan	2026-12-11T09:54:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/provider/tests/signed.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/hub/src/rewind_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/doors/src/hub/listed_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/tui/src/app/hub_version_tests.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/extensions/tests/oauth.rs	fiber-5927	grant	2026-12-11T09:56:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
