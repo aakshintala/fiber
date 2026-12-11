@@ -8515,11 +8515,13 @@ fn focus_row(run: &mut Run, needle: &str) {
         if row_focused(&grid, needle) {
             return;
         }
-        let before = focused_rows(&grid);
+        // Different focus stops can share a row, so compare the full focus
+        // signature to notice a horizontal step as well as a row change.
+        let before = support::pty::reversed_cells(&grid);
         // Down steps to the next stop, holding at the panel's end.
         mark = run.write(b"\x1b[B");
         grid = run.wait_screen(mark, "focus steps down", |grid| {
-            row_focused(grid, needle) || focused_rows(grid) != before
+            row_focused(grid, needle) || support::pty::reversed_cells(grid) != before
         });
     }
     panic!("{needle:?} never took focus in\n{}", grid.contents);
