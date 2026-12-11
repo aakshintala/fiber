@@ -1772,6 +1772,82 @@ fn a_wrong_path_failure_names_the_host_and_path_not_the_query() {
 }
 
 #[test]
+fn fixed_header_values_are_redacted_from_failure_body() {
+    let secret = "custom-header-secret";
+    let endpoint = crate::Endpoint {
+        headers: vec![("x-custom-auth".to_owned(), secret.to_owned())],
+        ..crate::Endpoint::default()
+    };
+    let error = Error::Status {
+        status: 400,
+        body: format!("provider echoed {secret}"),
+        retry_after: None,
+        should_retry: None,
+        url: "host.test/v1".to_owned(),
+        error_type: None,
+    };
+
+    let failure = error.failure("provider", crate::LoginAdvice::Advised, &endpoint.secrets());
+    let provider = failure.provider.expect("a status carries provider details");
+    let message = &provider.message;
+    assert!(
+        message.contains("[redacted]"),
+        "provider message is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "provider message omits the fixed header: {message}"
+    );
+}
+
+#[test]
+fn url_path_secret_is_redacted_from_404_target() {
+    let secret = "path-secret";
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new(secret.to_owned()));
+    let error = Error::Status {
+        status: 404,
+        body: String::new(),
+        retry_after: None,
+        should_retry: None,
+        url: format!("api.test/v1/{secret}/chat"),
+        error_type: None,
+    };
+
+    let message = error
+        .failure("provider", crate::LoginAdvice::Advised, &secrets)
+        .message;
+    assert!(
+        message.contains("[redacted]"),
+        "404 target is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "404 target omits the path secret: {message}"
+    );
+}
+
+#[test]
+fn connection_error_message_is_redacted_with_secrets() {
+    let secret = "connection-secret";
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new(secret.to_owned()));
+    let error = Error::Connection(format!("dial failed at https://api.test/v1/{secret}"));
+
+    let message = error
+        .failure("provider", crate::LoginAdvice::Advised, &secrets)
+        .message;
+    assert!(
+        message.contains("[redacted]"),
+        "connection message is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "connection message omits the URL secret: {message}"
+    );
+}
+
+#[test]
 fn a_404_that_names_the_model_keeps_the_provider_wording() {
     let message = recorded("provider-errors/raw/muse-messages.unknown-model.json")
         .failure("muse", crate::LoginAdvice::Advised, &Secrets::default())

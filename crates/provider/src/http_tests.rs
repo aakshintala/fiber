@@ -1608,6 +1608,39 @@ fn an_observed_success_counts_the_body() {
 }
 
 #[test]
+fn status_failure_stores_sanitized_redacted_target() {
+    let secret = "SECRET-VALUE";
+    let mut secrets = crate::redact::Secrets::default();
+    secrets.add(contract::Secret::new(secret.to_owned()));
+    let meta = super::StatusMeta {
+        retry_after: None,
+        has_retry_after: false,
+        date: None,
+        error_type: None,
+    };
+    for url in [
+        format!("https://user:pw@host.test/v1/{secret}/chat?key=ignored"),
+        "https://user:pw@host.test/v1/S%45CRET%2dVALUE/chat?key=ignored".to_owned(),
+    ] {
+        let (host, path) = super::sanitized_target(&url, &secrets);
+        let expected = format!(
+            "{}{}",
+            host.expect("target has a host"),
+            path.expect("target has a path")
+        );
+        let error = super::status_failure(404, String::new(), None, &url, &meta);
+        let super::Error::Status { url: stored, .. } = error else {
+            panic!("a non-2xx response is a status failure");
+        };
+        assert_eq!(stored, expected, "sanitized target for {url}");
+        assert!(
+            !stored.contains(secret),
+            "stored target is redacted: {stored}"
+        );
+    }
+}
+
+#[test]
 fn recorded_targets_hold_no_query_fragment_userinfo_or_secret() {
     let mut secrets = crate::redact::Secrets::default();
     secrets.add(contract::Secret::new("SECRET".to_owned()));
