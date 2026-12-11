@@ -5,7 +5,6 @@ use contract::events::EventKind;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 
@@ -349,7 +348,7 @@ struct ResultHistory {
 
 #[derive(Debug)]
 enum StoredContent {
-    Compressed(Box<[u8]>, OnceCell<Vec<serde_json::Value>>),
+    Compressed(Box<[u8]>),
     Empty,
     Plain(Vec<serde_json::Value>),
 }
@@ -386,27 +385,25 @@ impl StoredContent {
             return Self::Plain(content);
         }
         match encoder.finish() {
-            Ok(compressed) => Self::Compressed(compressed.into_boxed_slice(), OnceCell::new()),
+            Ok(compressed) => Self::Compressed(compressed.into_boxed_slice()),
             Err(_) => Self::Plain(content),
         }
     }
 
     fn decode(&self) -> Vec<serde_json::Value> {
         match self {
-            Self::Compressed(bytes, decoded) => decoded
-                .get_or_init(|| {
-                    #[cfg(test)]
-                    STORED_CONTENT_DECODES.with(|count| {
-                        count.set(count.get().saturating_add(1));
-                    });
-                    let mut decoder = ZlibDecoder::new(bytes.as_ref());
-                    let mut json = Vec::new();
-                    match decoder.read_to_end(&mut json) {
-                        Ok(_) => serde_json::from_slice(&json).unwrap_or_default(),
-                        Err(_) => Vec::new(),
-                    }
-                })
-                .clone(),
+            Self::Compressed(bytes) => {
+                #[cfg(test)]
+                STORED_CONTENT_DECODES.with(|count| {
+                    count.set(count.get().saturating_add(1));
+                });
+                let mut decoder = ZlibDecoder::new(bytes.as_ref());
+                let mut json = Vec::new();
+                match decoder.read_to_end(&mut json) {
+                    Ok(_) => serde_json::from_slice(&json).unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                }
+            }
             Self::Empty => Vec::new(),
             Self::Plain(content) => content.clone(),
         }
@@ -415,9 +412,9 @@ impl StoredContent {
     #[cfg(test)]
     fn resident_bytes(&self) -> Option<usize> {
         match self {
-            Self::Compressed(bytes, _) => Some(bytes.len()),
+            Self::Compressed(bytes) => Some(bytes.len()),
             Self::Empty => Some(0),
-            Self::Plain(_) => None,
+            Self::Plain(content) => serde_json::to_vec(content).ok().map(|bytes| bytes.len()),
         }
     }
 }

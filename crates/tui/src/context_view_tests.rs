@@ -555,14 +555,22 @@ fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
         plain_sizes.iter().all(|bytes| *bytes < 1_024),
         "plain paging content must be below the floor: {plain_sizes:?}"
     );
+    fold.page = Page::ToolResults;
+    drop(frame(&fold, Rate::default(), None, List::default(), 160));
+
     let resident_bytes: usize = fold
         .results_history
         .iter()
-        .filter_map(|result| result.content.resident_bytes())
+        .map(|result| {
+            result
+                .content
+                .resident_bytes()
+                .expect("stored content has a resident size")
+        })
         .sum();
     assert!(
         resident_bytes <= 3_235_447 / 3,
-        "compressed resident content uses {resident_bytes} bytes"
+        "all resident result content uses {resident_bytes} bytes"
     );
 }
 
@@ -643,6 +651,34 @@ fn paging_residency_slot_history_keeps_content_parts_unchanged() {
         serde_json::to_vec(&fold.slot_value()).expect("plain slot value encodes"),
         expected,
         "plain fallback content keeps the slot bytes unchanged"
+    );
+}
+
+#[test]
+fn compressed_result_slot_value_keeps_content_bytes_unchanged() {
+    let content = format!("slot result marker {}", "x".repeat(1_400));
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("large", "read"));
+    fold.fold(&completed(Some("large"), vec![text_part(content.clone())]));
+
+    assert!(
+        matches!(
+            &fold.results_history[0].content,
+            super::StoredContent::Compressed(..)
+        ),
+        "the fixture is compressed"
+    );
+    super::reset_stored_content_decodes();
+    let value = fold.slot_value();
+    assert_eq!(
+        super::stored_content_decodes(),
+        1,
+        "one slot read decodes each compressed result once"
+    );
+    assert_eq!(
+        value["results_history"][0]["content"],
+        json!([{"type": "text", "text": content}]),
+        "the extension receives the same result content"
     );
 }
 
@@ -1408,34 +1444,21 @@ fn a_result_without_a_call_has_no_action_target_or_enter_action() {
 }
 
 #[test]
-fn paging_tool_results_frames_decode_content_only_once() {
+fn paging_tool_results_frames_show_compressed_content() {
+    let content = format!("compressed result marker {}", "x".repeat(1_400));
     let mut fold = ContextFold::default();
-    for line in crate::paging_session(1).lines() {
-        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
-        fold.fold(&event);
-    }
-    let compressed_result_count = fold
-        .results_history
-        .iter()
-        .filter(|result| {
-            result
-                .content
-                .resident_bytes()
-                .is_some_and(|bytes| bytes > 0)
-        })
-        .count();
-    assert!(compressed_result_count > 0, "paging results are compressed");
+    fold.fold(&requested("large", "read"));
+    fold.fold(&completed(Some("large"), vec![text_part(content)]));
+    assert!(matches!(
+        &fold.results_history[0].content,
+        super::StoredContent::Compressed(..)
+    ));
     fold.page = Page::ToolResults;
 
-    super::reset_stored_content_decodes();
-    let _ = frame(&fold, Rate::default(), None, List::default(), 160);
-    assert_eq!(super::stored_content_decodes(), compressed_result_count);
-    let _ = frame(&fold, Rate::default(), None, List::default(), 160);
-    assert_eq!(
-        super::stored_content_decodes(),
-        compressed_result_count,
-        "a subsequent frame must not decode the stored content again"
-    );
+    let first = text(&fold, Rate::default(), None, 160);
+    let second = text(&fold, Rate::default(), None, 160);
+    assert_eq!(first, second, "redrawing keeps the same result rows");
+    assert!(first.contains("compressed result marker"), "{first}");
 }
 
 #[test]
