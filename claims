@@ -987,3 +987,13 @@ crates/provider/src/http_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhous
 crates/provider/src/error_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 docs/errors.md	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 .github/workflows/release.yml	fiber-5964	grant	2026-12-11T12:47:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
+crates/loop/tests/fixtures/s_5975000000000001/events.jsonl	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/support/review.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/review_jig.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/reviewer_eval.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/main/tests/support/review_sweep.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+docs/testing/fakes.md	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
