@@ -602,6 +602,9 @@ that ticket's resolution holds the rationale and the rejected alternatives.
 - `detach` takes neither `run_in_background`, `tty`, `monitor`, nor a
   `timeout_ms` that is not null. Each of these fails with
   `invalid_arguments`, the message naming the argument.
+- An empty command is rejected. When `command` is empty or only
+  whitespace, the call completes as `failed` with code `invalid_arguments`
+  and never starts. The message says the command was empty.
 - A bare wait is rejected. When the call is not `run_in_background` and
   the first part of the command is `sleep N` with N of 25 seconds or more,
   alone or followed by other commands, the call completes as `failed` with

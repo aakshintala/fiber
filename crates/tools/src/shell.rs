@@ -1102,6 +1102,9 @@ fn parse(
 ) -> Result<Parsed, ShellError> {
     let args: Args = crate::tool_util::parsed(arguments)?;
     let command = args.command;
+    if command.trim().is_empty() {
+        return Err(ShellError::EmptyCommand);
+    }
     let workdir = workdir(args.workdir.as_deref(), workspace)?;
     let given_timeout = args.timeout_ms;
     let detach = args.detach.unwrap_or(false);
