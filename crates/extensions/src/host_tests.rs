@@ -550,7 +550,7 @@ const ACCEPT_WITHIN: Duration = Duration::from_secs(10);
 const GET_WITHIN: Duration = Duration::from_secs(10);
 
 #[test]
-fn a_silent_server_past_the_backstop_is_timeout() {
+fn a_silent_server_past_the_backstop_is_deadline_exceeded() {
     let server = fakes::ProviderServer::start([fakes::Response::status(200, "{}")]).unwrap();
     // Hold the reply so the server records the request and never answers:
     // the read, not the connect, passes the backstop.
@@ -569,7 +569,7 @@ fn a_silent_server_past_the_backstop_is_timeout() {
         server.await_requests(1, Deadline::after(ACCEPT_WITHIN)),
         "the silent server never received the request"
     );
-    assert_eq!(code, contract::ErrorCode::Timeout, "{message}");
+    assert_eq!(code, contract::ErrorCode::DeadlineExceeded, "{message}");
     assert!(message.starts_with("host.http: "), "{message}");
 }
 

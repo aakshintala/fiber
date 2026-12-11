@@ -757,12 +757,12 @@ fn execute(
     request: &HttpRequest,
     observation: Option<&HttpObservation>,
 ) -> Result<(u16, Vec<u8>), (contract::ErrorCode, String)> {
-    use contract::ErrorCode::{ConnectionFailed, Timeout};
-    // A passed backstop is `timeout`; DNS, TLS, a refused or dropped
+    use contract::ErrorCode::{ConnectionFailed, DeadlineExceeded};
+    // A passed backstop is `deadline_exceeded`; DNS, TLS, a refused or dropped
     // connection, and an unreadable body are `connection_failed`.
     let transport = |e: ureq::Error| {
         if matches!(e, ureq::Error::Timeout(_)) {
-            (Timeout, format!("host.http: {e}"))
+            (DeadlineExceeded, format!("host.http: {e}"))
         } else {
             (ConnectionFailed, format!("host.http: {e}"))
         }

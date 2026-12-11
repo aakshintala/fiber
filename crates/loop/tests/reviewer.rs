@@ -3558,9 +3558,9 @@ fn an_unreadable_verdict_then_a_transient_failure_retries_then_reads() {
     }
 }
 
-/// A timeout retries once, then escalates with the final failure.
+/// A transport timeout retries once, then escalates with the final failure.
 #[test]
-fn a_timeout_retries_once_then_escalates() {
+fn a_transport_timeout_retries_once_then_escalates() {
     let tool = shell(None, None);
     let mut session = Session::with_tools(
         vec![
@@ -3637,7 +3637,7 @@ fn a_callback_deadline_timeout_escalates_without_retry() {
         max: Duration::from_millis(60_000),
     });
     let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
+        code: ErrorCode::DeadlineExceeded,
         message: "host.model: the callback's deadline passed".into(),
         retry_after_ms: None,
         provider: None,
@@ -3655,7 +3655,7 @@ fn a_callback_deadline_timeout_escalates_without_retry() {
         json!({
             "cause": "reviewer_failed",
             "error": {
-                "code": "timeout",
+                "code": "deadline_exceeded",
                 "message": "host.model: the callback's deadline passed",
             },
         })

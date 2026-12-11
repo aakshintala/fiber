@@ -76,6 +76,8 @@ codes! {
     ConfigKeyIgnored = "config_key_ignored",
     /// The connection to the provider failed.
     ConnectionFailed = "connection_failed",
+    /// A callback's deadline passed before it answered.
+    DeadlineExceeded = "deadline_exceeded",
     /// The request does not fit the context window.
     ContextOverflow = "context_overflow",
     /// A stored credential cannot be used, or the provider's `credential()` or

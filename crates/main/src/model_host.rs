@@ -183,15 +183,16 @@ impl ModelHost {
                         self.wait_retry(wait, bound)?;
                     }
                 },
-                Attempt::TimedOut => return Err(timeout()),
+                Attempt::TimedOut => return Err(callback_ended(bound)),
             }
         }
     }
 
     /// Takes the session's send slot, waiting through the callback's bound.
-    /// A cancelled or expired wait ends `timeout` with no send. With no
-    /// deadline, `GROUP_POLL` caps the park so the subscribed wake responds
-    /// promptly and the loop rechecks cancellation if a wake is missed.
+    /// A cancelled wait ends `timeout`; an expired wait ends
+    /// `deadline_exceeded`, both with no send. With no deadline, `GROUP_POLL`
+    /// caps the park so the subscribed wake responds promptly and the loop
+    /// rechecks cancellation if a wake is missed.
     fn acquire(&self, bound: &Bound) -> Result<(), Failure> {
         let mut guard = lock(&self.gate.in_flight);
         loop {
@@ -200,7 +201,7 @@ impl ModelHost {
                 return Ok(());
             }
             if bound.cancel.is_cancelled() || expired(&bound.clock, bound.deadline) {
-                return Err(timeout());
+                return Err(callback_ended(bound));
             }
             match bound.deadline {
                 Some(_) => {
@@ -409,7 +410,7 @@ impl ModelHost {
     }
 
     /// Waits out the retry backoff, ending at the callback's bound.
-    /// A wait that would pass the deadline fails `timeout` with no send.
+    /// A wait that would pass the deadline fails `deadline_exceeded` with no send.
     fn wait_retry(&self, wait: Duration, bound: &Bound) -> Result<(), Failure> {
         let target = bound.clock.now() + wait;
         if bound.deadline.is_some_and(|deadline| target > deadline) {
@@ -423,7 +424,7 @@ impl ModelHost {
         bound.cancel.subscribe(Arc::downgrade(&wake));
         loop {
             if bound.cancel.is_cancelled() || expired(&bound.clock, bound.deadline) {
-                return Err(timeout());
+                return Err(callback_ended(bound));
             }
             if bound.clock.now() >= target {
                 return Ok(());
@@ -434,7 +435,7 @@ impl ModelHost {
                     false
                 });
             if parked.is_none() {
-                return Err(timeout());
+                return Err(callback_ended(bound));
             }
         }
     }
@@ -555,13 +556,33 @@ fn expired(clock: &Arc<dyn Clock>, deadline: Option<Instant>) -> bool {
     deadline.is_some_and(|deadline| clock.now() >= deadline)
 }
 
-/// The callback ended: its deadline passed or it was cancelled. No send.
+/// The callback's deadline passed on its clock. No send.
 fn timeout() -> Failure {
+    Failure {
+        code: ErrorCode::DeadlineExceeded,
+        message: "host.model: the callback's deadline passed".to_owned(),
+        retry_after_ms: None,
+        provider: None,
+    }
+}
+
+/// The callback was cancelled before its deadline. Keep its existing code
+/// and sentence; it did not fail because the deadline passed.
+fn cancelled() -> Failure {
     Failure {
         code: ErrorCode::Timeout,
         message: "host.model: the callback's deadline passed".to_owned(),
         retry_after_ms: None,
         provider: None,
+    }
+}
+
+/// A callback ended because its deadline passed or it was cancelled.
+fn callback_ended(bound: &Bound) -> Failure {
+    if expired(&bound.clock, bound.deadline) {
+        timeout()
+    } else {
+        cancelled()
     }
 }
 

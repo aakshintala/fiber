@@ -556,10 +556,10 @@ fn retry_after_at_the_cap_retries_past_it_fails() {
     assert_eq!(failure.code, ErrorCode::RateLimited);
 }
 
-/// A retry wait that would pass the deadline fails `timeout` without
+/// A retry wait that would pass the deadline fails `deadline_exceeded` without
 /// another send.
 #[test]
-fn retry_wait_past_the_deadline_fails_timeout() {
+fn retry_wait_past_the_deadline_fails_deadline_exceeded() {
     let root = TempDir::new("fiber-model-host");
     let sessions = root.path().join("sessions");
     let clock = test_clock();
@@ -585,7 +585,7 @@ fn retry_wait_past_the_deadline_fails_timeout() {
     });
     let failure = err(Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&done_rx, "the over-deadline retry to fail"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
     assert_eq!(provider.requests().len(), 1);
     assert_eq!(held.lock().unwrap().len(), 1);
 }
@@ -935,10 +935,10 @@ impl ModelCall for GatedCall {
 }
 
 /// The gate holds one call while another waits: the waiting call ends
-/// `timeout` at its deadline with no send and no line, and the held call
+/// `deadline_exceeded` at its deadline with no send and no line, and the held call
 /// still completes once released.
 #[test]
-fn gate_holds_one_call_and_times_out_the_next() {
+fn gate_holds_one_call_and_deadline_expires_the_next() {
     let root = TempDir::new("fiber-model-host");
     let sessions = root.path().join("sessions");
     let clock = test_clock();
@@ -998,7 +998,7 @@ fn gate_holds_one_call_and_times_out_the_next() {
     );
     let failure =
         err(Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&b_rx, "call B to end `timeout`"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
     assert_eq!(provider.sends.load(Ordering::SeqCst), 1);
     assert!(second_lines.lock().unwrap().is_empty());
     release_tx.send(()).unwrap();
@@ -1278,12 +1278,12 @@ fn cancel_during_attempt_ends_timeout() {
     assert_eq!(held.lock().unwrap().len(), 1);
 }
 
-/// A deadline already past when the attempt runs ends `timeout` with one
+/// A deadline already past when the attempt runs ends `deadline_exceeded` with one
 /// line: the watcher cancels the run before it parks. On a thread with a
 /// wall-clock deadline, so a mutant that never watches fails in seconds
 /// instead of hanging the suite until the mutant timeout.
 #[test]
-fn expired_deadline_during_attempt_ends_timeout() {
+fn expired_deadline_during_attempt_ends_deadline_exceeded() {
     let root = TempDir::new("fiber-model-host");
     let sessions = root.path().join("sessions");
     let clock = test_clock();
@@ -1305,15 +1305,15 @@ fn expired_deadline_during_attempt_ends_timeout() {
     let failure =
         err(Deadline::after(MUST_SUCCEED_WITHIN)
             .recv_or_fail(&done_rx, "the expired attempt to end"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
 }
 
 /// A retry wait ending exactly at the deadline parks before failing
-/// `timeout` with no second send: only a wait past the deadline fails at
+/// `deadline_exceeded` with no second send: only a wait past the deadline fails at
 /// once. The park itself is the assertion: a mutant failing at once never
 /// parks, and `advance_when_parked` fails on its wall-clock deadline.
 #[test]
-fn retry_wait_at_exactly_the_deadline_parks_then_fails() {
+fn retry_wait_at_exactly_the_deadline_parks_then_fails_deadline_exceeded() {
     let root = TempDir::new("fiber-model-host");
     let sessions = root.path().join("sessions");
     let clock = test_clock();
@@ -1344,17 +1344,17 @@ fn retry_wait_at_exactly_the_deadline_parks_then_fails() {
     let failure =
         err(Deadline::after(MUST_SUCCEED_WITHIN)
             .recv_or_fail(&done_rx, "the exact retry wait to fail"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
     assert_eq!(provider.requests().len(), 1);
 }
 
 /// A retry wait ending exactly at the deadline parks the call thread's own
-/// wait before failing `timeout` with no second send. Naming the call
+/// wait before failing `deadline_exceeded` with no second send. Naming the call
 /// thread keeps the attempt watcher's same-instant park from standing in
 /// for it: a mutant failing at once never parks, and
 /// `advance_when_parked` fails on its wall-clock deadline.
 #[test]
-fn retry_wait_at_exactly_the_deadline_parks_the_call_thread_then_fails() {
+fn retry_wait_at_exactly_the_deadline_parks_the_call_thread_then_fails_deadline_exceeded() {
     let root = TempDir::new("fiber-model-host");
     let sessions = root.path().join("sessions");
     let clock = test_clock();
@@ -1385,7 +1385,7 @@ fn retry_wait_at_exactly_the_deadline_parks_the_call_thread_then_fails() {
     let failure =
         err(Deadline::after(MUST_SUCCEED_WITHIN)
             .recv_or_fail(&done_rx, "the exact retry wait to fail"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
     assert_eq!(provider.requests().len(), 1);
 }
 
@@ -1435,7 +1435,7 @@ fn cancelled_retry_wait_fails_without_clock_move() {
     assert_eq!(provider.requests().len(), 1);
 }
 
-/// A clock jump past the deadline mid-retry-wait ends `timeout` with no
+/// A clock jump past the deadline mid-retry-wait ends `deadline_exceeded` with no
 /// second send, although nothing is cancelled: either disjunct ends the
 /// wait.
 #[test]
@@ -1474,7 +1474,7 @@ fn clock_jump_past_deadline_during_retry_wait_fails() {
     clock.advance(Duration::from_secs(100));
     let failure = err(Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&done_rx, "the jumped retry wait to fail"));
-    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(failure.code, ErrorCode::DeadlineExceeded);
     assert_eq!(provider.requests().len(), 1);
 }
 

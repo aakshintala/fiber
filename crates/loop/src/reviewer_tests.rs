@@ -1086,6 +1086,7 @@ fn a_transient_reviewer_failure_retries_once() {
     // Codes the error doc never retries fail unchanged.
     for code in [
         contract::ErrorCode::HttpError,
+        contract::ErrorCode::DeadlineExceeded,
         contract::ErrorCode::InvalidRequest,
     ] {
         match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
