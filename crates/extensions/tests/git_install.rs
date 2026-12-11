@@ -314,6 +314,74 @@ fn issue_5944_third_party_name_still_rejects_only_nightly_tags() {
 }
 
 #[test]
+fn issue_5944_first_party_short_name_falls_back_to_newest_stable_tag() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    let fiber_version = "0.1.0-nightly.20261211";
+    let mut extension = manifest(name);
+    extension["fiber"] = json!("0.0.0");
+    for tag in ["v0.1.0", "v0.2.0", "v0.1.0-nightly.20261212"] {
+        repos.tag(
+            "github.com/aakshintala/fiber",
+            "providers/muse",
+            tag,
+            &extension,
+            &[],
+        );
+    }
+
+    let origin = repos.origin();
+    let clock = fakes::clock::FakeClock::new();
+    plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        fiber_version,
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.2.0");
+}
+
+#[test]
+fn issue_5944_stable_short_name_prefers_its_own_tag_over_newer_stable() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        "v0.1.0",
+        &manifest(name),
+        &[],
+    );
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        "v0.2.0",
+        &manifest(name),
+        &[],
+    );
+
+    let origin = repos.origin();
+    let clock = fakes::clock::FakeClock::new();
+    plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.1.0");
+}
+
+#[test]
 fn a_short_name_installs_the_first_party_extension() {
     let setup = Setup::new();
     let mut repos = Repos::new(&setup);
