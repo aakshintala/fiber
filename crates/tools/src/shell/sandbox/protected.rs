@@ -345,7 +345,9 @@ impl ProtectedPaths {
                 // adopt the damage, so the call fails before spawn instead.
                 let mut recovered = recovered;
                 if !recovered.failed.is_empty() {
-                    record_restore_failure(&dir, &mut recovered);
+                    // No holder exists and this call refuses, so the next
+                    // call compares again whether or not the marker landed.
+                    let _marker = record_restore_failure(&dir, &mut recovered);
                     return Err(restore_refusal(&recovered, &dir.baseline));
                 }
                 clear_restore_failure(&dir).map_err(setup)?;
@@ -557,7 +559,24 @@ impl Guard {
                         },
                     };
                     let mut report = report;
-                    record_restore_failure(&dir, &mut report);
+                    if !record_restore_failure(&dir, &mut report) {
+                        // No marker, so a call that reuses the baseline
+                        // while others run would never learn the restore
+                        // failed. Emptying the baseline makes that call fail
+                        // closed, as an unpersisted approved write does. A
+                        // baseline already missing refuses on its own.
+                        match baseline::invalidate_baseline(&dir.baseline) {
+                            Err(source) if source.kind() != io::ErrorKind::NotFound => {
+                                report.failed.push(RestoreFailure {
+                                    path: "baseline.json".to_owned(),
+                                    message: format!(
+                                        "stale baseline could not be invalidated: {source}"
+                                    ),
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
                     drop(file);
                     report
                 }
@@ -600,7 +619,8 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
                     std::fs::remove_file(&dir.baseline)?;
                 }
             } else {
-                record_restore_failure(dir, &mut report);
+                // Same as `begin`: no holder, so the next call compares again.
+                let _marker = record_restore_failure(dir, &mut report);
             }
             drop(baseline_file);
             drop(active_file);
@@ -634,10 +654,11 @@ fn restore_failed_marker(dir: &baseline::StatePaths) -> PathBuf {
 
 /// Leaves the marker for a report that has a failed path, atomically: a
 /// temp file, then a rename onto the marker. A marker that cannot be
-/// written joins the report as one more failure, so it is never silent.
-fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) {
+/// written joins the report as one more failure, so it is never silent, and
+/// the function returns `false` so the caller can fail closed another way.
+fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) -> bool {
     if report.failed.is_empty() {
-        return;
+        return true;
     }
     let marker = restore_failed_marker(dir);
     let written = serde_json::to_vec(&report.failed)
@@ -649,12 +670,14 @@ fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) {
                 let _removed = std::fs::remove_file(&temp);
             })
         });
-    if let Err(source) = written {
-        report.failed.push(RestoreFailure {
-            path: "restore-failed".to_owned(),
-            message: source.to_string(),
-        });
-    }
+    let Err(source) = written else {
+        return true;
+    };
+    report.failed.push(RestoreFailure {
+        path: "restore-failed".to_owned(),
+        message: source.to_string(),
+    });
+    false
 }
 
 /// Removes the marker once every path restored. Absent is already removed.

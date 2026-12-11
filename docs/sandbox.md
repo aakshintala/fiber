@@ -117,9 +117,12 @@ other calls are running, the call reuses their baseline unchanged. A path
 a running call has changed is that call's to restore at its end, but once a
 call's restore has failed, Fiber leaves a `restore-failed` file beside the
 baseline and the calls that would reuse it refuse to start in the same way,
-until a call restores every path and removes it. Deleting the baseline also
-ends the refusal, and the next call that finds no active call removes the
-file. An approved
+until a call restores every path and removes it. If that file cannot be
+written, Fiber empties the baseline instead, so those calls refuse too.
+Deleting the baseline accepts the live paths: once no call is active, the
+next call takes a fresh snapshot and removes the file. While calls are still
+active, a call that finds the baseline missing fails as a missing baseline
+(it cannot reuse one), until they end. An approved
 Fiber `write` or `edit` to a protected path advances the baseline. If that
 update cannot be written, the tool returns an error, but Fiber keeps the new
 entries in session memory so active calls in that session cannot restore stale

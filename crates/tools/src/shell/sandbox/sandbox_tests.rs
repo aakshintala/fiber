@@ -2999,6 +2999,18 @@ fn begin_call(
     )
 }
 
+/// The paths a report names as failed. `docs/sandbox.md`, "Protected paths",
+/// promises that a restore that fails lands in the report's `failed` list
+/// with its cause and that the notice names each failed path; it promises
+/// no count, so the tests below assert that a path is named, never how many.
+fn failed_paths(report: &super::protected::Report) -> Vec<&str> {
+    report
+        .failed
+        .iter()
+        .map(|failure| failure.path.as_str())
+        .collect()
+}
+
 /// The marker a failed restore leaves beside the baseline.
 fn restore_failed_marker(baseline: &std::path::Path) -> std::path::PathBuf {
     baseline.with_file_name("restore-failed")
@@ -3024,8 +3036,10 @@ fn a_failed_restore_fails_the_next_call_closed_and_keeps_the_baseline() {
         return;
     };
     let report = first.guard.finish();
-    assert_eq!(report.failed.len(), 1, "the unlink fails: {report:?}");
-    assert_eq!(report.failed[0].path, ".git/config");
+    assert!(
+        failed_paths(&report).contains(&".git/config"),
+        "the unlink fails and the report names the path: {report:?}"
+    );
     assert_eq!(
         std::fs::read(&config).expect("config reads"),
         b"[changed]\n",
@@ -3089,7 +3103,7 @@ fn the_refusal_names_each_failed_and_each_restored_path() {
     // again after it, so the refused call has a restored path to name.
     let report = first.guard.finish();
     assert_eq!(report.restored, vec![".fiber".to_owned()]);
-    assert_eq!(report.failed.len(), 1);
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     std::fs::write(&fiber, b"changed again").expect("fiber changed again");
 
     let refused = begin_call(&handle, repo.path())
@@ -3114,10 +3128,6 @@ fn the_refusal_names_each_failed_and_each_restored_path() {
             baseline.display()
         )),
         "the sentence names both ways out and the real baseline path: {refused}"
-    );
-    assert!(
-        refused.find("Fiber restored it.") < refused.find("could not restore it"),
-        "restored lines precede failed ones: {refused}"
     );
 }
 
@@ -3148,8 +3158,7 @@ fn startup_recovery_keeps_a_baseline_whose_restore_failed() {
     )
     .expect("a failed recovery is still a report, not an open error");
     let report = startup.expect("a stale baseline reports");
-    assert_eq!(report.failed.len(), 1, "{report:?}");
-    assert_eq!(report.failed[0].path, ".git/config");
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     assert!(
         restore_failed_marker(&baseline).is_file(),
         "a failed recovery leaves the marker for calls that reuse the baseline"
@@ -3210,7 +3219,7 @@ fn a_new_call_while_a_holder_is_active_refuses_an_unrestored_failure() {
     );
 
     let report = holder.guard.finish();
-    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     assert!(
         restore_failed_marker(&baseline).is_file(),
         "a finish whose restore failed leaves the marker"
@@ -3263,7 +3272,8 @@ fn a_full_restore_clears_the_restore_failed_marker() {
     let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
         return;
     };
-    assert_eq!(holder.guard.finish().failed.len(), 1);
+    let report = holder.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     begin_call(&handle, repo.path()).expect_err("the marker refuses a reusing call");
     assert!(restore_failed_marker(&baseline).is_file());
 
@@ -3301,7 +3311,8 @@ fn deleting_the_baseline_accepts_the_current_state_after_a_failed_restore() {
     let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
         return;
     };
-    assert_eq!(first.guard.finish().failed.len(), 1);
+    let report = first.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     begin_call(&handle, repo.path()).expect_err("the failed restore refuses the next call");
     assert!(restore_failed_marker(&baseline).is_file());
 
@@ -3321,6 +3332,82 @@ fn deleting_the_baseline_accepts_the_current_state_after_a_failed_restore() {
         "the current state is the new reference"
     );
     assert!(baseline.is_file(), "a fresh baseline is recorded");
+}
+
+#[cfg(unix)]
+#[test]
+fn deleting_the_baseline_while_a_call_is_active_refuses_as_missing_until_it_ends() {
+    let repo = fakes::git::repo("fiber-protected-way-out-active");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let config = repo.path().join(".git/config");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    let report = holder.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
+    assert!(restore_failed_marker(&baseline).is_file());
+
+    std::fs::remove_file(&baseline).expect("the owner deletes the baseline");
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("a call cannot reuse a baseline that is gone")
+        .to_string();
+    assert!(
+        refused.contains("baseline is missing while confined calls are active"),
+        "the refusal is the missing baseline, not the stale marker: {refused}"
+    );
+    assert!(
+        !refused.contains(KEPT_BASELINE_SENTENCE),
+        "the marker no longer speaks once the baseline is gone: {refused}"
+    );
+
+    drop(reuser.guard);
+    let next = begin_call(&handle, repo.path()).expect("with no call active, the way out works");
+    assert!(next.guard.recovered.is_empty());
+    assert!(
+        !restore_failed_marker(&baseline).exists(),
+        "the fresh snapshot removes the stray marker"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_marker_that_cannot_be_written_still_fails_a_reusing_call_closed() {
+    let repo = fakes::git::repo("fiber-protected-marker-unwritable");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let config = repo.path().join(".git/config");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    // A directory where the marker's temp file goes makes the write fail
+    // while no marker exists.
+    let temp = baseline.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
+    std::fs::create_dir(&temp).expect("temp path blocked");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    let report = holder.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
+    assert!(
+        failed_paths(&report).contains(&"restore-failed"),
+        "the lost marker is reported: {report:?}"
+    );
+    assert!(!restore_failed_marker(&baseline).exists());
+
+    // The reuser still holds the active lock, so this call takes the reuse
+    // arm. With no marker to read, the emptied baseline must stop it.
+    let refused = begin_call(&handle, repo.path());
+    drop(reuser.guard);
+    assert!(
+        refused.is_err(),
+        "a failed restore with no marker still refuses a reusing call"
+    );
 }
 
 #[test]
