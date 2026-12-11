@@ -1008,3 +1008,4 @@ docs/state.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/
 research/compaction/provider.md	fiber-5701	grant	2026-12-11T14:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5701	
 crates/hub/src/spawn.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 crates/hub/src/spawn_tests.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
+scripts/test-release-signing	fiber-5964	grant	2026-12-11T14:12:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
