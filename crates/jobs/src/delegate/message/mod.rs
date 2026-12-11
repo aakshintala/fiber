@@ -593,6 +593,7 @@ impl DelegateMessage {
             | ErrorCode::PairingFailed
             | ErrorCode::PathChanged
             | ErrorCode::PausedTooLong
+            | ErrorCode::ProtectedPathsRestoreFailed
             | ErrorCode::ProtectedPathsRestored
             | ErrorCode::ProviderUnavailable
             | ErrorCode::QuotaExceeded
