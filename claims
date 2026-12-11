@@ -929,7 +929,6 @@ crates/tui/src/app/config_views_tests.rs	fiber-5943	plan	2026-12-11T10:13:34Z	ro
 docs/invocation.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/doctor.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/commands.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
-docs/testing/fakes.md	fiber-5947	grant	2026-12-11T10:16:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5947-fakes-counts	
 crates/loop/src/reviewer/request.rs	fiber-5713	plan	2026-12-11T10:18:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
 crates/loop/src/reviewer/request_tests.rs	fiber-5713	plan	2026-12-11T10:18:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
 crates/loop/src/reviewer.rs	fiber-5713	plan	2026-12-11T10:18:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5713-reviewer-stage2-thinking	
