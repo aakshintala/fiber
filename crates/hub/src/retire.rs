@@ -434,11 +434,10 @@ pub(crate) fn forward(
     if written.is_ok()
         && let Some(ack) = ack
     {
-        let accepted = serde_json::from_slice::<Value>(buf)
-            .ok()
-            .and_then(|line| line.get("kind").and_then(Value::as_str).map(str::to_owned))
-            .as_deref()
-            == Some("command_accepted");
+        let accepted = match &ack.verdict {
+            crate::relay::Verdict::Accepted => true,
+            crate::relay::Verdict::Rejected | crate::relay::Verdict::Closing => false,
+        };
         let payload =
             serde_json::Map::from_iter([("command_id".to_owned(), Value::String(ack.id.clone()))]);
         hub.response_written(

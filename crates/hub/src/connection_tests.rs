@@ -2075,6 +2075,98 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
 }
 
 #[test]
+fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&client.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
+    client.send(&relayed_subscribe("c_sub1", sid, "summary"));
+    let (id, _) = accepted(&client.next("the first subscribe acknowledgement"));
+    assert_eq!(id, "c_sub1");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    client.send(&relayed_subscribe("c_sub2", sid, "full"));
+    let (id, _) = accepted(&client.next("the replacement subscribe acknowledgement"));
+    assert_eq!(id, "c_sub2");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
+}
+
+#[test]
+fn rate_unanswered_count_is_scoped_to_its_writer() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut first = Client::connect(&hub);
+    first.hello();
+    let mut second = Client::connect(&hub);
+    second.hello();
+
+    first.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&first.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
+    let (forwarded_tx, forwarded_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *lock(&hub.before_forward) = Some(Box::new(move |buf, _| {
+        let line: Value = serde_json::from_slice(buf).unwrap();
+        let id = line["payload"]["command_id"]
+            .as_str()
+            .expect("forwarded command ID")
+            .to_owned();
+        forwarded_tx.send(id).unwrap_or(());
+        release_rx.recv().unwrap();
+    }));
+    first.send(&json!({
+        "id": "c_shared",
+        "session_id": sid,
+        "command": "close",
+        "args": {"now": true},
+    }));
+    let id = Deadline::after(DEADLINE)
+        .recv(&forwarded_rx)
+        .unwrap_or_else(|_| panic!("the first writer's answer did not reach the forward hook"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    second.send(&command("c_shared", "status", json!({})));
+    let (id, _) = accepted(&second.next("the second writer's status answer"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(
+        hub.unanswered_count(),
+        1,
+        "the second writer cannot answer the first"
+    );
+
+    release_tx.send(()).unwrap();
+    let (id, _) = accepted(&first.next("the first writer's relayed answer"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(
+        hub.unanswered_count(),
+        0,
+        "the first writer's answer clears its slot"
+    );
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
+}
+
+#[test]
 fn rate_active_subscriptions_keep_one_slot_until_replaced_or_closed() {
     let mut unanswered = crate::connection::Unanswered::default();
     assert!(unanswered.receive("feed1", "feed", None));

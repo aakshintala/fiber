@@ -52,6 +52,7 @@ use crate::connection::{Hub, Refused, lock, reject};
 use crate::retire::{AckOrder, Retire, report};
 
 pub(crate) use ack::Ack;
+pub(crate) use ack::Verdict;
 #[cfg(test)]
 pub(crate) use ack::ack_parses;
 #[cfg(test)]
