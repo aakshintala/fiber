@@ -1075,13 +1075,6 @@ crates/hub/src/retire.rs:44-44	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7
 crates/hub/src/retire.rs:433-434	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/invocation.md:1164-1165	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/state.md:324-325	fiber-5954	plan	2026-12-11T18:36:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
-crates/jobs/src/delegate/run.rs:289-290	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:349-350	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:370-371	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:372-373	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:379-379	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run.rs:385-386	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
-crates/jobs/src/delegate/run_tests.rs:829-830	fiber-6009	plan	2026-12-11T18:58:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6009-zero-wake-coalesce	
 crates/contract/src/codes.rs:267-268	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
 crates/doors/src/error.rs:104-106	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
 crates/doors/src/error_tests.rs:47-48	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
