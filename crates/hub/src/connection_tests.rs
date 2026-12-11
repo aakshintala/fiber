@@ -2032,16 +2032,18 @@ fn rate_pipelined_limit_refuses_4097th_while_other_connection_stays_up() {
 #[test]
 fn rate_relayed_answers_clear_the_unanswered_count() {
     let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let sid = "s_0123456789abcdef";
-    let ack = json!({
-        "kind": "command_accepted",
-        "session_id": sid,
-        "ts": 1,
-        "schema_version": 1,
-        "payload": {"command_id": "c_relayed"},
-    });
-    bind_session(&temp.dir, sid, ack);
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&client.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
     let (forwarded_tx, forwarded_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     *lock(&hub.before_forward) = Some(Box::new(move |buf, _| {
@@ -2050,8 +2052,6 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
         forwarded_tx.send(id).unwrap_or(());
         release_rx.recv().unwrap();
     }));
-    let mut client = Client::connect(&hub);
-    client.hello();
     client.send(&json!({
         "id": "c_relayed",
         "session_id": sid,
@@ -2069,6 +2069,9 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
     let (id, _) = accepted(&client.next("the relayed command answer"));
     assert_eq!(id, "c_relayed");
     assert_eq!(hub.unanswered_count(), 0, "the answer reached the client");
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
 }
 
 #[test]
