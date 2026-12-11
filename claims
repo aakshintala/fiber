@@ -1023,8 +1023,6 @@ docs/user/extensions.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-pl
 docs/user/README.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 docs/user/mcp.md	fiber-5991	grant	2026-12-11T15:15:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5991-user-mcp	
 docs/user/README.md	fiber-5991	grant	2026-12-11T15:15:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5991-user-mcp	
-docs/user/delegates.md	fiber-5993	grant	2026-12-11T15:16:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5993-user-page	
-docs/user/README.md	fiber-5993	grant	2026-12-11T15:16:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5993-user-page	
 crates/tui/src/app/attach_fold.rs:35-38	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:45-46	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:47-48	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
