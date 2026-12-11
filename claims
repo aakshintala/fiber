@@ -935,10 +935,6 @@ crates/hub/src/pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-
 crates/hub/src/port_pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/errors.md	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-crates/bench/examples/bench/main.rs	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
-crates/bench/examples/bench/idle.rs	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
-docs/performance.md	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
-.github/workflows/ci.yml	fiber-5924	grant	2026-12-11T15:26:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5924-first-frame	
 crates/contract/src/codes.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/src/keeper.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/src/delegates.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
