@@ -12,8 +12,8 @@
 //! non-blocking exclusive probe of `active.lock`. A call that finds no
 //! active holder restores against the old baseline, snapshots a fresh one
 //! and converts its active take to shared; a call that finds holders takes a
-//! shared active lock, checks the live paths against the baseline without
-//! restoring, and reuses it. The baseline lock is never held across execution; the
+//! shared active lock and reuses the baseline, unless a finished call's
+//! failed restore left the `restore-failed` marker beside it. The baseline lock is never held across execution; the
 //! active shared lock lasts until the call's final report, including after
 //! adoption. The spawn builder opens a separate shared hold of the same
 //! lock for the confined child to inherit, so the baseline stays fixed
@@ -343,9 +343,12 @@ impl ProtectedPaths {
                 // A restore that failed leaves the old baseline the only
                 // reference for the damaged path: snapshotting now would
                 // adopt the damage, so the call fails before spawn instead.
+                let mut recovered = recovered;
                 if !recovered.failed.is_empty() {
+                    record_restore_failure(&dir, &mut recovered);
                     return Err(restore_refusal(&recovered, &dir.baseline));
                 }
+                clear_restore_failure(&dir).map_err(setup)?;
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
                 baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
@@ -367,20 +370,16 @@ impl ProtectedPaths {
                 // is compatible with the ending calls' own shared holds, and
                 // the holders of a brief exclusive take never wait, so this
                 // cannot deadlock.
-                let entries = if let Some(entries) = pending_entries(&self.pending, &dir) {
+                if let Some(entries) = pending_entries(&self.pending, &dir) {
                     baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                     clear_pending(&self.pending, &dir.dir);
-                    entries
                 } else {
                     match baseline::read_baseline(&dir.baseline) {
                         Ok(baseline)
                             if baseline::belongs_to_project(
                                 &baseline.entries,
                                 &dir.identity_marker,
-                            ) =>
-                        {
-                            baseline.entries
-                        }
+                            ) => {}
                         Ok(_) => {
                             return Err(SetupError {
                                 message: "the protected-path baseline belongs to another project identity".to_owned(),
@@ -396,13 +395,12 @@ impl ProtectedPaths {
                         }
                         Err(source) => return Err(setup(source)),
                     }
-                };
-                // A change an earlier call left unrestored must not run
-                // another command, and the active holders own the restore,
-                // so this call only looks.
-                let drift = unrestored(&entries);
-                if !drift.failed.is_empty() {
-                    return Err(restore_refusal(&drift, &dir.baseline));
+                }
+                // A tree damaged by a call that still runs is that call's
+                // to restore at its end. Only a restore that already failed
+                // stops this call: the marker holds that failure's report.
+                if let Some(failed) = read_restore_failure(&dir) {
+                    return Err(restore_refusal(&failed, &dir.baseline));
                 }
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
@@ -558,6 +556,8 @@ impl Guard {
                             Err(source) => finish_failure(&source.to_string()),
                         },
                     };
+                    let mut report = report;
+                    record_restore_failure(&dir, &mut report);
                     drop(file);
                     report
                 }
@@ -590,11 +590,17 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
     match active_file.try_lock() {
         Ok(()) => {
             // No holder: the last call died before its end ran.
-            let report = restore::compare_restore_report(dir)?;
+            let mut report = restore::compare_restore_report(dir)?;
             // A baseline whose restore failed is the only reference for the
-            // damaged path: keep it until a later restore succeeds.
-            if report.failed.is_empty() && dir.baseline.exists() {
-                std::fs::remove_file(&dir.baseline)?;
+            // damaged path: keep it, with the marker that tells calls
+            // reusing it, until a later restore succeeds.
+            if report.failed.is_empty() {
+                clear_restore_failure(dir)?;
+                if dir.baseline.exists() {
+                    std::fs::remove_file(&dir.baseline)?;
+                }
+            } else {
+                record_restore_failure(dir, &mut report);
             }
             drop(baseline_file);
             drop(active_file);
@@ -619,30 +625,71 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
     }
 }
 
-/// Compares the live protected paths against `entries` without restoring
-/// or writing anything: one `failed` entry for each path that differs.
-#[cfg(any(target_os = "linux", test))]
-fn unrestored(entries: &[baseline::Entry]) -> Report {
-    let failed = entries
-        .iter()
-        .filter_map(|entry| {
-            let message = match baseline::snapshot_kind(Path::new(&entry.path)) {
-                Ok(kind) if kind == entry.kind => return None,
-                Ok(_) => {
-                    "it differs from the baseline while another confined call is active".to_owned()
-                }
-                Err(cause) => cause,
-            };
-            Some(RestoreFailure {
-                path: entry.display.clone(),
-                message,
+/// The marker a failed restore leaves beside the baseline. Its content is
+/// the failed report, so a call that reuses the baseline can refuse without
+/// comparing the live paths.
+fn restore_failed_marker(dir: &baseline::StatePaths) -> PathBuf {
+    dir.baseline.with_file_name("restore-failed")
+}
+
+/// Leaves the marker for a report that has a failed path, atomically: a
+/// temp file, then a rename onto the marker. A marker that cannot be
+/// written joins the report as one more failure, so it is never silent.
+fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) {
+    if report.failed.is_empty() {
+        return;
+    }
+    let marker = restore_failed_marker(dir);
+    let written = serde_json::to_vec(&report.failed)
+        .map_err(io::Error::other)
+        .and_then(|bytes| {
+            let temp = marker.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
+            std::fs::write(&temp, bytes)?;
+            std::fs::rename(&temp, &marker).inspect_err(|_| {
+                let _removed = std::fs::remove_file(&temp);
             })
-        })
-        .collect();
-    Report {
+        });
+    if let Err(source) = written {
+        report.failed.push(RestoreFailure {
+            path: "restore-failed".to_owned(),
+            message: source.to_string(),
+        });
+    }
+}
+
+/// Removes the marker once every path restored. Absent is already removed.
+fn clear_restore_failure(dir: &baseline::StatePaths) -> io::Result<()> {
+    match std::fs::remove_file(restore_failed_marker(dir)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The failed report a marker holds, when the marker and the baseline both
+/// exist: a marker with no baseline belongs to a baseline the owner deleted,
+/// which accepts the current state. A marker that cannot be read still
+/// refuses, naming why.
+#[cfg(any(target_os = "linux", test))]
+fn read_restore_failure(dir: &baseline::StatePaths) -> Option<Report> {
+    let failed = match std::fs::read(restore_failed_marker(dir)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(error) => Err(error.to_string()),
+        Ok(bytes) => serde_json::from_slice::<Vec<RestoreFailure>>(&bytes)
+            .map_err(|source| source.to_string()),
+    };
+    if !dir.baseline.exists() {
+        return None;
+    }
+    let failed = failed.unwrap_or_else(|message| {
+        vec![RestoreFailure {
+            path: "restore-failed".to_owned(),
+            message,
+        }]
+    });
+    Some(Report {
         restored: Vec::new(),
         failed,
-    }
+    })
 }
 
 /// The refusal for a call that starts while a protected path is not

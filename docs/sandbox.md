@@ -113,9 +113,13 @@ fail until every protected path restores. Fix the cause above, or delete
 project's real `baseline.json`. Each later call restores again from the same
 baseline, so fixing the cause lets the next call proceed, and deleting the
 baseline accepts the live paths as the new reference. When
-other calls are running, the call reuses their baseline unchanged, and
-refuses to start the same way if a live path already differs from it, since
-the running calls own the restore. An approved
+other calls are running, the call reuses their baseline unchanged. A path
+a running call has changed is that call's to restore at its end, but once a
+call's restore has failed, Fiber leaves a `restore-failed` file beside the
+baseline and the calls that would reuse it refuse to start in the same way,
+until a call restores every path and removes it. Deleting the baseline also
+ends the refusal, and the next call that finds no active call removes the
+file. An approved
 Fiber `write` or `edit` to a protected path advances the baseline. If that
 update cannot be written, the tool returns an error, but Fiber keeps the new
 entries in session memory so active calls in that session cannot restore stale
