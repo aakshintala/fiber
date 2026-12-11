@@ -997,3 +997,7 @@ crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5975	plan	2026-12-11T12
 crates/main/tests/support/review_sweep.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 crates/main/tests/extension_host/review_sweep.rs	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 docs/testing/fakes.md	fiber-5975	plan	2026-12-11T12:55:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
+crates/hub/src/pairing.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
+crates/hub/src/pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
+crates/hub/src/port_pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
+docs/errors.md	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
