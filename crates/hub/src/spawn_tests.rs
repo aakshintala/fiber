@@ -100,12 +100,14 @@ fn failure_of(state: &Arc<(Mutex<State>, Condvar)>) -> Option<Failure> {
 /// Starts a test drain with the same reading acknowledgement as `spawn`.
 fn drained_started(id: &SessionId, child: Child) -> Spawned {
     let process_group = child.id();
+    let process_group_identity = support::group::start_time(process_group);
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
     let state = Arc::new((
         Mutex::new(State {
             process_group: Some(process_group),
+            process_group_identity,
             reading,
             ..State::default()
         }),
@@ -608,6 +610,11 @@ fn wait_exited_after_kill_returns_error_within_bound() {
         .recv_or_fail(&done_rx, "the killed drain to finish")
         .expect("the stopped drain has an error verdict");
     assert_eq!(failure.code, ErrorCode::IoFailed);
+    fakes::kill_group(pid, "KILL").expect("the remaining group id is valid");
+    assert!(
+        fakes::group_empties(pid, fakes::Deadline::after(WAIT)),
+        "the same-group child is cleaned up"
+    );
     group.stand_down(fakes::Deadline::after(WAIT));
     drop(foreign);
     assert!(
@@ -641,9 +648,21 @@ fn kill_after_reap_sends_no_signal() {
 
     support::lock(&started).kill();
 
-    if let Ok(process_group) = Deadline::after(Duration::from_millis(100)).recv(&signal_rx) {
-        panic!("kill emitted SIGKILL for reaped process group {process_group}");
+    match Deadline::after(Duration::from_millis(100)).recv(&signal_rx) {
+        Ok(process_group) => {
+            panic!("kill emitted SIGKILL for reaped process group {process_group}")
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the signal hook was disconnected"),
     }
+}
+
+#[test]
+fn process_group_identity_requires_the_same_start_time() {
+    assert!(matches_process_group_identity(Some(42), Some(42)));
+    assert!(!matches_process_group_identity(Some(42), Some(41)));
+    assert!(!matches_process_group_identity(Some(42), Some(43)));
+    assert!(!matches_process_group_identity(None, None));
 }
 
 #[test]

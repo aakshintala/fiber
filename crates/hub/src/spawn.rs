@@ -291,9 +291,12 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
     let kill_signal = support::lock(&KILL_SIGNAL)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
+    let process_group = child.id();
+    let process_group_identity = support::group::start_time(process_group);
     let shared: Arc<(Mutex<State>, Condvar)> = Arc::new((
         Mutex::new(State {
-            process_group: Some(child.id()),
+            process_group: Some(process_group),
+            process_group_identity,
             #[cfg(test)]
             reading,
             #[cfg(test)]
@@ -347,6 +350,8 @@ struct State {
     exited: bool,
     /// Process group of the session child, so `kill` needs no child lock.
     process_group: Option<u32>,
+    /// Identity of the process-group leader when it started.
+    process_group_identity: Option<u64>,
     /// `kill` asked the drain to stop reading its stdout.
     killed: bool,
     /// The last line on stdout, when it parsed as a `fiber_exited` verdict.
@@ -362,6 +367,11 @@ struct State {
     /// first read.
     #[cfg(test)]
     reading: Option<std::sync::mpsc::Sender<()>>,
+}
+
+/// Whether the current process still has the recorded leader identity.
+fn matches_process_group_identity(recorded: Option<u64>, current: Option<u64>) -> bool {
+    matches!((recorded, current), (Some(recorded), Some(current)) if recorded == current)
 }
 
 impl Started for Spawned {
@@ -394,24 +404,30 @@ impl Started for Spawned {
     }
 
     fn kill(&self) {
-        // Record the stop before signalling the group, not just the leader:
-        // descendants share cancellation. The cached group id means this
-        // never waits for the child lock while the drain reaps the leader.
-        let group = {
-            let mut state = support::lock(&self.state.0);
-            state.killed = true;
-            state.process_group
+        // Keep the group check and signal under the state lock, so the drain
+        // cannot clear its identity between them. A changed start time means
+        // this numeric id now identifies a different process group leader.
+        let mut state = support::lock(&self.state.0);
+        state.killed = true;
+        let group = if state.exited {
+            None
+        } else {
+            state.process_group.filter(|group| {
+                matches_process_group_identity(
+                    state.process_group_identity,
+                    support::group::start_time(*group),
+                )
+            })
         };
-        #[cfg(test)]
-        let kill_signal = support::lock(&self.state.0).kill_signal.clone();
-        self.state.1.notify_all();
         if let Some(group) = group {
             #[cfg(test)]
-            if let Some(sender) = kill_signal {
+            if let Some(sender) = state.kill_signal.as_ref() {
                 sender.send(group).unwrap_or(());
             }
             support::group::signal(group, rustix::process::Signal::KILL).unwrap_or(());
         }
+        drop(state);
+        self.state.1.notify_all();
     }
 
     fn wait_exited(&self) -> Option<Failure> {
@@ -525,6 +541,8 @@ fn drain(child: &Arc<Mutex<Child>>, shared: &Arc<(Mutex<State>, Condvar)>) {
     }
     let callback = {
         let mut state = support::lock(&shared.0);
+        state.process_group = None;
+        state.process_group_identity = None;
         state.pre_session_line = pre_session_line;
         state.exited = true;
         state
