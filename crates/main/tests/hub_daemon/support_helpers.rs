@@ -696,18 +696,14 @@ fn failure_report_includes_the_wait_session_logs_and_screen() {
     )
     .unwrap();
 
-    let mut parser = vt100::Parser::new(3, 48, 0);
-    parser.process(b"delegate screen evidence");
-    let grid = Grid::of(&parser);
-    let report =
-        support::journey::delegate_request_failure_report_from_screen(sessions.path(), &grid);
+    let report = support::journey::delegate_request_failure_report_from_screen(
+        sessions.path(),
+        "delegate screen evidence",
+    );
 
     assert_eq!(
         report,
-        format!(
-            "the held delegate model request; session event tails:\nsession s_delegate:\n{{\"kind\":\"delegate_started\"}}\nscreen:\n{}",
-            grid.contents
-        )
+        "the held delegate model request; session event tails:\nsession s_delegate:\n{\"kind\":\"delegate_started\"}\nscreen:\ndelegate screen evidence"
     );
 }
 

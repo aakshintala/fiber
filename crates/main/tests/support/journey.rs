@@ -25,15 +25,16 @@ use super::{Setup, write_json};
 /// session event tails and the current terminal screen. The screen is read
 /// here so a journey only asks for this report on the failure path.
 pub(crate) fn delegate_request_failure_report(run: &Run, sessions: &Path) -> String {
-    delegate_request_failure_report_from_screen(sessions, &run.screen())
+    let screen = run.screen();
+    delegate_request_failure_report_from_screen(sessions, &screen.contents)
 }
 
 /// Composes the delegate-request failure report from captured diagnostics.
-pub(crate) fn delegate_request_failure_report_from_screen(sessions: &Path, grid: &Grid) -> String {
+pub(crate) fn delegate_request_failure_report_from_screen(sessions: &Path, screen: &str) -> String {
     format!(
         "the held delegate model request; session event tails:\n{}\nscreen:\n{}",
         super::session_logs_tail(sessions),
-        grid.contents
+        screen
     )
 }
 
