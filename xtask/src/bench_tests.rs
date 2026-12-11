@@ -7570,7 +7570,7 @@ fn release_lower_reduces_the_fold_ceiling_for_the_run_cpu_class() {
 }
 
 #[test]
-fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
+fn release_lower_lowers_6975p_session_start_but_keeps_attach_ceilings_unchanged() {
     let report = with_cpu(head(), XEON_6975P_MODEL);
     let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
     let session_start = lowered
@@ -7579,7 +7579,7 @@ fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
         .find(|line| line.starts_with("| Session start, the internal session command"))
         .unwrap();
     let session_cells: Vec<&str> = session_start.split('|').map(str::trim).collect();
-    assert_eq!(session_cells[7], "13 ms");
+    assert_eq!(session_cells[7], "12 ms");
 
     let fold = lowered
         .0
