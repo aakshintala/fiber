@@ -329,6 +329,8 @@ What is recorded:
   `warn` with the reason it failed (`docs/invocation.md`, "A session's
   environment");
   `client_connected`, `client_disconnected` and `client_unauthenticated`;;
+  `client_rate_limited` when a connection exceeds its 4,096 unanswered-command
+  limit;
   `device_paired` and `device_revoked`, naming the device and the client that
   acted; `session_started` and `session_resumed`, naming the session and the
   device that asked.
