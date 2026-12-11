@@ -292,6 +292,41 @@ struct Conns {
 }
 
 const MAX_CONNECTIONS: usize = 32;
+const RATE_CAPACITY: u64 = 3600;
+const RATE_REFILL_PER_SEC: u64 = 100;
+const NANOS_PER_SECOND: u128 = 1_000_000_000;
+
+struct MessageRate {
+    tokens: u64,
+    refilled_at: Instant,
+    fraction: u128,
+}
+
+impl MessageRate {
+    fn new(now: Instant) -> Self {
+        Self {
+            tokens: RATE_CAPACITY,
+            refilled_at: now,
+            fraction: 0,
+        }
+    }
+
+    fn take(&mut self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.refilled_at);
+        self.refilled_at = now;
+        let accrued = elapsed.as_nanos() * u128::from(RATE_REFILL_PER_SEC);
+        let current = u128::from(self.tokens) * NANOS_PER_SECOND + self.fraction;
+        let capacity = u128::from(RATE_CAPACITY) * NANOS_PER_SECOND;
+        let available = current.saturating_add(accrued).min(capacity);
+        self.tokens = u64::try_from(available / NANOS_PER_SECOND).unwrap_or(RATE_CAPACITY);
+        self.fraction = available % NANOS_PER_SECOND;
+        if self.tokens == 0 {
+            return false;
+        }
+        self.tokens -= 1;
+        true
+    }
+}
 
 /// How one counted connection shuts down: a local socket, or a
 /// websocket's shared sink.
@@ -877,10 +912,37 @@ fn serve_from(
     hub.pairing.announce_owed(&hub, &who);
     let mut read = BufReader::new(stream);
     let mut remote = Remote::default();
+    let mut rate = MessageRate::new(hub.clock.now());
     loop {
         match support::framing::read_line(&mut read, line_cap(&hub)) {
             Ok(None) | Err(_) => break,
             Ok(Some(buf)) => {
+                if !rate.take(hub.clock.now()) {
+                    let id = match classify(&buf) {
+                        Ok(command) => Some(command.id),
+                        Err(id) => id,
+                    };
+                    let refusal = rejection(
+                        id.as_ref(),
+                        &ErrorCode::Busy,
+                        "The hub is receiving messages too quickly.",
+                    );
+                    if let Some(web) = web.as_ref() {
+                        let bytes = line(&hub, HubEventKind::CommandRejected, refusal);
+                        web.text(&bytes).unwrap_or(());
+                        web.close(1008, "busy");
+                        web.shut();
+                    } else {
+                        send(&writer, &hub, HubEventKind::CommandRejected, refusal);
+                    }
+                    hub.diag.line(
+                        Severity::Info,
+                        None,
+                        "client_rate_limited",
+                        &format!("Client {n} exceeded its message rate."),
+                    );
+                    break;
+                }
                 on_command(
                     &buf,
                     &hub,

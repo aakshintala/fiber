@@ -2053,6 +2053,13 @@ fn rate_refill_allows_exactly_one_hundred_after_one_second() {
     let mut client = Client::connect(&hub);
     client.hello();
 
+    // Refill cannot accumulate beyond the bucket's full capacity.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on this clock"
+    )]
+    clock.advance(Duration::from_secs(1));
+
     for first in (1..=3600).step_by(100) {
         let count = (3601 - first).min(100);
         for ordinal in first..first + count {
