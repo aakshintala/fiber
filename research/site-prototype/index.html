@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Fiber runs headless coding sessions through one hub, with replaceable extensions, ten first-party providers, and delegates that are Fiber sessions.">
-  <title>Fiber — one control center for your coding agents</title>
+  <meta name="description" content="Fiber is a small, fast coding agent for the terminal. Sessions keep working when you close the terminal, every part can be replaced, and it works with the provider you already use.">
+  <title>Fiber — a coding agent you can take apart</title>
   <link rel="stylesheet" href="style.css">
   <script src="site.js" defer></script>
 </head>
@@ -19,14 +19,14 @@
   </header>
   <main id="main">
     <section class="hero column" aria-labelledby="pitch">
-      <h1 id="pitch">One control center for your Fiber sessions.</h1>
-      <p class="subline">Every client reaches sessions through the hub. Extensions add tools, providers, hooks and commands through the same seams Fiber uses; registering an existing name replaces that built-in. Choose from ten first-party providers, and delegate work to another Fiber session.</p>
+      <h1 id="pitch">A coding agent you can take apart.</h1>
+      <p class="subline">Fiber is a small, fast coding agent for the terminal, written in Rust. Your sessions keep working after you close the terminal. Any tool, provider or hook can be swapped for your own. And it runs on the provider you already pay for.</p>
       <div class="install">
         <span class="prompt" aria-hidden="true">$</span>
         <code id="install-command">curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh</code>
         <button id="copy" type="button" hidden>Copy</button>
       </div>
-      <p class="install-note">Stable by default · <a href="releasing.html#installing">Install instructions</a></p>
+      <p class="install-note">macOS and Linux · <a href="releasing.html#installing">Other ways to install</a></p>
     </section>
 
     <figure class="terminal" aria-describedby="screen-caption">
@@ -39,42 +39,46 @@
           <li class="approval-label">Approval · you decide what runs</li>
         </ul>
       </div>
-      <figcaption id="screen-caption">The TUI prototype, captured in Ghostty</figcaption>
+      <figcaption id="screen-caption">An early capture of the terminal interface</figcaption>
     </figure>
 
     <section class="stats column" aria-labelledby="stats-title">
-      <h2 id="stats-title">Small and fast, within CI budgets.</h2>
+      <h2 id="stats-title">Small and fast, and kept that way.</h2>
       <dl class="stat-grid">
-        <div><dt>14 <span>MiB</span></dt><dd>idle headless session peak RSS ceiling</dd></div>
-        <div><dt>50 <span>ms</span></dt><dd>terminal to first frame, new session ceiling</dd></div>
-        <div><dt>20 <span>ms</span></dt><dd>session-start ceiling, without the hub</dd></div>
-        <div><dt>0</dt><dd>maximum context switches in the idle window, on every thread</dd></div>
+        <div><dt>14 <span>MiB</span></dt><dd>of memory for an idle session</dd></div>
+        <div><dt>50 <span>ms</span></dt><dd>from launch to the first screen</dd></div>
+        <div><dt>20 <span>ms</span></dt><dd>to start a session</dd></div>
+        <div><dt>0</dt><dd>CPU wake-ups while idle</dd></div>
       </dl>
-      <p class="stats-note">CI-enforced budgets on Linux x86_64. <a href="performance.html#budgets">See every budget</a></p>
+      <p class="stats-note">Ceilings, not averages: CI fails any change that crosses one (measured on Linux x86_64). <a href="performance.html#budgets">Every budget</a></p>
     </section>
 
     <section class="features column" aria-labelledby="features-title">
-      <h2 id="features-title">What Fiber brings together.</h2>
+      <h2 id="features-title">What makes Fiber different.</h2>
       <article>
-        <h3><a href="invocation.html#the-hub">One hub for headless sessions</a></h3>
-        <p>Every client reaches sessions through the hub, the terminal included.</p>
+        <h3><a href="invocation.html#the-hub">Sessions outlive the terminal</a></h3>
+        <p>Each session runs on its own, behind a small local hub. Close the terminal mid-task and the work carries on. Pick it up again from another terminal, another machine, or a script of your own.</p>
       </article>
       <article>
-        <h3><a href="extensions.html#what-an-extension-is">Replaceable parts</a></h3>
-        <p>Extensions register through the same seams as built-ins. Registering an existing name replaces that built-in.</p>
+        <h3><a href="extensions.html#what-an-extension-is">Swap out any part</a></h3>
+        <p>Your extensions plug in exactly where Fiber's own tools, providers and hooks do. Register a tool called <code>read</code>, and yours is the one the model uses. Write extensions in Lua, or as a program in any language.</p>
       </article>
       <article>
-        <h3><a href="performance.html#budgets">Small and fast under CI budgets</a></h3>
-        <p>Linux x86_64 CI enforces ceilings for idle session memory, session start, first frame and idle context switches.</p>
+        <h3><a href="performance.html#budgets">Small and fast, checked on every change</a></h3>
+        <p>Memory, start-up time and idle CPU each have a hard limit, and CI checks every change against it. Fiber stays this small as it grows.</p>
       </article>
       <article>
-        <h3><a href="model-routing.html#protocols-and-providers">Any provider, one configuration</a></h3>
-        <p>Ten first-party providers are available. Configure provider settings in Fiber's configuration; Azure is not built yet.</p>
+        <h3><a href="model-routing.html#protocols-and-providers">Bring your own provider</a></h3>
+        <p>Ten providers ship with Fiber, among them Anthropic, OpenAI, Gemini, Bedrock, Vertex, OpenRouter and your ChatGPT subscription. Switch models mid-session, or add another provider as an extension.</p>
       </article>
+      <h3 class="also">Also included</h3>
       <ul aria-label="Other features">
-        <li><a href="permissions.html#the-reviewer">A reviewer for calls that need review.</a></li>
-        <li><a href="configuration.html#importing">Import another harness's configuration into Fiber once.</a></li>
-        <li><a href="delegates.html#what-a-delegate-is">Delegate work to another Fiber session as a background job.</a></li>
+        <li><a href="permissions.html#the-reviewer">Auto mode: a reviewer model approves routine calls and asks you about the rest.</a></li>
+        <li><a href="sandbox.html">An optional OS sandbox for shell commands.</a></li>
+        <li><a href="mcp.html">MCP servers</a>, <a href="extensions.html#code-mode">code mode</a> and skills.</li>
+        <li><a href="delegates.html#what-a-delegate-is">Delegates: hand part of a task to a background session.</a></li>
+        <li><a href="memory.html#what-memory-is">Memory that carries across sessions.</a></li>
+        <li><a href="configuration.html#importing">A one-time import of your Claude Code or Codex setup.</a></li>
       </ul>
     </section>
   </main>
