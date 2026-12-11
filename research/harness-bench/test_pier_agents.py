@@ -46,6 +46,9 @@ class StubCodex(StubBaseAgent):
     def version(self):
         return "fake-codex"
 
+    def network_allowlist(self):
+        return StubNetworkAllowlist(domains=["api.openai.com"])
+
     async def setup(self, environment):
         await environment.exec(command="codex parent setup")
 
@@ -114,6 +117,16 @@ ADAPTER = load_module("pier_fiber_agent_tested", HERE / "pier_fiber_agent.py")
 
 
 class PierCodexSetupTest(unittest.TestCase):
+    def test_network_allowlist_is_the_shared_model_host_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            agent = load_pier_codex().PierCodexAgent(
+                logs_dir=Path(temp) / "logs",
+                model_name="openai/gpt-6-luna",
+                extra_env={},
+            )
+
+            self.assertEqual(agent.network_allowlist().domains, ["chatgpt.com"])
+
     def test_parent_setup_runs_before_repo_local_identity(self):
         adapter = load_pier_codex()
         with tempfile.TemporaryDirectory() as temp:
