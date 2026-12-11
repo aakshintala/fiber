@@ -1382,4 +1382,11 @@ docs/errors.md:455-456	fiber-5951	plan	2026-12-11T23:12:15Z	roundhouse-7010-plus
 docs/sandbox.md:107-108	fiber-5951	plan	2026-12-11T23:12:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
 docs/sandbox.md:118-118	fiber-5951	plan	2026-12-11T23:12:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
 docs/sandbox.md:137-137	fiber-5951	plan	2026-12-11T23:12:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
-crates/mcp/src/timing_tests.rs	fiber-6020	grant	2026-12-11T23:13:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:13-13	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:14-15	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:162-162	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:164-164	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:189-189	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:191-191	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:365-365	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
+crates/mcp/src/timing_tests.rs:367-367	fiber-6020	plan	2026-12-11T23:39:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6020-mcp-timing-flake	
