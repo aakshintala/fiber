@@ -1004,7 +1004,6 @@ crates/main/tests/support/review_sweep.rs:870-870	fiber-5975	plan	2026-12-11T14:
 crates/main/tests/support/review_sweep.rs:872-872	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 docs/testing/fakes.md:284-284	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 docs/testing/fakes.md:321-322	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
-research/compaction/provider.md	fiber-5701	plan	2026-12-11T14:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5701	
 crates/provider/src/error.rs:64-64	fiber-5963	plan	2026-12-11T14:35:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 crates/provider/src/error.rs:212-212	fiber-5963	plan	2026-12-11T14:35:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
 crates/provider/src/error.rs:213-214	fiber-5963	plan	2026-12-11T14:35:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
