@@ -1045,8 +1045,6 @@ crates/main/src/keeper_tests.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-
 crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/errors.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/tools.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
-docs/user/README.md:11-11	fiber-5992	plan	2026-12-11T15:36:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
-docs/user/extensions.md	fiber-5992	plan	2026-12-11T15:36:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 crates/cli/src/doctor.rs:233-234	fiber-5943	plan	2026-12-11T15:56:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 crates/cli/src/doctor/doctor_tests.rs:310-310	fiber-5943	plan	2026-12-11T15:56:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 crates/cli/src/doctor/doctor_tests.rs:487-487	fiber-5943	plan	2026-12-11T15:56:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
