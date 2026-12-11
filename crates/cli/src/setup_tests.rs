@@ -508,7 +508,10 @@ fn step_model_writes_a_reviewer_model_verbatim_without_catalog_validation() {
         step_model(&setup.home(), None, &flags, None, &mut err).unwrap(),
         0
     );
-    assert!(err.is_empty());
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        "skipped model: run fiber setup --model <model>\n"
+    );
     assert_eq!(
         config::get_global(&setup.home(), "reviewer.model").unwrap(),
         Some(json!("not-installed/a-model-nobody-picked"))
@@ -1835,7 +1838,7 @@ fn setup_terminal_run_without_answers_skips_every_step() {
          skipped import: run fiber import\n\
          skipped model: run fiber setup --model <model>\n\
          skipped completions: run fiber setup --completions <shell>\n\
-         Register the hub as a login service? [y/N]: no reviewer model is set: run fiber setup --reviewer-model <provider/model>\n"
+         Register the hub as a login service? [y/N]: "
     );
 }
 
