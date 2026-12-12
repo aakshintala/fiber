@@ -1191,7 +1191,7 @@ fn journey_image_paste_answer_close_resume() {
         pixel_answered,
     );
     let __pty_mark_39 = run.turn_finished(__pty_mark_38);
-    let answered = run.wait_screen(__pty_mark_39, "the closed turn", |screen| {
+    let answered = run.wait_screen(__pty_mark_38, "the closed turn", |screen| {
         pixel_answered(screen) && shows(screen, "▣ completed") && !shows(screen, "Esc to interrupt")
     });
     // The box row carries the fixture's temporary directory, whose length
@@ -1420,7 +1420,7 @@ fn journey_interrupt_then_retried_answer() {
     // snapshot waits for the drawn size: until it lands the status row
     // shows the unset segment where the snapshot pins the figure.
     let answered = run.wait_screen(
-        __pty_mark_53,
+        __pty_mark_52,
         "the closed turn with its folded context figure",
         |screen| {
             shows(screen, "Recovered.")

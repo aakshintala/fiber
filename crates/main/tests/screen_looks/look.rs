@@ -1267,7 +1267,7 @@ fn settled(screen: &Grid, layout: SettledScreen) -> bool {
 /// one-session callers hide it, so the look pinned is unchanged, while
 /// the two-session caller keeps it.
 #[track_caller]
-fn started_run(rail_shown: bool) -> (Setup, Run, Mark) {
+fn started_run(rail_shown: bool) -> (Setup, Run, Mark, Mark) {
     let setup = Setup::new();
     support::write_json(
         &setup.workspace().join("s.json"),
@@ -1286,7 +1286,7 @@ fn started_run(rail_shown: bool) -> (Setup, Run, Mark) {
     let start_mark = run.write(b"say hi\r");
     let _screen = run.wait_screen(start_mark, "the reply", |screen| shows(screen, "Hel"));
     let finished_mark = run.turn_finished(start_mark);
-    (setup, run, finished_mark)
+    (setup, run, start_mark, finished_mark)
 }
 
 #[track_caller]
@@ -1298,8 +1298,8 @@ fn quit(mut run: Run) {
 
 #[test]
 fn one_session_has_no_header_row_and_a_blank_column_each_side() {
-    let (_setup, mut run, finished_mark) = started_run(false);
-    let screen = run.wait_screen(finished_mark, "the conversation", |s| {
+    let (_setup, mut run, start_mark, _finished_mark) = started_run(false);
+    let screen = run.wait_screen(start_mark, "the conversation", |s| {
         settled(s, SettledScreen::Conversation)
     });
     assert!(
@@ -1311,7 +1311,7 @@ fn one_session_has_no_header_row_and_a_blank_column_each_side() {
 
 #[test]
 fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
-    let (_setup, mut run, _finished_mark) = started_run(false);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(false);
     // The motion enable proves the terminal takes mouse reports; the
     // finished turn the starter waited proves the session is idle.
     run.wait_bytes_any(MOTION, "mouse motion enabled");
@@ -1336,7 +1336,7 @@ fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
 
 #[test]
 fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
-    let (_setup, mut run, _finished_mark) = started_run(true);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(true);
     // The finished turn the starter waited proves the session is idle
     // before the home key goes out.
     let home_write = run.write(b"\x0e");
@@ -1674,9 +1674,9 @@ fn turns_draw_bubbles_padded_turn_cards_a_thumb_and_the_pill() {
     });
     // Enter allows once; the call runs, the reply lands, the turn ends.
     let allow_mark = run.write(b"\r");
-    let finished_mark = run.wait_bytes(allow_mark, FINISHED_TITLE, "the finished second turn");
+    let _finished_mark = run.wait_bytes(allow_mark, FINISHED_TITLE, "the finished second turn");
     // New output while scrolled up raises the pill.
-    let pill = run.wait_screen(finished_mark, "the pill", pill_is_complete);
+    let pill = run.wait_screen(allow_mark, "the pill", pill_is_complete);
     let row = pill_at(&pill).expect("the pill's row");
     // The pill is centred on the conversation's bottom row: ▐ at 48 and
     // ▌ at 77, both in rule, the label between them in attention on rule.
