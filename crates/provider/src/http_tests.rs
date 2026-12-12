@@ -488,13 +488,25 @@ fn a_tls_handshake_failure_reports_tls_failed() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (sent, received) = mpsc::channel();
+    let (release, hold) = mpsc::channel::<()>();
     let origin = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(HANDSHAKE_WITHIN)).unwrap();
         stream.set_write_timeout(Some(HANDSHAKE_WITHIN)).unwrap();
+        // Closing a socket that holds unread bytes sends RST, which macOS delivers
+        // before the alert, so the origin reads the ClientHello before it answers.
+        let mut record_type = [0; 1];
+        std::io::Read::read_exact(&mut stream, &mut record_type).unwrap();
+        assert_eq!(record_type, [0x16], "a TLS ClientHello opens the stream");
         // A fatal TLS alert is wrapped in an I/O error by ureq's Rustls connector.
         std::io::Write::write_all(&mut stream, &[0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28])
             .unwrap();
         match sent.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+        // Hold the stream until the test has read the outcome; the test ending or
+        // panicking drops `release`, which ends the wait too.
+        match hold.recv() {
             Ok(()) | Err(_) => {}
         }
     });
@@ -529,6 +541,9 @@ fn a_tls_handshake_failure_reports_tls_failed() {
     assert_eq!(failure.code, contract::ErrorCode::TlsFailed);
     assert_eq!(failure.retry_after_ms, None);
     assert!(failure.provider.is_none(), "no response body arrived");
+    match release.send(()) {
+        Ok(()) | Err(_) => {}
+    }
     fakes::within(
         "the TLS alert server to return",
         Deadline::after(MUST_SUCCEED_WITHIN),
