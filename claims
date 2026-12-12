@@ -882,3 +882,16 @@ docs/sandbox.md:169-170	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plu
 crates/main/tests/commands/update.rs:29-30	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
 crates/main/tests/commands/update.rs:32-33	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
 crates/main/tests/commands/update.rs:37-37	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/config/src/layout.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/config/src/lib.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/config/tests/layout.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/install.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/install_tests.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/manage.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/manage_tests.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/update.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/update_tests.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/release.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/extensions/src/release_tests.rs	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+docs/state.md	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+docs/sandbox.md	fiber-5952	plan	2026-12-12T09:46:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
