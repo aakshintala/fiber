@@ -122,5 +122,5 @@ crates/extensions/src/models_dev_tests.rs:451-452	fiber-6055	plan	2026-12-12T17:
 crates/extensions/src/models_dev_tests.rs:515-518	fiber-6055	plan	2026-12-12T17:37:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6055-provider-values-win	
 crates/extensions/tests/models.rs:92-95	fiber-6055	plan	2026-12-12T17:37:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6055-provider-values-win	
 crates/extensions/tests/models.rs:5175-5178	fiber-6055	plan	2026-12-12T17:37:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6055-provider-values-win	
-crates/hub/src/connection_tests.rs:2072-2072	fiber-6058	plan	2026-12-12T17:45:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
-crates/hub/src/connection_tests.rs:2136-2136	fiber-6058	plan	2026-12-12T17:45:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
+crates/hub/src/connection_tests.rs:2072-2072	fiber-6058	plan	2026-12-12T18:09:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
+crates/hub/src/connection_tests.rs:2136-2136	fiber-6058	plan	2026-12-12T18:09:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
