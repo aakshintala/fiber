@@ -19,7 +19,7 @@ A call that is not on a fast path, a session grant or a standing rule goes to th
 Either of these prevents that:
 
 - Set a reviewer model: `fiber setup --reviewer-model <provider/model>`. Which source wins is [How it runs](../permissions.md#how-it-runs); the setting is in [Configuration](../configuration.md).
-- Write a standing allow rule for the calls the job needs ([Remembering a decision](../permissions.md#remembering-a-decision), file format in [Standing rules](../configuration.md#standing-rules)). A session grant ends with the session, so a headless job cannot lean on one.
+- Write a standing allow rule for the calls the job needs ([Remembering a decision](../permissions.md#remembering-a-decision), file format in [Standing rules](../configuration.md#standing-rules)). A session grant is gone when its session ends, so a new headless session starts with none to lean on. A resumed session keeps the grants already in its log.
 
 ## Choose a model
 
@@ -30,7 +30,8 @@ Either of these prevents that:
 Every line `fiber ask` prints is one JSON object. The `session_id` is on every session line, and the last line is `fiber_exited`, whose `payload.text` is the final answer ([The envelope](../events.md#the-envelope), [`fiber_exited`](../events.md#fiber_exited)).
 
 ```sh
-first=$(fiber ask --model <model> "Name the longest file in this repo." | tee run1.jsonl | tail -1)
+model=provider/model   # replace with a name from `fiber models`
+first=$(fiber ask --model "$model" "Name the longest file in this repo." | tee run1.jsonl | tail -1)
 echo "$first" | jq -r .payload.text
 
 id=$(head -1 run1.jsonl | jq -r .session_id)
