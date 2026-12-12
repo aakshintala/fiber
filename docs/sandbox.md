@@ -116,6 +116,8 @@ A registration made during a confined call by anything but Fiber itself, such
 as a worktree or submodule, is removed when the call ends, and its files are
 left in place.
 
+A session that dies mid-call keeps a worktree registered during that call.
+
 A session that died mid-call leaves a stale baseline behind. At startup,
 before its first call, the next session finds no active holder, restores what
 the dead session changed and reports it in a notice. It then takes a fresh

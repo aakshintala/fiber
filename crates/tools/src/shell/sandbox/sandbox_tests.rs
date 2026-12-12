@@ -6058,86 +6058,31 @@ fn finish_registry_runs_on_the_pending_baseline_arm() {
     );
 }
 
+/// Only a call's own end rolls a registration back: a leftover baseline
+/// cannot tell a dead call from a finished one, so a registration made
+/// between calls, or by a call that died, survives the next begin and open.
 #[cfg(target_os = "linux")]
 #[test]
-fn begin_registry_rolls_back_what_a_dead_call_registered() {
+fn begin_and_open_leave_a_registration_a_dead_call_made() {
     let repo = fakes::git::repo("fiber-begin-registry-dead");
     let home = protected_home(&repo);
     let handle = open_on_fake_clock(&home, repo.path());
     let dead = begin_on_fake_clock(&handle, repo.path());
-    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
     drop(dead);
 
     let next = begin_on_fake_clock(&handle, repo.path());
-
-    assert_eq!(
-        restored_labels(&next.guard.recovered),
-        rollback_labels("new-wt")
-    );
     assert!(
-        next.guard.recovered.failed.is_empty(),
-        "got {:?}",
+        next.guard
+            .recovered
+            .restored
+            .iter()
+            .all(|label| !label.contains("(removed;")),
+        "begin removes no registration, got {:?}",
         next.guard.recovered
     );
-    let raw = std::fs::read_to_string(baseline_file(&home)).expect("baseline reads");
-    assert!(
-        !raw.contains("new-wt"),
-        "the fresh snapshot no longer lists the registration"
-    );
-    let report = next.guard.finish();
-    assert_eq!(
-        restored_labels(&report),
-        rollback_labels("new-wt"),
-        "the recovered paths are reported with the call's own end"
-    );
-}
-
-#[cfg(all(target_os = "linux", unix))]
-#[test]
-fn begin_registry_runs_on_the_pending_baseline_arm() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let repo = fakes::git::repo("fiber-begin-registry-pending");
-    let home = protected_home(&repo);
-    std::fs::create_dir_all(repo.path().join(".fiber")).expect("fiber dir created");
-    let kept = repo.path().join(".fiber/keep.txt");
-    std::fs::write(&kept, b"original").expect("file written");
-    let handle = open_on_fake_clock(&home, repo.path());
-    let dead = begin_on_fake_clock(&handle, repo.path());
-    std::fs::write(&kept, b"approved").expect("approved write lands");
-    let state_dir = baseline_file(&home)
-        .parent()
-        .expect("the baseline has a parent")
-        .to_path_buf();
-    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
-        .expect("state directory becomes read-only");
-    handle
-        .note_approved_write(repo.path(), &kept)
-        .expect_err("the baseline cannot be persisted, so the entries stay pending");
-    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
-        .expect("state directory becomes writable again");
-    register_worktree_with_fiber_state(repo.path(), "new-wt");
-    drop(dead);
-
-    let next = begin_on_fake_clock(&handle, repo.path());
-
-    assert_eq!(
-        restored_labels(&next.guard.recovered),
-        rollback_labels("new-wt")
-    );
-    assert_eq!(std::fs::read(&kept).expect("file reads"), b"approved");
-    next.guard.finish();
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn startup_registry_rolls_back_what_a_dead_session_registered() {
-    let repo = fakes::git::repo("fiber-startup-registry-dead");
-    let home = protected_home(&repo);
-    let handle = open_on_fake_clock(&home, repo.path());
-    let dead = begin_on_fake_clock(&handle, repo.path());
-    register_worktree_with_fiber_state(repo.path(), "new-wt");
-    drop(dead);
+    assert!(root.join(".git").is_file());
+    drop(next);
 
     let clock = fakes::clock::FakeClock::new();
     let (_second, startup) = ProtectedPaths::open(
@@ -6148,10 +6093,15 @@ fn startup_registry_rolls_back_what_a_dead_session_registered() {
         clock.as_ref(),
     )
     .expect("open recovers");
-
-    let report = startup.expect("the dead session left a change");
-    assert_eq!(restored_labels(&report), rollback_labels("new-wt"));
-    assert!(!repo.path().join("new-wt/.git").exists());
+    assert!(
+        startup.is_none_or(|report| report
+            .restored
+            .iter()
+            .all(|label| !label.contains("(removed;"))),
+        "open removes no registration"
+    );
+    assert!(root.join(".git").is_file());
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
 }
 
 #[cfg(target_os = "linux")]

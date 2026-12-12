@@ -228,8 +228,7 @@ impl ProtectedPaths {
                 None,
             ));
         }
-        let recovered =
-            recover(&dir, &normalized_workspace).map_err(ProtectedPathsOpenError::Recovery)?;
+        let recovered = recover(&dir).map_err(ProtectedPathsOpenError::Recovery)?;
         Ok((
             Arc::new(Self {
                 #[cfg(any(target_os = "linux", test))]
@@ -368,12 +367,12 @@ impl ProtectedPaths {
                 // is incomplete fails before spawn.
                 let recovered = match pending_entries(&self.pending, &dir) {
                     Some(entries) => {
-                        let report = registry::restore_entries(&entries, &dir, workspace);
+                        let report = restore::compare_restore_entries(&entries);
                         baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                         clear_pending(&self.pending, &dir.dir);
                         report
                     }
-                    None => registry::restore_report(&dir, workspace).map_err(setup)?,
+                    None => restore::compare_restore_report(&dir).map_err(setup)?,
                 };
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
@@ -704,14 +703,14 @@ impl Guard {
 /// A stale-baseline recovery at session start: with no active holder,
 /// compares, restores, reports and drops the baseline. With holders, or
 /// with no baseline, recovers nothing.
-fn recover(dir: &baseline::StatePaths, workspace: &Path) -> Result<Option<Report>, io::Error> {
+fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
     let active_file = baseline::open_lock(&dir.active_lock)?;
     match active_file.try_lock() {
         Ok(()) => {
             // No holder: the last call died before its end ran.
-            let report = registry::restore_report(dir, workspace)?;
+            let report = restore::compare_restore_report(dir)?;
             if dir.baseline.exists() {
                 std::fs::remove_file(&dir.baseline)?;
             }
