@@ -79,18 +79,15 @@ pub(crate) fn approved_entries(
     .collect()
 }
 
-/// Adds `step` to `into`, naming a path once.
+/// Adds `step` to `into`, naming a restored path once. `into` holds no failure
+/// here: both callers merge only after a compare that failed nothing.
 fn merge(into: &mut Report, step: Report) {
     for label in step.restored {
         if !into.restored.contains(&label) {
             into.restored.push(label);
         }
     }
-    for failure in step.failed {
-        if !into.failed.iter().any(|held| held.path == failure.path) {
-            into.failed.push(failure);
-        }
-    }
+    into.failed.extend(step.failed);
 }
 
 /// One registration the baseline does not hold: the checkout's root and the
