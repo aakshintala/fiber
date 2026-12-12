@@ -181,20 +181,51 @@ mod tests {
         assert!(report.contains("ms=7"), "{report}");
     }
 
-    /// A real 40 s expiry cannot be forced deterministically, so this
-    /// raises the exact lead the wait prepends through a panic boundary
-    /// and reads the spans back out of the payload.
+    /// Forces a real expiry through `wait_screen_leading`: the wait's
+    /// deadline is already spent, so its predicate never gets a frame it
+    /// accepts and the wait panics with the lead in front.
     #[test]
-    fn the_panic_carries_the_seeded_spans_through_the_lead() {
+    fn an_expired_first_frame_wait_reports_the_seeded_spans() {
+        use std::io::Write as _;
+
         let contents = format!(
             "{}{}",
             op_line("tui.attach_setup", 7),
             op_line("tui.startup", 1200)
         );
         let (setup, _home) = seeded_home("tui-4242.log", &contents);
-        let lead = first_frame_lead(&setup, 4242);
-        let payload = std::panic::catch_unwind(|| panic!("{}", lead)).unwrap_err();
+        let term = super::super::pty::open(100, 40);
+        let mut slave = term.terminal;
+        slave.write_all(b"test-mark-4242").unwrap();
+        let master = std::fs::File::from(term.main);
+        let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
+        let spent = super::super::Deadline::on(&**clock);
+        // No code under test waits on the clock here; it only ages the wait's deadline (ruling 6179406086).
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "no code under test waits on the clock (ruling 6179406086)"
+        )]
+        clock.advance(super::super::WAITS);
+        let mut run = super::super::pty::Run::attach(master, 100, 40, spent);
+        for _ in 0..100_000 {
+            if run.output().windows(14).any(|w| w == b"test-mark-4242") {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        let mark = run.wait_bytes_any(b"test-mark-4242", "the seeded test marker");
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run.wait_screen_leading(
+                mark,
+                "home with its box",
+                |_| false,
+                || first_frame_lead(&setup, 4242),
+            )
+        }));
+        assert!(result.is_err(), "the forced wait should expire");
+        let payload = result.err().unwrap();
         let text = payload.downcast::<String>().unwrap();
+        assert!(text.contains("home with its box"), "{text}");
         assert!(text.contains("op=tui.attach_setup ms=7"), "{text}");
         assert!(text.contains("op=tui.startup ms=1200"), "{text}");
     }
