@@ -220,6 +220,14 @@ pub(super) fn acquire_protection(
     Ok(None)
 }
 
+/// Ends a call that never spawned: clears its mark so the next start does not
+/// take a registration made after the call for a dead call's.
+pub(super) fn release_protection(guard: Option<ProtectionGuard>) {
+    if let Some(guard) = guard {
+        guard.release();
+    }
+}
+
 /// Opens the terminal or the pipes for `cmd`, by move policy.
 fn open_streams(cmd: &mut Command, policy: MovePolicy) -> std::io::Result<SpawnStreams> {
     let tty = policy == MovePolicy::Terminal;
@@ -574,17 +582,24 @@ pub(super) fn execute_inner_with_session_env(
     // Every check that can refuse the call has run: the person's command
     // starts only if its start is recorded (`Emit::starting`).
     if !emit.starting() {
-        drop(guard);
+        release_protection(guard);
         return Ok(Ran::Declined);
     }
-    let (child, listing, streams) = build_inner(
+    let built = build_inner(
         &spec,
         policy,
         sandbox_settings,
         sandbox_workspace,
         guard.as_ref().map(|guard| guard.dir.baseline.as_path()),
         install,
-    )?;
+    );
+    let (child, listing, streams) = match built {
+        Ok(built) => built,
+        Err(error) => {
+            release_protection(guard);
+            return Err(error);
+        }
+    };
     finish_spawned(
         super::hosted::Waiter::Child {
             child,

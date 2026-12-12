@@ -11,9 +11,9 @@
 use std::path::{Path, PathBuf};
 
 use config::{
-    crashes_dir, docs_dir, extension_data_dir, extensions_dir, global_config_file,
-    images_cache_dir, logs_dir, mcp_cache_dir, project_config_file, project_data_dir,
-    repository_config_file, run_dir,
+    crashes_dir, docs_dir, extension_data_dir, extensions_dir, fetch_scratch_dir,
+    global_config_file, images_cache_dir, logs_dir, mcp_cache_dir, project_config_file,
+    project_data_dir, repository_config_file, run_dir,
 };
 
 fn root() -> PathBuf {
@@ -58,6 +58,14 @@ fn mcp_cache_dir_is_cache_mcp() {
 #[test]
 fn images_cache_dir_is_cache_images() {
     assert_eq!(images_cache_dir(&root()), Path::new("/h/cache/images"));
+}
+
+#[test]
+fn fetch_scratch_dir_is_cache_extension_fetch() {
+    assert_eq!(
+        fetch_scratch_dir(&root()),
+        Path::new("/h/cache/extension-fetch")
+    );
 }
 
 #[test]
