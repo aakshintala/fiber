@@ -389,6 +389,7 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
         seen_in_flight.get(),
         "the scratch was made in the fetch directory"
     );
+    // `docs/state.md`, "Fiber home": the scratch is "removed when it ends".
     assert_eq!(scratch_left(&home), Vec::<String>::new());
 
     let bad = gzip(&archive(&[(header("acme/x", b'0', 0, 0o644, ""), b"")]));

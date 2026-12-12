@@ -375,6 +375,8 @@ fn fetch_scratch_in_home_is_private_and_inside_the_fetch_directory() {
         name.starts_with(&format!("fiber-fetch-{}-", std::process::id())),
         "{name}"
     );
+    // `docs/state.md`, "File permissions": Fiber creates directories with mode
+    // `0700`; the scratch tree line under "Fiber home" gives the scratch 0700.
     for dir in [got.path(), fetch.as_path(), &home.join("cache"), &home] {
         assert_eq!(mode(dir), 0o700, "{}", dir.display());
     }

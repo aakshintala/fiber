@@ -133,6 +133,8 @@ fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
         });
     assert!(!in_temp, "no update scratch in the system temp directory");
     drop(staged);
+    // `docs/state.md`, "Fiber home": the scratch is "removed when it ends",
+    // so nothing of this update's two scratches is left.
     assert_eq!(listing(), Vec::<String>::new());
 }
 
