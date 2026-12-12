@@ -8,7 +8,7 @@ use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
     NameKind, Site, gap, kind_at, list, make_dir_at, make_symlink_at, mode_of, open_dir_at,
@@ -337,127 +337,167 @@ fn replace_file_at_leaves_no_temporary_name_after_success() {
 }
 
 #[test]
-fn a_replacement_shows_no_name_to_swap_before_the_new_file_lands() {
-    let root = fakes::TempDir::new("fiber-pinned-replace-no-temp-name");
-    std::fs::write(root.path().join("name"), b"old").expect("old file");
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let (dir_path, record) = (root.path().to_path_buf(), std::rc::Rc::clone(&seen));
+fn a_replacement_that_meets_a_directory_planted_after_the_clear_fails_and_leaves_no_temporary() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-planted");
+    let planted = root.path().join("name");
+    let target = planted.clone();
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
-        *record.borrow_mut() = Some(listing(&dir_path));
+        std::fs::create_dir(&target).expect("directory planted");
+    });
+    let dir = pin(root.path());
+
+    let result = replace_file_at(dir.as_fd(), OsStr::new("name"), b"x", 0o600);
+
+    assert!(result.is_err(), "the planted directory wins");
+    assert_eq!(
+        listing(root.path()),
+        vec![OsString::from("name")],
+        "no temporary name is left"
+    );
+    assert!(planted.is_dir(), "the planted directory is untouched");
+}
+
+#[test]
+fn a_replacement_leaves_the_old_file_in_place_until_the_new_one_lands() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-atomic");
+    let name = root.path().join("name");
+    std::fs::write(&name, b"old").expect("old file");
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (watched, record) = (name.clone(), std::rc::Rc::clone(&seen));
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        *record.borrow_mut() = Some(std::fs::read(&watched));
     });
     let dir = pin(root.path());
 
     replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
 
     let seen = seen.borrow_mut().take().expect("the gap was reached");
-    assert!(seen.is_empty(), "the directory listed {seen:?} in the gap");
+    assert_eq!(seen.expect("the name is never absent"), b"old");
+    assert_eq!(std::fs::read(&name).expect("reads"), b"new");
+}
+
+#[test]
+fn a_name_planted_where_the_old_file_was_is_replaced_not_a_failure() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-plant-name");
+    let name = root.path().join("name");
+    std::fs::write(&name, b"old").expect("old file");
+    let target = name.clone();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        std::fs::remove_file(&target).expect("old file removed");
+        std::fs::write(&target, b"planted").expect("name planted");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
+    assert_eq!(std::fs::read(&name).expect("reads"), b"new");
+    assert_eq!(listing(root.path()), vec![OsString::from("name")]);
+}
+
+/// The path of the temporary file the replacement built in `dir`.
+fn temporary(dir: &Path) -> PathBuf {
+    let temp = listing(dir)
+        .into_iter()
+        .find(|entry| entry.to_string_lossy().starts_with(".fiber-restore-"))
+        .expect("the temporary file exists");
+    dir.join(temp)
+}
+
+/// A temporary name swapped for another file before the rename: the name
+/// ends up holding the file built here, or the replacement fails.
+fn swap_temp_for_a_file(root: &fakes::TempDir) -> io::Result<()> {
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::remove_file(&temp).expect("temporary removed");
+        std::fs::write(&temp, b"attacker").expect("temporary swapped");
+    });
+    let dir = pin(root.path());
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_temporary_name_swapped_before_the_rename_is_recovered_from() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-temp");
+
+    swap_temp_for_a_file(&root).expect("replaced");
+
+    assert_eq!(
+        std::fs::read(root.path().join("name")).expect("reads"),
+        b"new"
+    );
+    assert_eq!(listing(root.path()), vec![OsString::from("name")]);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_temporary_name_swapped_before_the_rename_fails_the_replacement() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-temp");
+
+    assert!(swap_temp_for_a_file(&root).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_temporary_name_swapped_for_a_link_before_the_rename_is_recovered_from() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-link");
+    let victim = root.path().join("victim");
+    std::fs::write(&victim, b"victim").expect("victim");
+    let (dir_path, target) = (root.path().to_path_buf(), victim.clone());
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::remove_file(&temp).expect("temporary removed");
+        std::os::unix::fs::symlink(&target, &temp).expect("temporary linked");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
+    let name = root.path().join("name");
+    assert!(
+        std::fs::symlink_metadata(&name)
+            .expect("name exists")
+            .file_type()
+            .is_file(),
+        "the name holds the file built here, not the link"
+    );
+    assert_eq!(std::fs::read(&name).expect("reads"), b"new");
+    assert_eq!(std::fs::read(&victim).expect("victim reads"), b"victim");
+}
+
+#[test]
+fn bytes_changed_in_the_temporary_file_before_the_rename_are_put_right() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-tamper-bytes");
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::write(&temp, b"bad").expect("temporary rewritten");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
     assert_eq!(
         std::fs::read(root.path().join("name")).expect("reads"),
         b"new"
     );
 }
 
-/// The shape of a replacement function.
-type Replace = fn(std::os::fd::BorrowedFd<'_>, &OsStr, &[u8], u32) -> io::Result<()>;
-
-/// What a replacement does when a call plants `plant` at the name in the
-/// gap: it fails and the planted object is the one left, untouched.
-fn plant_in_the_gap(root: &fakes::TempDir, plant: impl FnOnce(&Path) + 'static, replace: Replace) {
-    let name = root.path().join("name");
-    let _armed = gap::arm(Site::RestoreReplace, move |_| plant(&name));
+#[test]
+fn a_mode_changed_on_the_temporary_file_before_the_rename_is_put_right() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-tamper-mode");
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o777))
+            .expect("temporary opened up");
+    });
     let dir = pin(root.path());
 
-    let result = replace(dir.as_fd(), OsStr::new("name"), b"new", 0o600);
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o640).expect("replaced");
 
-    assert!(result.is_err(), "the planted object is never replaced");
-    assert_eq!(
-        listing(root.path())
-            .into_iter()
-            .filter(|entry| entry != "victim")
-            .collect::<Vec<_>>(),
-        vec![OsString::from("name")],
-        "no temporary name is left"
-    );
-}
-
-/// Both replacement paths: the unnamed one (where the platform has it) and
-/// the named fallback.
-fn replacements() -> Vec<Replace> {
-    vec![replace_file_at, super::replace_named]
-}
-
-#[test]
-fn a_file_planted_in_the_gap_is_not_replaced_or_rewritten() {
-    for replace in replacements() {
-        let root = fakes::TempDir::new("fiber-pinned-replace-plant-file");
-        plant_in_the_gap(
-            &root,
-            |name| std::fs::write(name, b"planted").expect("name planted"),
-            replace,
-        );
-        assert_eq!(
-            std::fs::read(root.path().join("name")).expect("reads"),
-            b"planted"
-        );
-    }
-}
-
-#[test]
-fn a_link_planted_in_the_gap_is_not_replaced_or_written_through() {
-    for replace in replacements() {
-        let root = fakes::TempDir::new("fiber-pinned-replace-plant-link");
-        let victim = root.path().join("victim");
-        std::fs::write(&victim, b"victim").expect("victim");
-        let target = victim.clone();
-        plant_in_the_gap(
-            &root,
-            move |name| std::os::unix::fs::symlink(&target, name).expect("name linked"),
-            replace,
-        );
-        assert_eq!(std::fs::read(&victim).expect("victim reads"), b"victim");
-        assert!(
-            std::fs::symlink_metadata(root.path().join("name"))
-                .expect("name exists")
-                .file_type()
-                .is_symlink()
-        );
-    }
-}
-
-#[test]
-fn a_directory_planted_in_the_gap_is_not_replaced() {
-    for replace in replacements() {
-        let root = fakes::TempDir::new("fiber-pinned-replace-plant-dir");
-        plant_in_the_gap(
-            &root,
-            |name| std::fs::create_dir(name).expect("directory planted"),
-            replace,
-        );
-        assert!(root.path().join("name").is_dir());
-    }
-}
-
-#[test]
-fn the_named_replacement_replaces_a_file_a_link_and_a_directory_with_the_recorded_mode() {
-    let root = fakes::TempDir::new("fiber-pinned-replace-named");
-    let victim = root.path().join("victim");
-    std::fs::write(&victim, b"victim").expect("victim");
-    let dir = pin(root.path());
-    let name = root.path().join("name");
-
-    std::os::unix::fs::symlink(&victim, &name).expect("link");
-    super::replace_named(dir.as_fd(), OsStr::new("name"), b"one", 0o640).expect("over a link");
-    assert_eq!(std::fs::read(&name).expect("reads"), b"one");
-    assert_eq!(std::fs::read(&victim).expect("victim reads"), b"victim");
-    assert_eq!(mode(&name), 0o640);
-
-    super::replace_named(dir.as_fd(), OsStr::new("name"), b"two", 0o600).expect("over a file");
-    assert_eq!(std::fs::read(&name).expect("reads"), b"two");
-
-    std::fs::remove_file(&name).expect("file removed");
-    std::fs::create_dir_all(name.join("sub")).expect("tree");
-    super::replace_named(dir.as_fd(), OsStr::new("name"), b"three", 0o600).expect("over a tree");
-    assert_eq!(std::fs::read(&name).expect("reads"), b"three");
+    assert_eq!(mode(&root.path().join("name")), 0o640);
 }
 
 #[test]
