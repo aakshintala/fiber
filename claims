@@ -926,8 +926,6 @@ docs/model-routing.md:1464-1464	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-
 docs/model-routing.md:1467-1472	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
 docs/permissions.md:649-653	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
 docs/permissions.md:677-677	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
-research/harness-bench/results-deepswe-2026-12.md	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/pier_fiber_agent.py	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
 crates/config/src/home.rs:5-5	fiber-5933	plan	2026-12-11T23:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/config/src/home.rs:7-7	fiber-5933	plan	2026-12-11T23:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/config/src/home.rs:56-63	fiber-5933	plan	2026-12-11T23:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
@@ -1373,3 +1371,10 @@ crates/tui/src/app/attach_fold_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	rou
 crates/tui/src/app/chrome.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 crates/tui/src/app/chrome_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 chrome.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+research/harness-bench/pier_fiber_agent.py:207-208	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/pier_fiber_agent.py:210-210	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/results-deepswe-2026-12.md:17-17	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/results-deepswe-2026-12.md:21-31	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/results-deepswe-2026-12.md:35-38	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/results-deepswe-2026-12.md:51-106	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
+research/harness-bench/test_pier_agents.py:398-399	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
