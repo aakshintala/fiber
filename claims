@@ -100,10 +100,6 @@ docs/sandbox.md:40-41	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-
 docs/sandbox.md:53-54	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:49-50	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:249-250	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
-crates/main/tests/support/first_frame.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-crates/main/tests/support/mod.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-crates/main/tests/screen_looks/working_line_look.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-crates/main/tests/providers/model_picker_keys.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/tools/src/shell/sandbox/mod.rs:55-55	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/mod.rs:63-63	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/mod.rs:103-103	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
@@ -117,3 +113,7 @@ crates/extensions/tests/models.rs:92-95	fiber-6055	plan	2026-12-12T17:37:16Z	rou
 crates/extensions/tests/models.rs:5175-5178	fiber-6055	plan	2026-12-12T17:37:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6055-provider-values-win	
 crates/hub/src/connection_tests.rs:2072-2072	fiber-6058	plan	2026-12-12T18:09:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
 crates/hub/src/connection_tests.rs:2136-2136	fiber-6058	plan	2026-12-12T18:09:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6058-hub-rate-flake	
+crates/main/tests/providers/model_picker_keys.rs:779-781	fiber-6048	plan	2026-12-12T18:15:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/screen_looks/working_line_look.rs:612-614	fiber-6048	plan	2026-12-12T18:15:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/support/first_frame.rs	fiber-6048	plan	2026-12-12T18:15:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/support/mod.rs:70-71	fiber-6048	plan	2026-12-12T18:15:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
