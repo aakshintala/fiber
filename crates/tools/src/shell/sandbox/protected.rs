@@ -47,6 +47,7 @@ type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 /// Failed restores of this session whose marker failed to persist and whose
 /// baseline could not be set aside, by state directory. The only signal a
 /// call that reuses the baseline can read.
+#[cfg(any(target_os = "linux", test))]
 type UnrestoredPaths = Arc<Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>>;
 
 /// One session's handle on the protected paths of its project. The handle
@@ -62,6 +63,7 @@ pub struct ProtectedPaths {
     #[cfg(any(target_os = "linux", test))]
     deferred_identity: bool,
     pending: PendingBaselines,
+    #[cfg(any(target_os = "linux", test))]
     unrestored: UnrestoredPaths,
 }
 
@@ -94,6 +96,7 @@ pub(crate) struct Guard {
     /// A failed restore whose marker could not be written and whose baseline
     /// could not be set aside, kept so this session's reusing calls still
     /// fail closed.
+    #[cfg(any(target_os = "linux", test))]
     unrestored: UnrestoredPaths,
 }
 
@@ -155,6 +158,7 @@ fn pending_entries(
     baseline::belongs_to_project(&entries, &dir.identity_marker).then_some(entries)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn unrestored_lock(
     unrestored: &Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>,
 ) -> MutexGuard<'_, HashMap<PathBuf, Vec<RestoreFailure>>> {
@@ -212,6 +216,7 @@ impl ProtectedPaths {
                     #[cfg(any(target_os = "linux", test))]
                     deferred_identity: false,
                     pending: Arc::default(),
+                    #[cfg(any(target_os = "linux", test))]
                     unrestored: Arc::default(),
                 }),
                 None,
@@ -227,6 +232,7 @@ impl ProtectedPaths {
                 #[cfg(any(target_os = "linux", test))]
                 deferred_identity: false,
                 pending: Arc::default(),
+                #[cfg(any(target_os = "linux", test))]
                 unrestored: Arc::default(),
             }),
             recovered,
@@ -267,6 +273,7 @@ impl ProtectedPaths {
             #[cfg(any(target_os = "linux", test))]
             deferred_identity: true,
             pending: Arc::default(),
+            #[cfg(any(target_os = "linux", test))]
             unrestored: Arc::default(),
         }))
     }
@@ -560,6 +567,7 @@ impl Guard {
             active,
             recovered,
             pending,
+            #[cfg(any(target_os = "linux", test))]
             unrestored,
         } = self;
         let end = match baseline::open_lock(&dir.baseline_lock) {
@@ -618,6 +626,7 @@ impl Guard {
                         // channel that survives a read-only directory.
                         // Trigger: a report of a read-only Fiber state
                         // directory.
+                        #[cfg(any(target_os = "linux", test))]
                         unrestored_lock(&unrestored).insert(dir.dir.clone(), report.failed.clone());
                     }
                     drop(file);
