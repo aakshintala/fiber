@@ -372,6 +372,77 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     );
 }
 
+/// The first screen wait after `ready()` accepts the complete frame already
+/// paired with the title, though no frame follows it.
+#[test]
+fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("home chip"), TITLE.to_vec()].concat())
+        .unwrap();
+
+    let ready = run.ready();
+    assert!(ready.frame() > 0, "a frame precedes the title");
+    run.wait_screen(ready, "the frame paired with the title", |grid| {
+        grid.contents.contains("home chip")
+    });
+}
+
+/// A write mark stays strict: the frame at its boundary is below the floor
+/// of a screen wait, and only a frame after it is admitted. Decided on the
+/// mark alone, so no reader timing can change the outcome.
+#[test]
+fn a_write_mark_still_needs_a_frame_after_it() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(&frame("home chip")).unwrap();
+    let mark = run.wait_bytes_any(END, "the frame's end");
+
+    assert!(mark.frame() > 0, "a frame precedes the mark");
+    assert!(
+        !mark.admits(mark.frame()),
+        "the frame at a write mark is skipped"
+    );
+    assert!(mark.admits(mark.frame() + 1));
+}
+
+/// The ready mark's floor admits its paired frame and nothing earlier is
+/// invented: the frame before it stays below the floor.
+#[test]
+fn the_ready_mark_admits_its_paired_frame_only() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("first"), frame("home chip"), TITLE.to_vec()].concat())
+        .unwrap();
+
+    let ready = run.ready();
+    assert!(ready.frame() > 1, "two frames precede the title");
+    assert!(ready.admits(ready.frame()));
+    assert!(!ready.admits(ready.frame() - 1));
+}
+
+/// The lowered floor does not lower the predicate: a screen without the
+/// chip at the ready mark is rejected, and the wait returns only the later
+/// frame that shows it. Either reader order gives the same result, so no
+/// timing decides it.
+#[test]
+fn the_first_screen_wait_after_ready_still_rejects_a_chipless_screen() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("empty"), TITLE.to_vec()].concat())
+        .unwrap();
+    let ready = run.ready();
+    terminal.write_all(&frame("home chip")).unwrap();
+
+    let grid = run.wait_screen(ready, "the home chip", |grid| {
+        grid.contents.contains("home chip")
+    });
+    assert!(
+        grid.contents.contains("home chip"),
+        "the chipless frame was accepted: {:?}",
+        grid.contents
+    );
+}
+
 /// A title mark inside one reader chunk pairs with the last frame completed
 /// before its bytes, not a later frame completed in that same chunk.
 #[test]
