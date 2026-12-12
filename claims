@@ -1371,13 +1371,6 @@ crates/tui/src/app/attach_fold_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	rou
 crates/tui/src/app/chrome.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 crates/tui/src/app/chrome_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 chrome.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
-research/harness-bench/pier_fiber_agent.py:207-208	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/pier_fiber_agent.py:210-210	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/results-deepswe-2026-12.md:17-17	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/results-deepswe-2026-12.md:21-31	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/results-deepswe-2026-12.md:35-38	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/results-deepswe-2026-12.md:51-106	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-research/harness-bench/test_pier_agents.py:398-399	fiber-6026	plan	2026-12-12T02:52:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
 crates/main/src/timing_tests.rs	fiber-5933	plan	2026-12-12T02:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/tools/src/shell/sandbox/protected/pinned.rs	fiber-5950	plan	2026-12-12T03:00:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 protected.rs	fiber-5950	plan	2026-12-12T03:00:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
