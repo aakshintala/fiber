@@ -2069,7 +2069,10 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
     release_tx.send(()).unwrap();
     let (id, _) = accepted(&client.next("the relayed command answer"));
     assert_eq!(id, "c_relayed");
-    assert_eq!(hub.unanswered_count(), 0, "the answer reached the client");
+    await_true("the answer reached the client", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 0
+    });
 
     let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
@@ -2133,7 +2136,10 @@ fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
     client.send(&relayed_subscribe("c_sub2", sid, "full"));
     let (id, _) = accepted(&client.next("the replacement subscribe acknowledgement"));
     assert_eq!(id, "c_sub2");
-    assert_eq!(hub.unanswered_count(), 1);
+    await_true("the replacement subscribe to count exactly one", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 1
+    });
 
     let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
