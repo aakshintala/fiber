@@ -56,6 +56,38 @@ fn protected_warning_lines_name_each_path_once() {
 }
 
 #[test]
+fn protected_warning_lines_say_moved_never_restored_for_a_moved_registration() {
+    let admin = ".git/worktrees/new-wt (moved to quarantine /repo/.git/fiber-quarantine/1700000000123/worktrees/new-wt; the files in new-wt remain)";
+    let pointer = "new-wt/.git (moved to quarantine /repo/new-wt/.git.fiber-quarantined-1700000000123; the files in new-wt remain)";
+    let sentence = format!(
+        "moved registrations to quarantine: {admin}, {pointer}; to put one back, rename each destination back to the path named before it (a relative path is relative to the repository root)"
+    );
+    let report = ProtectedPaths {
+        restored: vec![".fiber".to_owned(), admin.to_owned(), pointer.to_owned()],
+        failed: vec![ProtectedPathFailure {
+            path: ".git/config".to_owned(),
+            message: "denied".to_owned(),
+        }],
+    };
+    assert_eq!(
+        report.warning_lines(),
+        vec![
+            "Protected path .fiber changed while a confined call ran; Fiber restored it."
+                .to_owned(),
+            sentence.clone(),
+            "Protected path .git/config changed while a confined call ran; Fiber could not restore it: denied."
+                .to_owned(),
+        ]
+    );
+
+    let moved_only = ProtectedPaths {
+        restored: vec![admin.to_owned(), pointer.to_owned()],
+        failed: Vec::new(),
+    };
+    assert_eq!(moved_only.warning_lines(), vec![sentence]);
+}
+
+#[test]
 fn provider_line_names_the_providers_own_message() {
     let failure = ProviderFailure {
         name: "pa".to_owned(),
