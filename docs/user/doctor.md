@@ -6,7 +6,7 @@ Run `fiber doctor` when a session will not start. It prints one line per check, 
 
 The version line names the binary you are running ([Commands and flags]).
 
-The model line names the default model and the provider it needs. When it says none is chosen, choose one before starting a session ([Commands and flags]).
+The model line names the default model and the provider it needs. When it says none is chosen, choose one before starting a session ([Commands and flags]). `fiber ask --model <id>` still works for that one run ([Running Fiber headless](headless.md#choose-a-model)).
 
 If no signed-in provider has a reviewer model, the Model section prints `reviewer model is not set`. Run `fiber setup --reviewer-model <provider/model>` to set one ([Commands and flags]).
 
