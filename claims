@@ -961,3 +961,8 @@ crates/tools/src/shell/sandbox/protected/restore_tests.rs	fiber-5950	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:6672-6673	fiber-5950	plan	2026-12-12T10:48:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/dependencies.md:153-153	fiber-5950	plan	2026-12-12T10:48:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/sandbox.md:169-170	fiber-5950	plan	2026-12-12T10:48:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
+.github/workflows/release.yml	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+docs/ci.md	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/nightly_publish_gate.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/nightly_publish_gate_tests.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/main.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
