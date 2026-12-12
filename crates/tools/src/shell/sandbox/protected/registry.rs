@@ -7,24 +7,77 @@
 //! `.fiber/`. The checkout's files stay. It runs after the compare restored
 //! every recorded path, under the baseline lock, and never writes the
 //! baseline.
+//!
+//! A dead call has no end to roll its registration back, and a registration a
+//! person made after the session died looks the same on disk, so startup and
+//! `begin` never delete one: they move it aside. The registration's admin or
+//! module directory is renamed into `<git common dir>/fiber-quarantine/<stamp>/`
+//! (keeping `worktrees/<name>` or `modules/<path>`) and the checkout's `.git`
+//! pointer is renamed beside itself to `.git.fiber-quarantined-<stamp>`. Both
+//! are renames inside one directory tree, so no move crosses a filesystem and
+//! no copy exists. Git no longer sees the checkout; renaming both entries back
+//! restores it. The checkout's own files, `.fiber/` included, are not touched.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::baseline::{self, Entry, Identity, StatePaths};
 use super::restore;
 use super::{Report, RestoreFailure};
+use contract::shapes::QUARANTINE_MARK;
 
 /// The failure label of a registry that could not be discovered.
 const REGISTRY_LABEL: &str = "the worktree and submodule registry";
+
+/// The directory of the git common directory that holds one stamp directory
+/// per recovery that moved a registration aside.
+const QUARANTINE_DIR: &str = "fiber-quarantine";
+
+/// The prefix of a pointer's new name; the recovery's stamp follows it.
+const POINTER_PREFIX: &str = ".git.fiber-quarantined-";
+
+/// What the registry step does to a registration the entries do not hold.
+#[derive(Clone, Copy)]
+enum Disposal {
+    /// A live call's own registration has no ambiguity: delete it.
+    Remove,
+    /// A dead call's registration cannot be told from a person's: move it
+    /// aside, into the directory named for `stamp`.
+    Quarantine { stamp: u64 },
+}
 
 /// Compares and restores `entries`, then rolls back the registrations they do
 /// not hold. A compare that failed to restore a path returns alone: with a
 /// recorded pointer unrestored, rediscovery would be unsound.
 pub(crate) fn restore_entries(entries: &[Entry], dir: &StatePaths, workspace: &Path) -> Report {
+    settle_entries(entries, dir, workspace, Disposal::Remove)
+}
+
+/// `restore_entries`, but a registration the entries do not hold is moved
+/// aside, never removed: its admin or module directory to
+/// `<git common dir>/fiber-quarantine/<stamp>/` and its `.git` pointer
+/// renamed in place to `.git.fiber-quarantined-<stamp>`.
+pub(crate) fn quarantine_entries(
+    entries: &[Entry],
+    dir: &StatePaths,
+    workspace: &Path,
+    stamp: u64,
+) -> Report {
+    settle_entries(entries, dir, workspace, Disposal::Quarantine { stamp })
+}
+
+fn settle_entries(
+    entries: &[Entry],
+    dir: &StatePaths,
+    workspace: &Path,
+    disposal: Disposal,
+) -> Report {
     let mut report = restore::compare_restore_entries(entries);
     if report.failed.is_empty() {
-        merge(&mut report, reconcile(workspace, &dir.identity, entries));
+        merge(
+            &mut report,
+            reconcile(workspace, &dir.identity, entries, disposal),
+        );
     }
     report
 }
@@ -32,13 +85,30 @@ pub(crate) fn restore_entries(entries: &[Entry], dir: &StatePaths, workspace: &P
 /// Compares and restores the baseline file, then rolls back the registrations
 /// it does not hold. No baseline file records nothing, so nothing is new.
 pub(crate) fn restore_report(dir: &StatePaths, workspace: &Path) -> Result<Report, std::io::Error> {
+    settle_report(dir, workspace, Disposal::Remove)
+}
+
+/// `restore_report`, with the move of `quarantine_entries`.
+pub(crate) fn quarantine_report(
+    dir: &StatePaths,
+    workspace: &Path,
+    stamp: u64,
+) -> Result<Report, std::io::Error> {
+    settle_report(dir, workspace, Disposal::Quarantine { stamp })
+}
+
+fn settle_report(
+    dir: &StatePaths,
+    workspace: &Path,
+    disposal: Disposal,
+) -> Result<Report, std::io::Error> {
     let mut report = restore::compare_restore_report(dir)?;
     if report.failed.is_empty()
         && let Ok(baseline) = baseline::read_baseline(&dir.baseline)
     {
         merge(
             &mut report,
-            reconcile(workspace, &dir.identity, &baseline.entries),
+            reconcile(workspace, &dir.identity, &baseline.entries, disposal),
         );
     }
     Ok(report)
@@ -99,10 +169,10 @@ struct Candidate {
 }
 
 /// Rolls back every registration of `workspace`'s project that `entries` do
-/// not hold. Outside a repository it does nothing. A discovery that fails
-/// removes nothing, and a candidate that does not verify is a failure, never
-/// a removal.
-fn reconcile(workspace: &Path, found: &Identity, entries: &[Entry]) -> Report {
+/// not hold, or moves it aside under `Disposal::Quarantine`. Outside a
+/// repository it does nothing. A discovery that fails touches nothing, and a
+/// candidate that does not verify is a failure, never a removal or a move.
+fn reconcile(workspace: &Path, found: &Identity, entries: &[Entry], disposal: Disposal) -> Report {
     let mut report = Report {
         restored: Vec::new(),
         failed: Vec::new(),
@@ -145,22 +215,186 @@ fn reconcile(workspace: &Path, found: &Identity, entries: &[Entry]) -> Report {
         }
     }
     let workspace = baseline::canonical(workspace).unwrap_or_else(|| workspace.to_path_buf());
+    // Made when the first candidate verifies, so a dead call that registered
+    // nothing leaves no directory; its outcome is kept for every candidate.
+    let mut stamp_dir: Option<Result<PathBuf, String>> = None;
     for candidate in candidates {
         // The call's own checkout is never rolled back from under it.
         if baseline::canonical(&candidate.root).is_some_and(|root| workspace.starts_with(root)) {
             continue;
         }
         let shown = shown(&discovered.main_root, &candidate.root);
-        match verify(&candidate, &found.path) {
-            Ok(None) => {}
-            Ok(Some(paths)) => roll_back(&discovered.main_root, &candidate, &paths, &mut report),
-            Err(message) => report.failed.push(RestoreFailure {
+        match (verify(&candidate, &found.path), disposal) {
+            (Ok(None), _) => {}
+            (Ok(Some(paths)), Disposal::Remove) => {
+                roll_back(&discovered.main_root, &candidate, &paths, &mut report);
+            }
+            (Ok(Some(paths)), Disposal::Quarantine { stamp }) => {
+                let common = baseline::canonical(&found.path).unwrap_or_else(|| found.path.clone());
+                let stamp_dir = stamp_dir
+                    .get_or_insert_with(|| make_stamp_dir(&common, stamp))
+                    .clone();
+                move_aside(
+                    &discovered.main_root,
+                    &candidate,
+                    &paths,
+                    &Move {
+                        common: &common,
+                        stamp_dir,
+                        stamp,
+                    },
+                    &mut report,
+                );
+            }
+            (Err(message), disposal) => report.failed.push(RestoreFailure {
                 path: shown,
-                message: format!("not removed: {message}"),
+                message: format!(
+                    "{}: {message}",
+                    match disposal {
+                        Disposal::Remove => "not removed",
+                        Disposal::Quarantine { .. } => "not moved",
+                    }
+                ),
             }),
         }
     }
     report
+}
+
+/// What `move_aside` needs beyond the candidate: the canonical common
+/// directory, the stamp directory (or why it could not be made) and the stamp.
+struct Move<'a> {
+    common: &'a Path,
+    stamp_dir: Result<PathBuf, String>,
+    stamp: u64,
+}
+
+/// Makes `<common>/fiber-quarantine/<stamp>`. The stamp directory is made
+/// with `create_dir`, so one that exists is an error: a recovery never reuses
+/// or overwrites an earlier one.
+fn make_stamp_dir(common: &Path, stamp: u64) -> Result<PathBuf, String> {
+    let parent = common.join(QUARANTINE_DIR);
+    std::fs::create_dir_all(&parent)
+        .map_err(|error| format!("{} could not be made: {error}", parent.display()))?;
+    let dir = parent.join(stamp.to_string());
+    std::fs::create_dir(&dir)
+        .map_err(|error| format!("{} could not be made: {error}", dir.display()))?;
+    Ok(dir)
+}
+
+/// Where the admin or module directory `admin` goes: `<stamp_dir>/<admin
+/// relative to common>`. The relative path must begin with `worktrees` or
+/// `modules`, so no destination can leave the stamp directory.
+fn admin_destination(common: &Path, stamp_dir: &Path, admin: &Path) -> Result<PathBuf, String> {
+    let outside = || {
+        format!(
+            "{} is not inside {} or {}",
+            admin.display(),
+            common.join("worktrees").display(),
+            common.join("modules").display()
+        )
+    };
+    let relative = admin.strip_prefix(common).map_err(|_| outside())?;
+    let mut parts = relative.components();
+    match parts.next() {
+        Some(Component::Normal(first)) if first == "worktrees" || first == "modules" => {}
+        _ => return Err(outside()),
+    }
+    if relative
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(outside());
+    }
+    Ok(stamp_dir.join(relative))
+}
+
+/// The pointer's new name, beside it.
+fn pointer_destination(pointer: &Path, stamp: u64) -> PathBuf {
+    pointer.with_file_name(format!("{POINTER_PREFIX}{stamp}"))
+}
+
+/// Fails when `destination` exists: a rename onto an existing path would
+/// replace it.
+fn vacant(destination: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(destination) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "{} could not be read: {error}",
+            destination.display()
+        )),
+        Ok(_) => Err(format!("{} already exists", destination.display())),
+    }
+}
+
+/// Renames the admin or module directory (`paths[0]`) into the stamp
+/// directory, then the pointer (`paths[1]`) beside itself, one `restored`
+/// label each; `.fiber/` stays. Nothing is deleted or overwritten. When the
+/// pointer cannot move, the first rename is undone and one `failed` entry
+/// names the pointer; a failure of the first rename names the admin
+/// directory and leaves both where they were.
+fn move_aside(
+    main_root: &Path,
+    candidate: &Candidate,
+    paths: &[PathBuf],
+    moving: &Move<'_>,
+    report: &mut Report,
+) {
+    let (Some(admin), Some(pointer)) = (paths.first(), paths.get(1)) else {
+        return;
+    };
+    let fail = |report: &mut Report, path: &Path, message: String| {
+        report.failed.push(RestoreFailure {
+            path: shown(main_root, path),
+            message: format!("not moved: {message}"),
+        });
+    };
+    let stamp_dir = match &moving.stamp_dir {
+        Ok(dir) => dir,
+        Err(message) => return fail(report, admin, message.clone()),
+    };
+    let admin_to = match admin_destination(moving.common, stamp_dir, admin) {
+        Ok(to) => to,
+        Err(message) => return fail(report, admin, message),
+    };
+    let moved_admin = vacant(&admin_to)
+        .and_then(|()| match admin_to.parent() {
+            Some(parent) => std::fs::create_dir_all(parent)
+                .map_err(|error| format!("{} could not be made: {error}", parent.display())),
+            None => Ok(()),
+        })
+        .and_then(|()| {
+            std::fs::rename(admin, &admin_to)
+                .map_err(|error| format!("{} could not be moved: {error}", admin.display()))
+        });
+    if let Err(message) = moved_admin {
+        return fail(report, admin, message);
+    }
+    let pointer_to = pointer_destination(pointer, moving.stamp);
+    let moved_pointer = vacant(&pointer_to).and_then(|()| {
+        std::fs::rename(pointer, &pointer_to)
+            .map_err(|error| format!("{} could not be moved: {error}", pointer.display()))
+    });
+    if let Err(message) = moved_pointer {
+        let undone = std::fs::rename(&admin_to, admin);
+        let message = match undone {
+            Ok(()) => message,
+            Err(error) => format!(
+                "{message}; {} could not be moved back from {}: {error}",
+                admin.display(),
+                admin_to.display()
+            ),
+        };
+        return fail(report, pointer, message);
+    }
+    for (from, to) in [(admin, &admin_to), (pointer, &pointer_to)] {
+        report.restored.push(format!(
+            "{}{QUARANTINE_MARK}{}; the files in {} remain)",
+            shown(main_root, from),
+            to.display().to_string().replace(',', ";"),
+            shown(main_root, &candidate.root)
+        ));
+    }
 }
 
 /// Removes `paths` in order, one `restored` label each. The first removal
