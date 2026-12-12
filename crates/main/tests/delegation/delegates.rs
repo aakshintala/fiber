@@ -8502,7 +8502,7 @@ fn focus_row(run: &mut Run, needle: &str, mut grid: Grid) {
     let mut before = support::pty::reversed_cells(&grid);
     let mut mark = run.write(b"\t");
     grid = run.wait_screen(mark, "the panel takes focus", |grid| {
-        support::pty::reversed_cells(grid) != before
+        row_focused(grid, needle) || support::pty::reversed_cells(grid) != before
     });
     for _ in 0..60 {
         if row_focused(&grid, needle) {
