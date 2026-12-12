@@ -47,6 +47,11 @@ impl Setup {
     fn within(deadline: Deadline) -> Self {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             deadline,

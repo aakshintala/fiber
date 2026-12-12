@@ -405,6 +405,11 @@ impl Setup {
         let deadline = Deadline::start();
         let root = fakes::TempDir::under(parent, "fh");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             root,
@@ -3165,6 +3170,16 @@ impl Drop for KillGroup {
     fn drop(&mut self) {
         drop(fakes::kill_group(self.0, "KILL"));
     }
+}
+
+#[test]
+fn fixture_home_is_private_before_startup() {
+    // `docs/state.md`, "File permissions": Fiber-home directories are 0700.
+    let setup = Setup::without_provider();
+    assert_eq!(
+        fs::metadata(setup.home()).unwrap().permissions().mode() & 0o777,
+        0o700,
+    );
 }
 
 pub(crate) fn expected(kinds: &[&str]) -> Vec<Value> {
