@@ -110,12 +110,12 @@ crates/main/tests/support/first_frame.rs	fiber-6048	grant	2026-12-12T17:21:43Z	r
 crates/main/tests/support/mod.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/screen_looks/working_line_look.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/providers/model_picker_keys.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-docs/user/README.md:11-11	fiber-6057	plan	2026-12-12T17:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
-docs/user/doctor.md:9-9	fiber-6057	plan	2026-12-12T17:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
-docs/user/headless.md	fiber-6057	plan	2026-12-12T17:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
 crates/tools/src/shell/sandbox/mod.rs:55-55	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/mod.rs:63-63	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/mod.rs:103-103	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/mod.rs:324-324	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 crates/tools/src/shell/sandbox/sandbox_tests.rs:331-332	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
 docs/sandbox.md:212-215	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
+docs/user/README.md:11-11	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
+docs/user/doctor.md:9-9	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
+docs/user/headless.md	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
