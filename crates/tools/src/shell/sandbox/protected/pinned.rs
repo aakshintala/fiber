@@ -13,7 +13,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, statat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, statat};
 use rustix::io::Errno;
 
 #[cfg(test)]
@@ -304,7 +304,7 @@ fn replace_unnamed(
         gap::reach(Site::RestoreReplace, Path::new(name));
         let source = format!("/proc/self/fd/{}", file.as_raw_fd());
         Ok(rustix::fs::linkat(
-            CWD,
+            rustix::fs::CWD,
             source,
             dir,
             name,
