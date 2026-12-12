@@ -1520,7 +1520,9 @@ fn compressed_results_round_trip_through_the_shared_compressor() {
 }
 
 /// A finished turn drops the shared compressor: an idle session holds no
-/// deflate state, and the next turn's results build it again.
+/// deflate state, and the next turn's results build it again. Two results in
+/// one turn build one compressor; the next turn's first result builds the
+/// second.
 #[test]
 fn a_completed_turn_releases_the_shared_compressor() {
     let held = || super::ENCODER.with_borrow(Option::is_some);
@@ -1534,8 +1536,15 @@ fn a_completed_turn_releases_the_shared_compressor() {
     let mut fold = ContextFold::default();
     fold.fold(&envelope("turn_completed", None, json!({})));
     assert!(!held(), "no turn is running");
+    super::reset_stored_content_encoder_builds();
     result(&mut fold, "a1");
     assert!(held(), "a stored result builds the shared compressor");
+    result(&mut fold, "a2");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        1,
+        "two compressed results in one turn share one compressor"
+    );
     fold.fold(&envelope(
         "turn_completed",
         None,
@@ -1544,4 +1553,9 @@ fn a_completed_turn_releases_the_shared_compressor() {
     assert!(!held(), "a finished turn drops the compressor");
     result(&mut fold, "a3");
     assert!(held(), "the next turn builds it again");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        2,
+        "the next turn's first result builds a second compressor"
+    );
 }
