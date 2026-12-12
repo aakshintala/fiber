@@ -24,7 +24,6 @@ README.md:65-65	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv
 README.md:68-68	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 README.md:71-72	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 crates/main/Cargo.toml:3-3	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
-crates/main/tests/main_journeys.rs	fiber-6071	grant	2026-12-12T22:38:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6071-replay-timeout-wait	
 crates/main/tests/screens/pty_sync_output.rs:374-375	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:597-598	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:1604-1605	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
@@ -35,3 +34,5 @@ crates/main/tests/support/pty.rs:1652-1652	fiber-6072	plan	2026-12-12T22:54:47Z	
 crates/main/tests/support/pty.rs:1672-1673	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:1774-1774	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:1777-1777	fiber-6072	plan	2026-12-12T22:54:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
+crates/main/tests/main_journeys.rs:3126-3127	fiber-6071	plan	2026-12-12T23:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6071-replay-timeout-wait	
+crates/main/tests/main_journeys.rs:3156-3156	fiber-6071	plan	2026-12-12T23:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6071-replay-timeout-wait	
