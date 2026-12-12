@@ -6,9 +6,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Write as _};
+use std::io;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::unix::fs::FileExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -251,10 +252,21 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// when `name` is absent. A directory holding `name` cannot be renamed over,
 /// so it is cleared first. A name or directory planted after that makes the
 /// replacement fail, never write through it, and leaves no temporary file
-/// behind. A process that can write `dir` may swap the temporary name between
-/// the fill and the rename; the rename then installs its object, so the name is
-/// checked afterwards to hold the file built here, and the replacement fails
-/// when it does not.
+/// behind.
+///
+/// The supervisor keeps the descriptor of the file it built, so a process
+/// that can write `dir` cannot put its own object at `name` or change the
+/// bytes unseen: after the rename the name is checked to hold that inode and
+/// the inode to hold `bytes` and the mode, and anything else is put right
+/// through the descriptor. On Linux the file starts unnamed, so a swapped
+/// temporary name is recovered by clearing `name` and linking a fresh unnamed
+/// file to it, which nothing can swap; a platform without unnamed files fails
+/// the replacement on a swap instead.
+///
+/// debt: without unnamed files (not Linux, `/proc` missing, or a filesystem
+/// that cannot hold one) a swapped temporary name is installed and then
+/// refused, not recovered. Build the file in a directory the call cannot
+/// reach once the platform offers one.
 pub(crate) fn replace_file_at(
     dir: BorrowedFd<'_>,
     name: &OsStr,
@@ -266,31 +278,21 @@ pub(crate) fn replace_file_at(
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let fd = rustix::fs::openat(
-        dir,
-        &temp,
-        OFlags::WRONLY
-            .union(OFlags::CREATE)
-            .union(OFlags::EXCL)
-            .union(OFlags::NOFOLLOW)
-            .union(OFlags::CLOEXEC),
-        Mode::RUSR | Mode::WUSR,
-    )?;
+    let (file, unnamed) = match open_unnamed(dir) {
+        Some(file) => (file, true),
+        None => (open_named(dir, &temp)?, false),
+    };
     let placed = (|| {
-        let file = fill(fd, bytes, mode)?;
+        fill(&file, bytes, mode)?;
+        if unnamed {
+            link_unnamed(dir, &file, &temp)?;
+        }
         if kind_at(dir, name).is_ok_and(|kind| kind == NameKind::Dir) {
             remove_at(dir, name)?;
         }
         gap::reach(Site::RestoreReplace, Path::new(name));
         rustix::fs::renameat(dir, &temp, dir, name)?;
-        let built = rustix::fs::fstat(&file)?;
-        let found = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        if (built.st_dev, built.st_ino) != (found.st_dev, found.st_ino) {
-            return Err(io::Error::other(
-                "the temporary file was swapped before it was put in place",
-            ));
-        }
-        Ok(())
+        settle(dir, name, &file, bytes, mode, unnamed)
     })();
     if placed.is_err() {
         // The temporary name is ours: a failed replacement leaves none.
@@ -299,12 +301,96 @@ pub(crate) fn replace_file_at(
     placed
 }
 
-/// Writes `bytes` to `fd` and gives the file its mode.
-fn fill(fd: OwnedFd, bytes: &[u8], mode: u32) -> io::Result<File> {
-    let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
-    Ok(file)
+/// A file with no name, in the filesystem of `dir`. `None` where the platform
+/// or the filesystem has none, or `/proc` (which links it) is not mounted.
+#[cfg(target_os = "linux")]
+fn open_unnamed(dir: BorrowedFd<'_>) -> Option<File> {
+    std::fs::metadata("/proc/self/fd").ok()?;
+    rustix::fs::openat(
+        dir,
+        ".",
+        OFlags::TMPFILE.union(OFlags::RDWR).union(OFlags::CLOEXEC),
+        Mode::RUSR | Mode::WUSR,
+    )
+    .ok()
+    .map(File::from)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_unnamed(_dir: BorrowedFd<'_>) -> Option<File> {
+    None
+}
+
+/// A new file under the temporary name `temp`, for its owner alone.
+fn open_named(dir: BorrowedFd<'_>, temp: &OsStr) -> io::Result<File> {
+    let fd = rustix::fs::openat(
+        dir,
+        temp,
+        OFlags::RDWR
+            .union(OFlags::CREATE)
+            .union(OFlags::EXCL)
+            .union(OFlags::NOFOLLOW)
+            .union(OFlags::CLOEXEC),
+        Mode::RUSR | Mode::WUSR,
+    )?;
+    Ok(File::from(fd))
+}
+
+/// Links the unnamed `file` into `dir` as `name`, which must not exist.
+fn link_unnamed(dir: BorrowedFd<'_>, file: &File, name: &OsStr) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+
+    let source = format!("/proc/self/fd/{}", file.as_raw_fd());
+    Ok(rustix::fs::linkat(
+        rustix::fs::CWD,
+        source,
+        dir,
+        name,
+        AtFlags::SYMLINK_FOLLOW,
+    )?)
+}
+
+/// After the rename: makes `name` hold `file`, and `file` hold `bytes` and
+/// `mode`, whatever a process that could write `dir` did meanwhile.
+fn settle(
+    dir: BorrowedFd<'_>,
+    name: &OsStr,
+    file: &File,
+    bytes: &[u8],
+    mode: u32,
+    unnamed: bool,
+) -> io::Result<()> {
+    let built = rustix::fs::fstat(file)?;
+    let ours = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|found| (built.st_dev, built.st_ino) == (found.st_dev, found.st_ino));
+    if !ours {
+        if !unnamed {
+            return Err(io::Error::other(
+                "the temporary file was swapped before it was put in place",
+            ));
+        }
+        // A file is linkable once, so the file built here cannot be linked
+        // again: build another and link it straight to the cleared name.
+        remove_at(dir, name)?;
+        let fresh = open_unnamed(dir).ok_or_else(|| io::Error::other("no unnamed file"))?;
+        fill(&fresh, bytes, mode)?;
+        return link_unnamed(dir, &fresh, name);
+    }
+    let mut held = vec![0; bytes.len()];
+    let intact = file.metadata()?.len() == bytes.len() as u64
+        && file.read_exact_at(&mut held, 0).is_ok()
+        && held == bytes;
+    if !intact {
+        file.write_all_at(bytes, 0)?;
+        file.set_len(bytes.len() as u64)?;
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))
+}
+
+/// Writes `bytes` to `file` and gives it its mode.
+fn fill(file: &File, bytes: &[u8], mode: u32) -> io::Result<()> {
+    file.write_all_at(bytes, 0)?;
+    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))
 }
 
 /// Applies `mode & 0o7777` to the open file or directory.

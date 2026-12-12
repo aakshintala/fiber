@@ -4,11 +4,11 @@
 #![cfg(unix)]
 
 use std::ffi::{OsStr, OsString};
-use std::io::Read as _;
+use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
     NameKind, Site, gap, kind_at, list, make_dir_at, make_symlink_at, mode_of, open_dir_at,
@@ -394,27 +394,110 @@ fn a_name_planted_where_the_old_file_was_is_replaced_not_a_failure() {
     assert_eq!(listing(root.path()), vec![OsString::from("name")]);
 }
 
-#[test]
-fn a_temporary_name_swapped_before_the_rename_fails_the_replacement() {
-    let root = fakes::TempDir::new("fiber-pinned-replace-swap-temp");
+/// The path of the temporary file the replacement built in `dir`.
+fn temporary(dir: &Path) -> PathBuf {
+    let temp = listing(dir)
+        .into_iter()
+        .find(|entry| entry.to_string_lossy().starts_with(".fiber-restore-"))
+        .expect("the temporary file exists");
+    dir.join(temp)
+}
+
+/// A temporary name swapped for another file before the rename: the name
+/// ends up holding the file built here, or the replacement fails.
+fn swap_temp_for_a_file(root: &fakes::TempDir) -> io::Result<()> {
     let dir_path = root.path().to_path_buf();
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
-        let temp = listing(&dir_path)
-            .into_iter()
-            .find(|entry| entry.to_string_lossy().starts_with(".fiber-restore-"))
-            .expect("the temporary file exists");
-        let temp = dir_path.join(temp);
+        let temp = temporary(&dir_path);
         std::fs::remove_file(&temp).expect("temporary removed");
         std::fs::write(&temp, b"attacker").expect("temporary swapped");
     });
     let dir = pin(root.path());
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600)
+}
 
-    let result = replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600);
+#[cfg(target_os = "linux")]
+#[test]
+fn a_temporary_name_swapped_before_the_rename_is_recovered_from() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-temp");
 
-    assert!(
-        result.is_err(),
-        "an installed foreign file is not a success"
+    swap_temp_for_a_file(&root).expect("replaced");
+
+    assert_eq!(
+        std::fs::read(root.path().join("name")).expect("reads"),
+        b"new"
     );
+    assert_eq!(listing(root.path()), vec![OsString::from("name")]);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_temporary_name_swapped_before_the_rename_fails_the_replacement() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-temp");
+
+    assert!(swap_temp_for_a_file(&root).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_temporary_name_swapped_for_a_link_before_the_rename_is_recovered_from() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-swap-link");
+    let victim = root.path().join("victim");
+    std::fs::write(&victim, b"victim").expect("victim");
+    let (dir_path, target) = (root.path().to_path_buf(), victim.clone());
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::remove_file(&temp).expect("temporary removed");
+        std::os::unix::fs::symlink(&target, &temp).expect("temporary linked");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
+    let name = root.path().join("name");
+    assert!(
+        std::fs::symlink_metadata(&name)
+            .expect("name exists")
+            .file_type()
+            .is_file(),
+        "the name holds the file built here, not the link"
+    );
+    assert_eq!(std::fs::read(&name).expect("reads"), b"new");
+    assert_eq!(std::fs::read(&victim).expect("victim reads"), b"victim");
+}
+
+#[test]
+fn bytes_changed_in_the_temporary_file_before_the_rename_are_put_right() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-tamper-bytes");
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::write(&temp, b"bad").expect("temporary rewritten");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
+    assert_eq!(
+        std::fs::read(root.path().join("name")).expect("reads"),
+        b"new"
+    );
+}
+
+#[test]
+fn a_mode_changed_on_the_temporary_file_before_the_rename_is_put_right() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-tamper-mode");
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o777))
+            .expect("temporary opened up");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o640).expect("replaced");
+
+    assert_eq!(mode(&root.path().join("name")), 0o640);
 }
 
 #[test]

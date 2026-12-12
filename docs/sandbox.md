@@ -136,10 +136,13 @@ Fiber records and restores each protected path through open directory
 descriptors: it resolves the entry's parent once, opens it without following
 a link, and reaches every name below it through that descriptor, never
 following a link in the entry's own name or any name below it. It restores a
-file by writing a new file under a temporary name and renaming it over the old
-name in one step, then checking that the name holds the file it wrote, so a
-path a call swaps while the supervisor works cannot redirect its read or its
-write, and a file a call slips in as the replacement fails the restore.
+file by building a new file (unnamed on Linux), renaming it over the old name
+in one step, then checking that the name holds the inode it built and that the
+inode holds the recorded bytes and mode. A path a call swaps while the
+supervisor works cannot redirect its read or its write. A file a call slips in
+as the replacement, or bytes it changes in the temporary file, are put right
+from the supervisor's own descriptor; on a platform without unnamed files a
+swapped temporary name fails the restore instead.
 The ancestors above the parent are resolved once, not pinned.
 Protection against signals from the call depends on the kernel. From
 Landlock ABI 6, signal scoping covers every process outside
