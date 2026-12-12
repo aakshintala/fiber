@@ -329,6 +329,142 @@ fn resolved_target_inside_a_write_grant_is_unavailable_with_an_arrow() {
     );
 }
 
+/// A workspace inside `credentials/` overlaps the built-in deny from the
+/// other side: the write grant sits inside the denied path.
+#[cfg(target_os = "linux")]
+#[test]
+fn writable_root_inside_credentials_is_unavailable() {
+    let dir = fixture();
+    let fiber_home = dir.path().join("fiber-home");
+    let credentials = fiber_home.join("credentials");
+    let workspace = credentials.join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let settings = workspace_settings(&fiber_home);
+    let unavailable = check_available(&settings, &workspace).expect_err("overlap is unavailable");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: credentials.clone(),
+            overlapping: credentials.clone(),
+            root: workspace.clone(),
+        }
+    );
+    assert_eq!(unavailable.code(), contract::ErrorCode::InvalidArguments);
+    let notice = unavailable.to_string();
+    assert!(
+        notice.contains(&*credentials.to_string_lossy()),
+        "names {notice}"
+    );
+    assert!(
+        notice.contains(&*workspace.to_string_lossy()),
+        "names {notice}"
+    );
+    assert!(
+        !notice.contains("sandbox.deny_read"),
+        "credential paths are no deny_read attribution in {notice}"
+    );
+    assert!(!notice.contains('\u{2192}'), "no target in {notice}");
+}
+
+/// An `allow_write` grant inside a denied staging directory is refused,
+/// like a deny inside a grant.
+#[cfg(target_os = "linux")]
+#[test]
+fn allow_write_inside_deny_read_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let staging = dir.path().join("fiber-home/cache/extension-fetch");
+    let grant = staging.join("scratch");
+    std::fs::create_dir_all(&grant).expect("create grant");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.allow_write.push(grant.clone());
+    settings.deny_read.push(staging.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("overlap is unavailable");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: staging.clone(),
+            overlapping: staging,
+            root: grant,
+        }
+    );
+    assert_eq!(unavailable.code(), contract::ErrorCode::InvalidArguments);
+}
+
+/// A deny whose resolved target holds the write grant is refused with the
+/// arrow, though the deny's own spelling overlaps nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn write_grant_inside_a_resolved_deny_target_is_unavailable_with_an_arrow() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let outer = dir.path().join("outer");
+    let grant = outer.join("grant");
+    std::fs::create_dir_all(&grant).expect("create grant");
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&outer, &link).expect("link to the outer");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.allow_write.push(grant.clone());
+    settings.deny_read.push(link.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("overlap is unavailable");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: link,
+            overlapping: outer,
+            root: grant,
+        }
+    );
+    assert!(unavailable.to_string().contains('\u{2192}'));
+}
+
+/// A write grant that reaches the denied path only through a symlink is
+/// refused by its resolved root.
+#[cfg(target_os = "linux")]
+#[test]
+fn aliased_write_root_inside_a_deny_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let denied = dir.path().join("denied");
+    let real = denied.join("real");
+    std::fs::create_dir_all(&real).expect("create real");
+    let alias = dir.path().join("alias-write");
+    std::os::unix::fs::symlink(&real, &alias).expect("link the alias");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.allow_write.push(alias);
+    settings.deny_read.push(denied.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("overlap is unavailable");
+    // The lexical alias misses the deny; the resolved root sits inside it.
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: denied.clone(),
+            overlapping: denied,
+            root: real,
+        }
+    );
+}
+
+/// Siblings that merely share a name prefix do not overlap.
+#[cfg(target_os = "linux")]
+#[test]
+fn sibling_write_root_beside_a_deny_is_available() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let denied = dir.path().join("denied");
+    let grant = dir.path().join("denied-grant");
+    std::fs::create_dir_all(&denied).expect("create denied");
+    std::fs::create_dir_all(&grant).expect("create grant");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.allow_write.push(grant);
+    settings.deny_read.push(denied);
+    check_available(&settings, &workspace).expect("siblings do not overlap");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_unresolved_write_root_is_unavailable() {
