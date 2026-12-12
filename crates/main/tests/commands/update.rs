@@ -26,15 +26,16 @@ use fakes::ustar::{archive, gzip, header, sha256};
 use serde_json::json;
 use support::{Output, Setup, spawn_watched};
 
-/// The release the fixture server holds above this binary's `0.0.0`.
-const VERSION: &str = "0.0.1";
+/// The release the fixture server holds above every version the gate can
+/// stamp into the binary (`1.0.0-nightly.DATE`, `1.0.0`).
+const VERSION: &str = "999.0.0";
 
-/// The nightly the fixture list names, above `0.0.0` too.
-const NIGHTLY: &str = "0.0.1-nightly.20990101";
+/// The nightly the fixture list names, above every stamped version too.
+const NIGHTLY: &str = "999.0.0-nightly.20990101";
 
 /// The newer nightly the pair fixture serves above [`NIGHTLY`]: a
 /// nightly-floored install moves onto it.
-const NIGHTLY_NEXT: &str = "0.0.1-nightly.20990102";
+const NIGHTLY_NEXT: &str = "999.0.0-nightly.20990102";
 
 /// The bytes the fixture binary archives hold: the staged `fiber` binary.
 const MARKER: &[u8] = b"binary-from-the-fixture-release";
