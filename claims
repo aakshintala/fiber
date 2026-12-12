@@ -15,5 +15,6 @@ crates/main/tests/providers/model_picker_keys.rs:779-781	fiber-6048	plan	2026-12
 crates/main/tests/screen_looks/working_line_look.rs:612-614	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/first_frame.rs	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/mod.rs:70-71	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-crates/main/tests/support/pty.rs	fiber-6072	grant	2026-12-12T19:34:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/screens/pty_sync_output.rs	fiber-6072	grant	2026-12-12T19:34:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
+crates/main/tests/screens/pty_sync_output.rs:374-375	fiber-6072	plan	2026-12-12T20:33:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
+crates/main/tests/support/pty.rs:1774-1774	fiber-6072	plan	2026-12-12T20:33:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
+crates/main/tests/support/pty.rs:1777-1777	fiber-6072	plan	2026-12-12T20:33:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
