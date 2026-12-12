@@ -656,7 +656,25 @@ pub(crate) struct Discovered {
 /// no metadata path exists.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn discover(workspace: &Path, found: &Identity) -> Result<Discovered, String> {
-    let worktrees = if found.in_repository {
+    discover_listed(workspace, found, false)
+}
+
+/// Like [`discover`], but a listed linked worktree whose root or `.git`
+/// pointer is gone (git calls it prunable) is left out whole: the end-of-call
+/// registry step has nothing to roll back there, while a snapshot keeps the
+/// error so a prunable registration still fails the next call closed.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn discover_present(workspace: &Path, found: &Identity) -> Result<Discovered, String> {
+    discover_listed(workspace, found, true)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn discover_listed(
+    workspace: &Path,
+    found: &Identity,
+    skip_vanished: bool,
+) -> Result<Discovered, String> {
+    let mut worktrees = if found.in_repository {
         enumerate(workspace)?
     } else {
         vec![Worktree {
@@ -669,6 +687,15 @@ pub(crate) fn discover(workspace: &Path, found: &Identity) -> Result<Discovered,
         .find(|worktree| worktree.main)
         .map(|worktree| worktree.root.clone())
         .unwrap_or_else(|| workspace.to_path_buf());
+    if skip_vanished {
+        worktrees.retain(|worktree| {
+            worktree.main
+                || !matches!(
+                    std::fs::symlink_metadata(worktree.root.join(".git")),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound
+                )
+        });
+    }
     let git_metadata = if found.in_repository {
         registered_git_metadata_for_worktrees(&found.path, &worktrees)?
     } else {

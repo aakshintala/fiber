@@ -25,7 +25,33 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod registry;
 mod restore;
+
+/// Off Linux nothing confines a call, so the end of a call only compares.
+#[cfg(not(any(target_os = "linux", test)))]
+mod registry {
+    use std::path::Path;
+
+    use super::baseline::{Entry, StatePaths};
+    use super::{Report, restore};
+
+    pub(crate) fn restore_entries(
+        entries: &[Entry],
+        _dir: &StatePaths,
+        _workspace: &Path,
+    ) -> Report {
+        restore::compare_restore_entries(entries)
+    }
+
+    pub(crate) fn restore_report(
+        dir: &StatePaths,
+        _workspace: &Path,
+    ) -> Result<Report, std::io::Error> {
+        restore::compare_restore_report(dir)
+    }
+}
 
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
@@ -79,6 +105,9 @@ pub(crate) struct Guard {
     /// Approved writes whose baseline update could not be persisted. Their
     /// in-memory entries keep active calls from restoring stale bytes.
     pending: PendingBaselines,
+    /// The workspace the call began in, which the registry step never rolls
+    /// the checkout of back.
+    workspace: PathBuf,
 }
 
 /// What changed while a confined call ran: the shared protected-path
@@ -189,7 +218,8 @@ impl ProtectedPaths {
                 None,
             ));
         }
-        let recovered = recover(&dir).map_err(ProtectedPathsOpenError::Recovery)?;
+        let recovered =
+            recover(&dir, &normalized_workspace).map_err(ProtectedPathsOpenError::Recovery)?;
         Ok((
             Arc::new(Self {
                 #[cfg(any(target_os = "linux", test))]
@@ -328,12 +358,12 @@ impl ProtectedPaths {
                 // is incomplete fails before spawn.
                 let recovered = match pending_entries(&self.pending, &dir) {
                     Some(entries) => {
-                        let report = restore::compare_restore_entries(&entries);
+                        let report = registry::restore_entries(&entries, &dir, workspace);
                         baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                         clear_pending(&self.pending, &dir.dir);
                         report
                     }
-                    None => restore::compare_restore_report(&dir).map_err(setup)?,
+                    None => registry::restore_report(&dir, workspace).map_err(setup)?,
                 };
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
@@ -346,6 +376,7 @@ impl ProtectedPaths {
                         active: active_file,
                         recovered,
                         pending: self.pending.clone(),
+                        workspace: workspace.to_path_buf(),
                     },
                 }
             }
@@ -393,6 +424,7 @@ impl ProtectedPaths {
                             failed: Vec::new(),
                         },
                         pending: self.pending.clone(),
+                        workspace: workspace.to_path_buf(),
                     },
                 }
             }
@@ -496,6 +528,7 @@ impl Guard {
             active,
             recovered,
             pending,
+            workspace,
         } = self;
         let end = match baseline::open_lock(&dir.baseline_lock) {
             Ok(file) => {
@@ -504,7 +537,7 @@ impl Guard {
                 } else {
                     let report = match pending_entries(&pending, &dir) {
                         Some(entries) => {
-                            let mut report = restore::compare_restore_entries(&entries);
+                            let mut report = registry::restore_entries(&entries, &dir, &workspace);
                             match baseline::write_baseline(&dir.baseline, &entries) {
                                 Ok(()) => clear_pending(&pending, &dir.dir),
                                 Err(source) => {
@@ -531,7 +564,7 @@ impl Guard {
                                 dir.baseline.display()
                             ))
                         }
-                        None => match restore::compare_restore_report(&dir) {
+                        None => match registry::restore_report(&dir, &workspace) {
                             Ok(report) => report,
                             Err(source) => finish_failure(&source.to_string()),
                         },
@@ -564,14 +597,14 @@ impl Guard {
 /// A stale-baseline recovery at session start: with no active holder,
 /// compares, restores, reports and drops the baseline. With holders, or
 /// with no baseline, recovers nothing.
-fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
+fn recover(dir: &baseline::StatePaths, workspace: &Path) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
     let active_file = baseline::open_lock(&dir.active_lock)?;
     match active_file.try_lock() {
         Ok(()) => {
             // No holder: the last call died before its end ran.
-            let report = restore::compare_restore_report(dir)?;
+            let report = registry::restore_report(dir, workspace)?;
             if dir.baseline.exists() {
                 std::fs::remove_file(&dir.baseline)?;
             }
