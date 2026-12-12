@@ -9531,6 +9531,43 @@
         "name": "GPT-6.2 Sol Healthcare",
         "tool_call": true
       },
+      "gpt-6.3-astra": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf",
+            "audio"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.3 Astra",
+        "tool_call": true
+      },
       "gpt-daybreak-blue-latest": {
         "cost": {
           "cache_read": 0.5,
@@ -12016,6 +12053,46 @@
         },
         "tool_call": true
       },
+      "gpt-6.3-astra": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf",
+            "audio"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.3 Astra",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "tool_call": true
+      },
       "grok-4.5": {
         "cost": {
           "cache_read": 0.3,
@@ -13756,6 +13833,7 @@
         "provider": {
           "npm": "@ai-sdk/openai"
         },
+        "status": "deprecated",
         "tool_call": true
       },
       "trinity-large-preview-free": {
@@ -13986,6 +14064,29 @@
           ]
         },
         "name": "DeepSeek V4.1 Flash 1017",
+        "provider": {},
+        "tool_call": true
+      },
+      "deepseek-v4.1-flash-fast": {
+        "cost": {
+          "cache_read": 0.006,
+          "input": 0.3,
+          "output": 1.2
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 384000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "DeepSeek V4.1 Flash Fast",
         "provider": {},
         "tool_call": true
       },
