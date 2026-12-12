@@ -1608,10 +1608,26 @@ impl Run {
         self.wait_screen_leading(after, what, done, String::new)
     }
 
+    /// [`Run::wait_screen`] that calls `pending` each time the wait has
+    /// inspected the latest frame, found it unanswered and is about to block
+    /// for more output. The call runs on the waiting thread with no lock
+    /// held, so a test that writes the next frame from it, or after it
+    /// signals, writes only after the wait has inspected the frame before it.
+    #[track_caller]
+    pub(crate) fn wait_screen_pending(
+        &mut self,
+        after: Mark,
+        what: &str,
+        done: impl FnMut(&Grid) -> bool,
+        pending: impl FnMut(),
+    ) -> Grid {
+        self.wait_screen_inner(Some(after), what, done, String::new, pending)
+    }
+
     /// Explicit first-frame exception for screens with no causal input mark.
     #[track_caller]
     pub(crate) fn wait_screen_any(&mut self, what: &str, done: impl FnMut(&Grid) -> bool) -> Grid {
-        self.wait_screen_inner(None, what, done, String::new)
+        self.wait_screen_inner(None, what, done, String::new, || {})
     }
 
     /// [`Run::wait_screen`] whose failure panic starts with `lead()`, so a
@@ -1628,7 +1644,7 @@ impl Run {
         done: impl FnMut(&Grid) -> bool,
         lead: impl FnOnce() -> String,
     ) -> Grid {
-        self.wait_screen_inner(Some(after), what, done, lead)
+        self.wait_screen_inner(Some(after), what, done, lead, || {})
     }
 
     #[track_caller]
@@ -1638,6 +1654,7 @@ impl Run {
         what: &str,
         mut done: impl FnMut(&Grid) -> bool,
         lead: impl FnOnce() -> String,
+        mut pending: impl FnMut(),
     ) -> Grid {
         let wait = self.deadline.start_wait();
         let start_left = wait.left();
@@ -1676,6 +1693,7 @@ impl Run {
                     grid.contents
                 );
             }
+            pending();
             if wait.recv(&self.wakes).is_err() {
                 panic!(
                     "{}waited until the deadline for {what} (deadline had {start_left:?} left when the wait began); screen:\n{}",

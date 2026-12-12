@@ -15,7 +15,6 @@ use crate::support;
 use std::io::Write;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -393,31 +392,50 @@ fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
 /// frame at its boundary, only on a frame after it. The wait runs with that
 /// frame the latest published and the predicate accepting it, so it answers
 /// only if the floor lets the frame at the mark through. The later frame is
-/// held until a bounded receive on the wait's result times out
-/// (`docs/testing.md`, "Waits and timeouts"), then released.
+/// written once the wait reports it has inspected the frame at the mark and
+/// is about to block, never on a guess of how long that takes.
 #[test]
 fn a_write_mark_still_needs_a_frame_after_it() {
+    enum Event {
+        Pending,
+        Answered(support::pty::Grid),
+    }
+
     let (setup, mut run, mut terminal) = attached_run();
     terminal.write_all(&frame("stale")).unwrap();
     let mark = run.wait_bytes_any(END, "the stale frame's end");
     assert!(mark.frame() > 0, "a frame precedes the mark");
 
-    let (answer, answered) = mpsc::channel();
+    let (events, seen) = mpsc::channel();
     let grid = thread::scope(|scope| {
-        scope.spawn(|| {
-            let grid = run.wait_screen(mark, "a frame after the mark", |grid| {
-                grid.contents.contains("stale") || grid.contents.contains("fresh")
-            });
-            answer.send(grid).unwrap_or(());
+        let pending = events.clone();
+        let run = &mut run;
+        scope.spawn(move || {
+            let grid = run.wait_screen_pending(
+                mark,
+                "a frame after the mark",
+                |grid| grid.contents.contains("stale") || grid.contents.contains("fresh"),
+                || pending.send(Event::Pending).unwrap_or(()),
+            );
+            events.send(Event::Answered(grid)).unwrap_or(());
         });
-        let early = Deadline::after(Duration::from_millis(300)).recv(&answered);
+        match setup
+            .deadline
+            .recv_or_fail(&seen, "the wait to inspect the frame at the mark")
+        {
+            Event::Pending => {}
+            Event::Answered(grid) => panic!(
+                "the wait answered on the frame at the mark: {:?}",
+                grid.contents
+            ),
+        }
         terminal.write_all(&frame("fresh")).unwrap();
-        assert!(
-            early.is_err(),
-            "the wait answered on the frame at the mark: {:?}",
-            early.map(|grid| grid.contents)
-        );
-        setup.deadline.recv_or_fail(&answered, "the wait to answer")
+        loop {
+            if let Event::Answered(grid) = setup.deadline.recv_or_fail(&seen, "the wait to answer")
+            {
+                break grid;
+            }
+        }
     });
     assert!(
         grid.contents.contains("fresh"),
