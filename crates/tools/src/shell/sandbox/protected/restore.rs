@@ -208,7 +208,7 @@ fn reconcile_children(
 
 /// Removes whatever `path` holds: a file or symlink, or a directory tree.
 /// Absent is already removed.
-fn remove_any(path: &Path) -> Result<(), String> {
+pub(super) fn remove_any(path: &Path) -> Result<(), String> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

@@ -106,6 +106,9 @@ pub(crate) struct Delegates {
     sandbox: crate::settings::SandboxHandle,
     host: Arc<crate::keeper::Host>,
     command_host: Arc<dyn contract::keeper::CommandHost>,
+    /// The session's protected paths, so a delegate's worktree is recorded
+    /// as Fiber's own before any confined call's end can roll it back.
+    protection: Option<Arc<tools::ProtectedPaths>>,
 }
 
 impl Delegates {
@@ -175,6 +178,18 @@ impl Delegates {
             sandbox,
             command_host: Arc::clone(&host) as Arc<dyn contract::keeper::CommandHost>,
             host,
+            protection: None,
+        }
+    }
+
+    /// Wires the session's protected paths: a delegate's worktree is
+    /// created under the baseline lock and recorded as approved, so a
+    /// confined call that ends meanwhile keeps it (`docs/sandbox.md`,
+    /// "Protected paths").
+    pub(crate) fn with_protection(self, protection: Arc<tools::ProtectedPaths>) -> Self {
+        Self {
+            protection: Some(protection),
+            ..self
         }
     }
 
@@ -237,7 +252,7 @@ impl Delegates {
         let home = self.home.clone();
         jobs::DelegateWiring {
             host: Arc::clone(&self.command_host),
-            create: worktree_creator(&self.home, &self.clock),
+            create: worktree_creator(&self.home, &self.clock, self.protection.clone()),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
             registry: Arc::clone(&self.jobs),
@@ -865,7 +880,36 @@ pub(crate) fn launcher(fiber: &Path) -> jobs::Launch {
     Arc::new(move |launched: &jobs::Launched| command(&fiber, launched))
 }
 
-fn worktree_creator(home: &Path, clock: &Arc<dyn Clock>) -> jobs::CreateWorktree {
+/// Runs `create`, a Fiber-made worktree creation in a repository `workspace`
+/// belongs to, so that no confined call's end rolls the new registration
+/// back: with protected paths, `create` runs under the baseline lock and
+/// `root`'s worktree is recorded as approved before the lock is released
+/// (`tools::ProtectedPaths::registering`). Without, it only runs `create`.
+/// The identity read runs a real git child, so it uses the wall clock, as
+/// the startup open does.
+pub(crate) fn registering<T, E>(
+    protection: Option<&tools::ProtectedPaths>,
+    workspace: &Path,
+    create: impl FnOnce() -> Result<T, E>,
+    root: impl FnOnce(&T) -> Option<PathBuf>,
+) -> Result<T, tools::Registering<E>> {
+    match protection {
+        Some(protection) => protection.registering(
+            workspace,
+            tools::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+            create,
+            root,
+        ),
+        None => create().map_err(tools::Registering::Create),
+    }
+}
+
+fn worktree_creator(
+    home: &Path,
+    clock: &Arc<dyn Clock>,
+    protection: Option<Arc<tools::ProtectedPaths>>,
+) -> jobs::CreateWorktree {
     let home = home.to_owned();
     let clock = Arc::clone(clock);
     Arc::new(
@@ -883,32 +927,44 @@ fn worktree_creator(home: &Path, clock: &Arc<dyn Clock>) -> jobs::CreateWorktree
                 }
                 result
             };
-            let (created, shared) = doors::create_delegate_worktree(
-                workspace, &home, session, &add,
+            let failure = |code, message| jobs::JobsError::DelegateWorktree {
+                failure: Failure {
+                    code,
+                    message,
+                    retry_after_ms: None,
+                    provider: None,
+                },
+            };
+            let (created, shared) = registering(
+                protection.as_deref(),
+                workspace,
+                || doors::create_delegate_worktree(workspace, &home, session, &add),
+                |(created, _shared)| Some(created.path.clone()),
             )
-            .map_err(|error| {
-                let code = match &error {
-                    doors::DelegateCreateError::NotARepository { .. } => {
-                        ErrorCode::InvalidArguments
-                    }
-                    doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
-                };
-                let message = if timed_out.load(Ordering::Relaxed) {
-                    format!(
-                        "{error} git worktree add exceeded its {}-second bound.",
-                        DELEGATE_WORKTREE_BOUND.as_secs()
-                    )
-                } else {
-                    error.to_string()
-                };
-                jobs::JobsError::DelegateWorktree {
-                    failure: Failure {
-                        code,
-                        message,
-                        retry_after_ms: None,
-                        provider: None,
-                    },
+            .map_err(|error| match error {
+                tools::Registering::Create(error) => {
+                    let code = match &error {
+                        doors::DelegateCreateError::NotARepository { .. } => {
+                            ErrorCode::InvalidArguments
+                        }
+                        doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
+                    };
+                    let message = if timed_out.load(Ordering::Relaxed) {
+                        format!(
+                            "{error} git worktree add exceeded its {}-second bound.",
+                            DELEGATE_WORKTREE_BOUND.as_secs()
+                        )
+                    } else {
+                        error.to_string()
+                    };
+                    failure(code, message)
                 }
+                tools::Registering::Protect(cause) => failure(
+                    ErrorCode::IoFailed,
+                    format!(
+                        "The delegate's worktree was created but could not be recorded as protected: {cause}."
+                    ),
+                ),
             })?;
             Ok((
                 jobs::EndWorktree {
