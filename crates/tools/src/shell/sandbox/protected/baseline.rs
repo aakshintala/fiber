@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
+use super::pinned::{Site, gap};
 use contract::clock::Clock;
 use serde::{Deserialize, Serialize};
 
@@ -802,6 +803,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
     }
     if meta.file_type().is_dir() {
         let mut children = BTreeMap::new();
+        gap::reach(Site::SnapshotList, path);
         let entries = std::fs::read_dir(path)
             .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
         for entry in entries {
@@ -815,6 +817,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
         });
     }
     if meta.file_type().is_file() {
+        gap::reach(Site::SnapshotRead, path);
         let bytes = std::fs::read(path)
             .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
         return Ok(EntryKind::File {

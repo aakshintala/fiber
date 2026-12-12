@@ -8,7 +8,12 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use super::baseline::{Entry, EntryKind, StatePaths, read_baseline};
+use super::pinned::{Site, gap};
 use super::{Report, RestoreFailure};
+
+#[cfg(test)]
+#[path = "restore_tests.rs"]
+mod tests;
 
 /// Compares every protected path against the baseline, restores any
 /// difference and reports it. A missing baseline records nothing, so a
@@ -88,6 +93,7 @@ fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
             // A non-file is never unchanged: it falls through to the
             // restore below.
             if is_regular_file(path) {
+                gap::reach(Site::RestoreCompare, path);
                 let current = std::fs::read(path).map_err(|source| {
                     format!("{} could not be compared: {source}", path.display())
                 })?;
@@ -96,6 +102,7 @@ fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
                 }
             }
             remove_any(path)?;
+            gap::reach(Site::RestoreReplace, path);
             std::fs::write(path, bytes).map_err(|source| source.to_string())?;
             apply_mode(path, *mode)?;
             Ok(true)
@@ -110,6 +117,7 @@ fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
                 std::fs::create_dir_all(path).map_err(|source| source.to_string())?;
                 changed = true;
             }
+            gap::reach(Site::RestoreMode, path);
             apply_mode(path, *mode)?;
             if !mode_matches(path, *mode) {
                 changed = true;
@@ -126,6 +134,7 @@ fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
             if same {
                 return Ok(false);
             }
+            gap::reach(Site::RestoreSymlink, path);
             remove_any(path)?;
             std::os::unix::fs::symlink(target, path).map_err(|source| source.to_string())?;
             Ok(true)

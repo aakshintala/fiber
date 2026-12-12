@@ -25,6 +25,7 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+pub(crate) mod pinned;
 mod raw_names;
 mod restore;
 

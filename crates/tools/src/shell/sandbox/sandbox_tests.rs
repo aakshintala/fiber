@@ -4495,6 +4495,51 @@ mod protected_mutant_regressions {
 
     #[cfg(unix)]
     #[test]
+    fn a_snapshot_never_reads_a_file_through_a_name_swapped_for_a_symlink() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-file");
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"recorded").expect("file");
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"victim").expect("victim");
+        let target = victim.clone();
+        let _armed = gap::arm(Site::SnapshotRead, move |name| {
+            std::fs::remove_file(name).expect("name cleared");
+            std::os::unix::fs::symlink(&target, name).expect("name linked to the victim");
+        });
+
+        let result = baseline::snapshot_kind(&path);
+
+        let error = result.expect_err("a swapped name is not recorded through its link");
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_never_lists_a_directory_through_a_name_swapped_for_a_symlink() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-dir");
+        let path = dir.path().join("tree");
+        std::fs::create_dir(&path).expect("tree");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).expect("outside");
+        std::fs::write(outside.join("secret"), b"outside").expect("outside file");
+        let (target, moved) = (outside.clone(), dir.path().join("moved"));
+        let _armed = gap::arm(Site::SnapshotList, move |name| {
+            std::fs::rename(name, &moved).expect("directory moved away");
+            std::os::unix::fs::symlink(&target, name).expect("name linked outside");
+        });
+
+        let result = baseline::snapshot_kind(&path);
+
+        let error = result.expect_err("a swapped name is not listed through its link");
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_unchanged_link_to_the_same_target_is_not_reported() {
         let workspace = fakes::TempDir::new("fiber-protected-unchanged-link");
         let fiber = workspace.path().join(".fiber");
