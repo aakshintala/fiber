@@ -856,7 +856,7 @@ fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
             let home = fakes::TempDir::new("delegate-map-home");
             let workspace = fakes::TempDir::new("delegate-map-workspace");
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-            let create = super::worktree_creator(home.path(), &clock);
+            let create = super::worktree_creator(home.path(), &clock, None);
             let id = SessionId("s_0123456789abcdef".into());
             let Err(error) = create(workspace.path(), &id) else {
                 panic!("nonrepository must fail");
@@ -872,6 +872,116 @@ fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
                 panic!("unborn HEAD must fail");
             };
             assert_eq!(error.code(), ErrorCode::IoFailed);
+        },
+    );
+}
+
+/// A delegate's worktree is created under the baseline lock, so a confined
+/// call that ends meanwhile cannot roll the new registration back
+/// (`docs/sandbox.md`, "Protected paths"): a `post-checkout` hook, which runs
+/// inside `git worktree add`, finds the lock taken, and the lock is free
+/// once the creation returns.
+#[cfg(target_os = "linux")]
+#[test]
+fn worktree_creator_holds_the_baseline_lock_across_git_add() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if std::process::Command::new("flock")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        // No `flock` binary to probe the lock with.
+        return;
+    }
+    fakes::within(
+        "delegate creation lock",
+        fakes::Deadline::after(std::time::Duration::from_secs(30)),
+        || {
+            let home = fakes::TempDir::new("delegate-lock-home");
+            let workspace = fakes::git::repo("delegate-lock-workspace");
+            // The creation runs a real git child and a hook under its bound.
+            // A plain fake clock moves 10 ms per poll of the child, so the
+            // bound would expire in a few thousand polls. This clock stays
+            // fixed and its sleep only yields, so the bound never expires and
+            // the test's own deadline ends a hung creation.
+            let fixed = fakes::Overridden::wrap(&fakes::clock::FakeClock::new());
+            *support::lock(&fixed.on_sleep) = Some(Box::new(|_, _| std::thread::yield_now()));
+            let clock: Arc<dyn contract::clock::Clock> = Arc::new(fixed);
+            let common = workspace
+                .path()
+                .join(".git")
+                .canonicalize()
+                .expect("the common directory resolves");
+            let key = config::ProjectKey::new(support::project_key::project_key(&common))
+                .expect("the project key is valid");
+            let state = config::project_protected_paths_dir(home.path(), &key);
+            std::fs::create_dir_all(&state).expect("the project state exists");
+            let lock = state.join("baseline.lock");
+            let held = home.path().join("held");
+            let hook = workspace.path().join(".git/hooks/post-checkout");
+            std::fs::write(
+                &hook,
+                format!(
+                    "#!/bin/sh\nflock -n '{}' -c true || touch '{}'\n",
+                    lock.display(),
+                    held.display()
+                ),
+            )
+            .expect("the hook is written");
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+                .expect("the hook is executable");
+            let protection = tools::ProtectedPaths::deferred(home.path(), workspace.path())
+                .expect("the handle defers");
+            // Through the session's own wiring, so a `with_protection` that
+            // drops the handle, or a wiring that does not pass it, creates
+            // with no lock held and fails the hook's probe below.
+            let jobs = jobs::Registry::new(
+                home.path().join("artifacts"),
+                Arc::clone(&clock),
+                Arc::new(fakes::Recorder::default()),
+            );
+            let create = super::Delegates::new(
+                "/bin/fiber".into(),
+                home.path().into(),
+                SessionId("s_parent".into()),
+                workspace.path().into(),
+                home.path().join("sessions"),
+                jobs,
+                Arc::clone(&clock),
+                jobs::Resolve {
+                    lookup: Arc::new(|_| Err("unused".into())),
+                    catalogue: Arc::from("unused"),
+                    roles: Arc::from("unused"),
+                    closest: Arc::new(|_| Vec::new()),
+                    credential: Arc::new(|_| Ok(None)),
+                },
+                sandbox_handle(false),
+            )
+            .with_protection(protection)
+            .wiring()
+            .create;
+            let id = SessionId("s_0123456789abcdef".into());
+
+            let (end, _guard) = match create(workspace.path(), &id) {
+                Ok(created) => created,
+                Err(error) => panic!("the worktree is created: {error}"),
+            };
+
+            assert!(
+                held.exists(),
+                "the baseline lock is taken while git adds the worktree"
+            );
+            let lock = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&lock)
+                .expect("the lock file exists");
+            assert!(
+                lock.try_lock().is_ok(),
+                "the lock is released once the worktree is created"
+            );
+            assert!(end.path.is_dir(), "the worktree exists");
         },
     );
 }

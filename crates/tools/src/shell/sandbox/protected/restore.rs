@@ -191,3 +191,18 @@ fn reconcile_children(
     }
     Ok(())
 }
+
+/// Removes whatever `path` holds: a file or symlink, or a directory tree.
+/// Absent is already removed.
+pub(super) fn remove_any(path: &Path) -> Result<(), String> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    if meta.file_type().is_dir() {
+        std::fs::remove_dir_all(path).map_err(|source| source.to_string())
+    } else {
+        std::fs::remove_file(path).map_err(|source| source.to_string())
+    }
+}

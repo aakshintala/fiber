@@ -205,9 +205,11 @@ class PierFiberAgent(BaseAgent):
 
     @staticmethod
     def command_for(instruction: str, model_name: str) -> str:
+        # Every cell runs at thinking high so Fiber matches the Codex CLI arm's effort.
         return (
             f"printf '%s' {shlex.quote(instruction)} "
-            f"| {CONTAINER_BINARY_PATH} ask --model {shlex.quote(model_name)} - "
+            f"| {CONTAINER_BINARY_PATH} ask --model {shlex.quote(model_name)} "
+            f"-c thinking=high - "
             f"> {EVENTS_CONTAINER_PATH}"
         )
 

@@ -796,6 +796,13 @@ exists" refusal. Sessions without recorded roots keep legacy resume behavior.
 Start a new session, or use `change_workspace` ("Change workspace") to
 continue in the other repository.
 
+The check guards against resuming into a different repository by accident; it
+is not proof that the workspace is the original checkout. A session with no
+recorded roots (a plain directory, an empty, unborn or shallow repository, or
+an older log) resumes without it, and any shared root commit counts as the
+same repository. Same-user control of the workspace is outside the refusal
+boundary (`docs/permissions.md`, "Sessions on the sockets").
+
 **A session whose workspace is gone and cannot be made again is still
 readable.** A `full` `subscribe` for it is not refused: the hub replays its
 log instead, as for a finished delegate. `command_accepted` carries

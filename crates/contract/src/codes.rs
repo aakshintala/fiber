@@ -208,6 +208,9 @@ codes! {
     PathChanged = "path_changed",
     /// A reply was still paused after 5 continuations in a row.
     PausedTooLong = "paused_too_long",
+    /// A protected path changed while a confined call ran and startup
+    /// recovery could not restore it.
+    ProtectedPathsRestoreFailed = "protected_paths_restore_failed",
     /// A protected path changed while a confined call ran; startup
     /// recovery restored it.
     ProtectedPathsRestored = "protected_paths_restored",
