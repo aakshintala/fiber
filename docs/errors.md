@@ -463,7 +463,7 @@ code: its message gives the count and lists each item.
 | `no_jobs_running` | event | `/jobs` ran in an attached session with no running jobs (`docs/tui.md`, "Slash commands") |
 | `no_model` | event | nothing chose the reviewer's model; set `reviewer.model` (`docs/permissions.md`, "How it runs") |
 | `protected_paths_restore_failed` | event | a protected path changed while a confined call ran and startup recovery could not restore it; the message names each path that failed with its cause, and each path it did restore |
-| `protected_paths_restored` | event | a protected path changed while a confined call ran; startup recovery restored it, and the message names each path |
+| `protected_paths_restored` | event | a protected path changed while a confined call ran; startup recovery restored it, and the message names each path; a worktree or submodule a dead session registered is moved aside instead, and the message says how to put it back |
 | `repository_code_skipped` | event | an extension, hook or MCP server the repository declares was skipped, unapproved, with nobody to ask; the message names it and says to run `fiber approve` |
 | `reviewer_prompt_dropped` | event | a session where no answer is possible had its first person message dropped at a compaction, because that message alone exceeds the reviewer model's context window (`docs/permissions.md`, "At a compaction") |
 | `reviewer_selection_failed` | event | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one; the message names the cause |
