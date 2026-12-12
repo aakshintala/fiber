@@ -15,6 +15,7 @@ use crate::support;
 use std::io::Write;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -388,21 +389,42 @@ fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
     });
 }
 
-/// A write mark stays strict: the frame at its boundary is below the floor
-/// of a screen wait, and only a frame after it is admitted. Decided on the
-/// mark alone, so no reader timing can change the outcome.
+/// A write mark stays strict: a screen wait from it does not answer on the
+/// frame at its boundary, only on a frame after it. The wait runs with that
+/// frame the latest published and the predicate accepting it, so it answers
+/// only if the floor lets the frame at the mark through. The later frame is
+/// held until a bounded receive on the wait's result times out
+/// (`docs/testing.md`, "Waits and timeouts"), then released.
 #[test]
 fn a_write_mark_still_needs_a_frame_after_it() {
-    let (_setup, mut run, mut terminal) = attached_run();
-    terminal.write_all(&frame("home chip")).unwrap();
-    let mark = run.wait_bytes_any(END, "the frame's end");
-
+    let (setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(&frame("stale")).unwrap();
+    let mark = run.wait_bytes_any(END, "the stale frame's end");
     assert!(mark.frame() > 0, "a frame precedes the mark");
+
+    let (answer, answered) = mpsc::channel();
+    let grid = thread::scope(|scope| {
+        scope.spawn(|| {
+            let grid = run.wait_screen(mark, "a frame after the mark", |grid| {
+                grid.contents.contains("stale") || grid.contents.contains("fresh")
+            });
+            answer.send(grid).unwrap_or(());
+        });
+        let early = Deadline::after(Duration::from_millis(300)).recv(&answered);
+        terminal.write_all(&frame("fresh")).unwrap();
+        let late = setup.deadline.recv_or_fail(&answered, "the wait to answer");
+        assert!(
+            early.is_err(),
+            "the wait answered on the frame at the mark: {:?}",
+            early.map(|grid| grid.contents)
+        );
+        late
+    });
     assert!(
-        !mark.admits(mark.frame()),
-        "the frame at a write mark is skipped"
+        grid.contents.contains("fresh"),
+        "the wait answered on {:?}",
+        grid.contents
     );
-    assert!(mark.admits(mark.frame() + 1));
 }
 
 /// The ready mark's floor admits its paired frame and nothing earlier is
@@ -421,9 +443,10 @@ fn the_ready_mark_admits_its_paired_frame_only() {
 }
 
 /// The lowered floor does not lower the predicate: a screen without the
-/// chip at the ready mark is rejected, and the wait returns only the later
-/// frame that shows it. Either reader order gives the same result, so no
-/// timing decides it.
+/// chip at the ready mark is inspected and rejected, and the wait returns
+/// only the later frame that shows it. The chip frame is written from the
+/// predicate's first call, so it exists only after the chipless frame was
+/// rejected, in every run.
 #[test]
 fn the_first_screen_wait_after_ready_still_rejects_a_chipless_screen() {
     let (_setup, mut run, mut terminal) = attached_run();
@@ -431,11 +454,19 @@ fn the_first_screen_wait_after_ready_still_rejects_a_chipless_screen() {
         .write_all(&[frame("empty"), TITLE.to_vec()].concat())
         .unwrap();
     let ready = run.ready();
-    terminal.write_all(&frame("home chip")).unwrap();
 
+    let mut seen = Vec::new();
     let grid = run.wait_screen(ready, "the home chip", |grid| {
+        seen.push(grid.contents.clone());
+        if seen.len() == 1 {
+            terminal.write_all(&frame("home chip")).unwrap();
+        }
         grid.contents.contains("home chip")
     });
+    assert!(
+        seen[0].contains("empty") && !seen[0].contains("home chip"),
+        "the first inspection was not the chipless frame: {seen:?}"
+    );
     assert!(
         grid.contents.contains("home chip"),
         "the chipless frame was accepted: {:?}",
