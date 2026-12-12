@@ -1213,8 +1213,6 @@ switch_tests.rs	fiber-5949	plan	2026-12-12T02:08:20Z	roundhouse-7010-plus-1:/srv
 mcp_servers_tests.rs	fiber-5949	plan	2026-12-12T02:08:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5949-mid-call-worktree	
 reload_tests.rs	fiber-5949	plan	2026-12-12T02:08:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5949-mid-call-worktree	
 crates/tools/src/shell/sandbox/protected.rs::ProtectedPaths	fiber-5949	plan	2026-12-12T02:08:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5949-mid-call-worktree	
-crates/tui/src/context_view.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
-crates/tui/src/context_view_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 crates/tui/src/app/attach_fold.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 crates/tui/src/app/overlay.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
 crates/tui/src/app/overlay_tests.rs	fiber-5132	plan	2026-12-12T02:39:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
@@ -1404,3 +1402,11 @@ docs/errors.md:426-426	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus
 docs/testing/fakes.md:72-73	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6008-tls-v2	
 docs/tools.md:1454-1455	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6008-tls-v2	
 crates/provider/src/http_tests.rs	fiber-6041	grant	2026-12-12T03:46:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6041-tls-fake-rst	
+crates/tui/src/context_view.rs:7-8	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/context_view.rs:144-145	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/context_view.rs:152-152	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/context_view.rs:370-371	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/context_view.rs:383-389	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/context_view_tests.rs:1490-1491	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/jigs.rs:187-188	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
+crates/tui/src/jigs_tests.rs:785-786	fiber-5132	plan	2026-12-12T03:51:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5132-attach-fold	
