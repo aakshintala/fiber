@@ -595,6 +595,12 @@ impl Mark {
         self.frame
     }
 
+    /// Whether a screen wait from this mark may inspect the screen as of
+    /// `frame`: only a frame past the floor, never the one at a strict mark.
+    pub(crate) fn admits(self, frame: u64) -> bool {
+        frame > self.screen_after
+    }
+
     /// Keeps this byte boundary but lets a screen wait see `frame` itself.
     fn before_frame(self, frame: u64) -> Self {
         Self {
@@ -1649,7 +1655,7 @@ impl Run {
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if after.is_none_or(|mark| frame > mark.screen_after) && done(&grid) {
+            if after.is_none_or(|mark| mark.admits(frame)) && done(&grid) {
                 self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
