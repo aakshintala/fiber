@@ -1488,3 +1488,31 @@ fn stored_content_stays_plain_below_the_one_kibibyte_floor() {
         );
     }
 }
+
+/// Each compressed result is deflated by one shared compressor: building a
+/// compressor per result costs more than compressing a small result, and
+/// every folded tool result pays it while a session opens.
+#[test]
+fn storing_results_builds_one_compressor_not_one_per_result() {
+    let mut fold = ContextFold::default();
+    super::reset_stored_content_encoder_builds();
+    for at in 0..5 {
+        let action = format!("a{at}");
+        fold.fold(&requested(&action, "read"));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part(format!("result {at} {}", "x".repeat(1_400)))],
+        ));
+    }
+    assert!(
+        fold.results_history
+            .iter()
+            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..))),
+        "every fixture result is above the compression floor"
+    );
+    assert!(
+        super::stored_content_encoder_builds() <= 1,
+        "five compressed results built {} compressors",
+        super::stored_content_encoder_builds()
+    );
+}

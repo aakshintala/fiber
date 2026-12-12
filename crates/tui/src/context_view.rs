@@ -368,6 +368,21 @@ fn stored_content_decodes() -> usize {
     STORED_CONTENT_DECODES.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static STORED_CONTENT_ENCODER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn reset_stored_content_encoder_builds() {
+    STORED_CONTENT_ENCODER_BUILDS.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+fn stored_content_encoder_builds() -> usize {
+    STORED_CONTENT_ENCODER_BUILDS.with(std::cell::Cell::get)
+}
+
 impl StoredContent {
     fn compress(content: Vec<serde_json::Value>) -> Self {
         if content.is_empty() {
@@ -380,6 +395,10 @@ impl StoredContent {
         if bytes.len() < 1_024 {
             return Self::Plain(content);
         }
+        #[cfg(test)]
+        STORED_CONTENT_ENCODER_BUILDS.with(|count| {
+            count.set(count.get().saturating_add(1));
+        });
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
         if encoder.write_all(&bytes).is_err() {
             return Self::Plain(content);
