@@ -1403,3 +1403,4 @@ docs/errors.md:343-343	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus
 docs/errors.md:426-426	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6008-tls-v2	
 docs/testing/fakes.md:72-73	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6008-tls-v2	
 docs/tools.md:1454-1455	fiber-6008	plan	2026-12-12T03:46:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6008-tls-v2	
+crates/provider/src/http_tests.rs	fiber-6041	grant	2026-12-12T03:46:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6041-tls-fake-rst	
