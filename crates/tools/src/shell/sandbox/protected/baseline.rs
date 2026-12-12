@@ -27,7 +27,7 @@ pub(crate) struct Identity {
     /// The identity path.
     pub(crate) path: PathBuf,
     /// Whether `git rev-parse` found a repository.
-    in_repository: bool,
+    pub(crate) in_repository: bool,
 }
 
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
@@ -635,11 +635,27 @@ pub(crate) fn snapshot(workspace: &Path) -> Result<Vec<Entry>, String> {
     snapshot_with_identity(workspace, &found)
 }
 
+/// What a snapshot reads before it records anything, and what the
+/// end-of-call registry step reads again to find registrations a call made:
+/// the worktrees (the main checkout first), the main root, and the Git
+/// metadata paths of the registered worktrees and submodules.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn snapshot_with_identity(
-    workspace: &Path,
-    found: &Identity,
-) -> Result<Vec<Entry>, String> {
+#[derive(Debug)]
+pub(crate) struct Discovered {
+    /// Every worktree git lists, the main checkout first.
+    pub(crate) worktrees: Vec<Worktree>,
+    /// The main checkout's root: the first listed worktree, else the workspace.
+    pub(crate) main_root: PathBuf,
+    /// The registered Git metadata paths of those worktrees.
+    pub(crate) git_metadata: Vec<GitMetadataPath>,
+}
+
+/// Lists the worktrees and registered Git metadata of `workspace`'s project.
+/// A repository git proved (`found.in_repository`) is listed completely or
+/// the call fails; outside one the workspace is the single main worktree and
+/// no metadata path exists.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn discover(workspace: &Path, found: &Identity) -> Result<Discovered, String> {
     let worktrees = if found.in_repository {
         enumerate(workspace)?
     } else {
@@ -658,6 +674,23 @@ pub(crate) fn snapshot_with_identity(
     } else {
         Vec::new()
     };
+    Ok(Discovered {
+        worktrees,
+        main_root,
+        git_metadata,
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn snapshot_with_identity(
+    workspace: &Path,
+    found: &Identity,
+) -> Result<Vec<Entry>, String> {
+    let Discovered {
+        worktrees,
+        main_root,
+        git_metadata,
+    } = discover(workspace, found)?;
     let mut snapshot = SnapshotBuilder::new(&main_root);
     if found.in_repository {
         let common = &found.path;

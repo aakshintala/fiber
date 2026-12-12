@@ -5153,3 +5153,81 @@ fn a_submodule_registered_mid_call_is_rolled_back_at_finish() {
         );
     }
 }
+
+/// The identity of `workspace` under a fake clock and the day-long bound.
+fn identity_on_fake_clock(workspace: &Path) -> baseline::Identity {
+    let clock = fakes::clock::FakeClock::new();
+    baseline::identity(workspace, "git", REGISTRY_IDENTITY_BOUND, clock.as_ref())
+        .expect("the identity resolves")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn discovery_names_every_path_the_snapshot_records_for_worktrees_and_submodules() {
+    let repo = fakes::git::repo("fiber-discovery");
+    let other = linked(repo.path(), "wt1");
+    add_registered_submodule(repo.path());
+    let found = identity_on_fake_clock(repo.path());
+
+    let discovered = baseline::discover(repo.path(), &found).expect("discovery succeeds");
+    let entries = baseline::snapshot(repo.path()).expect("repository snapshot");
+
+    let roots: Vec<PathBuf> = discovered
+        .worktrees
+        .iter()
+        .map(|worktree| worktree.root.clone())
+        .collect();
+    assert_eq!(
+        roots,
+        vec![
+            repo.path().canonicalize().expect("repository resolves"),
+            other.canonicalize().expect("worktree resolves"),
+        ],
+        "the main checkout is listed first, then the linked worktree"
+    );
+    assert!(
+        discovered.worktrees.first().is_some_and(|tree| tree.main),
+        "the first listed worktree is the main checkout"
+    );
+    assert_eq!(
+        discovered.main_root,
+        repo.path().canonicalize().expect("repository resolves")
+    );
+    assert!(
+        !discovered.git_metadata.is_empty(),
+        "a repository with a worktree and a submodule has metadata paths"
+    );
+    for metadata in &discovered.git_metadata {
+        assert!(
+            entries
+                .iter()
+                .any(|entry| Path::new(&entry.path) == metadata.path),
+            "{} is recorded by the snapshot",
+            metadata.path.display()
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn discovery_outside_a_repository_names_the_workspace_alone() {
+    let plain = fakes::TempDir::new("fiber-discovery-plain");
+    let found = identity_on_fake_clock(plain.path());
+    assert!(
+        !found.in_repository,
+        "a plain directory is not a repository"
+    );
+
+    let discovered = baseline::discover(plain.path(), &found).expect("discovery succeeds");
+
+    assert_eq!(discovered.worktrees.len(), 1, "one worktree");
+    assert!(
+        discovered.worktrees.first().is_some_and(|tree| tree.main),
+        "the workspace is marked main"
+    );
+    assert_eq!(discovered.main_root, plain.path());
+    assert!(
+        discovered.git_metadata.is_empty(),
+        "no metadata paths outside a repository"
+    );
+}
