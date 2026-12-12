@@ -928,11 +928,6 @@ docs/permissions.md:649-653	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010
 docs/permissions.md:677-677	fiber-6008	plan	2026-12-11T19:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/6008-tls-codes	
 research/harness-bench/results-deepswe-2026-12.md	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
 research/harness-bench/pier_fiber_agent.py	fiber-6026	grant	2026-12-11T21:52:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/6026-deepswe-high	
-crates/tools/src/error/shell.rs:61-62	fiber-6027	plan	2026-12-11T22:07:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
-crates/tools/src/error/shell.rs:349-350	fiber-6027	plan	2026-12-11T22:07:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
-crates/tools/src/shell.rs:1104-1105	fiber-6027	plan	2026-12-11T22:07:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
-crates/tools/src/shell_tests.rs:826-827	fiber-6027	plan	2026-12-11T22:07:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
-docs/tools.md:604-605	fiber-6027	plan	2026-12-11T22:07:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6027-shell-empty	
 xtask/src/main.rs:493	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
 xtask/src/test_index_tests.rs:386	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
 test_filter.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
