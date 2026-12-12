@@ -34,6 +34,29 @@ const TRIPLE: &str = "x86_64-unknown-linux-musl";
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
 
 #[test]
+fn fetch_scratch_refused_in_home_fails_stage_update() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let fetch = config::fetch_scratch_dir(&setup.home());
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let err = setup.stage_err(&server);
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &fetch);
+}
+
+#[test]
 fn published_archives_match_the_releasing_table() {
     let table = include_str!("../../../docs/releasing.md")
         .split("## What a release publishes\n")
@@ -49,6 +72,70 @@ fn published_archives_match_the_releasing_table() {
         .collect();
     // `docs/releasing.md`, "What a release publishes": one archive per target.
     assert_eq!(documented, PUBLISHED_ARCHIVES);
+}
+
+#[test]
+fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let listing = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(config::fetch_scratch_dir(&setup.home()))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let update_prefix = format!("fiber-update-{pid}-");
+    let fetch_prefix = format!("fiber-fetch-{pid}-");
+    let names = listing();
+    // `docs/state.md`, "What each part holds": the cache directory holds a
+    // fetch in progress. The doc promises no count of scratches, so the test
+    // asks only that this update's scratch is there.
+    assert!(
+        names.iter().any(|name| name.starts_with(&update_prefix)),
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .all(|name| name.starts_with(&update_prefix) || name.starts_with(&fetch_prefix)),
+        "{names:?}"
+    );
+    let in_temp = fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&update_prefix)
+        });
+    assert!(!in_temp, "no update scratch in the system temp directory");
+    drop(staged);
+    // `docs/state.md`, "Fiber home": the scratch is "removed when it ends",
+    // so nothing of this update's two scratches is left.
+    assert_eq!(listing(), Vec::<String>::new());
 }
 
 /// A fixture release served over HTTP: a binary archive holding `marker`
@@ -416,7 +503,7 @@ fn cross_device_commit_falls_back_to_copy() {
         "`/dev/shm` is absent: the cross-device commit test needs it"
     );
     let shm = fakes::TempDir::under(Path::new("/dev/shm"), "fiber-update");
-    // The scratch directory lives under the system temporary directory,
+    // The scratch directory lives under Fiber home inside the test root,
     // so a probe rename from the test root to `/dev/shm` takes the same
     // cross-filesystem path the commit's rename takes.
     let probe_src = setup.root.path().join("probe");

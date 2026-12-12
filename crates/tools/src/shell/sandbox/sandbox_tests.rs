@@ -344,6 +344,53 @@ fn an_unresolved_write_root_is_unavailable() {
     assert_eq!(unavailable.code(), contract::ErrorCode::ToolError);
 }
 
+/// A write grant of `<home>/cache` covers the extension fetch staging
+/// directory, so the sandbox is unavailable, as for `credentials/`.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_grant_covering_the_fetch_staging_dir_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    let fiber_home = dir.path().join("fiber-home");
+    let cache = fiber_home.join("cache");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&cache).expect("create cache");
+    let mut settings = workspace_settings(&fiber_home);
+    settings.allow_write.push(cache.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("cache grant refused");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: config::fetch_scratch_dir(&fiber_home),
+            overlapping: config::fetch_scratch_dir(&fiber_home),
+            root: cache,
+        }
+    );
+}
+
+/// A write grant of the staging directory itself is refused the same way.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_grant_of_the_fetch_staging_dir_itself_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    let fiber_home = dir.path().join("fiber-home");
+    let staging = config::fetch_scratch_dir(&fiber_home);
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&staging).expect("create staging");
+    let mut settings = workspace_settings(&fiber_home);
+    settings.allow_write.push(staging.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("staging grant refused");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: staging.clone(),
+            overlapping: staging.clone(),
+            root: staging,
+        }
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn denied_paths_compare_as_a_set() {
@@ -358,6 +405,7 @@ fn denied_paths_compare_as_a_set() {
     };
     let mut expected = BTreeSet::new();
     expected.insert(fiber_home.join("credentials"));
+    expected.insert(config::fetch_scratch_dir(&fiber_home));
     expected.extend(denied);
     assert_eq!(
         denied_paths(&settings).into_iter().collect::<BTreeSet<_>>(),

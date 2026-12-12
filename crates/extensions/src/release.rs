@@ -121,7 +121,7 @@ pub fn install_docs_if_missing_observed(
     if fs::symlink_metadata(config::docs_dir(home)).is_ok() {
         return Ok(());
     }
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release-docs", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release-docs")?;
     let archive = fetch_verified_observed(release, DOCS, observe)?;
     let fresh = stage_docs_from(home, &archive, scratch.path())?;
     swap_docs_in(home, &fresh)
@@ -270,11 +270,61 @@ pub(crate) fn install_release_with(
     rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
     observe: &Observe<'_>,
 ) -> Result<Vec<String>, Error> {
+    let missing = missing_dirs(&config::fetch_scratch_dir(home));
+    let mut reached_home = false;
+    let result = install_release_checked(home, release, clock, rename, observe, &mut reached_home);
+    if !reached_home {
+        // `docs/releasing.md`, "Updating": a failure before the first
+        // rename changes nothing, so the empty directories the fetch scratch
+        // made go too. The scratch itself was dropped when the checked
+        // install returned.
+        remove_empty_dirs(&missing);
+    }
+    result
+}
+
+/// The directories from `dir` up to the topmost one that does not exist,
+/// deepest first. An existing directory, or a path that cannot be read, ends
+/// the list.
+fn missing_dirs(dir: &Path) -> Vec<PathBuf> {
+    dir.ancestors()
+        .take_while(|path| {
+            matches!(
+                fs::symlink_metadata(path),
+                Err(e) if e.kind() == ErrorKind::NotFound
+            )
+        })
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Removes each of `dirs` in order with `remove_dir`, never recursively. A
+/// directory already gone is skipped; a directory that is not empty, or any
+/// other failure, ends the walk: a concurrent first install owns what is
+/// left, and the caller's own error is the one to report.
+fn remove_empty_dirs(dirs: &[PathBuf]) {
+    for dir in dirs {
+        match fs::remove_dir(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => return,
+        }
+    }
+}
+
+fn install_release_checked(
+    home: &Path,
+    release: &Release,
+    clock: &dyn Clock,
+    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    observe: &Observe<'_>,
+    reached_home: &mut bool,
+) -> Result<Vec<String>, Error> {
     let docs = fetch_observed(release, DOCS, observe)?;
     let extensions = fetch_observed(release, EXTENSIONS, observe)?;
     verify(release, DOCS, &docs)?;
     verify(release, EXTENSIONS, &extensions)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release")?;
     let docs_dir = unpack_into(&scratch, &docs.bytes, DOCS, "docs")?;
     if fs::read_dir(&docs_dir)
         .map_err(io(&docs_dir))?
@@ -286,6 +336,7 @@ pub(crate) fn install_release_with(
     let extensions_dir = unpack_into(&scratch, &extensions.bytes, EXTENSIONS, "extensions")?;
     let members = layout(&extensions_dir, &release.version)?;
 
+    *reached_home = true;
     config::create_fiber_home(home)?;
     let _lock = lock(home, clock)?;
     let mut staging = Staging(Vec::new());
@@ -314,7 +365,7 @@ pub(crate) fn install_release_with(
     staging.0.push(fresh.clone());
     copy(&docs_dir, &fresh)?;
     commit_all(&staged, rename, |_, _| Ok(()))?;
-    swap_docs(&fresh, &home.join("docs"), &old, rename)?;
+    swap_docs(&fresh, &config::docs_dir(home), &old, rename)?;
     // A newly named member commits under its short, so the slugged
     // directory an older install used is stale. A stale directory that
     // cannot be removed fails the install, so success leaves one

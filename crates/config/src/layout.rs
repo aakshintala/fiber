@@ -206,6 +206,12 @@ pub fn images_cache_dir(home: &Path) -> PathBuf {
     home.join("cache").join("images")
 }
 
+/// `<home>/cache/extension-fetch`: where one extension fetch, update or
+/// release stages its scratch directory. Pure: creates nothing.
+pub fn fetch_scratch_dir(home: &Path) -> PathBuf {
+    home.join("cache").join("extension-fetch")
+}
+
 /// `<home>/crashes`: where crash reports are written.
 pub fn crashes_dir(home: &Path) -> PathBuf {
     home.join("crashes")
