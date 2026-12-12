@@ -100,9 +100,6 @@ docs/sandbox.md:40-41	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-
 docs/sandbox.md:53-54	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:49-50	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:249-250	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
-crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/support/first_frame.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/mod.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/screen_looks/working_line_look.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
