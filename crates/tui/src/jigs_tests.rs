@@ -783,3 +783,70 @@ fn folding_the_fixture_counts_each_borrowed_decode_once() {
     // the completed text, whose read needs the open turn.
     assert_eq!(crate::app::decode_count() - before, 4);
 }
+
+/// `turns` completed turns, each with a reply of about `reply` bytes, one
+/// session line per envelope.
+fn replied_turns(turns: usize, reply: usize) -> Vec<contract::Envelope> {
+    let mut seq = 0u64;
+    let mut line = |kind: &str, payload: serde_json::Value| {
+        seq += 1;
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+    let text = "the quick brown quokka hops over the lazy dog. ".repeat(reply / 47 + 1);
+    let mut lines = Vec::new();
+    for _ in 0..turns {
+        lines.push(line("turn_started", json!({"input": []})));
+        lines.push(line("text_completed", json!({"text": text})));
+        lines.push(line("turn_completed", json!({"outcome": "completed"})));
+    }
+    lines
+}
+
+/// The work of folding `lines` as the loop folds them after the input
+/// that attached: settled once, so the first batch counts at the width
+/// the attached screen keeps.
+fn settled_fold_work(lines: &[contract::Envelope]) -> crate::work::Work {
+    let mut app = crate::app::App::new(None);
+    app.set_size(60, 12);
+    crate::work::take();
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    app.settle();
+    app.begin_batch();
+    for line in lines {
+        app.on_line(crate::link::Line::Session(line.clone()));
+    }
+    app.end_batch();
+    crate::work::take()
+}
+
+/// The loop settles after the input that attached a session, so the first
+/// batch folds at the attached screen's width. A jig that skips the settle
+/// folds the batch at the home screen's width and counts every page again
+/// when `end_batch` narrows it, which the fold stage would bill to the
+/// attach.
+#[test]
+fn measure_open_folds_the_first_batch_at_the_attached_width() {
+    let lines = replied_turns(40, 2_000);
+    let log = lines
+        .iter()
+        .map(|line| serde_json::to_string(line).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let clock = fakes::clock::FakeClock::new();
+    let stages = crate::measure_open(&log, 60, 12, usize::MAX, clock)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let settled = settled_fold_work(&lines);
+    assert!(
+        settled.page_counts > 1,
+        "the fixture spans pages: {settled:?}"
+    );
+    assert_eq!(stages.fold_work, settled);
+}
