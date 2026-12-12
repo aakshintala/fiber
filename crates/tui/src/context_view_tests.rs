@@ -655,34 +655,6 @@ fn paging_residency_slot_history_keeps_content_parts_unchanged() {
 }
 
 #[test]
-fn compressed_result_slot_value_keeps_content_bytes_unchanged() {
-    let content = format!("slot result marker {}", "x".repeat(1_400));
-    let mut fold = ContextFold::default();
-    fold.fold(&requested("large", "read"));
-    fold.fold(&completed(Some("large"), vec![text_part(content.clone())]));
-
-    assert!(
-        matches!(
-            &fold.results_history[0].content,
-            super::StoredContent::Compressed(..)
-        ),
-        "the fixture is compressed"
-    );
-    super::reset_stored_content_decodes();
-    let value = fold.slot_value();
-    assert_eq!(
-        super::stored_content_decodes(),
-        1,
-        "one slot read decodes each compressed result once"
-    );
-    assert_eq!(
-        value["results_history"][0]["content"],
-        json!([{"type": "text", "text": content}]),
-        "the extension receives the same result content"
-    );
-}
-
-#[test]
 fn deferred_tool_definition_marker_uses_muted_ink() {
     let mut fold = ContextFold::default();
     fold.fold(&preamble(
@@ -1487,4 +1459,103 @@ fn stored_content_stays_plain_below_the_one_kibibyte_floor() {
             "serialized result length: {serialized_len}"
         );
     }
+}
+
+/// Each compressed result is deflated by one shared compressor: building a
+/// compressor per result costs more than compressing a small result, and
+/// every folded tool result pays it while a session opens.
+#[test]
+fn storing_results_builds_one_compressor_not_one_per_result() {
+    let mut fold = ContextFold::default();
+    super::reset_stored_content_encoder_builds();
+    for at in 0..5 {
+        let action = format!("a{at}");
+        fold.fold(&requested(&action, "read"));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part(format!("result {at} {}", "x".repeat(1_400)))],
+        ));
+    }
+    assert!(
+        fold.results_history
+            .iter()
+            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..))),
+        "every fixture result is above the compression floor"
+    );
+    assert!(
+        super::stored_content_encoder_builds() <= 1,
+        "five compressed results built {} compressors",
+        super::stored_content_encoder_builds()
+    );
+}
+
+/// Results that barely compress still round-trip, and the shared compressor
+/// carries nothing from one result into the next.
+#[test]
+fn compressed_results_round_trip_through_the_shared_compressor() {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut noise = |len: usize| -> String {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                char::from(b'!' + u8::try_from(state % 90).unwrap_or(0))
+            })
+            .collect()
+    };
+    let contents = [
+        vec![text_part(noise(8_192))],
+        vec![text_part("y".repeat(3_000)), json!({"type": "image"})],
+        vec![text_part(noise(1_500))],
+    ];
+    for content in contents {
+        let stored = super::StoredContent::compress(content.clone());
+        assert!(
+            matches!(&stored, super::StoredContent::Compressed(..)),
+            "the fixture is above the compression floor"
+        );
+        assert_eq!(stored.decode(), content);
+    }
+}
+
+/// A finished turn drops the shared compressor: an idle session holds no
+/// deflate state, and the next turn's results build it again. Two results in
+/// one turn build one compressor; the next turn's first result builds the
+/// second.
+#[test]
+fn a_completed_turn_releases_the_shared_compressor() {
+    let held = || super::ENCODER.with_borrow(Option::is_some);
+    let result = |fold: &mut ContextFold, action: &str| {
+        fold.fold(&requested(action, "read"));
+        fold.fold(&completed(
+            Some(action),
+            vec![text_part(format!("{action} {}", "x".repeat(1_400)))],
+        ));
+    };
+    let mut fold = ContextFold::default();
+    fold.fold(&envelope("turn_completed", None, json!({})));
+    assert!(!held(), "no turn is running");
+    super::reset_stored_content_encoder_builds();
+    result(&mut fold, "a1");
+    assert!(held(), "a stored result builds the shared compressor");
+    result(&mut fold, "a2");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        1,
+        "two compressed results in one turn share one compressor"
+    );
+    fold.fold(&envelope(
+        "turn_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    assert!(!held(), "a finished turn drops the compressor");
+    result(&mut fold, "a3");
+    assert!(held(), "the next turn builds it again");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        2,
+        "the next turn's first result builds a second compressor"
+    );
 }
