@@ -550,6 +550,11 @@ fn fiber_import_matches_the_driver_command() {
     driven.finish();
     let binary_home = setup.root.path().join("binary-home");
     fs::create_dir_all(&binary_home).unwrap();
+    fs::set_permissions(
+        &binary_home,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::copy(
         setup.home().join("config.json"),
         binary_home.join("config.json"),

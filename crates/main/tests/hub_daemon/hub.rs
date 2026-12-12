@@ -482,6 +482,11 @@ fn a_too_long_fiber_home_is_reported_on_stderr_and_in_the_hub_log() {
     // the longer of the macOS and Linux limits.
     let home = setup.home().join("p".repeat(120));
     fs::create_dir_all(&home).unwrap();
+    fs::set_permissions(
+        &home,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     let mut command = setup.fiber(&["hub", "serve"]);
     command.env("FIBER_HOME", &home);
     let output = run_to_exit(setup.deadline, "the failing hub", command);

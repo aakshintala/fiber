@@ -19,7 +19,9 @@ use serde_json::json;
 fn quota_lua(root: &fakes::TempDir, server: &str) -> Arc<extensions::LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    std::fs::create_dir_all(&home).unwrap();
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(&home)
+        .unwrap();
     std::fs::create_dir_all(dir.join("providers")).unwrap();
     std::fs::write(
         dir.join("providers/qp.lua"),

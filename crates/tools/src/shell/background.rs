@@ -2,8 +2,9 @@
 //! The call thread opens the job and returns the receipt. The job's thread
 //! runs the command to the end.
 
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak, mpsc};
@@ -288,7 +289,12 @@ pub(crate) fn finish_inline(
     let kept = match &moved.spill {
         Some(config) => {
             let path = config.dir.join(format!("{}.txt", support::mint("s_")));
-            match File::create_new(&path) {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
                 Ok(file) => Ok((file, path)),
                 Err(error) => Err(format!(
                     "could not save the output to {}: {error}",
@@ -448,16 +454,24 @@ fn hand_off(
     // A monitor's standard error file, or why it could not be created.
     let mut sink = None;
     let feed = opened.lines.map(|lines| {
-        sink = Some(match File::create(&errors) {
-            Ok(file) => {
-                moved.attach_errors(Some(file), Some(errors.clone()));
-                Ok(())
-            }
-            Err(error) => {
-                moved.attach_errors(None, None);
-                Err(error)
-            }
-        });
+        sink = Some(
+            match OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&errors)
+            {
+                Ok(file) => {
+                    moved.attach_errors(Some(file), Some(errors.clone()));
+                    Ok(())
+                }
+                Err(error) => {
+                    moved.attach_errors(None, None);
+                    Err(error)
+                }
+            },
+        );
         Feed::new(job_id.clone(), lines, stop_of(&job_cancel), clock.now())
     });
     if let Some(hosted) = &moved.progress.hosted {

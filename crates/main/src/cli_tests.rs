@@ -4713,7 +4713,7 @@ fn repository_cli_commands_exit_two_and_leave_fiber_home_bytes_unchanged() {
     let root = fakes::TempDir::new("fiber-main-cli-overlap");
     let workspace = root.path().join("workspace");
     let home = workspace.join(".fiber");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     let original = br#"{"model":"global/model","mcp":{"servers":{"docs":{"url":"https://example.test/mcp"}}}}"#;
 

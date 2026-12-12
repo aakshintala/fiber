@@ -137,7 +137,7 @@ pub(crate) fn prepare_binary(
         }
         let out = dir.join("bin");
         let path = out.join(file);
-        let write = fs::create_dir_all(&out).and_then(|()| {
+        let write = support::private_fs::create_private_dir(&out).and_then(|()| {
             fs::remove_file(&path).or_else(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     Ok(())
@@ -148,7 +148,7 @@ pub(crate) fn prepare_binary(
             let mut f = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .mode(0o755)
+                .mode(0o700)
                 .open(&path)?;
             f.write_all(&bytes)
         });

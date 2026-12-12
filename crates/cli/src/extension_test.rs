@@ -234,7 +234,8 @@ fn run_case(
         // Short names: every byte of the case directory counts against MAX_SOCKET_PATH.
         let home = directory.path.join("h");
         let workspace = directory.path.join("w");
-        if let Err(error) = fs::create_dir_all(&home).and_then(|()| fs::create_dir_all(&workspace))
+        if let Err(error) = ::support::private_fs::create_private_dir(&home)
+            .and_then(|()| fs::create_dir_all(&workspace))
         {
             return outcome(format!("temporary case files: {error}"));
         }
@@ -341,7 +342,7 @@ fn check_credential_declarations(
         Err(error) => return fail(&[format!("temporary provider check directory: {error}")]),
     };
     let home = directory.path.join("h");
-    if let Err(error) = fs::create_dir_all(&home) {
+    if let Err(error) = ::support::private_fs::create_private_dir(&home) {
         return fail(&[format!("temporary provider check files: {error}")]);
     }
     if let Err(error) = install_package(&home, package, options) {

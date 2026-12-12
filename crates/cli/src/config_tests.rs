@@ -95,7 +95,7 @@ impl Setup {
 fn set_refuses_repository_when_workspace_fiber_is_fiber_home_before_extension_lookup() {
     let setup = Setup::new();
     let home = setup.workspace().join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     fs::write(&file, br#"{"model":"kept/model"}"#).unwrap();
     let before = fs::read(&file).unwrap();

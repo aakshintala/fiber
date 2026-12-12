@@ -130,7 +130,7 @@ fn credentials_is_empty_for_a_signer_without_credentials_even_with_a_cached_toke
     let root = fakes::TempDir::new("fiber-lua-provider");
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -245,7 +245,7 @@ fn detail_is_the_first_line_of_the_extension_s_own_text() {
 fn models_provider(root: &fakes::TempDir, run: &str) -> (std::path::PathBuf, Arc<LuaProvider>) {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -405,7 +405,7 @@ fn list_models_with_a_whitespace_mark_is_bad_return() {
 fn http_token_provider(root: &fakes::TempDir, url: &str) -> Arc<LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),

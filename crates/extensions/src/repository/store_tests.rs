@@ -159,6 +159,18 @@ fn an_extension_copies_its_listed_files_and_runs_its_install_step_in_the_copy() 
         "-- entry\n"
     );
     assert!(copy.join("extension.json").is_file());
+    assert_eq!(
+        fs::metadata(copy.join("init.lua"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
     // What the step built is there; what git ignores in the repository is not
     // copied.
     assert_eq!(
@@ -248,7 +260,7 @@ fn a_copy_keeps_the_mode_of_a_script() {
     .unwrap()
     .permissions()
     .mode();
-    assert_eq!(mode & 0o111, 0o111);
+    assert_eq!(mode & 0o777, 0o700);
 }
 
 #[test]

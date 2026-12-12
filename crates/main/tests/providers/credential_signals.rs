@@ -52,6 +52,11 @@ impl Drop for Setup {
 fn temp_root() -> fakes::TempDir {
     let root = fakes::TempDir::new("fh");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     root
 }

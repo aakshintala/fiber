@@ -424,6 +424,13 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
+    let tightened = support::private_fs::normalize_startup_tree(&home)
+        .map_err(|error| failed(ErrorCode::IoFailed, error))?;
+    startup_notices.extend(tightened.into_iter().map(|directory| Notice {
+        code: ErrorCode::PermissionsTightened,
+        message: format!("Permissions were tightened for {}.", directory.display()),
+        extension: None,
+    }));
     // The protected-path module owns the home-state check and startup recovery.
     // Use wall time for Git's real child; scripted session clocks may be parked.
     let (protection, recovered_protection) = tools::ProtectedPaths::open_or_defer(

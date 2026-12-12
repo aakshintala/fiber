@@ -912,6 +912,11 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
 fn running_setup() -> (Setup, Hold, String) {
     let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "p3");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     let setup = Setup {
         root,

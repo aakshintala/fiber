@@ -31,6 +31,18 @@ use support::pty::{
 };
 use support::*;
 
+#[test]
+fn fixture_home_is_private_before_startup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // `docs/state.md`, "File permissions": Fiber-home directories are 0700.
+    let setup = Setup::without_provider();
+    assert_eq!(
+        fs::metadata(setup.home()).unwrap().permissions().mode() & 0o777,
+        0o700,
+    );
+}
+
 /// The name `--exact` selects the test `name` of this file by: its module
 /// path without the crate segment, so a bare `name` at a binary's crate root
 /// and `support_helpers::name` once the file is a module of an area binary.

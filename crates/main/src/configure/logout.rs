@@ -186,7 +186,7 @@ mod tests {
     impl Setup {
         fn new() -> Self {
             let root = fakes::TempDir::new("fiber-configure-logout");
-            fs::create_dir_all(root.path().join("home")).unwrap();
+            ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
             Self { root }
         }
 

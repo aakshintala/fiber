@@ -493,7 +493,7 @@ fn capture_returns_the_printed_report_with_whether_a_session_can_start() {
     let root = fakes::TempDir::new("fiber-feedback-capture");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     let clock = FakeClock::new();
     let report =

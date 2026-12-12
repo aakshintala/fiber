@@ -575,7 +575,7 @@ fn staged_docs_swap_into_an_absent_or_present_docs_directory() {
     for with_old in [true, false] {
         let held = fakes::TempDir::new("fiber-stage-docs");
         let home = held.path().join("home");
-        std::fs::create_dir(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         if with_old {
             std::fs::create_dir(home.join("docs")).unwrap();
             std::fs::write(home.join("docs/v"), "old").unwrap();
@@ -621,7 +621,7 @@ fn install_docs_if_missing_leaves_present_docs_alone() {
 fn install_docs_if_missing_installs_absent_docs() {
     let held = fakes::TempDir::new("fiber-docs-if-absent");
     let home = held.path().join("home");
-    std::fs::create_dir(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let server = update_fixture(b"marker", fixture_nightly_list());
     super::install_docs_if_missing(&home, &fixture_release(&server, "abc1234")).unwrap();
     assert_eq!(std::fs::read_to_string(home.join("docs/v")).unwrap(), "new");

@@ -45,6 +45,8 @@ struct Temp {
 impl Temp {
     fn new(prefix: &str) -> Self {
         let (held, dir) = testkit::with_run(prefix);
+        support::private_fs::normalize_private_dir(&dir).unwrap();
+        support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
         Self {
             dir,
             held,

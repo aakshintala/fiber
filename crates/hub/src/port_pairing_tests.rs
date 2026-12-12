@@ -537,7 +537,7 @@ fn a_failed_record_write_closes_1011() {
     let (port, hub, got, done) = serve_with_port(&temp, vec![], FakeClock::new());
     let client = helloed(port, None);
     let code = mint(&hub, "phone");
-    fs::create_dir_all(temp.dir.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("hub")).unwrap();
     fs::write(temp.dir.join("hub/devices"), "obstacle").unwrap();
     client.text(&json!({"id":"p","command":"pair","args":{"code":code}}).to_string());
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);

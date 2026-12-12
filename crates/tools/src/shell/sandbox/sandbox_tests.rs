@@ -382,7 +382,7 @@ impl HomeFixture {
         let home = dir.path().join("home");
         let workspace = dir.path().join("workspace");
         let fiber_home = dir.path().join("fiber-home");
-        std::fs::create_dir_all(&home).expect("create home");
+        ::support::private_fs::create_private_dir(&home).expect("create home");
         std::fs::create_dir_all(&workspace).expect("create workspace");
         let mut settings = workspace_settings(&fiber_home);
         settings.deny_read = deny.iter().map(|rel| dir.path().join(rel)).collect();
@@ -630,7 +630,7 @@ fn a_created_missing_deny_stays_unreadable_during_the_call() {
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
     let fiber_home = dir.path().join("fiber-home");
-    std::fs::create_dir_all(&home).expect("create home");
+    ::support::private_fs::create_private_dir(&home).expect("create home");
     std::fs::create_dir_all(&workspace).expect("create workspace");
     std::fs::write(home.join("sibling"), "ok").expect("write sibling");
     let mut settings = workspace_settings(&fiber_home);
@@ -1081,7 +1081,7 @@ fn measure_read_walk(
 fn a_fixture_walk_counts_every_grant_exactly() {
     let dir = fixture();
     let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).expect("create home");
+    ::support::private_fs::create_private_dir(&home).expect("create home");
     for name in ["secret", "first", "second", "third", "fourth"] {
         std::fs::write(home.join(name), name).expect("write the fixture file");
     }

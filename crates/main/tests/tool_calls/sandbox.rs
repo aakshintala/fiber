@@ -32,6 +32,11 @@ impl Setup {
         let home_base = std::env::var_os("HOME").expect("HOME names the owner's home");
         let root = fakes::TempDir::under(std::path::Path::new(&home_base), "fiber-sandbox-binary");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             deadline: support::Deadline::start(),

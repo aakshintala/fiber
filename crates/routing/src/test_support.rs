@@ -45,7 +45,9 @@ impl Rig {
         let root = fakes::TempDir::new(prefix);
         let home = root.path().join("home");
         let workspace = root.path().join("workspace");
-        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+            .create(&home)
+            .unwrap();
         std::fs::create_dir_all(&workspace).unwrap();
         Self {
             root,

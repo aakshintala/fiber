@@ -111,7 +111,7 @@ fn workspace() -> (fakes::TempDir, PathBuf, PathBuf) {
     let workspace = canon.join("ws");
     let home = canon.join("home");
     std::fs::create_dir_all(workspace.join("real")).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(canon.join("elsewhere")).unwrap();
     std::os::unix::fs::symlink(canon.join("elsewhere"), workspace.join("out")).unwrap();
     (root, workspace, home)

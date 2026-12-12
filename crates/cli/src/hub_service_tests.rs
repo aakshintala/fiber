@@ -123,7 +123,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let dir = fakes::TempDir::new("cli-hub-service");
-        fs::create_dir_all(dir.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&dir.path().join("home")).unwrap();
         fs::create_dir_all(dir.path().join("units")).unwrap();
         Self {
             dir,
@@ -1272,7 +1272,7 @@ fn read_unit_is_none_when_absent_some_when_present_and_an_error_otherwise() {
 fn hub_restart_with_no_unit_file_restarts_nothing() {
     let dir = fakes::TempDir::new("cli-hub-restart");
     let home = dir.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let clock = FakeClock::new();
     assert!(!hub_restart(&home, &*clock).unwrap());
 }
@@ -1347,7 +1347,7 @@ fn hub_wrappers_exit_without_the_manager() {
     );
     let dir = fakes::TempDir::new("cli-hub-wrappers");
     let home = dir.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     // A fresh home uninstalls nothing and exits 0 with no manager call.
     let user = dir.path().join("user");
     fs::create_dir_all(&user).unwrap();

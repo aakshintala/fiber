@@ -2,9 +2,8 @@
 //! override, a project's key, and reading a file that may be untrusted.
 
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -53,14 +52,10 @@ pub fn fiber_home_path(
 
 /// Creates Fiber home at `dir` and any missing parent, mode 0700.
 pub fn create_fiber_home(dir: &Path) -> Result<(), ConfigError> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(|source| ConfigError::Io {
-            file: dir.to_path_buf(),
-            source,
-        })
+    support::private_fs::create_private_dir(dir).map_err(|source| ConfigError::Io {
+        file: dir.to_path_buf(),
+        source,
+    })
 }
 
 /// [`fiber_home`] from the process's `FIBER_HOME` and `HOME`.

@@ -50,7 +50,7 @@ impl Home {
     fn new() -> Self {
         let watchdog = fakes::Watchdog::matching("fiber-door-reply");
         let root = fakes::TempDir::new("fiber-door-reply");
-        fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir(root.path().join("workspace")).unwrap();
         Self {
             root,

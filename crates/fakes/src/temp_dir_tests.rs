@@ -21,6 +21,18 @@ const CHILD: &str = "temp_dir::tests::child_leaves_a_read_only_directory";
 const CHILD_PREFIX: &str = "FAKES_TEMP_PREFIX";
 
 #[test]
+fn temporary_directories_are_private_by_default() {
+    let parent = TempDir::new("private-parent");
+    let child = TempDir::under(parent.path(), "private-child");
+    for directory in [parent.path(), child.path()] {
+        assert_eq!(
+            fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+}
+
+#[test]
 fn kernel_path_uses_bytes_through_the_first_nul() {
     assert_eq!(
         path_from_cstr(b"/private/tmp/fh-aaaa1111\0tail"),

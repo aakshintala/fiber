@@ -63,12 +63,21 @@ fn an_artifact_dropped_without_keep_is_removed() {
 #[test]
 fn a_kept_artifact_stays_with_the_bytes_written() {
     let dir = TempDir::new("fiber-download");
-    let path = dir.path().join("w_1.pdf");
-    let mut artifact = Artifact::create(dir.path(), "w_1", "pdf", None);
+    let artifacts = dir.path().join("artifacts");
+    let path = artifacts.join("w_1.pdf");
+    let mut artifact = Artifact::create(&artifacts, "w_1", "pdf", None);
     artifact.write(b"first ");
     artifact.write(b"second");
     assert_eq!(artifact.keep().ok(), Some(path.display().to_string()));
     assert_eq!(fs::read(&path).unwrap(), b"first second");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(&artifacts).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
 }
 
 #[test]

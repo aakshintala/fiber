@@ -90,7 +90,7 @@ fn settings_omit_repository_scope_when_workspace_fiber_is_home() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
     let home = workspace.join(".fiber");
-    fs::create_dir_all(&home).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    ::support::private_fs::create_private_dir(&home).unwrap_or_else(|e| panic!("mkdir: {e}"));
     let seam = Seam::new(home);
     assert_eq!(
         row(&seam, &workspace, "compaction.tokens").scope,
