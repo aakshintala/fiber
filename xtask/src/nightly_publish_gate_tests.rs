@@ -111,6 +111,13 @@ fn a_report_guard_that_is_not_the_supported_one_is_an_error() {
 }
 
 #[test]
+fn a_report_guard_with_a_trailing_expression_after_the_literal_is_an_error() {
+    let guarded = UPLOAD_IF.replace("!= 'skipped'\n", "!= 'failure' || 'x' == 'y'\n");
+    let workflow = edited(UPLOAD_IF, &guarded);
+    assert!(check(&workflow, &good_doc()).is_err());
+}
+
+#[test]
 fn a_publish_step_guarded_by_always_or_failure_is_named() {
     for guard in ["always()", "failure()"] {
         let guarded = PUBLISH_HEAD.replacen(

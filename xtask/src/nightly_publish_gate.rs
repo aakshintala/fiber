@@ -102,7 +102,8 @@ fn guard_holds(guard: &str, failed: bool, outcomes: &[(String, &str)]) -> Result
     Ok(holds && (status_function || !failed))
 }
 
-/// `steps.<id>.outcome == '<outcome>'` or `!=`.
+/// `steps.<id>.outcome == '<outcome>'` or `!=`; the literal is one quoted
+/// word, so `'a' || 'b' == 'c'` is Err.
 fn outcome_term(term: &str, outcomes: &[(String, &str)]) -> Result<bool, String> {
     let unsupported =
         || format!("{WORKFLOW}: condition `{term}` in {JOB} is outside the supported subset");
@@ -116,6 +117,7 @@ fn outcome_term(term: &str, outcomes: &[(String, &str)]) -> Result<bool, String>
     let literal = literal
         .strip_prefix('\'')
         .and_then(|l| l.strip_suffix('\''))
+        .filter(|l| !l.contains('\''))
         .ok_or_else(unsupported)?;
     let outcome = outcomes
         .iter()
