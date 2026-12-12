@@ -333,13 +333,13 @@ fn continued_shows(setup: &Setup, args: &[&str], want: &str) {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(setup, COLS, ROWS, args, &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the continued reply", move |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
+    run.wait_screen(__pty_mark_1, "the continued reply", move |grid| {
         grid.contents.contains(want)
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_2 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_2, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -370,7 +370,7 @@ fn continue_with_every_session_archived_is_a_usage_error() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &["continue"], &[]);
-    run.wait_screen("the usage error", |grid| {
+    run.wait_screen_any("the usage error", |grid| {
         grid.contents
             .contains("No session in this project to continue")
     });
@@ -438,9 +438,10 @@ fn archive_refuses_a_running_session_without_appending() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.write(b"run it\r");
-    run.ready();
+    let __pty_mark_3 = run.write(b"run it\r");
+    let __pty_mark_4 = run.ready();
     run.wait_screen_leading(
+        __pty_mark_4,
         "the running shell job",
         |grid| {
             grid.rows
@@ -565,7 +566,7 @@ fn archive_refuses_a_running_session_without_appending() {
         recent.iter().all(|row| row.get("archived").is_none()),
         "a refused archive writes no row: {recent:?}"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     drop(server);
@@ -744,13 +745,13 @@ fn continue_hub_skips_the_archived_latest() {
     let resumed_guard = a.workspace().to_string_lossy().into_owned();
     let _resumed = SessionGuard::arm(a.deadline, &resumed_guard);
     let mut run = Run::spawn(&b, COLS, ROWS, &["continue", "--hub", "box"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the latest ordinary reply", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_6 = run.ready();
+    run.wait_screen(__pty_mark_6, "the latest ordinary reply", |grid| {
         grid.contents.contains("First.")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_7 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_7, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();

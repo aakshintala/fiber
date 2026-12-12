@@ -22,7 +22,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::json;
 use support::hold::Hold;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Mark, Run};
 use support::{Deadline, Setup, TRUECOLOUR, write_json};
 
 /// `error` in the dark theme.
@@ -219,11 +219,11 @@ fn job_setup() -> (Setup, Hold, String) {
 const PARKED_ROW: &str = "● review the parser";
 
 /// The binary started at 160x48 and prompted, so the target item starts.
-fn start_run(setup: &Setup) -> Run {
+fn start_run(setup: &Setup) -> (Run, Mark) {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
-    run
+    let start_mark = run.write(b"go\r");
+    (run, start_mark)
 }
 
 /// Every session log under `sessions` as its complete events, in
@@ -512,15 +512,18 @@ fn assert_dim(grid: &Grid, y: u16, needle: &str) {
 /// enough, since the delegate's jobs-pending wake can still move the
 /// row after it. With the wake done the one held item parks on the
 /// test-held FIFO, so later folds only tick in place.
-fn open_row(run: &mut Run, needle: &str, top: &str) -> Grid {
-    run.wait_screen("the panel lists the row", |grid| {
+fn open_row(run: &mut Run, from: Mark, needle: &str, top: &str) -> (Grid, Mark) {
+    run.wait_screen(from, "the panel lists the row", |grid| {
         grid.contents.contains(needle)
     });
-    run.click_where("the panel row", |grid| {
+    let click_mark = run.click_where("the panel row", |grid| {
         let y = row_with(grid, needle);
         Some((col_at(grid, y, needle), y))
     });
-    run.wait_screen("the item view opens", |grid| grid.contents.contains(top))
+    let grid = run.wait_screen(click_mark, "the item view opens", |grid| {
+        grid.contents.contains(top)
+    });
+    (grid, click_mark)
 }
 
 /// Every cell spelling `needle` on `y` sits on `tint`, or a panic: the
@@ -538,7 +541,7 @@ fn assert_span_tint(grid: &Grid, y: u16, needle: &str, tint: Colour) {
 #[test]
 fn the_delegate_view_matches_the_doc() {
     let (setup, hold) = delegate_setup();
-    let mut run = start_run(&setup);
+    let (mut run, start_mark) = start_run(&setup);
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until("the parent turn's completion", setup.deadline, {
         let sessions = sessions.clone();
@@ -554,13 +557,13 @@ fn the_delegate_view_matches_the_doc() {
         let sessions = sessions.clone();
         move || delegate_turns_done(&sessions)
     });
-    run.wait_screen("the delegate parks", |grid| {
+    run.wait_screen(start_mark, "the delegate parks", |grid| {
         grid.contents.contains(PARKED_ROW)
             && grid.contents.contains("Done.")
             && grid.contents.contains("completed")
     });
     let top = "Delegate  ◆ review the parser";
-    let grid = open_row(&mut run, PARKED_ROW, top);
+    let (grid, _item_mark) = open_row(&mut run, start_mark, PARKED_ROW, top);
     // The top row names the view; the breadcrumb is bold.
     let y_top = row_with(&grid, top);
     assert_bold(&grid, y_top, "Delegate");
@@ -671,25 +674,31 @@ fn the_delegate_view_matches_the_doc() {
         "the hint never covers the caret"
     );
     // Typing steers: the draft sends and the box clears back to the hint.
-    run.write(b"go on");
-    run.wait_screen("the draft shows the steer", |grid| {
+    let steer_mark = run.write(b"go on");
+    run.wait_screen(steer_mark, "the draft shows the steer", |grid| {
         grid.contents.contains("go on")
     });
-    run.write(b"\r");
-    run.wait_screen("the steer sends and the draft clears", |grid| {
+    let send_mark = run.write(b"\r");
+    run.wait_screen(send_mark, "the steer sends and the draft clears", |grid| {
         !grid.contents.contains("go on")
             && grid
                 .contents
                 .contains("steering goes to ◆ review the parser")
     });
     let cleanup = setup.deadline.cleanup_phase();
-    finish_and_quit(run, hold, cleanup, "steering goes to ◆ review the parser");
+    finish_and_quit(
+        run,
+        hold,
+        cleanup,
+        start_mark,
+        "steering goes to ◆ review the parser",
+    );
 }
 
 #[test]
 fn the_item_views_esc_close_target_closes_them() {
     let (setup, _hold) = footer_close_setup();
-    let mut run = start_run(&setup);
+    let (mut run, start_mark) = start_run(&setup);
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until("the parent turn's completion", setup.deadline, {
         let sessions = sessions.clone();
@@ -698,34 +707,40 @@ fn the_item_views_esc_close_target_closes_them() {
     fakes::wait_until("the delegate usage copied", setup.deadline, move || {
         delegate_usage_copied(&sessions)
     });
-    run.wait_screen("the parent reply and held delegate", |grid| {
+    run.wait_screen(start_mark, "the parent reply and held delegate", |grid| {
         grid.contents.contains("Done.") && grid.contents.contains("review the parser")
     });
 
     let top = "Delegate  ◆ review the parser";
-    let _opened = open_row(&mut run, "review the parser", top);
+    let (_opened, item_mark) = open_row(&mut run, start_mark, "review the parser", top);
     // The running delegate's working line reserves a row below the item
     // view. Wait for it before reading the footer, because its first paint
     // reflows the footer by one row.
-    let grid = run.wait_screen("the item's settled footer and working line", |grid| {
-        grid.rows[0].contains(top)
-            && grid.contents.contains("or click to interrupt")
-            && grid.rows.iter().any(|row| row.contains("Esc close"))
-    });
+    let grid = run.wait_screen(
+        item_mark,
+        "the item's settled footer and working line",
+        |grid| {
+            grid.rows[0].contains(top)
+                && grid.contents.contains("or click to interrupt")
+                && grid.rows.iter().any(|row| row.contains("Esc close"))
+        },
+    );
     // settled: the wait above checked this item's final title, footer and working line.
     assert!(!grid.rows[0].contains("Esc returns"));
     let footer = row_with(&grid, "Esc close");
     assert_bold(&grid, footer, "Esc");
     assert_dim(&grid, footer, " close");
-    run.click_where("the item's Esc close footer", |grid| {
+    let close_mark = run.click_where("the item's Esc close footer", |grid| {
         // settled: click_where resolves this target in the frame it will act on.
         let y = grid.rows.iter().position(|row| row.contains("Esc close"))?;
         let y = u16::try_from(y).ok()?;
         Some((col_at(grid, y, "Esc close").saturating_add(4), y))
     });
-    let closed = run.wait_screen("the parent conversation after footer close", |grid| {
-        grid.contents.contains("Done.") && !grid.contents.contains(top)
-    });
+    let closed = run.wait_screen(
+        close_mark,
+        "the parent conversation after footer close",
+        |grid| grid.contents.contains("Done.") && !grid.contents.contains(top),
+    );
     assert!(
         // settled: the close wait above checked the final parent conversation.
         !closed.contents.contains("no step for request"),
@@ -840,7 +855,7 @@ fn fifo_release_written_before_reader_opens_is_read() {
 #[test]
 fn the_job_pty_view_matches_the_doc() {
     let (setup, hold, command) = job_setup();
-    let mut run = start_run(&setup);
+    let (mut run, start_mark) = start_run(&setup);
     // The Jobs card starts closed; its title toggles the list. The
     // completed turn is the session-event signal that makes the held
     // command stable. The later grid predicate identifies that command's
@@ -861,6 +876,7 @@ fn the_job_pty_view_matches_the_doc() {
         move || turn_completed_after_done(&sessions)
     });
     run.wait_screen_reporting(
+        start_mark,
         "the tty job starts",
         |grid| {
             grid.contents.contains("Jobs")
@@ -869,15 +885,15 @@ fn the_job_pty_view_matches_the_doc() {
         },
         || support::session_logs_tail(&sessions_dir),
     );
-    run.click_where("the Jobs title", |grid| {
+    let title_mark = run.click_where("the Jobs title", |grid| {
         let title = row_with(grid, "Jobs");
         Some((col_at(grid, title, "Jobs"), title))
     });
-    run.wait_screen("the job row draws", |grid| {
+    run.wait_screen(title_mark, "the job row draws", |grid| {
         job_row_index(&grid.rows, &command).is_some()
     });
     let clicked = std::cell::Cell::new(0u16);
-    run.click_where("the job row", |grid| {
+    let job_click_mark = run.click_where("the job row", |grid| {
         let job = job_row_index(&grid.rows, &command)? as u16;
         let (width, _) = grid.size();
         let job_x = (0..width)
@@ -890,6 +906,7 @@ fn the_job_pty_view_matches_the_doc() {
     // implies; it runs only on expiry.
     let last: std::cell::RefCell<Option<Vec<String>>> = std::cell::RefCell::new(None);
     let grid = run.wait_screen_leading(
+        job_click_mark,
         "the item view opens",
         |grid| {
             *last.borrow_mut() = Some(grid.rows.clone());
@@ -1005,7 +1022,7 @@ fn the_job_pty_view_matches_the_doc() {
         "the hint never covers the caret"
     );
     let cleanup = setup.deadline.cleanup_phase();
-    finish_and_quit(run, hold, cleanup, "type into the job");
+    finish_and_quit(run, hold, cleanup, start_mark, "type into the job");
 }
 
 /// Writes the release line so `head` reads it and exits and the one
@@ -1019,16 +1036,22 @@ fn the_job_pty_view_matches_the_doc() {
 /// dropping into its kill; a panic before the stand-down still drops
 /// into the kill.
 /// (`docs/testing.md`, "Running tests").
-fn finish_and_quit(mut run: Run, mut hold: Hold, deadline: Deadline, closed_needle: &str) {
+fn finish_and_quit(
+    mut run: Run,
+    mut hold: Hold,
+    deadline: Deadline,
+    from: Mark,
+    closed_needle: &str,
+) {
     hold.release().write_all(b"\n").unwrap();
-    run.wait_screen("the finish folds", |grid| {
+    run.wait_screen(from, "the finish folds", |grid| {
         !grid.contents.contains("■ stop")
             && (grid.contents.contains("completed") || grid.contents.contains("failed"))
     });
     // Esc is kitty `CSI 27u`: a lone `0x1b` would hold as an unfinished
     // sequence and never close the view.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the view closes", |grid| {
+    let close_mark = run.write(b"\x1b[27u");
+    run.wait_screen(close_mark, "the view closes", |grid| {
         !grid.contents.contains(closed_needle)
     });
     run.write(b"\x03\x03\r");

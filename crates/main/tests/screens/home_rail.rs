@@ -154,7 +154,7 @@ fn commit_on_main(setup: &Setup, workspace: &Path) {
 
 /// Quits the terminal and waits for its process and hub.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -189,22 +189,26 @@ fn home_lists_live_and_exited_projects_and_keeps_the_box_at_the_bottom() {
     );
 
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    let grid = run.wait_screen("home with both projects and recent rows", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("2 working · $0.00 live"))
-            && grid.rows.iter().any(|row| row.contains("w +"))
-            && grid.rows.iter().any(|row| row.contains("v +"))
-            && grid.rows.iter().any(|row| row.contains("exited · 4"))
-            && grid.rows.iter().any(|row| row.contains("⎇ main"))
-            && grid
-                .rows
+    let __pty_mark_2 = run.ready();
+    let grid = run.wait_screen(
+        __pty_mark_2,
+        "home with both projects and recent rows",
+        |grid| {
+            grid.rows
                 .iter()
-                .any(|row| row.contains("exited 4") && row.contains("5 turns"))
-            && grid.rows.iter().any(|row| row.contains("exited 3"))
-            && grid.rows.iter().any(|row| row.contains("… 1 more"))
-    });
+                .any(|row| row.contains("2 working · $0.00 live"))
+                && grid.rows.iter().any(|row| row.contains("w +"))
+                && grid.rows.iter().any(|row| row.contains("v +"))
+                && grid.rows.iter().any(|row| row.contains("exited · 4"))
+                && grid.rows.iter().any(|row| row.contains("⎇ main"))
+                && grid
+                    .rows
+                    .iter()
+                    .any(|row| row.contains("exited 4") && row.contains("5 turns"))
+                && grid.rows.iter().any(|row| row.contains("exited 3"))
+                && grid.rows.iter().any(|row| row.contains("… 1 more"))
+        },
+    );
     let counts = grid.rows[row_at(&grid, "$0.00 live")]
         .chars()
         .skip(35)
@@ -234,17 +238,19 @@ fn home_lists_live_and_exited_projects_and_keeps_the_box_at_the_bottom() {
 
     // ↑ from the empty entry bar focuses the last list row; ↑ again reaches
     // the More row just above it. Enter expands that project's exited rows.
-    run.write(b"\x1b[A");
-    run.wait_screen("the second live row focused", |grid| {
+    let __pty_mark_3 = run.write(b"\x1b[A");
+    run.wait_screen(__pty_mark_3, "the second live row focused", |grid| {
         selected(grid, "second live")
     });
-    run.write(b"\x1b[A");
-    let more = run.wait_screen("the More row focused", |grid| selected(grid, "… 1 more"));
+    let __pty_mark_4 = run.write(b"\x1b[A");
+    let more = run.wait_screen(__pty_mark_4, "the More row focused", |grid| {
+        selected(grid, "… 1 more")
+    });
     let more_y = u16::try_from(row_at(&more, "… 1 more")).unwrap();
     let more_x = column_at(&more.rows[usize::from(more_y)], "… 1 more");
     assert_eq!(more.cell(more_x, more_y).bg, SELECTION);
-    run.write(b"\r");
-    let expanded = run.wait_screen("the fourth exited row", |grid| {
+    let __pty_mark_5 = run.write(b"\r");
+    let expanded = run.wait_screen(__pty_mark_5, "the fourth exited row", |grid| {
         grid.rows.iter().any(|row| row.contains("exited 1"))
             && !grid.rows.iter().any(|row| row.contains("… 1 more"))
     });

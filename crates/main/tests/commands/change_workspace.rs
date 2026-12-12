@@ -1520,7 +1520,7 @@ fn until_moved(setup: &Setup) -> (String, String) {
 #[track_caller]
 #[allow(clippy::panic, reason = "a test helper; a failure is the test's")]
 fn until_pwd_shows(run: &mut pty::Run, target: &str, deadline: Deadline) {
-    let mut grid = run.wait_screen("the switched terminal's input line", |grid| {
+    let mut grid = run.wait_screen_any("the switched terminal's input line", |grid| {
         grid.contents.contains("›")
     });
     loop {
@@ -1532,8 +1532,8 @@ fn until_pwd_shows(run: &mut pty::Run, target: &str, deadline: Deadline) {
             !deadline.left().is_zero(),
             "waited until the deadline for the target workspace {target} in a notice; screen:\n{before}"
         );
-        run.write(b"/pwd\r");
-        grid = run.wait_screen("the answered `/pwd` notice", |next| {
+        let __pty_mark_1 = run.write(b"/pwd\r");
+        grid = run.wait_screen(__pty_mark_1, "the answered `/pwd` notice", |next| {
             next.contents.contains(target) || next.contents != before
         });
     }
@@ -1565,16 +1565,15 @@ fn pty_cd_switches_to_the_moved_session_and_pages_its_parent() {
     let mut run = pty::Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     // The first frame draws the input line; its title proves the input
     // reader runs before the prompt goes out.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, pty::KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_2 = run.ready();
+    let __pty_mark_3 = run.wait_bytes_any(pty::KITTY_PUSH, "kitty keyboard flags pushed");
     // The prompt starts the old session in the launch workspace.
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.turn_finished(from);
+    let __pty_mark_4 = run.write(b"say hi\r");
+    let __pty_mark_5 = run.turn_finished(__pty_mark_4);
     // The move names the target; the log gate proves the old session
     // ended `moved` before the next key goes out.
-    run.write(format!("/cd {}\r", target.to_string_lossy()).as_bytes());
+    let __pty_mark_6 = run.write(format!("/cd {}\r", target.to_string_lossy()).as_bytes());
     let (old, child) = until_moved(&setup);
     assert_ne!(old, child, "the move names a new session");
     // The switched terminal answers `/pwd` with the target workspace, as
@@ -1585,14 +1584,18 @@ fn pty_cd_switches_to_the_moved_session_and_pages_its_parent() {
         .into_owned();
     until_pwd_shows(&mut run, &recorded, setup.deadline);
     // The rewind view pages the parent's turn through the moved link.
-    run.write(b"/rewind\r");
-    run.wait_screen("the parent turn in the rewind view", |grid| {
+    let __pty_mark_7 = run.write(b"/rewind\r");
+    run.wait_screen(__pty_mark_7, "the parent turn in the rewind view", |grid| {
         grid.contents.contains("say hi")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_8 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_8,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     fs::remove_dir_all(&target).unwrap();

@@ -126,7 +126,8 @@ fn row_with(grid: &Grid, needle: &str) -> u16 {
 
 /// A press and release at one cell, as the look tests click.
 fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+    let __pty_mark_1 =
+        run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
 }
 
 /// How many times `needle` occurs in the screen's text.
@@ -236,11 +237,11 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     );
     // The end of the first frame proves the input reader runs before
     // any typing goes out.
-    run.ready();
+    let __pty_mark_2 = run.ready();
     // The hub sends every durable line before the bad one, then
     // `stream_closed`: the conversation keeps each readable line once
     // and the notice draws with its text.
-    let screen = run.wait_screen("the stream_closed notice", |screen| {
+    let screen = run.wait_screen(__pty_mark_2, "the stream_closed notice", |screen| {
         shows(screen, "stream_closed") && shows(screen, "zebraflight")
     });
     assert!(
@@ -273,8 +274,8 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     // rejection message is `Send `subscribe` first.`
     // (`crates/doors/src/client.rs`), which the terminal pushes as the
     // notice, and the draft comes back to the box with it.
-    run.write(b"quetzal followup\r");
-    let rejected = run.wait_screen("the not_subscribed rejection", |screen| {
+    let __pty_mark_3 = run.write(b"quetzal followup\r");
+    let rejected = run.wait_screen(__pty_mark_3, "the not_subscribed rejection", |screen| {
         shows(screen, "Send `subscribe` first.")
             && shows(screen, FOLLOWUP)
             && shows(screen, "stream_closed")
@@ -307,7 +308,7 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
         .and_then(|x| u16::try_from(x).ok())
         .unwrap_or(u16::MAX);
     click(&mut run, dismiss_at, rejection_row);
-    let dismissed = run.wait_screen("the dismissed rejection", |screen| {
+    let dismissed = run.wait_screen(__pty_mark_3, "the dismissed rejection", |screen| {
         !shows(screen, "Send `subscribe` first.")
     });
     assert!(
@@ -317,13 +318,14 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     );
 
     // The draft is cleared, so `/resume` leaves for home alone.
-    run.write(b"\x03");
-    run.wait_screen("the cleared composer", |screen| !shows(screen, "quetzal"));
-    let home_from = run.output().len();
-    run.write(b"/resume\r");
+    let __pty_mark_4 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_4, "the cleared composer", |screen| {
+        !shows(screen, "quetzal")
+    });
+    let __pty_mark_5 = run.write(b"/resume\r");
     // The home title proves home drew before the reopen goes out.
-    run.wait_bytes(home_from, HOME_TITLE, "the home title");
-    run.wait_screen("the home session list", |screen| {
+    let __pty_mark_6 = run.wait_bytes(__pty_mark_5, HOME_TITLE, "the home title");
+    run.wait_screen(__pty_mark_6, "the home session list", |screen| {
         shows(screen, "zebraflight")
     });
 
@@ -349,7 +351,7 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
             && !shows(screen, "Enter open")
             && !shows(screen, "stream_closed")
     };
-    let held = run.wait_screen("home before the reopen", |screen| {
+    let held = run.wait_screen(__pty_mark_6, "home before the reopen", |screen| {
         shows(screen, "Enter open") && !reopened_shown(screen)
     });
     assert!(
@@ -368,8 +370,8 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     until(&observer, "the observer barrier before reopening", |line| {
         line["payload"]["command_id"] == "c_before_reopen"
     });
-    run.write(b"\x1b[A\r");
-    let reopened = run.wait_screen("the reopened conversation", reopened_shown);
+    let __pty_mark_7 = run.write(b"\x1b[A\r");
+    let reopened = run.wait_screen(__pty_mark_7, "the reopened conversation", reopened_shown);
     // The reopen ends the close's cause (`stream_reopened`), so the old
     // row clears and the repaired replay opens no new one (#2843).
     assert_eq!(
@@ -390,9 +392,8 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
 
     // The held turn runs on: the reply finishes the turn, the session
     // exits, and the terminal quits with its resume line.
-    let completed_from = run.output().len();
     server.release_one();
-    run.turn_finished(completed_from);
+    let __pty_mark_8 = run.turn_finished(__pty_mark_7);
     // The held turn kept the state `streaming` until the release, which
     // came after the reopen, so the first `idle` status is written with
     // the reopened terminal attached and carries its count. A `clients`
@@ -411,8 +412,8 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     finish(running);
     // The session has exited, so nothing is live: quitting restores
     // the primary screen with no resume line (`docs/tui.md`, "On exit").
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_9 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_9, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let exited = run.wait();

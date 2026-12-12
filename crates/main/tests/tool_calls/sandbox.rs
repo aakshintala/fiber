@@ -2880,6 +2880,7 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}}),
     );
     live.toggle("sb_on", true);
+    let request_mark = server.mark();
     live.turn("p1", "start the detached command");
     let log = session_log(&setup, &id);
     let action = log
@@ -2908,7 +2909,7 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
     // Model, reviewer verdict, model: the standing allow never covers a
     // detached call, so the reviewer is consulted.
     assert_eq!(
-        server.requests().len(),
+        server.requests_since(&request_mark).len(),
         3,
         "the detached call reaches the reviewer"
     );

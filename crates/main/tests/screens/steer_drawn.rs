@@ -239,24 +239,23 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
     let mut run = terminal(&setup);
     // The first frame draws the input line; its title proves the input
     // reader runs before the prompt goes out.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
     // The loop pushes kitty's flags only after it processes the harness's
     // reply, so this also keeps the responder's pty write ahead of input.
-    run.wait_bytes(0, support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
-    let from = run.output().len();
-    run.write(b"go\r");
+    let __pty_mark_2 = run.wait_bytes_any(support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
+    let from = run.write(b"go\r");
     // The first request in flight on the held reply proves the turn runs.
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
     // The working line proves the turn is busy, so Enter steers.
-    run.wait_screen("the running turn", |grid| {
+    run.wait_screen(from, "the running turn", |grid| {
         grid.contents.contains("Esc to interrupt")
     });
     // Enter during the turn sends the steer; the draft clears.
-    run.write(b"use x\r");
+    let steered = run.write(b"use x\r");
     // The held reply leaves on every path: the explicit release below
     // frees it once the poll ends, and the guard frees it if the poll
     // fails first, so a failure never strands the held reply. Releasing
@@ -273,20 +272,20 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
     // The queue row while the steer waits: one wait under its own bound
     // (`docs/testing.md`, "Waits and timeouts"), so a missing row fails
     // naming the wait instead of hanging a poll.
-    run.wait_screen_reporting("the steering queue row", queue_row, || {
+    run.wait_screen_reporting(steered, "the steering queue row", queue_row, || {
         tui_steering_diagnostics(&setup.home())
     });
     server.release();
-    // The release lets the turn land: the step boundary applies the steer
-    // and the second request answers.
-    run.turn_finished(from);
+    // The release lets the turn land. Its card can only follow the
+    // steer write, and the finished title is written after the screen
+    // draw, so anchoring at that title can skip the card's frame.
     // debt: this wait predicate repeats the row lookup and the `"steer"` / `"use x"` cell searches that the asserts below and `col_at` also do, because a helper's grid reads sit outside the wait span and the screen ratchet bills them as bare reads (steer_drawn.rs would rise from 11 to 18 with no ruling to raise it).
     // Upgrade trigger: the ratchet counts reads inside a registered wait helper's body (WAIT_HELPERS in xtask/src/screen_ratchet.rs gains a helper that takes the predicate), after which this predicate becomes one `fn rule_drawn(grid: &Grid) -> bool` on `Option`-returning `row_with`/`col_at`.
     // The card rule where the steer landed: the label bold in attention,
     // the dim separator, the dashes in rule to the edge, and the steered
     // text bold directly under it. The time is never read: only the
     // separator's dim span between the label and the dashes.
-    let grid = run.wait_screen("the steer card rule", |grid| {
+    let grid = run.wait_screen(steered, "the steer card rule", |grid| {
         let (cols, _) = grid.size();
         let Some(pos) = grid.rows.iter().position(|row| row.contains("steer")) else {
             return false;
@@ -454,10 +453,14 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
     }
     // Quit: the terminal is restored, with one resume line per live
     // session on the primary screen ("On exit").
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_5,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }

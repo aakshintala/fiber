@@ -72,10 +72,9 @@ fn configure(setup: &Setup) {
 /// Runs one turn, leaving the terminal at the input box.
 fn turn(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &[], &[]);
-    run.ready();
-    let from = run.output().len();
-    run.write(b"run the tool\r");
-    run.turn_finished(from);
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"run the tool\r");
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
     run
 }
 
@@ -91,18 +90,18 @@ fn locate(grid: &Grid, needle: &str) -> Option<(u16, u16)> {
 /// Waits for the replacement row, so the click below acts on the drawn
 /// stop rather than racing it.
 fn replaced(run: &mut Run) {
-    run.wait_screen("the click replacement", |grid| {
+    run.wait_screen_any("the click replacement", |grid| {
         grid.rows.iter().any(|row| row.contains("CLICKYES"))
     });
 }
 
 fn quit(mut run: Run, marker: &str) {
-    run.write(b"\x03");
-    run.wait_screen("cleared draft", |grid| {
+    let __pty_mark_4 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_4, "cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains(marker))
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("restored terminal", |grid| {
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_5, "restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -120,26 +119,30 @@ fn click_and_navigate_reach_handler() {
     // collapsed. Without dispatch the built-in fallback would open it.
     // The draft stays empty throughout, so a missed Enter is a no-op
     // rather than a submitted turn.
-    run.click_where("the handled stop", |grid| locate(grid, "CLICKYES"));
+    let __pty_mark_6 = run.click_where("the handled stop", |grid| locate(grid, "CLICKYES"));
     // Once the marker draws, every earlier byte was read, so the click
     // took effect: the wait checks the handled row still draws, the group
     // stayed collapsed, and no extension failure drew, all on that frame.
-    run.write(b"zz");
-    run.wait_screen("the handled stop still drawn after the marker", |grid| {
-        grid.rows.iter().any(|row| row.contains("zz"))
-            && grid.rows.iter().any(|row| row.contains("CLICKYES"))
-            && !grid
-                .rows
-                .iter()
-                .any(|row| row.contains("ledger-probe-9d2c"))
-            && !grid.contents.contains("extension_failed")
-            && !grid.contents.contains("hook_failed")
-            && !grid.contents.contains("command_conflict")
-    });
+    let __pty_mark_7 = run.write(b"zz");
+    run.wait_screen(
+        __pty_mark_7,
+        "the handled stop still drawn after the marker",
+        |grid| {
+            grid.rows.iter().any(|row| row.contains("zz"))
+                && grid.rows.iter().any(|row| row.contains("CLICKYES"))
+                && !grid
+                    .rows
+                    .iter()
+                    .any(|row| row.contains("ledger-probe-9d2c"))
+                && !grid.contents.contains("extension_failed")
+                && !grid.contents.contains("hook_failed")
+                && !grid.contents.contains("command_conflict")
+        },
+    );
     // Clear the draft: the draft stays empty below, so a missed Enter is
     // a no-op rather than a submitted turn.
-    run.write(b"\x03");
-    run.wait_screen("cleared draft", |grid| {
+    let __pty_mark_8 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_8, "cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains("zz"))
     });
     // BackTab lands on the collapsed summary, stepping down reaches its
@@ -151,8 +154,8 @@ fn click_and_navigate_reach_handler() {
     // have opened the group early and the second Enter would have closed
     // it again. Extension stops carry no focused tint as links do, so
     // the routed effects prove each stop was focused.
-    run.write(b"\x1b[Z\x1b[B\r\x1b[B\r");
-    run.wait_screen("the opened group", |grid| {
+    let __pty_mark_9 = run.write(b"\x1b[Z\x1b[B\r\x1b[B\r");
+    run.wait_screen(__pty_mark_9, "the opened group", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("ledger-probe-9d2c"))
@@ -172,20 +175,24 @@ fn unhandled_click_opens_builtin_row() {
     install(&setup);
     let mut run = turn(&setup);
     replaced(&mut run);
-    run.click_where("the unhandled stop", |grid| locate(grid, "CLICKNO"));
+    let __pty_mark_10 = run.click_where("the unhandled stop", |grid| locate(grid, "CLICKNO"));
     // Once the marker draws, the declined click took effect: the wait
     // checks the group opened on its real content, with no failure drew.
-    run.write(b"zz");
-    run.wait_screen("the declined click opened the group", |grid| {
-        grid.rows.iter().any(|row| row.contains("zz"))
-            && grid
-                .rows
-                .iter()
-                .any(|row| row.contains("ledger-probe-9d2c"))
-            && !grid.contents.contains("extension_failed")
-            && !grid.contents.contains("hook_failed")
-            && !grid.contents.contains("command_conflict")
-    });
+    let __pty_mark_11 = run.write(b"zz");
+    run.wait_screen(
+        __pty_mark_11,
+        "the declined click opened the group",
+        |grid| {
+            grid.rows.iter().any(|row| row.contains("zz"))
+                && grid
+                    .rows
+                    .iter()
+                    .any(|row| row.contains("ledger-probe-9d2c"))
+                && !grid.contents.contains("extension_failed")
+                && !grid.contents.contains("hook_failed")
+                && !grid.contents.contains("command_conflict")
+        },
+    );
     quit(run, "zz");
     // A fresh run: BackTab lands on the collapsed summary, two steps
     // down on the declined stop, and Enter follows the same route,
@@ -195,11 +202,11 @@ fn unhandled_click_opens_builtin_row() {
     install(&setup);
     let mut run = turn(&setup);
     replaced(&mut run);
-    run.write(b"\x1b[Z\x1b[B\x1b[B");
-    run.write(b"\r");
+    let __pty_mark_12 = run.write(b"\x1b[Z\x1b[B\x1b[B");
+    let __pty_mark_13 = run.write(b"\r");
     // Opening is its own proof: the wait only passes once Enter's
     // fallback toggle drew the built-in content, with no failure drew.
-    run.wait_screen("the opened group", |grid| {
+    run.wait_screen(__pty_mark_13, "the opened group", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("ledger-probe-9d2c"))

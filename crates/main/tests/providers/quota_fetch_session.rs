@@ -559,9 +559,8 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     // rows the box takes. The count below stays exactly two.
     let mut run = support::pty::Run::spawn(&setup, 160, 50, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"first\r");
-    run.wait_screen("the first answered turn", |grid| {
+    let first_mark = run.write(b"first\r");
+    run.wait_screen(first_mark, "the first answered turn", |grid| {
         grid.contents.contains("Hello.")
     });
     // The fake signals when the first turn's fetch reaches it, so the
@@ -574,7 +573,7 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     );
     // The completed card is recorded here. It proves the transcript
     // and the title, not that the TUI has left the turn.
-    run.turn_finished(from);
+    run.turn_finished(first_mark);
     // The view's `fetch: true` query either joins that flight or
     // starts its own, and answers only once a fetch ends
     // (`switch/quota.rs`, `answer_fetch` over `force_start_quota`
@@ -592,23 +591,25 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     // and returns the quota fetch. The command is a built-in: it
     // does not read `busy`, and it sends no prompt. A screen whose
     // panel says `turns 2` got that turn from `second`, below.
-    run.write(b"/quota\r");
-    run.wait_screen("the fetched quota value", |grid| {
+    let quota_mark = run.write(b"/quota\r");
+    run.wait_screen(quota_mark, "the fetched quota value", |grid| {
         grid.contents.contains("Quota")
             && grid.contents.contains("/quota")
             && grid.contents.contains("Esc close")
             && grid.contents.contains("10%")
             && !grid.contents.contains("fetching")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation after the quota view", |grid| {
-        grid.contents.contains("Hello.")
-    });
+    let escape_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        escape_mark,
+        "the conversation after the quota view",
+        |grid| grid.contents.contains("Hello."),
+    );
     // `second` is not a built-in. While the turn is idle it is a
     // prompt, and that prompt is the second turn. Sent while `busy`
     // is still set it is a steer instead, and the panel stays on
     // turns 1.
-    run.write(b"second\r");
+    let second_mark = run.write(b"second\r");
     // The wait also requires the settled row count: the notice can
     // paint while the first turn's `you` row is still settling, and a
     // frame with one row would fail the count below on the first
@@ -616,12 +617,16 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     // both rows makes the returned frame satisfy the assert by
     // construction. The count ignores scroll gutters: macos draws the
     // first row wrapped (`⋮ you … ⋮`) while it is still the turn's row.
-    run.wait_screen("the second turn's Fiber quota notice", |grid| {
-        grid.contents.contains("Fiber")
-            && grid.contents.contains("used 90%")
-            && grid.contents.contains("second")
-            && you_rows(&grid.contents) == 2
-    });
+    run.wait_screen(
+        second_mark,
+        "the second turn's Fiber quota notice",
+        |grid| {
+            grid.contents.contains("Fiber")
+                && grid.contents.contains("used 90%")
+                && grid.contents.contains("second")
+                && you_rows(&grid.contents) == 2
+        },
+    );
     // Only the person's prompt floats above its card: one `you` row per
     // turn (`docs/tui.md`, "Turns"). The count ignores scroll gutters,
     // like the wait above.
@@ -715,9 +720,10 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     run.ready();
     // The box starts a session and the turn answers at once; the
     // session start's fetch takes longer and stays in flight.
-    let from = run.output().len();
-    run.write(b"hi\r");
-    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
+    let turn_mark = run.write(b"hi\r");
+    run.wait_screen(turn_mark, "the answered turn", |grid| {
+        grid.contents.contains("Hello.")
+    });
     // The view's `fetch: true` query joins the session start's flight
     // or starts its own, and answers only once a fetch ends
     // (`switch/quota.rs`, `answer_fetch` over `force_start_quota`
@@ -734,9 +740,9 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     // parsing and the store.
     // The turn must end before typing: sent earlier, `/quota`
     // would steer the turn instead of opening the view.
-    run.turn_finished(from);
-    run.write(b"/quota\r");
-    run.wait_screen("the fetched quota value", |grid| {
+    run.turn_finished(turn_mark);
+    let quota_mark = run.write(b"/quota\r");
+    run.wait_screen(quota_mark, "the fetched quota value", |grid| {
         let Some((heading_x, heading_y)) = grid.text_at("test · work") else {
             return false;
         };
@@ -790,7 +796,7 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     });
 
     run.resize(40, 48);
-    let narrow_value = run.wait_screen("the long quota name at 40 columns", |grid| {
+    let narrow_value = run.wait_screen(quota_mark, "the long quota name at 40 columns", |grid| {
         let Some((_, heading_y)) = grid.text_at("test · work") else {
             return false;
         };
@@ -814,17 +820,19 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     assert_eq!(narrow_value.size(), (40, 48));
 
     run.resize(160, 48);
-    run.wait_screen("the wide quota row after resize", |grid| {
+    run.wait_screen(quota_mark, "the wide quota row after resize", |grid| {
         grid.size() == (160, 48)
             && grid.contents.contains(LONG_QUOTA_WINDOW)
             && grid.contents.contains("58% left")
             && !grid.contents.contains("fetching")
     });
 
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation after the quota view", |grid| {
-        grid.contents.contains("Hello.")
-    });
+    let escape_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        escape_mark,
+        "the conversation after the quota view",
+        |grid| grid.contents.contains("Hello."),
+    );
     // The drawn value means this session's loader checked every provider
     // as well (`docs/tools.md`, "Fetching": without `fetch` the command
     // answers empty until loading lists labels), and the fresh cache
@@ -832,8 +840,8 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     // finds no flight in flight: only the view's fetch can arrive now.
     *quota_response.lock().unwrap() = "unreachable".to_owned();
     quota_gate.lock().unwrap().armed = true;
-    run.write(b"/quota\r");
-    run.wait_screen("the view's fetching mark", |grid| {
+    let fetching_mark = run.write(b"/quota\r");
+    run.wait_screen(fetching_mark, "the view's fetching mark", |grid| {
         grid.contents.contains("/quota · fetching") && grid.contents.contains("Esc close")
     });
     // The mark is up, but the fetch may not have reached the server yet:
@@ -842,30 +850,34 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
         .deadline
         .recv_or_fail(&held_rx, "the fake server holding the view's fetch");
     release.send(()).unwrap();
-    let shown = run.wait_screen("the failed quota fetch with its last value", |grid| {
-        let Some((error_x, error_y)) = grid.text_at("unreachable") else {
-            return false;
-        };
-        let Some((reason_x, reason_y)) = grid.text_at("quota fixture unavailable") else {
-            return false;
-        };
-        let Some(row) = grid.rows.get(usize::from(error_y)) else {
-            return false;
-        };
-        let whole_or_absent = row.contains("58% left") || !row.contains("58%");
-        grid.contents.contains("Quota")
-            && grid.contents.contains("/quota")
-            && grid.contents.contains("Esc close")
-            && grid.contents.contains("unreachable")
-            && grid.contents.contains("quota fixture unavailable")
-            && !grid.contents.contains("fetching")
-            && !grid.contents.contains("┃")
-            && !grid.contents.contains("pace")
-            && row.chars().filter(|ch| *ch == '▆').count() == 24
-            && whole_or_absent
-            && !grid.cell(error_x, error_y).bold
-            && grid.cell(reason_x, reason_y).dim
-    });
+    let shown = run.wait_screen(
+        fetching_mark,
+        "the failed quota fetch with its last value",
+        |grid| {
+            let Some((error_x, error_y)) = grid.text_at("unreachable") else {
+                return false;
+            };
+            let Some((reason_x, reason_y)) = grid.text_at("quota fixture unavailable") else {
+                return false;
+            };
+            let Some(row) = grid.rows.get(usize::from(error_y)) else {
+                return false;
+            };
+            let whole_or_absent = row.contains("58% left") || !row.contains("58%");
+            grid.contents.contains("Quota")
+                && grid.contents.contains("/quota")
+                && grid.contents.contains("Esc close")
+                && grid.contents.contains("unreachable")
+                && grid.contents.contains("quota fixture unavailable")
+                && !grid.contents.contains("fetching")
+                && !grid.contents.contains("┃")
+                && !grid.contents.contains("pace")
+                && row.chars().filter(|ch| *ch == '▆').count() == 24
+                && whole_or_absent
+                && !grid.cell(error_x, error_y).bold
+                && grid.cell(reason_x, reason_y).dim
+        },
+    );
     // settled: the wait checked the retained bar, whole-or-absent figure, error label and reason.
     assert!(
         shown.contents.contains("quota fixture unavailable"),
@@ -874,21 +886,25 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     );
 
     run.resize(40, 48);
-    let narrow = run.wait_screen("the quota row narrower than its figures", |grid| {
-        let Some((_, heading_y)) = grid.text_at("test · work") else {
-            return false;
-        };
-        let row_y = heading_y.saturating_add(1);
-        let Some(row) = grid.rows.get(usize::from(row_y)) else {
-            return false;
-        };
-        let whole_or_absent = row.contains("58% left") || !row.contains("58%");
-        grid.size() == (40, 48)
-            && row.contains('…')
-            && whole_or_absent
-            && !row.contains("resets in")
-            && row.chars().filter(|ch| *ch == '▆').count() == 24
-    });
+    let narrow = run.wait_screen(
+        fetching_mark,
+        "the quota row narrower than its figures",
+        |grid| {
+            let Some((_, heading_y)) = grid.text_at("test · work") else {
+                return false;
+            };
+            let row_y = heading_y.saturating_add(1);
+            let Some(row) = grid.rows.get(usize::from(row_y)) else {
+                return false;
+            };
+            let whole_or_absent = row.contains("58% left") || !row.contains("58%");
+            grid.size() == (40, 48)
+                && row.contains('…')
+                && whole_or_absent
+                && !row.contains("resets in")
+                && row.chars().filter(|ch| *ch == '▆').count() == 24
+        },
+    );
     // settled: this 40-column frame cuts the long name, drops reset first,
     // and keeps the percentage whole or absent beside the bar.
     assert_eq!(narrow.size(), (40, 48));
@@ -926,12 +942,13 @@ fn quota_view_renders_pace_on_a_narrow_screen() {
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 72, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"hi\r");
-    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
-    run.turn_finished(from);
-    run.write(b"/quota\r");
-    run.wait_screen("narrow quota view under pace", |grid| {
+    let turn_mark = run.write(b"hi\r");
+    run.wait_screen(turn_mark, "the answered turn", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    run.turn_finished(turn_mark);
+    let quota_mark = run.write(b"/quota\r");
+    run.wait_screen(quota_mark, "narrow quota view under pace", |grid| {
         let Some((_, heading_y)) = grid.text_at("test · work") else {
             return false;
         };
@@ -952,36 +969,42 @@ fn quota_view_renders_pace_on_a_narrow_screen() {
             && !grid.contents.contains("out in")
     });
 
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation after the quota view", |grid| {
-        grid.contents.contains("Hello.")
-    });
+    let escape_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        escape_mark,
+        "the conversation after the quota view",
+        |grid| grid.contents.contains("Hello."),
+    );
     *quota_response.lock().unwrap() = "90".to_owned();
-    run.write(b"/quota\r");
-    run.wait_screen("narrow quota view over pace with an estimate", |grid| {
-        let Some((_, heading_y)) = grid.text_at("test · work") else {
-            return false;
-        };
-        let Some((pace_x, pace_y)) = grid.text_at("over pace") else {
-            return false;
-        };
-        let Some((_, estimate_y)) = grid.text_at("out in") else {
-            return false;
-        };
-        let window_y = heading_y.saturating_add(1);
-        let (cols, _) = grid.size();
-        let bar_x = (0..cols).find(|x| grid.cell(*x, window_y).symbol == "▆");
-        grid.size() == (72, 48)
-            && pace_y == window_y.saturating_add(1)
-            && estimate_y == pace_y
-            && bar_x.is_some_and(|x| pace_x == x + 3)
-            && grid.contents.contains("Quota")
-            && grid.contents.contains("Esc close")
-            && grid.contents.contains("↑↓")
-            && grid.contents.contains("over pace")
-            && grid.contents.contains("out in")
-            && !grid.contents.contains("under pace")
-    });
+    let quota_mark = run.write(b"/quota\r");
+    run.wait_screen(
+        quota_mark,
+        "narrow quota view over pace with an estimate",
+        |grid| {
+            let Some((_, heading_y)) = grid.text_at("test · work") else {
+                return false;
+            };
+            let Some((pace_x, pace_y)) = grid.text_at("over pace") else {
+                return false;
+            };
+            let Some((_, estimate_y)) = grid.text_at("out in") else {
+                return false;
+            };
+            let window_y = heading_y.saturating_add(1);
+            let (cols, _) = grid.size();
+            let bar_x = (0..cols).find(|x| grid.cell(*x, window_y).symbol == "▆");
+            grid.size() == (72, 48)
+                && pace_y == window_y.saturating_add(1)
+                && estimate_y == pace_y
+                && bar_x.is_some_and(|x| pace_x == x + 3)
+                && grid.contents.contains("Quota")
+                && grid.contents.contains("Esc close")
+                && grid.contents.contains("↑↓")
+                && grid.contents.contains("over pace")
+                && grid.contents.contains("out in")
+                && !grid.contents.contains("under pace")
+        },
+    );
     quit(run);
 }
 
@@ -1024,20 +1047,23 @@ fn a_second_quota_open_fetches_after_the_older_answer() {
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 72, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"hi\r");
-    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
-    run.turn_finished(from);
-    run.wait_screen("the initial quota card at 75% left", |grid| {
-        grid.contents.contains("Q test 75%")
+    let turn_mark = run.write(b"hi\r");
+    run.wait_screen(turn_mark, "the answered turn", |grid| {
+        grid.contents.contains("Hello.")
     });
+    let finished_mark = run.turn_finished(turn_mark);
+    run.wait_screen(
+        finished_mark,
+        "the initial quota card at 75% left",
+        |grid| grid.contents.contains("Q test 75%"),
+    );
 
     // The first view fetch captures 50% used, then stays in flight while
     // the test leaves and reopens the view. Its answer is deliberately old.
     *quota_response.lock().unwrap() = "50".to_owned();
     quota_gate.lock().unwrap().armed = true;
-    run.write(b"/quota\r");
-    run.wait_screen("the first view fetch mark", |grid| {
+    let quota_mark = run.write(b"/quota\r");
+    run.wait_screen(quota_mark, "the first view fetch mark", |grid| {
         grid.contents.contains("/quota · fetching") && grid.contents.contains("Esc close")
     });
     assert_eq!(
@@ -1046,14 +1072,17 @@ fn a_second_quota_open_fetches_after_the_older_answer() {
             .recv_or_fail(&held_rx, "the first quota fetch held by the fake server"),
         "50"
     );
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation after the first quota view", |grid| {
-        grid.contents.contains("Hello.")
-    });
+    let escape_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        escape_mark,
+        "the conversation after the first quota view",
+        |grid| grid.contents.contains("Hello."),
+    );
 
     *quota_response.lock().unwrap() = "90".to_owned();
-    run.write(b"/quota\r");
+    let quota_mark = run.write(b"/quota\r");
     run.wait_screen(
+        quota_mark,
         "the reopened quota view while the old fetch is held",
         |grid| grid.contents.contains("/quota · fetching") && grid.contents.contains("Esc close"),
     );
@@ -1061,9 +1090,11 @@ fn a_second_quota_open_fetches_after_the_older_answer() {
 
     // The old 50%-used answer must not clear the second open's fetching
     // state. This wait fails on the old code with 50% left and no marker.
-    run.wait_screen("the second open fetching after the older answer", |grid| {
-        grid.contents.contains("50% left") && grid.contents.contains("/quota · fetching")
-    });
+    run.wait_screen(
+        quota_mark,
+        "the second open fetching after the older answer",
+        |grid| grid.contents.contains("50% left") && grid.contents.contains("/quota · fetching"),
+    );
     assert_eq!(
         setup.deadline.recv_or_fail(
             &held_rx,
@@ -1072,7 +1103,7 @@ fn a_second_quota_open_fetches_after_the_older_answer() {
         "90"
     );
     release.send(()).unwrap();
-    run.wait_screen("the second open's fresh quota answer", |grid| {
+    run.wait_screen(quota_mark, "the second open's fresh quota answer", |grid| {
         grid.contents.contains("10% left") && !grid.contents.contains("fetching")
     });
 
@@ -1094,12 +1125,13 @@ fn quota_view_shows_credit_amount_and_limit() {
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"hi\r");
-    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
-    run.turn_finished(from);
-    run.write(b"/quota\r");
-    let shown = run.wait_screen("the fetched credit value", |grid| {
+    let turn_mark = run.write(b"hi\r");
+    run.wait_screen(turn_mark, "the answered turn", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    run.turn_finished(turn_mark);
+    let quota_mark = run.write(b"/quota\r");
+    let shown = run.wait_screen(quota_mark, "the fetched credit value", |grid| {
         let Some((amount_x, amount_y)) = grid.text_at("$12.40 left of $20.00") else {
             return false;
         };
@@ -1139,12 +1171,13 @@ fn quota_view_shows_an_unreachable_reason_without_a_last_value() {
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"hi\r");
-    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
-    run.turn_finished(from);
-    run.write(b"/quota\r");
-    let shown = run.wait_screen("an unreachable quota with its reason", |grid| {
+    let turn_mark = run.write(b"hi\r");
+    run.wait_screen(turn_mark, "the answered turn", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    run.turn_finished(turn_mark);
+    let quota_mark = run.write(b"/quota\r");
+    let shown = run.wait_screen(quota_mark, "an unreachable quota with its reason", |grid| {
         let Some((error_x, error_y)) = grid.text_at("unreachable") else {
             return false;
         };

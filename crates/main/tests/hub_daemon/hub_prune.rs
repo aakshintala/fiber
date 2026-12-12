@@ -307,10 +307,10 @@ fn prune_confirms_the_exact_returned_items() {
             "--cascade",
         ],
     );
-    run.wait_screen("the prune prompt", |grid| {
+    run.wait_screen_any("the prune prompt", |grid| {
         grid.contents.contains("prune? [y/N]")
     });
-    run.write(b"y\r");
+    let __pty_mark_1 = run.write(b"y\r");
     let confirmed = run.wait();
     assert_eq!(confirmed.status.code(), Some(0));
     let term = String::from_utf8_lossy(&confirmed.terminal);
@@ -338,7 +338,7 @@ fn prune_mutation_during_prompt_is_stale_and_removes_nothing() {
             "--cascade",
         ],
     );
-    run.wait_screen("the prune prompt", |grid| {
+    run.wait_screen_any("the prune prompt", |grid| {
         grid.contents.contains("prune? [y/N]")
     });
     // The prompt stays open: a session added now changes the selection
@@ -346,7 +346,7 @@ fn prune_mutation_during_prompt_is_stale_and_removes_nothing() {
     // when what it would remove differs, deleting nothing
     // (`docs/invocation.md`, "Deleting and pruning").
     hub_session(&world.a.home(), "p", NEW, None);
-    run.write(b"y\r");
+    let __pty_mark_2 = run.write(b"y\r");
     let stale = run.wait();
     assert_eq!(stale.status.code(), Some(1));
     let term = String::from_utf8_lossy(&stale.terminal);

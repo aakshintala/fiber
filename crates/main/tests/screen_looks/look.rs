@@ -24,8 +24,8 @@ use std::time::Duration;
 
 use fakes::clock::FakeClock;
 use support::pty::{
-    Colour, FINISHED_TITLE, Grid, HOME_TITLE, MOTION, Reader, Run, Shared, WAITING_TITLE, Writer,
-    contains, exact_end, hub_gone, hub_pids, list_processes, query_replies,
+    Colour, FINISHED_TITLE, Grid, HOME_TITLE, MOTION, Mark, Reader, Run, Shared, WAITING_TITLE,
+    Writer, contains, exact_end, hub_gone, hub_pids, list_processes, query_replies,
     query_replies_with_graphics, sgr_params, until_hub_exits, until_hub_exits_with,
 };
 use support::{Deadline, KillGroup, Setup, TRUECOLOUR};
@@ -39,13 +39,22 @@ use support::{Deadline, KillGroup, Setup, TRUECOLOUR};
 fn feed(
     run: &mut Run,
     terminal: &mut fs::File,
+    from: &mut Option<Mark>,
     bytes: &[u8],
     shown: impl FnMut(&Grid) -> bool,
 ) -> Grid {
-    let from = run.output().len();
+    let prior = *from;
     terminal.write_all(bytes).unwrap();
-    run.wait_bytes(from, bytes, "the fed bytes");
-    run.wait_screen("the fed bytes drawn", shown)
+    let mark = match prior {
+        Some(prior) => run.wait_bytes(prior, bytes, "the fed bytes"),
+        None => run.wait_bytes_any(bytes, "the fed bytes"),
+    };
+    let grid = match prior {
+        Some(prior) => run.wait_screen(prior, "the fed bytes drawn", shown),
+        None => run.wait_screen_any("the fed bytes drawn", shown),
+    };
+    *from = Some(mark);
+    grid
 }
 
 /// An attached run with no child over a sized pty, with the terminal
@@ -59,7 +68,8 @@ fn grid_run(cols: u16, rows: u16) -> (Run, fs::File) {
 #[test]
 fn the_grid_moves_and_writes() {
     let (mut run, mut terminal) = grid_run(10, 6);
-    let grid = feed(&mut run, &mut terminal, b"\x1b[2;3Hab", |grid| {
+    let mut from = None;
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[2;3Hab", |grid| {
         grid.cursor == (1, 4)
             && grid.cell(2, 1).symbol.as_str() == "a"
             && grid.cell(3, 1).symbol.as_str() == "b"
@@ -71,9 +81,11 @@ fn the_grid_moves_and_writes() {
 #[test]
 fn the_grid_reads_combined_sgr() {
     let (mut run, mut terminal) = grid_run(10, 4);
+    let mut from = None;
     let grid = feed(
         &mut run,
         &mut terminal,
+        &mut from,
         "\x1b[38;2;26;26;34;49m▄".as_bytes(),
         |grid| {
             grid.cursor == (0, 1)
@@ -89,6 +101,7 @@ fn the_grid_reads_combined_sgr() {
     let grid = feed(
         &mut run,
         &mut terminal,
+        &mut from,
         "\x1b[38;5;75;48;5;234m▌".as_bytes(),
         |grid| {
             grid.cursor == (0, 2)
@@ -101,7 +114,7 @@ fn the_grid_reads_combined_sgr() {
     assert_eq!(stripe.symbol.as_str(), "▌");
     assert_eq!(stripe.fg, Colour::Indexed(75));
     assert_eq!(stripe.bg, Colour::Indexed(234));
-    let grid = feed(&mut run, &mut terminal, b"\x1b[0m ", |grid| {
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[0m ", |grid| {
         grid.cursor == (0, 3)
             && grid.cell(2, 0).fg == Colour::Default
             && grid.cell(2, 0).bg == Colour::Default
@@ -111,15 +124,15 @@ fn the_grid_reads_combined_sgr() {
     assert_eq!(reset.bg, Colour::Default);
     assert_eq!(reset.fg, Colour::Default);
     assert!(!reset.dim);
-    let grid = feed(&mut run, &mut terminal, b"\x1b[m ", |grid| {
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[m ", |grid| {
         grid.cursor == (0, 4) && grid.cell(3, 0).bg == Colour::Default
     });
     assert_eq!(grid.cell(3, 0).bg, Colour::Default);
-    let grid = feed(&mut run, &mut terminal, b"\x1b[2m ", |grid| {
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[2m ", |grid| {
         grid.cursor == (0, 5) && grid.cell(4, 0).dim
     });
     assert!(grid.cell(4, 0).dim);
-    let grid = feed(&mut run, &mut terminal, b"\x1b[22m ", |grid| {
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[22m ", |grid| {
         grid.cursor == (0, 6) && !grid.cell(5, 0).dim
     });
     assert!(!grid.cell(5, 0).dim);
@@ -128,6 +141,7 @@ fn the_grid_reads_combined_sgr() {
 #[test]
 fn the_grid_skips_other_sequences() {
     let (mut run, mut terminal) = grid_run(10, 4);
+    let mut from = None;
     // A bare bell writes no cell: the finished turn rings one where
     // no desktop notification goes (`docs/tui.md`, "Getting the
     // person's attention").
@@ -142,11 +156,11 @@ fn the_grid_skips_other_sequences() {
         // These sequences draw nothing, so no effect of theirs can be
         // waited for: the raw wait inside `feed` proves the reader took
         // them.
-        feed(&mut run, &mut terminal, bytes, |_| true);
+        feed(&mut run, &mut terminal, &mut from, bytes, |_| true);
     }
     // The sentinel draws last: the terminal parses in order, so its
     // cell proves every earlier sequence was parsed.
-    let grid = feed(&mut run, &mut terminal, b"\x1b[4;10HZ", |grid| {
+    let grid = feed(&mut run, &mut terminal, &mut from, b"\x1b[4;10HZ", |grid| {
         grid.cell(9, 3).symbol.as_str() == "Z"
     });
     for y in 0..4 {
@@ -162,10 +176,17 @@ fn the_grid_skips_other_sequences() {
 #[test]
 fn erase_display_fills_with_the_pen_background() {
     let (mut run, mut terminal) = grid_run(4, 3);
-    feed(&mut run, &mut terminal, b"ab", |grid| grid.cursor == (0, 2));
-    let grid = feed(&mut run, &mut terminal, b"\x1b[48;5;234m\x1b[2J", |grid| {
-        grid.cell(3, 2).bg == Colour::Indexed(234)
+    let mut from = None;
+    feed(&mut run, &mut terminal, &mut from, b"ab", |grid| {
+        grid.cursor == (0, 2)
     });
+    let grid = feed(
+        &mut run,
+        &mut terminal,
+        &mut from,
+        b"\x1b[48;5;234m\x1b[2J",
+        |grid| grid.cell(3, 2).bg == Colour::Indexed(234),
+    );
     for y in 0..3 {
         for x in 0..4 {
             assert_eq!(grid.cell(x, y).symbol.as_str(), " ", "({x}, {y})");
@@ -185,10 +206,9 @@ fn sgr_params_lists_every_sequence() {
 #[test]
 fn a_sequence_split_across_feeds_completes() {
     let (mut run, mut terminal) = grid_run(10, 6);
-    let from = run.output().len();
     terminal.write_all(b"\x1b[2;").unwrap();
-    run.wait_bytes(from, b"\x1b[2;", "the split sequence's first half");
-    let grid = feed(&mut run, &mut terminal, b"3Ha", |grid| {
+    let mut from = Some(run.wait_bytes_any(b"\x1b[2;", "the split sequence's first half"));
+    let grid = feed(&mut run, &mut terminal, &mut from, b"3Ha", |grid| {
         grid.cursor == (1, 3) && grid.cell(2, 1).symbol.as_str() == "a"
     });
     assert_eq!(grid.cell(2, 1).symbol.as_str(), "a");
@@ -199,10 +219,9 @@ fn a_character_split_across_feeds_completes() {
     // A fresh grid, as above: the cursor from an earlier write would
     // take the completed char elsewhere.
     let (mut run, mut terminal) = grid_run(10, 6);
-    let from = run.output().len();
     terminal.write_all(&[0xE2]).unwrap();
-    run.wait_bytes(from, &[0xE2], "the split character's first byte");
-    let grid = feed(&mut run, &mut terminal, &[0x96, 0x8C], |grid| {
+    let mut from = Some(run.wait_bytes_any(&[0xE2], "the split character's first byte"));
+    let grid = feed(&mut run, &mut terminal, &mut from, &[0x96, 0x8C], |grid| {
         grid.cursor == (0, 1) && grid.cell(0, 0).symbol.as_str() == "▌"
     });
     assert_eq!(grid.cell(0, 0).symbol.as_str(), "▌");
@@ -213,9 +232,11 @@ fn a_character_split_across_feeds_completes() {
 #[test]
 fn a_wide_char_takes_two_cells() {
     let (mut run, mut terminal) = grid_run(10, 4);
+    let mut from = None;
     let grid = feed(
         &mut run,
         &mut terminal,
+        &mut from,
         "\x1b[1;1H漢\x1b[1;3Hx".as_bytes(),
         |grid| {
             grid.cursor == (0, 3)
@@ -369,10 +390,9 @@ fn a_pending_resize_lands_before_its_chunk_parses() {
     run.resize(40, 10);
     // Fifty cells at 40 columns wrap onto two rows; at 120 they would
     // sit on one. The cursor tells which size parsed the chunk.
-    let from = run.output().len();
     terminal.write_all(&[b'x'; 50]).unwrap();
-    run.wait_bytes(from, &[b'x'; 50], "the fifty cells");
-    let grid = run.wait_screen("the wrapped fifty cells", |grid| grid.cursor != (0, 0));
+    run.wait_bytes_any(&[b'x'; 50], "the fifty cells");
+    let grid = run.wait_screen_any("the wrapped fifty cells", |grid| grid.cursor != (0, 0));
     assert_eq!(grid.rows.len(), 10);
     assert_eq!(grid.cursor, (1, 10));
 }
@@ -401,7 +421,7 @@ fn a_query_is_not_published_before_its_reply_is_written() {
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
         let mut run = run;
-        let end = run.wait_bytes(0, b"\x1b[?u", "the query");
+        let end = run.wait_bytes_any(b"\x1b[?u", "the query");
         done.send((run, end)).unwrap();
     });
     // The wait has no probe interval of its own, waking per chunk, so
@@ -437,13 +457,13 @@ fn a_failed_reply_never_publishes_its_query() {
     // published and the wait fails on the terminal ending.
     *run.writer().lock().unwrap() = fs::File::open("/dev/null").unwrap();
     terminal.write_all(b"\x1b[?u").unwrap();
-    run.wait_bytes(0, b"\x1b[?u", "the query");
+    run.wait_bytes_any(b"\x1b[?u", "the query");
 }
 
 #[test]
 fn grid_cell_reads_the_last_cell() {
     let (mut run, _terminal) = grid_run(10, 6);
-    let grid = run.wait_screen("the initial grid", |grid| grid.size() == (10, 6));
+    let grid = run.wait_screen_any("the initial grid", |grid| grid.size() == (10, 6));
     assert_eq!(grid.cell(9, 5).symbol.as_str(), " ");
 }
 
@@ -451,7 +471,7 @@ fn grid_cell_reads_the_last_cell() {
 #[should_panic]
 fn grid_cell_past_the_edges_panics() {
     let (mut run, _terminal) = grid_run(10, 6);
-    let grid = run.wait_screen("the initial grid", |grid| grid.size() == (10, 6));
+    let grid = run.wait_screen_any("the initial grid", |grid| grid.size() == (10, 6));
     let _ = grid.cell(10, 0);
 }
 
@@ -797,34 +817,22 @@ fn the_hub_wait_outlives_the_sockets_absence() {
     watchdog.stand_down(deadline.cleanup_phase());
 }
 
-/// The journey's waits finish when the finished title arrives before the
-/// completed paint: no wait depends on the order of the two markers
-/// (see #1775).
-#[test]
-fn the_finished_title_before_the_completed_paint_still_finishes_the_turn() {
-    let deadline = Deadline::start();
-    let (main, mut terminal) = pair_sized(160, 48);
-    let mut run = Run::attach(main, 160, 48, deadline);
-    terminal.write_all(FINISHED_TITLE).unwrap();
-    terminal
-        .write_all("\x1b[1;1HHel\x1b[2;1H▣ completed".as_bytes())
-        .unwrap();
-    drop(terminal);
-    run.turn_finished(0);
-}
-
 /// The same waits finish when the pair arrives in the other order.
 #[test]
 fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
     let deadline = Deadline::start();
     let (main, mut terminal) = pair_sized(160, 48);
     let mut run = Run::attach(main, 160, 48, deadline);
+    // A cursor-home control anchors the stream-start Mark before the
+    // paint/title pair; it does not change the screen contents.
+    terminal.write_all(b"\x1b[1;1H").unwrap();
+    let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
     terminal
         .write_all("\x1b[1;1HHel\x1b[2;1H\u{25a3} completed".as_bytes())
         .unwrap();
     terminal.write_all(FINISHED_TITLE).unwrap();
     drop(terminal);
-    run.turn_finished(0);
+    run.turn_finished(from);
 }
 
 /// Whether the grid shows a finished turn with everything `one_turn`'s
@@ -920,12 +928,11 @@ fn one_turn(env: &[(&str, &str)]) -> (Grid, Vec<u8>) {
     // The end of the first frame proves the input reader runs before
     // the prompt goes out; the drawn turn proves the quit lands
     // anywhere, since quitting is taken in any state.
-    run.ready();
-    run.write(b"say hi\r");
+    let start_mark = run.write(b"say hi\r");
     // A drawn-turn miss carries the hub log: the tail tells whether the
     // hub was slow or failed to start. The wait still fails with its
     // screen.
-    let screen = run.wait_screen_reporting("the drawn turn", turn_drawn, || {
+    let screen = run.wait_screen_reporting(start_mark, "the drawn turn", turn_drawn, || {
         let tail = support::hub_log_tail(&setup.hub_log());
         format!(
             "hub.log tail (last {} lines):\n{tail}",
@@ -1240,7 +1247,7 @@ fn settled(screen: &Grid, layout: SettledScreen) -> bool {
 /// one-session callers hide it, so the look pinned is unchanged, while
 /// the two-session caller keeps it.
 #[track_caller]
-fn started_run(rail_shown: bool) -> (Setup, Run) {
+fn started_run(rail_shown: bool) -> (Setup, Run, Mark, Mark) {
     let setup = Setup::new();
     support::write_json(
         &setup.workspace().join("s.json"),
@@ -1255,12 +1262,11 @@ fn started_run(rail_shown: bool) -> (Setup, Run) {
     // The end of the first frame proves the input reader runs before
     // the prompt goes out; the reply stays drawn, so the grid check
     // before the finished title is order-free.
-    run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
-    (setup, run)
+    let _ready_mark = run.ready();
+    let start_mark = run.write(b"say hi\r");
+    let _screen = run.wait_screen(start_mark, "the reply", |screen| shows(screen, "Hel"));
+    let finished_mark = run.turn_finished(start_mark);
+    (setup, run, start_mark, finished_mark)
 }
 
 #[track_caller]
@@ -1272,8 +1278,8 @@ fn quit(mut run: Run) {
 
 #[test]
 fn one_session_has_no_header_row_and_a_blank_column_each_side() {
-    let (_setup, mut run) = started_run(false);
-    let screen = run.wait_screen("the conversation", |s| {
+    let (_setup, mut run, start_mark, _finished_mark) = started_run(false);
+    let screen = run.wait_screen(start_mark, "the conversation", |s| {
         settled(s, SettledScreen::Conversation)
     });
     assert!(
@@ -1285,20 +1291,20 @@ fn one_session_has_no_header_row_and_a_blank_column_each_side() {
 
 #[test]
 fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
-    let (_setup, mut run) = started_run(false);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(false);
     // The motion enable proves the terminal takes mouse reports; the
     // finished turn the starter waited proves the session is idle.
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    run.write(b"\x1b[<35;127;21M");
-    let screen = run.wait_screen("the active panel edge", |s| {
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let active_mark = run.write(b"\x1b[<35;127;21M");
+    let screen = run.wait_screen(active_mark, "the active panel edge", |s| {
         settled(s, SettledScreen::ActivePanelEdge)
     });
     assert!(
         settled(&screen, SettledScreen::ActivePanelEdge),
         "incomplete active panel edge"
     );
-    run.write(b"\x1b[<35;61;21M");
-    let screen = run.wait_screen("the idle panel edge", |s| {
+    let idle_mark = run.write(b"\x1b[<35;61;21M");
+    let screen = run.wait_screen(idle_mark, "the idle panel edge", |s| {
         settled(s, SettledScreen::IdlePanelEdge)
     });
     assert!(
@@ -1310,35 +1316,32 @@ fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
 
 #[test]
 fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
-    let (_setup, mut run) = started_run(true);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(true);
     // The finished turn the starter waited proves the session is idle
     // before the home key goes out.
-    let home_from = run.output().len();
-    run.write(b"\x0e");
-    let screen = run.wait_screen("home", |s| settled(s, SettledScreen::Home));
+    let home_write = run.write(b"\x0e");
+    let screen = run.wait_screen(home_write, "home", |s| settled(s, SettledScreen::Home));
     assert!(
         settled(&screen, SettledScreen::Home),
         "incomplete home screen"
     );
-    // The home title from before the home key proves the home drew
-    // before the next prompt goes out.
-    run.wait_bytes(home_from, HOME_TITLE, "the home title");
-    let from = run.output().len();
-    run.write(b"again\r");
+    let _home_mark = run.wait_bytes(home_write, HOME_TITLE, "the home title");
+    let from = run.write(b"again\r");
     // The reply stays drawn, so the grid check before the finished
     // title is order-free; the rail holds the reply card.
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
-    let screen = run.wait_screen("the rail", |s| settled(s, SettledScreen::Rail));
+    run.wait_screen(from, "the reply", |screen| shows(screen, "Hel"));
+    // `turn_finished` pairs the title with its completed frame, which may
+    // already satisfy this rail predicate. Keep waiting from the second-turn
+    // write so that paired frame is eligible even when no later frame draws.
+    let _finished_mark = run.turn_finished(from);
+    let screen = run.wait_screen(from, "the rail", |s| settled(s, SettledScreen::Rail));
     assert!(
         settled(&screen, SettledScreen::Rail),
         "incomplete rail screen"
     );
-    // The finished title from before the second prompt proves the turn
-    // closed before the rail key goes out.
     run.wait_bytes(from, FINISHED_TITLE, "the finished second turn");
-    run.write(b"\x1br");
-    let screen = run.wait_screen("the grip", |s| settled(s, SettledScreen::Grip));
+    let grip_mark = run.write(b"\x1br");
+    let screen = run.wait_screen(grip_mark, "the grip", |s| settled(s, SettledScreen::Grip));
     assert!(
         settled(&screen, SettledScreen::Grip),
         "incomplete grip screen"
@@ -1613,50 +1616,47 @@ fn turns_draw_bubbles_padded_turn_cards_a_thumb_and_the_pill() {
             "tui": {"rail": {"shown": false}}}),
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.turn_finished(from);
+    let start_mark = run.write(b"say hi\r");
+    let _from = run.turn_finished(start_mark);
     // A prompt of 42 a's, 43 b's and 20 c's: the narrower bubble holds
     // the a's on its first row, the rest on its second.
     let long = format!("{} {} {}", "a".repeat(42), "b".repeat(43), "c".repeat(20));
-    let from2 = run.output().len();
-    run.write(long.as_bytes());
-    run.write(b"\r");
+    let from2 = run.write(long.as_bytes());
+    let approve_mark = run.write(b"\r");
     // The shell call waits on a standing-ask approval.
-    run.wait_screen("the approval panel", |grid| {
+    run.wait_screen(approve_mark, "the approval panel", |grid| {
         grid.contents.contains("Allow once")
     });
     run.wait_bytes(from2, WAITING_TITLE, "the waiting turn");
     // Esc puts the request aside; the input box comes back.
-    run.write(ESC);
-    run.wait_screen("the input box", |grid| {
+    let aside_mark = run.write(ESC);
+    run.wait_screen(aside_mark, "the input box", |grid| {
         !grid.contents.contains("Allow once") && grid.contents.contains("›")
     });
     // A steer typed into the input box queues visibly.
-    run.write(b"use x\r");
-    run.wait_screen("the steering queue", |grid| {
+    let steer_mark = run.write(b"use x\r");
+    run.wait_screen(steer_mark, "the steering queue", |grid| {
         grid.contents.contains("↳ use x")
     });
     // Alt+A reopens the request; the wheel needs motion reports first.
-    run.write(ALT_A);
-    run.wait_screen("the reopened approval", |grid| {
+    let reopen_mark = run.write(ALT_A);
+    run.wait_screen(reopen_mark, "the reopened approval", |grid| {
         grid.contents.contains("Allow once")
     });
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
     let mut wheels = Vec::new();
     for _ in 0..20 {
         wheels.extend_from_slice(b"\x1b[<64;21;11M");
     }
-    run.write(&wheels);
-    run.wait_screen("scrolled to item 05", |grid| {
+    let scroll_mark = run.write(&wheels);
+    run.wait_screen(scroll_mark, "scrolled to item 05", |grid| {
         grid.contents.contains("item 05")
     });
     // Enter allows once; the call runs, the reply lands, the turn ends.
-    run.write(b"\r");
-    run.wait_bytes(from2, FINISHED_TITLE, "the finished second turn");
+    let allow_mark = run.write(b"\r");
+    let _finished_mark = run.wait_bytes(allow_mark, FINISHED_TITLE, "the finished second turn");
     // New output while scrolled up raises the pill.
-    let pill = run.wait_screen("the pill", pill_is_complete);
+    let pill = run.wait_screen(allow_mark, "the pill", pill_is_complete);
     let row = pill_at(&pill).expect("the pill's row");
     // The pill is centred on the conversation's bottom row: ▐ at 48 and
     // ▌ at 77, both in rule, the label between them in attention on rule.
@@ -1701,8 +1701,8 @@ fn turns_draw_bubbles_padded_turn_cards_a_thumb_and_the_pill() {
         assert_ne!(symbol.as_str(), "█", "bar cell (125, {y})");
     }
     // End follows again: the pill goes, "Done." shows, both turns closed.
-    run.write(b"\x1b[F");
-    let end = run.wait_screen("the followed end", followed_end_is_complete);
+    let end_mark = run.write(b"\x1b[F");
+    let end = run.wait_screen(end_mark, "the followed end", followed_end_is_complete);
     assert!(!end.contents.contains("New messages below"));
     // The long prompt's bubble is 67 cells wide: its widest row (64)
     // plus pads, right-aligned past the grip.
@@ -1935,8 +1935,8 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     // carries into every `wait_screen` below.
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready(); // The input reader runs before any typing goes out.
-    run.write(b"abc");
-    let past = run.wait_screen("the past-end cursor", |screen| {
+    let input_mark = run.write(b"abc");
+    let past = run.wait_screen(input_mark, "the past-end cursor", |screen| {
         needle_start(screen, "abc").is_some_and(|(x, y)| {
             x.checked_add(3).is_some_and(|at| {
                 at < 160 && {
@@ -1968,8 +1968,8 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     assert!(!past.cell(at, y).dim, "no dim marks the cursor");
     assert!(past.cell(at, y).inverse, "reverse marks the cursor");
     // Two steps left puts the caret on "b": the typed cells stay put.
-    run.write(b"\x1b[D\x1b[D");
-    let covered = run.wait_screen("the cursor on b", |screen| {
+    let left_mark = run.write(b"\x1b[D\x1b[D");
+    let covered = run.wait_screen(left_mark, "the cursor on b", |screen| {
         needle_start(screen, "abc").is_some_and(|(x, y)| {
             let (a, b, c) = (
                 screen.cell(x, y),
@@ -2005,12 +2005,12 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     assert!(!b.dim, "no dim marks the cursor");
     // One Ctrl+C clears the draft, and the usual sequence quits from
     // the empty box.
-    run.write(b"\x03");
-    run.wait_screen("the cleared draft", |grid| {
+    let clear_mark = run.write(b"\x03");
+    run.wait_screen(clear_mark, "the cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains("abc"))
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));

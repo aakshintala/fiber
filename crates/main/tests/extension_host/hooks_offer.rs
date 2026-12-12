@@ -116,10 +116,14 @@ fn assert_no_sessions(setup: &support::Setup, what: &str) {
 /// Quits the terminal to the resume line and waits for a clean exit.
 fn quit(run: Run) {
     let mut run = run;
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_1,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -156,7 +160,7 @@ fn finish_home(
     guard: SessionGuard,
     mut run: Run,
 ) {
-    run.write(b"\x03\x03\x03\r");
+    let __pty_mark_2 = run.write(b"\x03\x03\x03\r");
     let output = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.wait())) {
         Ok(output) => output,
         Err(payload) => {
@@ -407,16 +411,18 @@ fn removed_hooks_with_a_blocking_entry_offers_then_installs_and_starts() {
     let key = hooks_fixture(&setup);
     let (hub, guard) = local_world(&setup);
     let mut run = spawn(&setup, &[], &install_env(&key));
-    run.ready();
-    run.write(b"hi\r");
-    run.wait_screen("the install offer", |grid| {
+    let __pty_mark_3 = run.ready();
+    let __pty_mark_4 = run.write(b"hi\r");
+    run.wait_screen(__pty_mark_4, "the install offer", |grid| {
         grid.contents.contains("Install hooks?") && grid.contents.contains("marker")
     });
-    run.write(b"\r");
+    let __pty_mark_5 = run.write(b"\r");
     let marked = marker.clone();
     fakes::wait_until("the hook marker", setup.deadline, move || marked.is_file());
     let id = wait_stored(&setup, 1).into_iter().next().unwrap();
-    run.wait_screen("the session reply", |grid| grid.contents.contains("done"));
+    run.wait_screen(__pty_mark_5, "the session reply", |grid| {
+        grid.contents.contains("done")
+    });
     assert_installed(&setup);
     let started = started_payload(&setup, &id);
     // The hub stores the canonical workspace: on macOS that resolves
@@ -450,13 +456,13 @@ fn declining_the_offer_starts_no_session_and_runs_no_hook() {
         &[],
         &[("FIBER_TEST_FAKE_KEY".to_owned(), "sk-test".to_owned())],
     );
-    run.ready();
-    run.write(b"hi\r");
-    run.wait_screen("the install offer", |grid| {
+    let __pty_mark_6 = run.ready();
+    let __pty_mark_7 = run.write(b"hi\r");
+    run.wait_screen(__pty_mark_7, "the install offer", |grid| {
         grid.contents.contains("Install hooks?")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the refusal without the offer", |grid| {
+    let __pty_mark_8 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_8, "the refusal without the offer", |grid| {
         grid.contents.contains("not installed")
             && grid.contents.contains("fiber extension install hooks")
             && !grid.contents.contains("Install hooks?")
@@ -484,16 +490,20 @@ fn a_blocking_entry_from_overrides_only_offers_and_starts() {
     let flag = format!("extensions.\"{HOOKS_NAME}\".settings.hooks.only_override={entry}");
     let env = install_env(&key);
     let mut run = spawn(&setup, &["-c", &flag], &env);
-    run.ready();
-    run.write(b"hi\r");
-    run.wait_screen("the install offer naming the override entry", |grid| {
-        grid.contents.contains("Install hooks?") && grid.contents.contains("only_override")
-    });
-    run.write(b"\r");
+    let __pty_mark_9 = run.ready();
+    let __pty_mark_10 = run.write(b"hi\r");
+    run.wait_screen(
+        __pty_mark_10,
+        "the install offer naming the override entry",
+        |grid| grid.contents.contains("Install hooks?") && grid.contents.contains("only_override"),
+    );
+    let __pty_mark_11 = run.write(b"\r");
     let marked = marker.clone();
     fakes::wait_until("the hook marker", setup.deadline, move || marked.is_file());
     let id = wait_stored(&setup, 1).into_iter().next().unwrap();
-    run.wait_screen("the session reply", |grid| grid.contents.contains("done"));
+    run.wait_screen(__pty_mark_11, "the session reply", |grid| {
+        grid.contents.contains("done")
+    });
     assert_installed(&setup);
     let started = started_payload(&setup, &id);
     // The hub stores the canonical workspace: on macOS that resolves
@@ -527,11 +537,13 @@ fn non_blocking_entries_start_with_a_notice_and_no_offer() {
         &[],
         &[("FIBER_TEST_FAKE_KEY".to_owned(), "sk-test".to_owned())],
     );
-    run.ready();
-    run.write(b"hi\r");
-    run.wait_screen("the session reply", |grid| grid.contents.contains("done"));
+    let __pty_mark_12 = run.ready();
+    let __pty_mark_13 = run.write(b"hi\r");
+    run.wait_screen(__pty_mark_13, "the session reply", |grid| {
+        grid.contents.contains("done")
+    });
     wait_stored(&setup, 1);
-    run.wait_screen("the session without the offer", |grid| {
+    run.wait_screen(__pty_mark_13, "the session without the offer", |grid| {
         !grid.contents.contains("Install hooks?")
     });
     assert!(!marker.exists(), "no hook point ran without the package");
@@ -563,13 +575,13 @@ fn a_failing_install_replaces_the_offer_and_starts_nothing() {
     let key = format!("url.file://{}/.insteadOf", barren.display());
     let (hub, guard) = local_world(&setup);
     let mut run = spawn(&setup, &[], &install_env(&key));
-    run.ready();
-    run.write(b"hi\r");
-    run.wait_screen("the install offer", |grid| {
+    let __pty_mark_14 = run.ready();
+    let __pty_mark_15 = run.write(b"hi\r");
+    run.wait_screen(__pty_mark_15, "the install offer", |grid| {
         grid.contents.contains("Install hooks?")
     });
-    run.write(b"\r");
-    run.wait_screen("the install failure", |grid| {
+    let __pty_mark_16 = run.write(b"\r");
+    run.wait_screen(__pty_mark_16, "the install failure", |grid| {
         grid.contents.contains("fiber extension install hooks")
             && !grid.contents.contains("Install hooks?")
     });
@@ -668,8 +680,8 @@ impl Drop for GateCleanup {
 /// first Ctrl+C clears the typed draft, so quitting takes three.
 fn quit_idle(run: Run) {
     let mut run = run;
-    run.write(b"\x03\x03\x03");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_17 = run.write(b"\x03\x03\x03");
+    run.wait_screen(__pty_mark_17, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let finished = run.wait();
@@ -697,14 +709,14 @@ fn an_unreadable_declaration_faults_the_query_leaving_the_refusal() {
         &[],
         &[("FIBER_TEST_FAKE_KEY".to_owned(), "sk-test".to_owned())],
     );
-    run.ready();
+    let __pty_mark_18 = run.ready();
     // The fault goes in after the pty and hub are ready and before the
     // start, and stays through the query result.
     let lock = setup.home().join("extensions/.lock");
     fs::remove_file(&lock).unwrap_or(());
     fs::create_dir_all(&lock).unwrap();
-    run.write(b"faulted-query-draft\r");
-    run.wait_screen("the refusal without the offer", |grid| {
+    let __pty_mark_19 = run.write(b"faulted-query-draft\r");
+    run.wait_screen(__pty_mark_19, "the refusal without the offer", |grid| {
         grid.contents.contains("not installed")
             && grid.contents.contains("fiber extension install hooks")
             && !grid.contents.contains("Install hooks?")
@@ -712,12 +724,16 @@ fn an_unreadable_declaration_faults_the_query_leaving_the_refusal() {
     // The refusal screen can precede the asynchronous query result. Its
     // error restores this start's retained draft; wait for that state
     // before shutdown, which the open offer would consume.
-    run.wait_screen("the faulted query settled and restored the draft", |grid| {
-        grid.contents.contains("not installed")
-            && grid.contents.contains("fiber extension install hooks")
-            && grid.contents.contains("faulted-query-draft")
-            && !grid.contents.contains("Install hooks?")
-    });
+    run.wait_screen(
+        __pty_mark_19,
+        "the faulted query settled and restored the draft",
+        |grid| {
+            grid.contents.contains("not installed")
+                && grid.contents.contains("fiber extension install hooks")
+                && grid.contents.contains("faulted-query-draft")
+                && !grid.contents.contains("Install hooks?")
+        },
+    );
     assert!(!marker.exists(), "no hook point ran");
     assert_no_sessions(&setup, "the faulted query");
     assert_not_installed(&setup, "the faulted query");
@@ -808,20 +824,20 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    run.ready();
-    run.wait_screen("the hub home picker", |grid| {
+    let __pty_mark_20 = run.ready();
+    run.wait_screen(__pty_mark_20, "the hub home picker", |grid| {
         grid.contents.contains("Workspaces") && grid.contents.contains("remote session")
     });
-    run.write(&[0x7f; 64]);
-    run.write(b"\r");
-    run.wait_screen("the chosen hub workspace", |grid| {
+    let __pty_mark_21 = run.write(&[0x7f; 64]);
+    let __pty_mark_22 = run.write(b"\r");
+    run.wait_screen(__pty_mark_22, "the chosen hub workspace", |grid| {
         !grid.contents.contains("Workspaces")
     });
-    run.write(b"say hi\r");
-    run.wait_screen("the install offer", |grid| {
+    let __pty_mark_23 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_23, "the install offer", |grid| {
         grid.contents.contains("Install hooks?") && grid.contents.contains("marker")
     });
-    run.write(b"\r");
+    let __pty_mark_24 = run.write(b"\r");
     // The install is in flight once the hub's clone reaches the gate:
     // opening the fifo for writing rendezvouses with the gate's blocked
     // read, so the open returning proves install_hooks holds the clone
@@ -869,7 +885,7 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
     });
     let status = deadline.recv_or_fail(&finished, "the hub leader to exit");
     assert_eq!(status.code(), Some(143));
-    run.wait_screen("the install failure", |grid| {
+    run.wait_screen(__pty_mark_24, "the install failure", |grid| {
         grid.contents.contains("installing hooks")
             && grid.contents.contains("fiber extension install hooks")
     });

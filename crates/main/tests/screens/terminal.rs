@@ -282,35 +282,40 @@ fn typing_a_prompt_sees_the_answer_and_cancels_a_turn() {
     let mut run = terminal(&setup, 120, 32, &[], &[]);
     // The first frame draws the input line; its title proves the input
     // reader runs before the prompt goes out.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
     // The loop pushes kitty's flags only after it processes the harness's
     // reply, so this also keeps the responder's pty write ahead of input.
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_2 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
     // Enter goes out once the hub connects.
-    let from = run.output().len();
-    run.write(b"say hi\r");
+    let __pty_mark_3 = run.write(b"say hi\r");
     // The reply streams in two deltas; the turn's close says it finished,
     // whichever order the paint and the finished title arrive in.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.turn_finished(from);
+    run.wait_screen(__pty_mark_3, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    let __pty_mark_4 = run.turn_finished(__pty_mark_3);
     // The finished turn's working line is cleared a moment after its
     // close is drawn; the next wait must not match that old count.
-    run.wait_screen("the first turn's working line cleared", |grid| {
-        !grid.contents.contains("Esc to interrupt")
-    });
+    run.wait_screen(
+        __pty_mark_4,
+        "the first turn's working line cleared",
+        |grid| !grid.contents.contains("Esc to interrupt"),
+    );
     // The second prompt starts a stalled turn; Esc interrupts it. The
     // elapsed count proves `turn_started` folded, which opens the turn:
     // Esc goes out as `cancel` only while the turn is busy.
     // The earlier kitty-push wait ensures the harness finished its reply
     // before this key is written to the pty master.
-    run.write(b"again\r");
-    run.wait_screen("the running turn", |grid| working_elapsed(&grid.contents));
-    run.write(b"\x1b[27u");
-    run.wait_screen("the interrupted turn", |grid| {
+    let __pty_mark_5 = run.write(b"again\r");
+    run.wait_screen(__pty_mark_5, "the running turn", |grid| {
+        working_elapsed(&grid.contents)
+    });
+    let __pty_mark_6 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_6, "the interrupted turn", |grid| {
         grid.alternate_screen && grid.contents.contains("interrupted")
     });
-    run.write(b"\x03\x03\r");
+    let __pty_mark_7 = run.write(b"\x03\x03\r");
     // The turn just ended, so its idle status may still be on its way: the
     // quit either exits at once or asks first (`docs/tui.md`, "Quit"). The
     // Enter goes out with the Ctrl+C bytes, so it is processed after them:
@@ -318,9 +323,13 @@ fn typing_a_prompt_sees_the_answer_and_cancels_a_turn() {
     // exited it is never read.
     // The terminal is restored: the primary screen is back, the cursor
     // shows, and one resume line per live session is on it ("On exit").
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    run.wait_screen(
+        __pty_mark_7,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -336,18 +345,24 @@ fn a_finished_turn_sends_an_osc_9_notification() {
     // The first frame's title proves the input reader runs before the
     // prompt goes out; quitting is taken in any state, so the resume
     // wait below proves the quit.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_8 = run.ready();
+    let __pty_mark_9 = run.write(b"say hi\r");
     // The reply streams in two deltas; the turn's close says it finished.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
+    run.wait_screen(__pty_mark_9, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
     // The notification never reaches the cells, so this one wait stays on
     // the raw bytes.
-    run.wait_bytes(0, b"\x1b]9;Fiber: ", "the OSC 9 notification");
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_10 = run.wait_bytes_any(b"\x1b]9;Fiber: ", "the OSC 9 notification");
+    let __pty_mark_11 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_11,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -387,33 +402,38 @@ fn a_standing_ask_opens_the_approval_panel_and_allow_once_runs_the_call() {
     )
     .unwrap();
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let asking = run.output().len();
-    run.write(b"run it\r");
-    run.wait_screen("the approval panel", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_12 = run.ready();
+    let __pty_mark_13 = run.write(b"run it\r");
+    run.wait_screen(__pty_mark_13, "the approval panel", |grid| {
         grid.contents.contains("asked by the global rule echo hi")
     });
-    run.wait_screen("the approval choices", |grid| {
+    run.wait_screen(__pty_mark_13, "the approval choices", |grid| {
         grid.contents.contains("Allow once")
     });
     // Enter on the first choice allows once; the call runs and the turn
     // finishes with the answer. The waiting title from before the prompt
     // proves the turn waits on a person before the choice goes out.
-    run.wait_bytes(asking, WAITING_TITLE, "the waiting turn");
-    run.write(b"\r");
+    let __pty_mark_14 = run.wait_bytes(__pty_mark_13, WAITING_TITLE, "the waiting turn");
+    let __pty_mark_15 = run.write(b"\r");
     // The reply streams in two deltas; the turn's close says it finished.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.wait_screen("the finished turn", |grid| {
+    run.wait_screen(__pty_mark_15, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    run.wait_screen(__pty_mark_15, "the finished turn", |grid| {
         grid.contents.contains("completed")
     });
     // As above: the turn just ended, so quitting either exits at once or
     // asks first. The Enter leaves the session running, and exiting prints
     // its resume line ("Quit", "On exit").
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_16 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_16,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     // The model got the call's output, not a denial.
@@ -480,18 +500,18 @@ fn an_ask_and_a_shell_waiting_on_approval_show_no_call_json() {
     // ticket's width. The first frame's title proves the input reader
     // runs before the prompt goes out; the approval choices prove the
     // quit below lands on the drawn view.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"run it\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_17 = run.ready();
+    let __pty_mark_18 = run.write(b"run it\r");
     // The collapsed group line counts the call's parsed form, before the
     // shell's approval panel opens below it.
-    run.wait_screen("the asked questions", |grid| {
+    run.wait_screen(__pty_mark_18, "the asked questions", |grid| {
         grid.contents.contains("asked 4 questions")
     });
-    run.wait_screen("the approval panel", |grid| {
+    run.wait_screen(__pty_mark_18, "the approval panel", |grid| {
         grid.contents.contains("asked by the project rule echo hi")
     });
-    let grid = run.wait_screen("the approval choices", |grid| {
+    let grid = run.wait_screen(__pty_mark_18, "the approval choices", |grid| {
         grid.contents.contains("Allow once")
             && grid.contents.contains("asked 4 questions")
             && grid.contents.contains("shell echo hi")
@@ -521,10 +541,14 @@ fn an_ask_and_a_shell_waiting_on_approval_show_no_call_json() {
     assert!(!rows.iter().any(|row| row.contains("{\"")), "{rows:?}");
     assert!(grid.contents.contains("shell echo hi"), "{rows:?}");
     // As above: quitting either exits at once or asks first.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_19 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_19,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -554,29 +578,33 @@ fn a_streaming_ask_shows_its_raw_arguments_until_requested() {
     let mut run = terminal(&setup, 160, 48, &[], &[]);
     // A 160x48 grid, as the ticket's screen: every frame draws at the
     // ticket's width.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_20 = run.ready();
     // The loop pushes kitty's flags only after it processes the harness's
     // reply, so this also keeps the responder's pty write ahead of input.
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.write(b"run it\r");
+    let __pty_mark_21 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_22 = run.write(b"run it\r");
     // The call is still streaming its arguments, so the group line shows
     // the raw text; the scripted test above shows it gone once requested.
-    run.wait_screen("the raw arguments", |grid| {
+    run.wait_screen(__pty_mark_22, "the raw arguments", |grid| {
         grid.contents.contains("{\"questions\"")
     });
     // The turn stalls mid-arguments: Esc interrupts it, as the stalled
     // turn test interrupts its stalled reply. The kitty-push wait above
     // ensures the harness finished its reply before this pty write.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the interrupted turn", |grid| {
+    let __pty_mark_23 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_23, "the interrupted turn", |grid| {
         grid.alternate_screen && grid.contents.contains("interrupted")
     });
     // As above: quitting either exits at once or asks first.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_24 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_24,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -592,31 +620,37 @@ fn a_repository_offer_swaps_in_and_approve_lets_the_turn_run() {
         &json!({"mcp": {"servers": {"db": {"command": "/bin/echo"}}}}),
     );
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_25 = run.ready();
+    let __pty_mark_26 = run.write(b"say hi\r");
     // The offer names the TUI files it installs; the grid reassembles
     // the line however the terminal wraps it. The drawn offer is the
     // terminal's own view, so its keys follow the grid.
-    run.wait_screen("the repository offer", |grid| {
+    run.wait_screen(__pty_mark_26, "the repository offer", |grid| {
         grid.contents.contains("installed")
     });
     // From skip, ← chooses approve; ↓ moves to Send, and Enter sends.
-    run.write(b"\x1b[D");
-    run.write(b"\x1b[B");
-    run.write(b"\r");
+    let __pty_mark_27 = run.write(b"\x1b[D");
+    let __pty_mark_28 = run.write(b"\x1b[B");
+    let __pty_mark_29 = run.write(b"\r");
     // The turn runs only once the offer resolves, so the answer shows the
     // reply was accepted and the session counted this terminal first.
     // The reply streams in two deltas; the turn's close says it finished.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.wait_screen("the finished turn", |grid| {
+    run.wait_screen(__pty_mark_29, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    run.wait_screen(__pty_mark_29, "the finished turn", |grid| {
         grid.contents.contains("completed")
     });
     // As above: quitting either exits at once or asks first.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_30 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_30,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(server.requests().len(), 1);
@@ -638,31 +672,37 @@ fn the_offer_view_shows_an_items_file_after_enter() {
         &json!({"mcp": {"servers": {"db": {"command": "/bin/echo", "args": ["tools/db.sh"]}}}}),
     );
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
-    run.wait_screen("the repository offer", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_31 = run.ready();
+    let __pty_mark_32 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_32, "the repository offer", |grid| {
         grid.contents.contains("installed")
     });
-    run.write(b"\r");
-    run.wait_screen("the offered file's source", |grid| {
+    let __pty_mark_33 = run.write(b"\r");
+    run.wait_screen(__pty_mark_33, "the offered file's source", |grid| {
         grid.contents.contains("OFFEREDSOURCE1237")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the offer list again", |grid| {
+    let __pty_mark_34 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_34, "the offer list again", |grid| {
         grid.contents.contains("installed")
     });
-    run.write(b"\x1b[D");
-    run.write(b"\x1b[B");
-    run.write(b"\r");
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.wait_screen("the finished turn", |grid| {
+    let __pty_mark_35 = run.write(b"\x1b[D");
+    let __pty_mark_36 = run.write(b"\x1b[B");
+    let __pty_mark_37 = run.write(b"\r");
+    run.wait_screen(__pty_mark_37, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    run.wait_screen(__pty_mark_37, "the finished turn", |grid| {
         grid.contents.contains("completed")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_38 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_38,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(server.requests().len(), 1);
@@ -674,15 +714,16 @@ fn resize_redraws_the_grid_at_the_new_size() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame and footer", |grid| {
+        grid.contents.contains("›") && grid.contents.contains("Enter open")
+    });
+    let __pty_mark_39 = run.ready();
     // The footer's first words prove the last row drew before the resize.
-    run.wait_screen("the footer", |grid| grid.contents.contains("Enter open"));
     run.resize(40, 10);
     // The redrawn home at 40 by 10: the box moves to the bottom, with
     // the input line on row 5 and the footer hint on row 9. Only a redraw
     // at the new size lays the frame out this way.
-    let grid = run.wait_screen("the redrawn grid at the new size", |grid| {
+    let grid = run.wait_screen(__pty_mark_39, "the redrawn grid at the new size", |grid| {
         grid.rows.len() == 10
             && grid
                 .rows
@@ -702,10 +743,10 @@ fn resize_redraws_the_grid_at_the_new_size() {
         true,
         "the hub to start",
     );
-    run.write(b"\x03\x03");
+    let __pty_mark_40 = run.write(b"\x03\x03");
     // No session runs, so no resume line follows: the restored primary
     // screen is the assertion.
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen(__pty_mark_40, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -744,11 +785,13 @@ fn resume_opens_the_session_a_prefix_names() {
     assert_eq!(asked.status.code(), Some(0));
     let id = only_session(&setup);
     let mut run = terminal(&setup, 120, 32, &["resume", &id[..4]], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the earlier reply", |grid| grid.contents.contains("Hello."));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_41 = run.ready();
+    run.wait_screen(__pty_mark_41, "the earlier reply", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let __pty_mark_42 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_42, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -763,11 +806,13 @@ fn continue_opens_the_latest_session() {
     assert_eq!(ask(&setup, &["ask", "first"]).status.code(), Some(0));
     assert_eq!(ask(&setup, &["ask", "second"]).status.code(), Some(0));
     let mut run = terminal(&setup, 120, 32, &["continue"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the latest reply", |grid| grid.contents.contains("Second."));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_43 = run.ready();
+    run.wait_screen(__pty_mark_43, "the latest reply", |grid| {
+        grid.contents.contains("Second.")
+    });
+    let __pty_mark_44 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_44, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -782,15 +827,19 @@ fn resume_without_an_id_opens_home_at_the_session_list() {
     let asked = ask(&setup, &["ask", "say hi"]);
     assert_eq!(asked.status.code(), Some(0));
     let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_45 = run.ready();
     // The exited session is listed by its first prompt.
-    run.wait_screen("the session list", |grid| grid.contents.contains("say hi"));
+    run.wait_screen(__pty_mark_45, "the session list", |grid| {
+        grid.contents.contains("say hi")
+    });
     // The list is focused, so Enter opens the row: the reply shows.
-    run.write(b"\r");
-    run.wait_screen("the earlier reply", |grid| grid.contents.contains("Hello."));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_46 = run.write(b"\r");
+    run.wait_screen(__pty_mark_46, "the earlier reply", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let __pty_mark_47 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_47, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -801,7 +850,7 @@ fn resume_without_an_id_opens_home_at_the_session_list() {
 fn continue_with_no_session_is_a_usage_error() {
     let setup = support::Setup::new();
     let mut run = terminal(&setup, 120, 32, &["continue"], &[]);
-    run.wait_screen("the usage error", |grid| {
+    run.wait_screen_any("the usage error", |grid| {
         grid.contents
             .contains("No session in this project to continue")
     });
@@ -910,14 +959,16 @@ fn continue_hub_opens_the_latest_session_across_projects() {
     let _resumed = guard_other(&a);
     let b = paired_client(&a, &served, false);
     let mut run = terminal(&b, 120, 32, &["continue", "--hub", "box"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_48 = run.ready();
     // The second seed is the latest across projects
     // (`docs/invocation.md`, "Commands and flags": `continue --hub` opens the entry with the
     // greatest (`active`, `id`) across every project).
-    run.wait_screen("the latest reply", |grid| grid.contents.contains("Second."));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen(__pty_mark_48, "the latest reply", |grid| {
+        grid.contents.contains("Second.")
+    });
+    let __pty_mark_49 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_49, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -934,7 +985,7 @@ fn continue_hub_without_a_session_is_a_usage_error() {
     let served = installed_hub(&a);
     let b = paired_client(&a, &served, false);
     let mut run = terminal(&b, 120, 32, &["continue", "--hub", "box"], &[]);
-    run.wait_screen("the usage error", |grid| {
+    run.wait_screen_any("the usage error", |grid| {
         grid.contents.contains("No session on hub `box`")
     });
     let output = run.wait();
@@ -953,14 +1004,16 @@ fn continue_without_a_flag_uses_the_configured_hub() {
     // `other`, so guard it like the explicit-flag test.
     let _resumed = guard_other(&a);
     let mut run = terminal(&b, 120, 32, &["continue"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_50 = run.ready();
     // The second seed is the latest across projects
     // (`docs/invocation.md`, "Commands and flags": `continue --hub` opens the entry with the
     // greatest (`active`, `id`) across every project).
-    run.wait_screen("the latest reply", |grid| grid.contents.contains("Second."));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen(__pty_mark_50, "the latest reply", |grid| {
+        grid.contents.contains("Second.")
+    });
+    let __pty_mark_51 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_51, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -977,7 +1030,7 @@ fn continue_explicit_hub_overrides_the_configured_default() {
     // without `--hub`): the unknown hub fails instead of opening the
     // default hub's session.
     let mut run = terminal(&b, 120, 32, &["continue", "--hub", "nope"], &[]);
-    run.wait_screen("the usage error", |grid| {
+    run.wait_screen_any("the usage error", |grid| {
         grid.contents.contains("No hub named `nope`")
     });
     let output = run.wait();
@@ -989,7 +1042,7 @@ fn continue_explicit_hub_overrides_the_configured_default() {
 fn resume_with_an_unknown_prefix_fails_before_any_frame() {
     let setup = support::Setup::new();
     let mut run = terminal(&setup, 120, 32, &["resume", "s_zzz"], &[]);
-    run.wait_screen("the usage error", |grid| {
+    run.wait_screen_any("the usage error", |grid| {
         grid.contents.contains("no session at")
     });
     let output = run.wait();
@@ -1118,23 +1171,27 @@ fn ctrl_v_pastes_an_image_that_the_session_stores() {
         env.push(("WAYLAND_DISPLAY", "fiber-test"));
     }
     let mut run = terminal(&setup, 120, 32, &[], &env);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(&[0x16]);
-    run.wait_screen("the pasted image", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_52 = run.ready();
+    let __pty_mark_53 = run.write(&[0x16]);
+    run.wait_screen(__pty_mark_53, "the pasted image", |grid| {
         grid.contents.contains("[Image #1]")
     });
-    run.write(b"\r");
+    let __pty_mark_54 = run.write(b"\r");
     // The reply streams in two deltas; quitting needs the turn finished,
     // which the close says.
-    run.wait_screen("the finished turn", |grid| {
+    run.wait_screen(__pty_mark_54, "the finished turn", |grid| {
         grid.contents.contains("completed")
     });
     stored_pixel(&setup);
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_55 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_55,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -1148,16 +1205,18 @@ fn resume_draws_the_reply_then_its_closed_turn() {
     assert_eq!(asked.status.code(), Some(0));
     let id = only_session(&setup);
     let mut run = terminal(&setup, 120, 32, &["resume", &id[..4]], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_56 = run.ready();
     // The turn ended before the attach: the reply draws, then the turn's
     // close, which folds only once `turn_completed` arrives.
-    run.wait_screen("the reply", |grid| grid.contents.contains("marker reply"));
-    run.wait_screen("the closed turn", |grid| {
+    run.wait_screen(__pty_mark_56, "the reply", |grid| {
+        grid.contents.contains("marker reply")
+    });
+    run.wait_screen(__pty_mark_56, "the closed turn", |grid| {
         grid.contents.contains("▣ completed")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_57 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_57, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -1416,17 +1475,19 @@ fn session_card_cut_with_an_ellipsis(panel: u16, share: f64) {
     provider_with_panel(&setup, &server, share);
     let workspace = fs::canonicalize(setup.workspace()).unwrap();
     let mut run = terminal(&setup, 160, 48, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_58 = run.ready();
+    let __pty_mark_59 = run.write(b"say hi\r");
     // The reply streams in two deltas; the turn's close says it finished.
     // The updated status (with the turn's usage) can arrive before or
     // after the close line; the card is whole once its spend row draws.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.wait_screen("the finished turn", |grid| {
+    run.wait_screen(__pty_mark_59, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    run.wait_screen(__pty_mark_59, "the finished turn", |grid| {
         grid.contents.contains("completed")
     });
-    run.wait_screen("the final usage rows", |grid| {
+    run.wait_screen(__pty_mark_59, "the final usage rows", |grid| {
         grid.contents.contains("10 / 3") && grid.contents.contains("40%")
     });
     // The card draws top-down, its bottom edge lands last, and the `cost`
@@ -1435,7 +1496,7 @@ fn session_card_cut_with_an_ellipsis(panel: u16, share: f64) {
     // before snapshotting, never a torn frame. A conversation border also
     // ends in `▀`, so the check pins the edge to the panel: one blank column,
     // then the edge.
-    let whole = run.wait_screen("the card drawn whole", |grid| {
+    let whole = run.wait_screen(__pty_mark_59, "the card drawn whole", |grid| {
         let n = usize::from(panel);
         let (width, _) = grid.size();
         let Some(left) = width.checked_sub(panel) else {
@@ -1452,10 +1513,14 @@ fn session_card_cut_with_an_ellipsis(panel: u16, share: f64) {
     // The card below is the conversation screen before quitting: the
     // primary screen after it holds the resume lines, not the card.
     let card = Screen::from_rows(whole.rows, 160);
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_60 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_60,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     card.assert_session_cut(160, panel, workspace.to_str().unwrap());
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
@@ -1481,44 +1546,41 @@ fn journey_prompt_answer_approval_resize_quit() {
     )
     .unwrap();
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_61 = run.ready();
     // Prompt one: the test releases the answer once the server holds its
     // request, never on a timer.
-    let first_from = run.output().len();
-    run.write(b"say hi\r");
+    let __pty_mark_62 = run.write(b"say hi\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
     server.release_one();
-    run.wait_screen("the answer", |grid| {
+    run.wait_screen(__pty_mark_62, "the answer", |grid| {
         grid.alternate_screen && grid.contents.contains("Hello.")
     });
     // The finished first turn proves the session is idle before the
     // second prompt goes out.
-    run.turn_finished(first_from);
+    let __pty_mark_63 = run.turn_finished(__pty_mark_62);
     // Prompt two ends in a tool call the rule asks about.
-    let asking = run.output().len();
-    run.write(b"run it\r");
+    let __pty_mark_64 = run.write(b"run it\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
     server.release_one();
-    run.wait_screen("the approval panel", |grid| {
+    run.wait_screen(__pty_mark_64, "the approval panel", |grid| {
         grid.alternate_screen && grid.contents.contains("asked by the global rule echo hi")
     });
-    run.wait_screen("the approval choices", |grid| {
+    run.wait_screen(__pty_mark_64, "the approval choices", |grid| {
         grid.contents.contains("Allow once")
     });
     // Enter on the first choice allows once; the call runs, the loop sends
     // its output, and the server holds that follow-up request too. The
     // waiting title from before the second prompt proves the turn waits
     // on a person before the choice goes out.
-    run.wait_bytes(asking, WAITING_TITLE, "the waiting turn");
-    let allowed = run.output().len();
-    run.write(b"\r");
+    let __pty_mark_65 = run.wait_bytes(__pty_mark_64, WAITING_TITLE, "the waiting turn");
+    let __pty_mark_66 = run.write(b"\r");
     assert!(
         server.await_requests(3, setup.deadline),
         "the follow-up request to reach the server"
@@ -1527,10 +1589,10 @@ fn journey_prompt_answer_approval_resize_quit() {
     // The conversation grid before quitting: the call's answer on the
     // alternate screen. The finished second turn proves the session is
     // idle before the resize goes out.
-    run.wait_screen("the answer after the call", |grid| {
+    run.wait_screen(__pty_mark_66, "the answer after the call", |grid| {
         grid.alternate_screen && grid.contents.contains("Done.")
     });
-    run.turn_finished(allowed);
+    let __pty_mark_67 = run.turn_finished(__pty_mark_66);
     // A resize mid-session: 116 columns keep the panel (its 30-column
     // floor beside the 84-column conversation minimum), so the grid
     // follows to the new size with the conversation still on it.
@@ -1543,17 +1605,21 @@ fn journey_prompt_answer_approval_resize_quit() {
     // never `ends_with`.
     // The resized box is five rows (top edge 25, input 26, rule 27,
     // status 28, bottom 29), so the parked cursor sits at row 26.
-    run.wait_screen("the redrawn grid at the new size", |grid| {
+    run.wait_screen(__pty_mark_67, "the redrawn grid at the new size", |grid| {
         grid.rows.len() == 30
             && grid.rows.iter().any(|row| row.contains("0% of window"))
             && grid.cursor == (26, 5)
     });
     // Quit: the terminal is restored, with one resume line per live
     // session on the primary screen ("On exit").
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_68 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_68,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -1569,25 +1635,24 @@ fn journey_quit_resume_answer_again() {
     // One turn, then quit: the conversation grid holds the answer before
     // the terminal is restored.
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let first_from = run.output().len();
-    run.write(b"first\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_69 = run.ready();
+    let __pty_mark_70 = run.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
     server.release_one();
-    run.wait_screen("the answer", |grid| {
+    run.wait_screen(__pty_mark_70, "the answer", |grid| {
         grid.alternate_screen && grid.contents.contains("First.")
     });
     // `/close` stops the session on screen: quitting with it live would
     // leave it running with no terminal, and no list to resume from.
     // The finished turn proves the session is idle before the close
     // goes out.
-    run.turn_finished(first_from);
+    let __pty_mark_71 = run.turn_finished(__pty_mark_70);
     let id = only_session(&setup);
-    run.write(b"/close\r");
+    let __pty_mark_72 = run.write(b"/close\r");
     until_socket(
         setup.deadline,
         &setup.home().join("run").join(&id),
@@ -1596,8 +1661,8 @@ fn journey_quit_resume_answer_again() {
     );
     // Nothing live remains, so no resume line follows: the restored
     // primary screen is the assertion.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_73 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_73, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -1605,9 +1670,10 @@ fn journey_quit_resume_answer_again() {
     // Resume lists the exited session by its first prompt; Enter opens
     // the row, with the earlier turn on screen.
     let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_74 = run.ready();
     run.wait_screen_reporting(
+        __pty_mark_74,
         "the session list",
         |grid| grid.contents.contains("first"),
         || resume_list_state(&setup),
@@ -1615,26 +1681,29 @@ fn journey_quit_resume_answer_again() {
     // The drawn list is the terminal's own view, so Enter follows the
     // grid; the attached session's title proves the open before the
     // next prompt goes out.
-    let attached = run.output().len();
-    run.write(b"\r");
-    run.wait_screen("the earlier turn", |grid| {
+    let __pty_mark_75 = run.write(b"\r");
+    run.wait_screen(__pty_mark_75, "the earlier turn", |grid| {
         grid.alternate_screen && grid.contents.contains("First.")
     });
-    run.wait_bytes(attached, TITLE, "the attached session's title");
+    let __pty_mark_76 = run.wait_bytes(__pty_mark_75, TITLE, "the attached session's title");
     // A new prompt on the resumed session is answered.
-    run.write(b"second\r");
+    let __pty_mark_77 = run.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
     server.release_one();
-    run.wait_screen("the new answer", |grid| {
+    run.wait_screen(__pty_mark_77, "the new answer", |grid| {
         grid.alternate_screen && grid.contents.contains("Second.")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_78 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_78,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -1651,25 +1720,24 @@ fn journey_quit_just_resumed_session_prints_its_resume_line() {
     // before the terminal is restored, as in
     // `journey_quit_resume_answer_again`.
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let first_from = run.output().len();
-    run.write(b"first\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_79 = run.ready();
+    let __pty_mark_80 = run.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
     server.release_one();
-    run.wait_screen("the answer", |grid| {
+    run.wait_screen(__pty_mark_80, "the answer", |grid| {
         grid.alternate_screen && grid.contents.contains("First.")
     });
     // `/close` stops the session on screen: quitting with it live would
     // leave it running with no terminal, and no list to resume from.
     // The finished turn proves the session is idle before the close
     // goes out.
-    run.turn_finished(first_from);
+    let __pty_mark_81 = run.turn_finished(__pty_mark_80);
     let id = only_session(&setup);
-    run.write(b"/close\r");
+    let __pty_mark_82 = run.write(b"/close\r");
     until_socket(
         setup.deadline,
         &setup.home().join("run").join(&id),
@@ -1678,8 +1746,8 @@ fn journey_quit_just_resumed_session_prints_its_resume_line() {
     );
     // Nothing live remains, so no resume line follows: the restored
     // primary screen is the assertion.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_83 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_83, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -1696,11 +1764,13 @@ fn journey_quit_just_resumed_session_prints_its_resume_line() {
     // order is forced by construction
     // (`the_attached_session_with_an_exited_row_gets_its_line`, #2129).
     let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the session list", |grid| grid.contents.contains("first"));
-    run.write(b"\r\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_84 = run.ready();
+    run.wait_screen(__pty_mark_84, "the session list", |grid| {
+        grid.contents.contains("first")
+    });
+    let __pty_mark_85 = run.write(b"\r\x03\x03\r");
+    run.wait_screen(__pty_mark_85, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -1969,8 +2039,8 @@ fn resume_with<'a>(setup: &'a support::Setup, id: &'a str, label: &'a str) -> su
 /// exit: the primary screen is back and the process ends 0.
 #[track_caller]
 fn quit_clean(mut run: support::pty::Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_86 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_86, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -2000,10 +2070,14 @@ fn resume_wait_report(setup: &support::Setup, id: &str, server: &ProviderServer)
 /// each wait holds until the hub exits after its last client leaves.
 #[track_caller]
 fn quit_keys(run: &mut support::pty::Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_87 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_87,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
 }
 
 #[track_caller]
@@ -2034,24 +2108,23 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
     let id = only_session(&setup);
     let before_resume = snapshot_config(&setup);
     let mut run = resume_with(&setup, &id, "work");
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_88 = run.ready();
     // The exited turn replays, then its close.
-    run.wait_screen("the restored answer", |grid| {
+    run.wait_screen(__pty_mark_88, "the restored answer", |grid| {
         grid.contents.contains("Hello.")
     });
-    run.wait_screen("the closed turn", |grid| {
+    run.wait_screen(__pty_mark_88, "the closed turn", |grid| {
         grid.contents.contains("completed")
     });
     // A new prompt runs on the asked label.
-    let from = run.output().len();
-    run.write(b"second\r");
+    let __pty_mark_89 = run.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run.turn_finished(from);
+        let __pty_mark_90 = run.turn_finished(__pty_mark_89);
     }));
     if let Err(payload) = finished {
         let failure = payload
@@ -2128,11 +2201,10 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     let before_config = snapshot_config(&setup);
     // The first terminal owns a live session on `home`.
     let mut first = terminal(&setup, 120, 32, &[], &[]);
-    first.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    first.ready();
+    first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_91 = first.ready();
     server.hold();
-    let first_from = first.output().len();
-    first.write(b"first\r");
+    let __pty_mark_92 = first.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
@@ -2143,16 +2215,16 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // running session onto `work`: the open carries the switch, which
     // waits for the turn boundary.
     let mut second = resume_with(&setup, &id, "work");
-    second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let attached = second.ready();
     // The open attaches before the held turn finishes: the attached
     // session's title proves the open, while the turn is still running
     // and its prompt has not reached history yet.
-    second.wait_bytes(attached, TITLE, "the attached session's title");
+    let __pty_mark_93 = second.wait_bytes(attached, TITLE, "the attached session's title");
     // The held turn finishes on the old key; the switch is queued ahead
     // of any later prompt on the opening connection.
     server.release_one();
-    first.turn_finished(first_from);
+    let __pty_mark_94 = first.turn_finished(__pty_mark_93);
     assert_eq!(server.requests().len(), 1, "no second request yet");
     // The first turn's title reaches the second terminal as well:
     // only past it does an offset prove the next turn finished (see
@@ -2163,8 +2235,7 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
         "the first turn's title on the second terminal",
     );
     // The next prompt goes out on the new label.
-    let second_from = second.output().len();
-    second.write(b"second\r");
+    let __pty_mark_95 = second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
@@ -2173,10 +2244,10 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // Turn 2's own answer in the grid: the bare word `completed`
     // already shows from turn 1's card on this attached terminal, so
     // the wait names turn 2's distinct reply text.
-    second.wait_screen("the second answer", |grid| {
+    second.wait_screen(__pty_mark_95, "the second answer", |grid| {
         grid.contents.contains("The second answer.")
     });
-    second.turn_finished(second_from);
+    let __pty_mark_96 = second.turn_finished(__pty_mark_95);
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[0], "Bearer home-key");
@@ -2260,37 +2331,57 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     labels(&setup, "home", &["home", "work"]);
     let before_config = snapshot_config(&setup);
     let mut first = terminal(&setup, 120, 32, &[], &[]);
-    first.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    first.ready();
+    first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_97 = first.ready();
     server.hold();
-    let first_from = first.output().len();
-    first.write(b"first\r");
+    let __pty_mark_98 = first.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
     let id = only_session(&setup);
     let mut second = resume_with(&setup, &id, "work");
-    second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let attached = second.ready();
-    second.wait_bytes(attached, TITLE, "the attached session's title");
+    let __pty_mark_99 = second.wait_bytes(attached, TITLE, "the attached session's title");
     // Taken while turn 1 is still held, so before any completion
     // marker reaches this terminal: it matches turn 1's paint and
     // title, not turn 2's.
-    let second_from = second.output().len();
     server.release_one();
-    first.turn_finished(first_from);
+    let __pty_mark_100 = first.turn_finished(__pty_mark_98);
     second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    // Turn 2's reply stays held: nothing of turn 2 can arrive, so this
-    // wait can only match turn 1's stale paint and title from the
-    // early offset, and returns while turn 2 still streams. The reply
-    // is released only after that demonstration, and the log is read
-    // under the deadline, so turn 2's tail lands before the assertion.
-    second.turn_finished(second_from);
+    // Turn 2's reply stays held. Reuse the attached-title mark from before
+    // turn 1 completed, so this wait can still match turn 1's stale paint
+    // and title even if the second terminal has already read them by now.
+    // The reply is released only after that demonstration, and the log is
+    // read under the deadline, so turn 2's tail lands before the assertion.
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        second.turn_finished(__pty_mark_99)
+    }));
+    if let Err(payload) = finished {
+        let failure = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|message| (*message).to_owned())
+            })
+            .unwrap_or_else(|| "the stale-paint wait failed".to_owned());
+        let request_log: Vec<(String, String, usize)> = server
+            .requests()
+            .into_iter()
+            .map(|request| (request.method, request.path, request.body_len))
+            .collect();
+        panic!(
+            "{failure}; fake request log (method, path, body length): {request_log:?}; {}",
+            resume_wait_report(&setup, &id, &server)
+        );
+    }
     server.release_one();
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
@@ -2345,18 +2436,17 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     fs::remove_file(setup.home().join("credentials/fake/home")).unwrap();
     let before_resume = snapshot_config(&setup);
     let mut run = resume_with(&setup, &id, "work");
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the restored answer", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_103 = run.ready();
+    run.wait_screen(__pty_mark_103, "the restored answer", |grid| {
         grid.contents.contains("Hello.")
     });
-    let from = run.output().len();
-    run.write(b"second\r");
+    let __pty_mark_104 = run.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    run.turn_finished(from);
+    let __pty_mark_105 = run.turn_finished(__pty_mark_104);
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer work-key");
@@ -2431,7 +2521,7 @@ fn resume_refusal_is_shown_on_screen() {
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
-    run.wait_screen("the io_failed refusal notice", |grid| {
+    run.wait_screen_any("the io_failed refusal notice", |grid| {
         let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
         let input = grid
             .rows
@@ -2451,13 +2541,13 @@ fn home_row_resume_refusal_is_shown_on_screen() {
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the seeded session row", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_106 = run.ready();
+    run.wait_screen(__pty_mark_106, "the seeded session row", |grid| {
         grid.contents.contains("say hi")
     });
-    run.write(b"\r");
-    run.wait_screen("the io_failed refusal notice", |grid| {
+    let __pty_mark_107 = run.write(b"\r");
+    run.wait_screen(__pty_mark_107, "the io_failed refusal notice", |grid| {
         let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
         let input = grid
             .rows
@@ -2483,13 +2573,13 @@ fn resume_with_an_unknown_credential_on_an_exited_session_stays_home() {
     let before = events_bytes(&setup, &id);
     let before_config = snapshot_config(&setup);
     let mut run = resume_with(&setup, &id, "nope");
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_108 = run.ready();
     // The refused open returns home with the resolver's notice, naming
     // the labels the provider has: the row carries the code, and a
     // click opens the whole text in the overlay (`docs/tui.md`,
     // "Notices").
-    run.wait_screen("the refusal notice", |grid| {
+    run.wait_screen(__pty_mark_108, "the refusal notice", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("credential_missing") && row.contains("has no credential label")
         })
@@ -2519,7 +2609,7 @@ fn resume_with_an_unknown_credential_on_an_exited_session_stays_home() {
         );
         Some((2, u16::try_from(row).expect("the notice row fits in u16")))
     });
-    run.wait_screen("the notice overlay", |grid| {
+    run.wait_screen(__pty_mark_108, "the notice overlay", |grid| {
         // The overlay wraps at the width, so each fragment fits on
         // one of its rows: the message's start and its credential
         // path, which no wrap splits.
@@ -2550,26 +2640,25 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
     hide_rail(&setup);
     labels(&setup, "home", &["home", "work"]);
     let mut first = terminal(&setup, 120, 32, &[], &[]);
-    first.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    first.ready();
-    let first_from = first.output().len();
-    first.write(b"first\r");
+    first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_109 = first.ready();
+    let __pty_mark_110 = first.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
-    first.turn_finished(first_from);
+    let __pty_mark_111 = first.turn_finished(__pty_mark_110);
     let id = only_session(&setup);
     let before = events_bytes(&setup, &id);
     let before_config = snapshot_config(&setup);
     let mut second = resume_with(&setup, &id, "nope");
-    second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
+    second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_112 = second.ready();
     // The running open is accepted, and the refused switch arrives as a
     // notice naming the labels the provider has: no rejection, no trip
     // home. The row carries the code and the message's start; a click
     // opens the whole text in the overlay (`docs/tui.md`, "Notices").
-    second.wait_screen("the refusal notice", |grid| {
+    second.wait_screen(__pty_mark_112, "the refusal notice", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("credential_missing") && row.contains("has no credential label")
         })
@@ -2577,7 +2666,7 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
     // The attach replays the finished turn, redrawing the stops as
     // its lines arrive: walk only once the replayed reply and its
     // close are drawn, so the stops under the walk stay put.
-    second.wait_screen("the replayed turn", |grid| {
+    second.wait_screen(__pty_mark_112, "the replayed turn", |grid| {
         grid.contents.contains("Hello.") && grid.contents.contains("completed")
     });
     // The notice row moves when the layout below it changes, so a
@@ -2585,8 +2674,8 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
     // which follows the notice by id, then Enter opens it whole in the
     // overlay (`docs/tui.md`, "Notices").
     focus_notice(&mut second, "credential_missing");
-    second.write(b"\r");
-    second.wait_screen("the notice overlay", |grid| {
+    let __pty_mark_113 = second.write(b"\r");
+    second.wait_screen(__pty_mark_113, "the notice overlay", |grid| {
         grid.contents.contains("has no credential label")
             && grid.contents.contains("`nope`. The labels for `fake` are:")
             && grid.contents.contains("default, home, work")
@@ -2596,12 +2685,12 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
     // overlay with focus staying on the notice, the second leaves
     // navigate mode, which clears the focus look. Esc is kitty's
     // `CSI 27 u`: a lone ESC starts a sequence and is held.
-    second.write(b"\x1b[27u");
-    second.wait_screen("the closed notice overlay", |grid| {
+    let __pty_mark_114 = second.write(b"\x1b[27u");
+    second.wait_screen(__pty_mark_114, "the closed notice overlay", |grid| {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
-    second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| {
+    let __pty_mark_115 = second.write(b"\x1b[27u");
+    second.wait_screen(__pty_mark_115, "the input box back", |grid| {
         let mut inverse = reversed_cells(grid).into_iter();
         let Some((x, y)) = inverse.next() else {
             return false;
@@ -2624,13 +2713,12 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         "the refused switch appends nothing to the log"
     );
     // The old label still serves: an explicit prompt goes out on it.
-    let second_from = second.output().len();
-    second.write(b"second\r");
+    let __pty_mark_116 = second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    second.turn_finished(second_from);
+    let __pty_mark_117 = second.turn_finished(__pty_mark_116);
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer home-key");
@@ -2668,18 +2756,17 @@ fn resume_with_the_recorded_credential_records_nothing() {
     // Asking for the label the session already has is a no-op: the
     // turn still runs, on the same key, with no change recorded.
     let mut run = resume_with(&setup, &id, "home");
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_screen("the restored answer", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_118 = run.ready();
+    run.wait_screen(__pty_mark_118, "the restored answer", |grid| {
         grid.contents.contains("Hello.")
     });
-    let from = run.output().len();
-    run.write(b"second\r");
+    let __pty_mark_119 = run.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    run.turn_finished(from);
+    let __pty_mark_120 = run.turn_finished(__pty_mark_119);
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer home-key");
@@ -2707,30 +2794,30 @@ fn resume_with_the_current_credential_on_a_running_session_records_nothing() {
     provider(&setup, &server);
     labels(&setup, "home", &["home", "work"]);
     let mut first = terminal(&setup, 120, 32, &[], &[]);
-    first.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    first.ready();
-    let first_from = first.output().len();
-    first.write(b"first\r");
+    first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_121 = first.ready();
+    let __pty_mark_122 = first.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
-    first.turn_finished(first_from);
+    let __pty_mark_123 = first.turn_finished(__pty_mark_122);
     let id = only_session(&setup);
     let before_config = snapshot_config(&setup);
     // The second terminal opens the running session on the label it
     // already has: the conversation is there, and no change is queued.
     let mut second = resume_with(&setup, &id, "home");
-    second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
-    second.wait_screen("the shared answer", |grid| grid.contents.contains("Hello."));
-    let second_from = second.output().len();
-    second.write(b"second\r");
+    second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_124 = second.ready();
+    second.wait_screen(__pty_mark_124, "the shared answer", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let __pty_mark_125 = second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    second.turn_finished(second_from);
+    let __pty_mark_126 = second.turn_finished(__pty_mark_125);
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer home-key");
@@ -2808,15 +2895,16 @@ fn signal_takes_the_normal_exit_path(signal: &'static str, code: i32) {
     let server = ProviderServer::start([reply("Hello.")]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_127 = run.ready();
+    let __pty_mark_128 = run.write(b"say hi\r");
     // The reply streams in two deltas; the turn's close says it finished
     // and the session is live, so the signal below lands with one
     // session to resume.
-    run.wait_screen("the answer", |grid| grid.contents.contains("Hel"));
-    run.turn_finished(from);
+    run.wait_screen(__pty_mark_128, "the answer", |grid| {
+        grid.contents.contains("Hel")
+    });
+    let __pty_mark_129 = run.turn_finished(__pty_mark_128);
     let id = only_session(&setup);
     fakes::kill_pid(run.id(), signal).unwrap();
     let output = run.wait();
@@ -3063,8 +3151,8 @@ fn assert_card_applies(grid: &support::pty::Grid, reference: &str, level: Option
 /// choice only after this boundary.
 #[track_caller]
 fn interrupt_turn(run: &mut support::pty::Run) {
-    run.write(b"\x1b[27u");
-    run.wait_screen("the interrupted turn", |grid| {
+    let __pty_mark_130 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_130, "the interrupted turn", |grid| {
         grid.alternate_screen && grid.contents.contains("interrupted")
     });
 }
@@ -3077,33 +3165,38 @@ fn choosing_a_model_mid_turn_notices_that_it_applies_when_the_turn_ends() {
     let mut run = terminal(&setup, 120, 32, &[], &[]);
     // The first frame draws the input line; its title proves the input
     // reader runs before the prompt goes out.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_131 = run.ready();
+    let __pty_mark_132 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_133 = run.write(b"say hi\r");
     // The elapsed count proves `turn_started` folded, which opens the
     // turn: the choice below sends while it runs.
-    run.wait_screen("the running turn", |grid| working_elapsed(&grid.contents));
+    run.wait_screen(__pty_mark_133, "the running turn", |grid| {
+        working_elapsed(&grid.contents)
+    });
     // Ctrl+L opens the picker: the open wait names the picker frame and
     // the count wait names the answered catalogue, so a stall says
     // whether the picker never opened or the catalogue never answered,
     // with the session log saying whether a switch already landed.
-    run.write(b"\x0c");
+    let __pty_mark_134 = run.write(b"\x0c");
     run.wait_screen_reporting(
+        __pty_mark_134,
         "the open picker",
         |grid| shows(grid, "Type to search"),
         || session_model_changed(&setup),
     );
     // "n" keeps only `fake/n`: the count names one row of the three
     // installed models.
-    run.write(b"n");
+    let __pty_mark_135 = run.write(b"n");
     run.wait_screen_reporting(
+        __pty_mark_135,
         "the filtered list",
         |grid| shows(grid, "1 of 3 models"),
         || session_model_changed(&setup),
     );
-    run.write(b"\r");
+    let __pty_mark_136 = run.write(b"\r");
     let sent = run.wait_screen_reporting(
+        __pty_mark_136,
         "the pending-choice notice",
         |grid| shows(grid, "fake/n applies when this turn ends"),
         || session_model_changed(&setup),
@@ -3116,6 +3209,7 @@ fn choosing_a_model_mid_turn_notices_that_it_applies_when_the_turn_ends() {
     // and applies it: the card names the new model, with no new
     // notice of its own.
     let applied = run.wait_screen_reporting(
+        __pty_mark_136,
         "the applied choice",
         |grid| card_applies(grid, "fake/n", None),
         || session_model_changed(&setup),
@@ -3130,30 +3224,35 @@ fn choosing_a_level_mid_turn_notices_that_it_applies_when_the_turn_ends() {
     let server = ProviderServer::start([stalled()]).unwrap();
     provider_thinking_pair(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.write(b"say hi\r");
-    run.wait_screen("the running turn", |grid| working_elapsed(&grid.contents));
-    run.write(b"\x0c");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_137 = run.ready();
+    let __pty_mark_138 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_139 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_139, "the running turn", |grid| {
+        working_elapsed(&grid.contents)
+    });
+    let __pty_mark_140 = run.write(b"\x0c");
     run.wait_screen_reporting(
+        __pty_mark_140,
         "the open picker",
         |grid| shows(grid, "Type to search"),
         || session_model_changed(&setup),
     );
     // "m" keeps the current model and the other provider's model: the
     // count names two rows of the three installed models.
-    run.write(b"m");
+    let __pty_mark_141 = run.write(b"m");
     run.wait_screen_reporting(
+        __pty_mark_141,
         "the filtered list",
         |grid| shows(grid, "2 of 3 models"),
         || session_model_changed(&setup),
     );
     // Left moves the focused row's chip from high to medium; Enter
     // chooses the model with its touched level.
-    run.write(b"\x1b[D");
-    run.write(b"\r");
+    let __pty_mark_142 = run.write(b"\x1b[D");
+    let __pty_mark_143 = run.write(b"\r");
     let sent = run.wait_screen_reporting(
+        __pty_mark_143,
         "the pending-choice notice",
         |grid| shows(grid, "thinking medium applies when this turn ends"),
         || session_model_changed(&setup),
@@ -3166,6 +3265,7 @@ fn choosing_a_level_mid_turn_notices_that_it_applies_when_the_turn_ends() {
     // and applies it: the card names the model with the chosen level,
     // with no new notice of its own.
     let applied = run.wait_screen_reporting(
+        __pty_mark_143,
         "the applied choice",
         |grid| card_applies(grid, "fake/m", Some("medium")),
         || session_model_changed(&setup),
@@ -3180,31 +3280,35 @@ fn choosing_a_model_while_idle_applies_at_once_with_no_pending_notice() {
     let server = ProviderServer::start([support::hello()]).unwrap();
     provider_thinking_pair(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_144 = run.ready();
+    let __pty_mark_145 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
     // An idle warm-up turn proves the hub answers before the picker
     // opens, so the choice below sends while idle, not mid-turn.
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |grid| grid.contents.contains("Hel"));
-    run.turn_finished(from);
-    run.write(b"\x0c");
+    let __pty_mark_146 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_146, "the reply", |grid| {
+        grid.contents.contains("Hel")
+    });
+    let __pty_mark_147 = run.turn_finished(__pty_mark_146);
+    let __pty_mark_148 = run.write(b"\x0c");
     run.wait_screen_reporting(
+        __pty_mark_148,
         "the open picker",
         |grid| shows(grid, "Type to search"),
         || session_model_changed(&setup),
     );
-    run.write(b"n");
+    let __pty_mark_149 = run.write(b"n");
     run.wait_screen_reporting(
+        __pty_mark_149,
         "the filtered list",
         |grid| shows(grid, "1 of 3 models"),
         || session_model_changed(&setup),
     );
-    run.write(b"\r");
+    let __pty_mark_150 = run.write(b"\r");
     // The idle switch applies at once: the card names the new model with
     // no pending notice on the way there.
     let switched = run.wait_screen_reporting(
+        __pty_mark_150,
         "the session on fake/n",
         |grid| shows(grid, "fake/n") && !shows(grid, "Type to search"),
         || session_model_changed(&setup),
@@ -3223,27 +3327,32 @@ fn choosing_an_unreadable_model_mid_turn_replaces_the_pending_notice_with_its_re
     let server = ProviderServer::start([stalled()]).unwrap();
     provider_thinking_pair(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.write(b"say hi\r");
-    run.wait_screen("the running turn", |grid| working_elapsed(&grid.contents));
-    run.write(b"\x0c");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_151 = run.ready();
+    let __pty_mark_152 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_153 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_153, "the running turn", |grid| {
+        working_elapsed(&grid.contents)
+    });
+    let __pty_mark_154 = run.write(b"\x0c");
     run.wait_screen_reporting(
+        __pty_mark_154,
         "the open picker",
         |grid| shows(grid, "Type to search"),
         || session_model_changed(&setup),
     );
     // "om" keeps only `other/om`: the count names one row of the three
     // installed models.
-    run.write(b"om");
+    let __pty_mark_155 = run.write(b"om");
     run.wait_screen_reporting(
+        __pty_mark_155,
         "the filtered list",
         |grid| shows(grid, "1 of 3 models"),
         || session_model_changed(&setup),
     );
-    run.write(b"\r");
+    let __pty_mark_156 = run.write(b"\r");
     run.wait_screen_reporting(
+        __pty_mark_156,
         "the pending-choice notice",
         |grid| shows(grid, "other/om applies when this turn ends"),
         || session_model_changed(&setup),
@@ -3257,11 +3366,12 @@ fn choosing_an_unreadable_model_mid_turn_replaces_the_pending_notice_with_its_re
     // cuts the long message short, so the wait names the head that fits
     // on screen. The rejection takes the pending notice's place, and the
     // card keeps the old chips.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the interrupted turn", |grid| {
+    let __pty_mark_157 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_157, "the interrupted turn", |grid| {
         grid.alternate_screen && grid.contents.contains("interrupted")
     });
     let rejected = run.wait_screen_reporting(
+        __pty_mark_157,
         "the rejection notice",
         |grid| shows(grid, "nothing is stored in credentials"),
         || session_model_changed(&setup),
@@ -3288,40 +3398,38 @@ fn credential_journey(pick: Option<&[u8]>) {
     labels(&setup, "home", &["home", "work"]);
     let before = snapshot_config(&setup);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let first = run.output().len();
-    run.write(b"first\r");
-    run.turn_finished(first);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_158 = run.ready();
+    let __pty_mark_159 = run.write(b"first\r");
+    let __pty_mark_160 = run.turn_finished(__pty_mark_159);
     assert_eq!(server.requests().len(), 1);
     assert_fingerprint(&server.requests()[0], "Bearer home-key");
     let id = only_session(&setup);
-    match pick {
+    let credential_mark = match pick {
         Some(key) => {
-            run.write(b"/credential\r");
-            let grid = run.wait_screen("the credential picker on home", |grid| {
+            let __pty_mark_161 = run.write(b"/credential\r");
+            let grid = run.wait_screen(__pty_mark_161, "the credential picker on home", |grid| {
                 grid.contents.contains("Credentials")
                     && grid.rows.iter().any(|row| row.contains("home  ● current"))
             });
             assert!(grid.rows.iter().any(|row| row.contains("work")));
-            run.write(b"\x1b[B");
-            run.write(key);
+            let __pty_mark_162 = run.write(b"\x1b[B");
+            run.write(key)
         }
         None => run.write(b"/credential work\r"),
-    }
-    run.wait_screen("the cache rebuild notice", |grid| {
+    };
+    run.wait_screen(credential_mark, "the cache rebuild notice", |grid| {
         grid.contents.contains("cache_rebuild")
     });
-    let second = run.output().len();
-    run.write(b"second\r");
+    let __pty_mark_164 = run.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request"
     );
-    run.wait_screen("the second answer", |grid| {
+    run.wait_screen(__pty_mark_164, "the second answer", |grid| {
         grid.contents.contains("The credential answer.")
     });
-    run.turn_finished(second);
+    let __pty_mark_165 = run.turn_finished(__pty_mark_164);
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     assert_fingerprint(&requests[1], "Bearer work-key");
@@ -3424,30 +3532,29 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
     )
     .unwrap();
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let first = run.output().len();
-    run.write(b"first\r");
-    run.wait_screen("the pending approval", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_166 = run.ready();
+    let __pty_mark_167 = run.write(b"first\r");
+    run.wait_screen(__pty_mark_167, "the pending approval", |grid| {
         grid.contents.contains("Allow once")
     });
     assert_eq!(server.requests().len(), 1);
     assert_fingerprint(&server.requests()[0], "Bearer home-key");
     let id = only_session(&setup);
     // Put the approval aside without answering it so commands reach the draft.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the approval put aside", |grid| {
+    let __pty_mark_168 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_168, "the approval put aside", |grid| {
         grid.contents.contains("approvals waiting")
     });
-    run.write(b"/model\r");
-    run.wait_screen("the model picker", |grid| {
+    let __pty_mark_169 = run.write(b"/model\r");
+    run.wait_screen(__pty_mark_169, "the model picker", |grid| {
         grid.contents.contains("Type to search")
     });
-    run.write(b"n");
-    run.wait_screen("the other model", |grid| {
+    let __pty_mark_170 = run.write(b"n");
+    run.wait_screen(__pty_mark_170, "the other model", |grid| {
         grid.contents.contains("1 of 2 models")
     });
-    run.write(b"\r");
+    let __pty_mark_171 = run.write(b"\r");
     // The model is written only after its command is accepted. Its exact
     // saved value proves admission while the approval still holds the turn.
     loop {
@@ -3462,7 +3569,7 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
         );
         thread::yield_now();
     }
-    run.write(b"/credential night\r");
+    let __pty_mark_172 = run.write(b"/credential night\r");
     // Saving this label proves the credential switch was admitted on other,
     // before the approval is released, not merely dispatched on the terminal.
     loop {
@@ -3477,26 +3584,25 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
         );
         thread::yield_now();
     }
-    run.write(b"\x1ba");
-    run.wait_screen("the approval reopened", |grid| {
+    let __pty_mark_173 = run.write(b"\x1ba");
+    run.wait_screen(__pty_mark_173, "the approval reopened", |grid| {
         grid.contents.contains("Allow once")
     });
-    run.write(b"\r");
-    run.turn_finished(first);
+    let __pty_mark_174 = run.write(b"\r");
+    let __pty_mark_175 = run.turn_finished(__pty_mark_174);
     assert!(
         server.await_requests(2, setup.deadline),
         "the first turn's follow-up"
     );
-    let second = run.output().len();
-    run.write(b"second\r");
+    let __pty_mark_176 = run.write(b"second\r");
     assert!(
         server.await_requests(3, setup.deadline),
         "the second turn's request"
     );
-    run.wait_screen("the queued credential answer", |grid| {
+    run.wait_screen(__pty_mark_176, "the queued credential answer", |grid| {
         grid.contents.contains("The queued credential answer.")
     });
-    run.turn_finished(second);
+    let __pty_mark_177 = run.turn_finished(__pty_mark_176);
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
     assert_fingerprint(&requests[2], "Bearer night-key");
@@ -3642,40 +3748,38 @@ fn unknown_slash_is_refused_while_paths_and_fresh_skills_are_sent() {
     .unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_178 = run.ready();
+    let __pty_mark_179 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
     // A first prompt attaches the session.
-    let first = run.output().len();
-    run.write(b"first marker\r");
+    let __pty_mark_180 = run.write(b"first marker\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first turn's request"
     );
-    run.wait_screen("the first reply", |grid| {
+    run.wait_screen(__pty_mark_180, "the first reply", |grid| {
         grid.contents.contains("First reply.")
     });
-    run.turn_finished(first);
+    let __pty_mark_181 = run.turn_finished(__pty_mark_180);
     // The unknown command is refused: the exact notice shows, keeping
     // the draft, and no prompt goes out for it.
-    run.write(b"/nosuch\r");
-    run.wait_screen("the unknown-command notice", |grid| {
+    let __pty_mark_182 = run.write(b"/nosuch\r");
+    run.wait_screen(__pty_mark_182, "the unknown-command notice", |grid| {
         grid.contents
             .contains("Unknown command /nosuch. Type / for the list.")
     });
     // Clearing the kept draft, then sending a path: the path goes out
     // as a prompt and answers.
-    run.write(b"\x03");
-    let second = run.output().len();
-    run.write(b"/usr/bin/env\r");
+    let __pty_mark_183 = run.write(b"\x03");
+    let __pty_mark_184 = run.write(b"/usr/bin/env\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the path turn's request"
     );
-    run.wait_screen("the path reply", |grid| {
+    run.wait_screen(__pty_mark_184, "the path reply", |grid| {
         grid.contents.contains("Path reply.")
     });
-    run.turn_finished(second);
+    let __pty_mark_185 = run.turn_finished(__pty_mark_184);
     // A skill created after the path turn completes is discovered at
     // the next turn start: its name runs on the submit after that.
     fs::create_dir_all(setup.root.path().join(".agents/skills/tdd")).unwrap();
@@ -3684,26 +3788,24 @@ fn unknown_slash_is_refused_while_paths_and_fresh_skills_are_sent() {
         "---\nname: tdd\ndescription: Tests first.\n---\nWrite the failing test first.\n",
     )
     .unwrap();
-    let third = run.output().len();
-    run.write(b"second marker\r");
+    let __pty_mark_186 = run.write(b"second marker\r");
     assert!(
         server.await_requests(3, setup.deadline),
         "the second turn's request"
     );
-    run.wait_screen("the second reply", |grid| {
+    run.wait_screen(__pty_mark_186, "the second reply", |grid| {
         grid.contents.contains("Second reply.")
     });
-    run.turn_finished(third);
-    let fourth = run.output().len();
-    run.write(b"/tdd\r");
+    let __pty_mark_187 = run.turn_finished(__pty_mark_186);
+    let __pty_mark_188 = run.write(b"/tdd\r");
     assert!(
         server.await_requests(4, setup.deadline),
         "the skill turn's request"
     );
-    run.wait_screen("the skill reply", |grid| {
+    run.wait_screen(__pty_mark_188, "the skill reply", |grid| {
         grid.contents.contains("Skill reply.")
     });
-    run.turn_finished(fourth);
+    let __pty_mark_189 = run.turn_finished(__pty_mark_188);
     // The refused text never went out: no recorded request carries
     // it. Each submitted prompt reached the provider: the path went
     // out as written, and the skill turn carries the discovered
@@ -3751,26 +3853,25 @@ fn compact_with_instructions_restarts_from_a_note_that_names_them() {
     let server = ProviderServer::start([reply("First reply."), reply("The note.")]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_190 = run.ready();
+    let __pty_mark_191 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
     // A first prompt attaches the session. A step is one round-trip and a
     // reply with no tool call ends the turn, so the turn makes one request
     // (`docs/loop.md`, "One step").
-    let first = run.output().len();
-    run.write(b"first marker\r");
+    let __pty_mark_192 = run.write(b"first marker\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first turn's request"
     );
-    run.wait_screen("the first reply", |grid| {
+    run.wait_screen(__pty_mark_192, "the first reply", |grid| {
         grid.contents.contains("First reply.")
     });
-    run.turn_finished(first);
+    let __pty_mark_193 = run.turn_finished(__pty_mark_192);
     // The command asks the model for a note, naming the instructions: one
     // note request, making two in all (`docs/compaction.md`, "A person":
     // "Fiber asks for the note exactly as for an automatic compaction").
-    run.write(b"/compact focus on X\r");
+    let __pty_mark_194 = run.write(b"/compact focus on X\r");
     assert!(server.await_requests(2, setup.deadline), "the note request");
     let requests = server.requests();
     let texts = user_texts(&requests[1].body);
@@ -3779,15 +3880,15 @@ fn compact_with_instructions_restarts_from_a_note_that_names_them() {
         .position(|text| text.contains("The person asked that the next stretch of work focus on:"))
         .unwrap_or_else(|| panic!("the focus section is in the note request: {texts:?}"));
     assert!(texts[at].ends_with("focus on X"), "{:?}", texts[at]);
-    run.wait_screen("the compaction band", |grid| {
+    run.wait_screen(__pty_mark_194, "the compaction band", |grid| {
         grid.contents
             .contains(" ⇄ compaction · you asked with /compact")
     });
     // The retired name is refused: the exact notice shows and nothing
     // more goes out (`docs/tui.md`, "Slash commands": an unrecognised
     // `/name` is refused and kept in the input box), so the count stays two.
-    run.write(b"/handoff\r");
-    run.wait_screen("the unknown-command notice", |grid| {
+    let __pty_mark_195 = run.write(b"/handoff\r");
+    run.wait_screen(__pty_mark_195, "the unknown-command notice", |grid| {
         grid.contents
             .contains("Unknown command /handoff. Type / for the list.")
     });
@@ -3802,7 +3903,7 @@ fn compact_with_instructions_restarts_from_a_note_that_names_them() {
         }
     }
     // The refused draft is kept; clear it before quitting.
-    run.write(b"\x03");
+    let __pty_mark_196 = run.write(b"\x03");
     quit_live(run);
 }
 
@@ -3875,16 +3976,18 @@ fn hooks_lists_registered_rows_and_names_its_empty_state() {
         None,
     );
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"first marker\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_197 = run.ready();
+    let __pty_mark_198 = run.write(b"first marker\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first turn's request"
     );
-    run.wait_screen("the first reply", |grid| grid.contents.contains("Hello."));
-    run.write(b"/hooks\r");
-    run.wait_screen("the hooks rows", |grid| {
+    run.wait_screen(__pty_mark_198, "the first reply", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let __pty_mark_199 = run.write(b"/hooks\r");
+    run.wait_screen(__pty_mark_199, "the hooks rows", |grid| {
         grid.contents.contains("Hooks")
             && grid.contents.contains("audit")
             && grid.contents.contains("hookbox")
@@ -3900,16 +4003,18 @@ fn hooks_lists_registered_rows_and_names_its_empty_state() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&empty, &server);
     let mut run = terminal(&empty, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"first marker\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_200 = run.ready();
+    let __pty_mark_201 = run.write(b"first marker\r");
     assert!(
         server.await_requests(1, empty.deadline),
         "the empty session's first turn"
     );
-    run.wait_screen("the first reply", |grid| grid.contents.contains("Hello."));
-    run.write(b"/hooks\r");
-    run.wait_screen("the empty hooks view", |grid| {
+    run.wait_screen(__pty_mark_201, "the first reply", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let __pty_mark_202 = run.write(b"/hooks\r");
+    run.wait_screen(__pty_mark_202, "the empty hooks view", |grid| {
         grid.contents.contains("Hooks") && grid.contents.contains("No hooks")
     });
     quit_live(run);
@@ -3937,16 +4042,15 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     }
 
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_203 = run.ready();
     // Home starts no session: the first prompt opens the run's first
     // session, whose opening stacks the grouped row.
-    let from = run.output().len();
-    run.write(b"say hi\r");
+    let __pty_mark_204 = run.write(b"say hi\r");
     // One grouped row for the run's first session, directly above the
     // input box (`docs/tui.md`, "Notices": one row per code, above the
     // working line).
-    let grid = run.wait_screen("the grouped shadow notice", |grid| {
+    let grid = run.wait_screen(__pty_mark_204, "the grouped shadow notice", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("2 skills are shadowed"))
@@ -3980,7 +4084,7 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     // mode without cancelling it and the layout stays put for the focus
     // walk (`docs/testing.md`, "Waits and timeouts": turn_finished, not
     // a real-clock wait).
-    run.turn_finished(from);
+    let __pty_mark_205 = run.turn_finished(__pty_mark_204);
     // Dismiss the row through keyboard focus on its ✕, so the second
     // session's absence is observable without waiting for the 10 s fade
     // (`docs/testing.md`, "Waits and timeouts": no real-clock wait). The
@@ -3988,22 +4092,21 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     // suppressed. Enter on the dismiss cross dismisses; Esc leaves
     // navigate mode so the next prompt goes to the input box.
     focus_notice(&mut run, "skills are shadowed");
-    let grid = run.wait_screen("the notice focused", |grid| {
+    let grid = run.wait_screen(__pty_mark_205, "the notice focused", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("2 skills are shadowed"))
     });
     let before = reversed_cells(&grid);
-    run.write(b"\x1b[B");
-    run.wait_screen("the dismiss cross focused", |next| {
+    let __pty_mark_206 = run.write(b"\x1b[B");
+    run.wait_screen(__pty_mark_206, "the dismiss cross focused", |next| {
         reversed_cells(next) != before
     });
-    run.write(b"\r");
-    run.wait_screen("the dismissed row clears", |grid| {
+    let __pty_mark_207 = run.write(b"\r");
+    run.wait_screen(__pty_mark_207, "the dismissed row clears", |grid| {
         !grid.contents.contains("skills are shadowed")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| {
+    run.wait_screen(__pty_mark_207, "the input box back", |grid| {
         let mut inverse = reversed_cells(grid).into_iter();
         let Some((x, y)) = inverse.next() else {
             return false;
@@ -4018,20 +4121,19 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it
     // (`docs/tui.md`, "Notices").
-    run.write(b"/new\r");
-    run.wait_screen("home for the second session", |grid| {
+    let __pty_mark_209 = run.write(b"/new\r");
+    run.wait_screen(__pty_mark_209, "home for the second session", |grid| {
         grid.contents.contains("Enter starts a session")
     });
-    run.write(b"say hi\r");
+    let __pty_mark_210 = run.write(b"say hi\r");
     let dir = sessions(&setup);
     fakes::wait_until("the second session", setup.deadline, move || {
         support::read_dir_entries(&dir, fs::read_dir(&dir), true)
             .is_some_and(|entries| entries.len() == 2)
     });
-    run.wait_screen("the second session's reply", |grid| {
-        grid.contents.contains("Hel")
+    let grid = run.wait_screen(__pty_mark_210, "the second session's reply", |grid| {
+        grid.contents.contains("Hello.")
     });
-    let grid = run.wait_screen("a settled frame", |grid| grid.contents.contains("›"));
     // No repeat in the second session (`docs/tui.md`, "Notices": a notice
     // shown once does not show again in the same run).
     assert!(
@@ -4058,12 +4160,12 @@ fn first_run_completed_setup_skips_login_and_model_picker() {
     config["hub"]["idle_exit_ms"] = json!(200);
     write_json(&setup.home().join("config.json"), &config);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    let grid = run.wait_screen("configured home", |grid| grid.contents.contains("›"));
+    let grid = run.wait_screen_any("configured home", |grid| grid.contents.contains("›"));
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
     // settled: `grid` is the grid the wait above returned.
     assert!(!grid.contents.contains("Choose a model"), "{grid:?}");
-    run.ready();
-    run.write(b"\x03\x03\r");
+    let __pty_mark_211 = run.ready();
+    let __pty_mark_212 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -4077,8 +4179,7 @@ fn first_run_local_without_credential_opens_login_on_home() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "")]);
-    run.ready();
-    let grid = run.wait_screen("home with the first-run login", |grid| {
+    let grid = run.wait_screen_any("home with the first-run login", |grid| {
         grid.contents.contains("Log in")
     });
     // settled: `grid` is the grid the login wait above returned.
@@ -4086,13 +4187,15 @@ fn first_run_local_without_credential_opens_login_on_home() {
     // settled: `grid` is the grid the login wait above returned.
     assert!(!grid.contents.contains("Choose a model"), "{grid:?}");
     assert!(server.requests().is_empty(), "no billed call");
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("home after closing the first-run login", |grid| {
-        grid.contents.contains("›") && !grid.contents.contains("Log in")
-    });
+    let __pty_mark_214 = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(
+        __pty_mark_214,
+        "home after closing the first-run login",
+        |grid| grid.contents.contains("›") && !grid.contents.contains("Log in"),
+    );
     // settled: `grid` is the grid the close wait above returned.
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
-    run.write(b"/quit\r");
+    let __pty_mark_215 = run.write(b"/quit\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
@@ -4110,12 +4213,12 @@ fn first_run_remote_uses_hub_credential_without_client_key() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "")],
     );
-    let grid = run.wait_screen("remote home with hub credential", |grid| {
+    let grid = run.wait_screen_any("remote home with hub credential", |grid| {
         grid.contents.contains("›")
     });
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
-    run.ready();
-    run.write(b"\x03\x03\r");
+    let __pty_mark_216 = run.ready();
+    let __pty_mark_217 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     reap_served(served);
@@ -4135,12 +4238,12 @@ fn first_run_remote_ignores_client_environment_key() {
         &["--hub", "box"],
         &[("OPENCODE_API_KEY", "client-only")],
     );
-    let grid = run.wait_screen("remote login from hub catalogue", |grid| {
+    let grid = run.wait_screen_any("remote login from hub catalogue", |grid| {
         grid.contents.contains("Log in")
     });
     assert!(grid.contents.contains("Log in"), "{grid:?}");
-    run.ready();
-    run.write(b"\x03\x03\r");
+    let __pty_mark_218 = run.ready();
+    let __pty_mark_219 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     reap_served(served);
@@ -4163,49 +4266,49 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     // The remote reads the hub's import receipts, which the seeded
     // client home does not cover, so the first-run import offer opens:
     // say not now.
-    run.wait_screen("the first-run import offer", |grid| {
+    run.wait_screen_any("the first-run import offer", |grid| {
         grid.contents.contains("Import settings")
     });
-    run.ready();
-    run.write(b"\x1b[27u");
+    let __pty_mark_220 = run.ready();
+    let __pty_mark_221 = run.write(b"\x1b[27u");
     // The hub holds the credential, so the keyless client opens no
     // overlay of its own: the remote terminal never reads the client's
     // blocker. The workspace picker opened at startup (a remote home
     // carries no workspace) and keeps the draft's keys: choose the
     // hub's workspace first. Its `~/` listing was queued at startup,
     // so typing `w` focuses the completion and Enter chooses it.
-    run.wait_screen("the workspace picker", |grid| {
+    run.wait_screen(__pty_mark_221, "the workspace picker", |grid| {
         grid.contents.contains("Workspaces")
     });
     // The hub listing lands after the keystroke when it was not
     // cached: Enter only resolves once the `w` row focuses, so wait
     // for the focused row before choosing it.
-    run.write(b"w");
-    run.wait_screen("the focused hub workspace", |grid| {
+    let __pty_mark_222 = run.write(b"w");
+    run.wait_screen(__pty_mark_222, "the focused hub workspace", |grid| {
         grid.contents.contains("› w")
     });
-    run.write(b"\r");
-    let grid = run.wait_screen("the chosen hub workspace", |grid| {
+    let __pty_mark_223 = run.write(b"\r");
+    let grid = run.wait_screen(__pty_mark_223, "the chosen hub workspace", |grid| {
         grid.contents.contains("›") && !grid.contents.contains("[no workspace]")
     });
     // settled: `grid` is the grid the workspace wait above returned.
     assert!(!grid.contents.contains("Workspaces"), "{grid:?}");
     // settled: `grid` chose a workspace with no login overlay of its own.
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
-    run.ready();
-    run.write(b"/login\r");
-    run.wait_screen("the hub login view", |grid| {
+    let __pty_mark_224 = run.ready();
+    let __pty_mark_225 = run.write(b"/login\r");
+    run.wait_screen(__pty_mark_225, "the hub login view", |grid| {
         grid.contents.contains("Log in")
     });
-    run.write(b"\x1b[27u");
+    let __pty_mark_226 = run.write(b"\x1b[27u");
     // Esc closes the login view without restoring the client's line:
     // the hub sends no blocker on the wire (RULING-4402-4).
-    let grid = run.wait_screen("the login view closed", |grid| {
+    let grid = run.wait_screen(__pty_mark_226, "the login view closed", |grid| {
         grid.contents.contains("›") && !grid.contents.contains("Log in")
     });
     // settled: `grid` is the grid the close wait above returned.
     assert!(!grid.contents.contains("no key for fake"), "{grid:?}");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_227 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     reap_served(served);
@@ -4217,32 +4320,33 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &[], &[]);
-    let grid = run.wait_screen("the default signed-in home", |grid| {
+    let grid = run.wait_screen_any("the default signed-in home", |grid| {
         grid.contents.contains("Enter starts a session")
             && !grid.contents.contains("Log in")
             && !grid.contents.contains("Choose a model")
     });
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
     assert!(!grid.contents.contains("Choose a model"), "{grid:?}");
-    run.ready();
-    run.write(b"say hi\r");
-    run.wait_screen("the default credential's response", |grid| {
-        grid.contents.contains("Hel")
-    });
+    let __pty_mark_228 = run.ready();
+    let __pty_mark_229 = run.write(b"say hi\r");
+    run.wait_screen(
+        __pty_mark_229,
+        "the default credential's response",
+        |grid| grid.contents.contains("Hel"),
+    );
     quit_live(run);
 
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "")]);
-    run.ready();
-    run.wait_screen("the caller-overridden keyless login", |grid| {
+    run.wait_screen_any("the caller-overridden keyless login", |grid| {
         grid.contents.contains("Log in")
     });
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("home with the keyless blocker", |grid| {
+    let __pty_mark_231 = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(__pty_mark_231, "home with the keyless blocker", |grid| {
         grid.contents.contains("Enter starts a session")
             && grid.contents.contains("no key for fake")
     });
     // settled: `grid` is the grid the Esc wait above returned.
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
-    run.write(b"/quit\r");
+    let __pty_mark_232 = run.write(b"/quit\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }

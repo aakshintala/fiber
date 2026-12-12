@@ -69,13 +69,12 @@ fn tools_setup(extra: serde_json::Value) -> Setup {
 }
 
 /// The binary started, prompted and its turn finished.
-fn turned(setup: &Setup) -> Run {
+fn turned(setup: &Setup) -> (Run, support::pty::Mark) {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
-    run
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
+    (run, start_mark)
 }
 
 /// The first row containing `needle`.
@@ -156,8 +155,8 @@ fn is_plain_of_reverse(grid: &Grid, y: u16, needle: &str) -> bool {
 }
 
 /// A click at cell (`x`, `y`).
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+fn click(run: &mut Run, x: u16, y: u16) -> support::pty::Mark {
+    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes())
 }
 
 /// Whether every cell of `needle`, found on `y`, is bold in the accent
@@ -315,9 +314,9 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
 #[test]
 fn the_tools_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
-    let mut run = turned(&setup);
-    run.write(b"/tools\r");
-    let grid = run.wait_screen("the tools rows", |grid| {
+    let (mut run, _turn_mark) = turned(&setup);
+    let tools_mark = run.write(b"/tools\r");
+    let grid = run.wait_screen(tools_mark, "the tools rows", |grid| {
         tools_ready(grid, "[on]", "[on]", false)
     });
     // The headings: a built-in source and the extension's, which names
@@ -355,8 +354,8 @@ fn the_tools_view_matches_the_doc() {
     assert!(is_plain_of_reverse(&grid, y, "›[on] · everywhere [on]"));
     assert_eq!(grid.cell(x - 2, read).symbol, " ", "no gutter on read");
     // Space flips the focused switch, this project's, and the gutter stays.
-    run.write(b" ");
-    let grid = run.wait_screen("the project switch off", |grid| {
+    let project_mark = run.write(b" ");
+    let grid = run.wait_screen(project_mark, "the project switch off", |grid| {
         tools_ready(grid, "[off]", "[on]", false)
     });
     let (y, text) = tool_row(&grid).expect("the tool row");
@@ -365,8 +364,8 @@ fn the_tools_view_matches_the_doc() {
     // → moves the bold mark to the everywhere switch; the gutter stays
     // and no column moves.
     let project_x = col_at(&grid, y, "[off]");
-    run.write(b"\x1b[C");
-    let grid = run.wait_screen("the mark on everywhere", |grid| {
+    let everywhere_mark = run.write(b"\x1b[C");
+    let grid = run.wait_screen(everywhere_mark, "the mark on everywhere", |grid| {
         tools_ready(grid, "[off]", "[on]", true)
     });
     let (y, text) = tool_row(&grid).expect("the tool row");
@@ -383,9 +382,9 @@ fn the_tools_view_matches_the_doc() {
         &json!({"steps": [{"text": ["Done."], "usage": {"input": PROMPT_TOKENS}}]}),
     );
     config(&setup, json!({}));
-    let mut run = turned(&setup);
-    run.write(b"/tools\r");
-    let grid = run.wait_screen("the built-in tools rows", |grid| {
+    let (mut run, _turn_mark) = turned(&setup);
+    let tools_mark = run.write(b"/tools\r");
+    let grid = run.wait_screen(tools_mark, "the built-in tools rows", |grid| {
         let Some(note) = find_row(
             grid,
             "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
@@ -442,8 +441,8 @@ fn the_rules_view_matches_the_doc() {
     .unwrap();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"/rules\r");
-    let grid = run.wait_screen("the rules rows", |grid| {
+    let rules_mark = run.write(b"/rules\r");
+    let grid = run.wait_screen(rules_mark, "the rules rows", |grid| {
         let Some(y) = find_row(grid, "allow shell:git status · added ") else {
             return false;
         };
@@ -493,8 +492,8 @@ fn the_rules_view_matches_the_doc() {
     // the file. (The ✕ is a pointer target; a test clicks only a row
     // whose position a signal has fixed, and this view has no such
     // signal, so the keyboard path revokes.)
-    run.write(b"\x1b[3~");
-    let grid = run.wait_screen("the rule revoked", |grid| {
+    let revoke_mark = run.write(b"\x1b[3~");
+    let grid = run.wait_screen(revoke_mark, "the rule revoked", |grid| {
         find_row(grid, "allow shell:git status").is_none()
             && grid
                 .contents
@@ -537,8 +536,10 @@ fn focus_row_with_down(run: &mut Run, mut grid: Grid, target: &str, step_cap: us
         if on.as_deref() == Some(target) {
             return grid;
         }
-        run.write(b"\x1b[B");
-        grid = run.wait_screen("the focus moved", |next| focused_label(next) != on);
+        let move_mark = run.write(b"\x1b[B");
+        grid = run.wait_screen(move_mark, "the focus moved", |next| {
+            focused_label(next) != on
+        });
     }
     grid
 }
@@ -546,12 +547,12 @@ fn focus_row_with_down(run: &mut Run, mut grid: Grid, target: &str, step_cap: us
 #[test]
 fn the_settings_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
-    let mut run = turned(&setup);
-    run.write(b"/settings\r");
+    let (mut run, _turn_mark) = turned(&setup);
+    let mut mark = run.write(b"/settings\r");
     let keys = "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close";
     // The wait checks every property the asserts below read, so a partial
     // redraw cannot satisfy it.
-    let mut grid = run.wait_screen("the settings tabs", |grid| {
+    let mut grid = run.wait_screen(mark, "the settings tabs", |grid| {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
@@ -590,22 +591,22 @@ fn the_settings_view_matches_the_doc() {
     assert!(is_dim(&grid, footer, "close"));
     // Notifications: wait for the slider, then move to Bell before using
     // Right to leave the tab.
-    run.write(b"\x1b[C");
-    run.wait_screen("the focused Quota notice slider", |grid| {
+    mark = run.write(b"\x1b[C");
+    run.wait_screen(mark, "the focused Quota notice slider", |grid| {
         focused_label(grid).as_deref() == Some("Quota notice")
     });
-    run.write(b"\x1b[B");
-    run.wait_screen("the focused Bell row", |grid| {
+    mark = run.write(b"\x1b[B");
+    run.wait_screen(mark, "the focused Bell row", |grid| {
         focused_label(grid).as_deref() == Some("Bell")
     });
-    run.write(b"\x1b[C");
-    run.wait_screen("the Models tab", |grid| {
+    mark = run.write(b"\x1b[C");
+    run.wait_screen(mark, "the Models tab", |grid| {
         find_row(grid, "Default model").is_some_and(|y| {
             let text = grid.rows[usize::from(y)].trim_end();
             text.contains("scripted/s.json ›") && !text.contains("\"scripted/s.json\"")
         }) && find_row(grid, "Models").is_some_and(|y| is_bold(grid, y, "Models"))
     });
-    grid = run.wait_screen("the focused non-numeric Models row", |grid| {
+    grid = run.wait_screen(mark, "the focused non-numeric Models row", |grid| {
         focused_label(grid).as_deref() == Some("Default model")
     });
     let model = row_with(&grid, "Default model");
@@ -615,12 +616,12 @@ fn the_settings_view_matches_the_doc() {
     assert!(!text.contains("\"scripted/s.json\""), "unquoted: {text}");
     assert!(is_bold(&grid, find_row(&grid, "Models").unwrap(), "Models"));
     // Move to Permissions and pin the documented focus walk to Reviewer model.
-    run.write(b"\x1b[C");
-    run.wait_screen("the Permissions tab", |grid| {
+    mark = run.write(b"\x1b[C");
+    run.wait_screen(mark, "the Permissions tab", |grid| {
         find_row(grid, "Reviewer model").is_some()
             && find_row(grid, "Permissions").is_some_and(|row| is_bold(grid, row, "Permissions"))
     });
-    let mut grid = run.wait_screen("the focused Consecutive blocks row", |grid| {
+    let mut grid = run.wait_screen(mark, "the focused Consecutive blocks row", |grid| {
         focused_label(grid).as_deref() == Some("Consecutive blocks")
             && find_row(grid, "Permissions").is_some_and(|row| is_bold(grid, row, "Permissions"))
     });
@@ -629,8 +630,8 @@ fn the_settings_view_matches_the_doc() {
     let reviewer_model = find_row(&grid, "Reviewer model").unwrap();
     assert!(is_focused_row(&grid, reviewer_model, "Reviewer model"));
     // Move to Sessions; walk the focus to `compaction.tokens` below.
-    run.write(b"\x1b[C");
-    grid = run.wait_screen("the Sessions tab", |grid| {
+    mark = run.write(b"\x1b[C");
+    grid = run.wait_screen(mark, "the Sessions tab", |grid| {
         find_row(grid, "Compaction tokens").is_some()
     });
     for _ in 0..40 {
@@ -638,15 +639,15 @@ fn the_settings_view_matches_the_doc() {
         if on.as_deref() == Some("Compaction tokens") {
             break;
         }
-        run.write(b"\x1b[B");
-        grid = run.wait_screen("the gutter moved", |next| focused_label(next) != on);
+        mark = run.write(b"\x1b[B");
+        grid = run.wait_screen(mark, "the gutter moved", |next| focused_label(next) != on);
     }
     // Under the list: the description, then the key's path, where it is
     // set and what a change costs, dim, ahead of the footer.
     let reload = "compaction.tokens · using the default · changing compaction.tokens needs a reload (~84k tokens)";
     // No input is pending: this wait checks every property read below, so
     // the frame the gutter moved onto is whole.
-    grid = run.wait_screen("the Compaction tokens row whole", |grid| {
+    grid = run.wait_screen(mark, "the Compaction tokens row whole", |grid| {
         let (Some(compaction), Some(detail), Some(footer)) = (
             find_row(grid, "Compaction tokens"),
             find_row(grid, "compaction.tokens ·"),
@@ -696,8 +697,8 @@ fn dark_settings_body_sits_on_the_panel_tint() {
     // panel tint, so the terminal's own background shows nowhere
     // (`docs/tui.md`, "Themes").
     let setup = tools_setup(json!({}));
-    let mut run = turned(&setup);
-    run.write(b"/settings\r");
+    let (mut run, _turn_mark) = turned(&setup);
+    let settings_mark = run.write(b"/settings\r");
     let keys = "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close";
     // debt: two "the settings tabs" predicates stay (this one and
     // the_settings_view_matches_the_doc's); the grid-read ratchet caps
@@ -705,7 +706,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
     // xtask/src/screen_ratchet.rs) and a per-file helper's reads count
     // where it is defined, so a shared helper waits for a third
     // predicate; support/ is outside the fence.
-    let grid = run.wait_screen("the settings tabs", |grid| {
+    let grid = run.wait_screen(settings_mark, "the settings tabs", |grid| {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
@@ -777,11 +778,10 @@ fn the_changed_files_hunk_row_is_dim() {
     config(&setup, json!({}));
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
     // `docs/tui.md`, "The panel" promises the changed-files +N and −N figures.
-    let grid = run.wait_screen("the changed files card", |grid| {
+    let grid = run.wait_screen(start_mark, "the changed files card", |grid| {
         grid.contents.contains("completed")
             && grid.contents.contains("tokens in / out")
             && grid.contents.contains("0 / 0")
@@ -798,8 +798,8 @@ fn the_changed_files_hunk_row_is_dim() {
         .position(|row| support::is_f_txt_changed_row(row))
         .map(|y| y as u16)
         .expect("the file row");
-    click(&mut run, col_at(&grid, y, "f.txt") + 2, y);
-    let grid = run.wait_screen("the file diff", |grid| {
+    let diff_mark = click(&mut run, col_at(&grid, y, "f.txt") + 2, y);
+    let grid = run.wait_screen(diff_mark, "the file diff", |grid| {
         find_row(grid, "+call bar(a);").is_some() && find_row(grid, "@@ -1 +1 @@").is_some()
     });
     let hunk = row_with(&grid, "@@ -1 +1 @@");
@@ -843,8 +843,8 @@ fn the_changed_files_untracked_row_reads_added_with_its_line_count() {
         &json!({"steps": [{"text": ["allow"]}, {"text": ["allow"]}]}),
     );
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
-    let mut run = turned(&setup);
-    let grid = run.wait_screen("the changed files card", |grid| {
+    let (mut run, turn_mark) = turned(&setup);
+    let grid = run.wait_screen(turn_mark, "the changed files card", |grid| {
         panel_item_at(grid, "new.txt").is_some()
     });
     // The card keeps Fiber's own edit sums: three added lines from the
@@ -852,8 +852,8 @@ fn the_changed_files_untracked_row_reads_added_with_its_line_count() {
     let (_, y) = panel_item_at(&grid, "new.txt").unwrap();
     let x = col_at(&grid, y + 1, "+4");
     // The totals row opens the Changed files list.
-    click(&mut run, x, y + 1);
-    let grid = run.wait_screen("the untracked file row", |grid| {
+    let list_mark = click(&mut run, x, y + 1);
+    let grid = run.wait_screen(list_mark, "the untracked file row", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "new.txt")
                 .is_some_and(|y| grid.rows[usize::from(y)].contains("    A  new.txt  +3 −0"))
@@ -895,8 +895,8 @@ fn the_repeatedly_edited_tracked_file_row_matches_numstat() {
         &json!({"steps": [{"text": ["allow"]}, {"text": ["allow"]}, {"text": ["allow"]}]}),
     );
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
-    let mut run = turned(&setup);
-    let grid = run.wait_screen("the changed files card", |grid| {
+    let (mut run, turn_mark) = turned(&setup);
+    let grid = run.wait_screen(turn_mark, "the changed files card", |grid| {
         panel_item_at(grid, "f.txt").is_some()
     });
     // The card keeps Fiber's own edit sums: each of the three edits
@@ -904,7 +904,7 @@ fn the_repeatedly_edited_tracked_file_row_matches_numstat() {
     let (_, y) = panel_item_at(&grid, "f.txt").unwrap();
     let x = col_at(&grid, y + 1, "+3");
     // The totals row opens the Changed files list.
-    click(&mut run, x, y + 1);
+    let list_mark = click(&mut run, x, y + 1);
     // Git's own figures for the path, read after the turn's edits.
     let out = std::process::Command::new("git")
         .args(["diff", "--numstat", "HEAD", "--", "f.txt"])
@@ -917,7 +917,7 @@ fn the_repeatedly_edited_tracked_file_row_matches_numstat() {
     let mut fields = numstat.split_whitespace();
     let (added, removed) = (fields.next().unwrap_or("?"), fields.next().unwrap_or("?"));
     let wanted = format!("+{added} \u{2212}{removed}");
-    let grid = run.wait_screen("the tracked file row with git figures", |grid| {
+    let grid = run.wait_screen(list_mark, "the tracked file row with git figures", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "f.txt").is_some_and(|y| grid.rows[usize::from(y)].contains(&wanted))
     });
@@ -947,16 +947,16 @@ fn the_changed_files_list_groups_folders_with_letters_figures_totals_and_focus()
         &json!({"steps": [{"text": ["allow"]}, {"text": ["allow"]}]}),
     );
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
-    let mut run = turned(&setup);
-    run.wait_screen("the changed files card", |grid| {
+    let (mut run, turn_mark) = turned(&setup);
+    run.wait_screen(turn_mark, "the changed files card", |grid| {
         panel_item_at(grid, "one.rs").is_some()
     });
     // The card sums Fiber's own writes: twelve lines plus three; the
     // totals row opens the Changed files list (`docs/testing/screens.md`,
     // "Screens": the frame-locked helper finds the target in the frame it
     // acts on).
-    run.click_where("the card totals row", |grid| panel_item_at(grid, "+15"));
-    let grid = run.wait_screen("the grouped list", |grid| {
+    let list_mark = run.click_where("the card totals row", |grid| panel_item_at(grid, "+15"));
+    let grid = run.wait_screen(list_mark, "the grouped list", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "./").is_some()
             && list_row(grid, "src/").is_some()
@@ -1032,21 +1032,21 @@ fn the_changed_files_committed_file_stays_dim_with_no_exit_code() {
         &json!({"steps": [{"text": ["allow"]}, {"text": ["allow"]}]}),
     );
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
-    let mut run = turned(&setup);
-    run.wait_screen("the changed files card", |grid| {
+    let (mut run, turn_mark) = turned(&setup);
+    run.wait_screen(turn_mark, "the changed files card", |grid| {
         panel_item_at(grid, "f.txt").is_some()
     });
     // The totals row opens the Changed files list (`docs/testing/screens.md`,
     // "Screens": the frame-locked helper finds the target in the frame it
     // acts on).
-    run.click_where("the totals row", |grid| {
+    let list_mark = run.click_where("the totals row", |grid| {
         let (_, y) = panel_item_at(grid, "f.txt")?;
         let x = col_at_or(grid, y + 1, "+2")?;
         Some((x, y + 1))
     });
     // The undone file reads dim without being chosen: the figures
     // answer omits it and tracking does not call it untracked.
-    let grid = run.wait_screen("the dim no-diff row", |grid| {
+    let grid = run.wait_screen(list_mark, "the dim no-diff row", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "f.txt")
                 .is_some_and(|y| grid.rows[usize::from(y)].contains("no changes"))
@@ -1055,8 +1055,8 @@ fn the_changed_files_committed_file_stays_dim_with_no_exit_code() {
     // settled: the wait above matched the whole no-diff row.
     assert!(is_dim(&grid, y, "no changes"), "{}", contents(&grid));
     // Choosing the file reads its empty diff against HEAD.
-    run.write(b"\r");
-    run.wait_screen("the no-diff sentence", |grid| {
+    let sentence_mark = run.write(b"\r");
+    run.wait_screen(sentence_mark, "the no-diff sentence", |grid| {
         grid.rows[0].contains("Changed files")
             && find_row(grid, "No changes against HEAD: committed or undone").is_some()
             // The sentence proves the whole diff answer arrived, so no
@@ -1064,8 +1064,8 @@ fn the_changed_files_committed_file_stays_dim_with_no_exit_code() {
             && !grid.contents.contains("Exit code")
     });
     // Back in the list, the undone file stays listed and dim.
-    run.write(b"\x1b[D");
-    let grid = run.wait_screen("the dim no-diff row after choosing", |grid| {
+    let back_mark = run.write(b"\x1b[D");
+    let grid = run.wait_screen(back_mark, "the dim no-diff row after choosing", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "f.txt")
                 .is_some_and(|y| grid.rows[usize::from(y)].contains("no changes"))
@@ -1127,39 +1127,38 @@ fn the_changed_files_open_in_editor_click_runs_the_same_path_as_ctrl_g() {
     ];
     let mut run = Run::spawn(&setup, 160, 48, &[], &env);
     run.ready();
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
-    run.wait_screen("the changed files card", |grid| {
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
+    run.wait_screen(start_mark, "the changed files card", |grid| {
         panel_item_at(grid, "f.txt").is_some()
     });
     // The totals row opens the Changed files list (`docs/testing/screens.md`,
     // "Screens": the frame-locked helper finds the target in the frame it
     // acts on).
-    run.click_where("the totals row", |grid| {
+    let totals_mark = run.click_where("the totals row", |grid| {
         let (_, y) = panel_item_at(grid, "f.txt")?;
         let x = col_at_or(grid, y + 1, "+1")?;
         Some((x, y + 1))
     });
-    run.wait_screen("the file row", |grid| {
+    run.wait_screen(totals_mark, "the file row", |grid| {
         grid.rows[0].contains("Changed files") && list_row(grid, "f.txt").is_some()
     });
     // Choosing the file shows its hunks under the editor target.
-    run.write(b"\r");
-    run.wait_screen("the file diff with the editor target", |grid| {
+    let file_mark = run.write(b"\r");
+    run.wait_screen(file_mark, "the file diff with the editor target", |grid| {
         grid.rows[0].contains("Changed files")
             && find_row(grid, "Open in edit").is_some()
             && find_row(grid, "+call bar(a);").is_some()
     });
     // The click needs no row-position signal beyond the frame-locked
     // helper: it finds the target in the frame it acts on.
-    run.click_where("the Open in editor target", |grid| {
+    let editor_mark = run.click_where("the Open in editor target", |grid| {
         grid.text_at("Open in edit")
     });
     // The appended hunk proves the click's editor exited and the view
     // reread: the recorded arguments are settled, so read them directly.
     // settled: the wait above matched the click's appended hunk.
-    run.wait_screen("the click's edited hunk", |grid| {
+    run.wait_screen(editor_mark, "the click's edited hunk", |grid| {
         grid.rows[0].contains("Changed files") && find_row(grid, "+call baz1(a);").is_some()
     });
     let wanted = vec![
@@ -1177,9 +1176,9 @@ fn the_changed_files_open_in_editor_click_runs_the_same_path_as_ctrl_g() {
     // first editor has exited, as its hunk proves.
     fs::write(&argv, "").unwrap();
     write_editor("call baz2(a);");
-    run.write(b"\x07");
+    let ctrl_g_mark = run.write(b"\x07");
     // settled: the wait below matched the Ctrl+G appended hunk.
-    run.wait_screen("the Ctrl+G edited hunk", |grid| {
+    run.wait_screen(ctrl_g_mark, "the Ctrl+G edited hunk", |grid| {
         grid.rows[0].contains("Changed files") && find_row(grid, "+call baz2(a);").is_some()
     });
     let recorded: Vec<String> = fs::read_to_string(&argv)
@@ -1193,8 +1192,8 @@ fn the_changed_files_open_in_editor_click_runs_the_same_path_as_ctrl_g() {
     );
     // Back in the list, as the editor-return reread proves, before
     // quitting from the conversation.
-    run.write(b"\x1b[D");
-    run.wait_screen("the returned list", |grid| {
+    let back_mark = run.write(b"\x1b[D");
+    run.wait_screen(back_mark, "the returned list", |grid| {
         grid.rows[0].contains("Changed files") && list_row(grid, "f.txt").is_some()
     });
     run.write(b"\x03\x03\r");
@@ -1340,11 +1339,10 @@ fn the_skills_view_matches_the_doc() {
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     // `/skills` reads the session on screen, so start one first.
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
-    run.write(b"/skills\r");
-    let grid = run.wait_screen("the grouped two-pane skills view", |grid| {
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
+    let skills_mark = run.write(b"/skills\r");
+    let grid = run.wait_screen(skills_mark, "the grouped two-pane skills view", |grid| {
         skills_ready(grid, &repo_path, &personal_path)
     });
 
@@ -1454,17 +1452,19 @@ fn the_skills_view_keeps_switches_whole_on_a_narrow_screen() {
     let mut run = Run::spawn(&setup, 79, 24, &[], &TRUECOLOUR);
     run.ready();
     // `/skills` reads the session on screen, so start one first.
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
-    let view_from = run.output().len();
-    run.write(b"/skills\r");
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
+    let skills_mark = run.write(b"/skills\r");
     run.wait_bytes(
-        view_from,
+        skills_mark,
         b"\x1b[?2026l",
         "the end of the skills view frame",
     );
-    let grid = run.wait_screen("the narrow grouped skills rows", narrow_skills_ready);
+    let grid = run.wait_screen(
+        skills_mark,
+        "the narrow grouped skills rows",
+        narrow_skills_ready,
+    );
     assert!(row_with(&grid, "Repo") < row_with(&grid, "Personal"));
     assert!(row_with(&grid, "Personal") < row_with(&grid, "Extension · "));
     assert!(grid.contents.contains("●"));

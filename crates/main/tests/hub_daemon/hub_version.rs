@@ -221,7 +221,7 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     // The end of the first frame proves the input reader runs before
     // any typing goes out.
-    run.ready();
+    let __pty_mark_1 = run.ready();
 
     // One `hub_version` notice names both builds, each as
     // `fiber --version` writes it.
@@ -229,7 +229,7 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
     let notice = format!(
         "hub_version · The hub runs Fiber {HUB_TEXT} (this terminal: {own}). `fiber stop` restarts it on the next launch."
     );
-    let screen = run.wait_screen("the hub_version notice", |screen| {
+    let screen = run.wait_screen(__pty_mark_1, "the hub_version notice", |screen| {
         shows(screen, "hub_version") && shows(screen, "The hub runs Fiber 9.9.9 (2121f38)")
     });
     assert!(
@@ -240,7 +240,7 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
 
     // The unreadable row says which build its session runs.
     let reason = format!("Cannot attach: this session runs Fiber {HUB_TEXT}");
-    let home = run.wait_screen("the unreadable row's reason", |screen| {
+    let home = run.wait_screen(__pty_mark_1, "the unreadable row's reason", |screen| {
         shows(screen, "alpha readable session") && shows(screen, reason.as_str())
     });
     assert!(
@@ -254,21 +254,21 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
     // (`docs/testing/screens.md`), so Up walks from the entry bar into the
     // list and Enter opens the focused row, after the frame showing the row
     // is final.
-    run.write(b"\x1b[A");
-    let frame = run.wait_screen("a home row focused", |screen| {
+    let __pty_mark_2 = run.write(b"\x1b[A");
+    let frame = run.wait_screen(__pty_mark_2, "a home row focused", |screen| {
         selected(screen, "alpha readable session") || selected(screen, "Cannot attach")
     });
     if !selected(&frame, "alpha readable session") {
         // The last row (the unreadable one) took focus; one step up
         // reaches the readable row, and only that step's redraw draws
         // the selection bar there, so no stale frame satisfies the wait.
-        run.write(b"\x1b[A");
-        run.wait_screen("the readable row focused", |screen| {
+        let __pty_mark_3 = run.write(b"\x1b[A");
+        run.wait_screen(__pty_mark_3, "the readable row focused", |screen| {
             selected(screen, "alpha readable session")
         });
     }
-    run.write(b"\r");
-    let rail = run.wait_screen("the rail's CANNOT ATTACH card", |screen| {
+    let __pty_mark_4 = run.write(b"\r");
+    let rail = run.wait_screen(__pty_mark_4, "the rail's CANNOT ATTACH card", |screen| {
         !shows(screen, "Enter starts a session")
             && shows(screen, "CANNOT ATTACH")
             && shows(screen, "✕")
@@ -284,10 +284,12 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
     // sits in its own project group, so four steps down reach its ✕: that
     // group's "+", its "N ✓", the card, then the ✕. Enter on it hides the
     // card in this terminal.
-    run.write(b"\x1b[D");
-    run.wait_screen("the focused rail", |screen| shows(screen, "↑↓ move"));
-    run.write(b"\x1b[B\x1b[B\x1b[B\x1b[B\r");
-    let hidden = run.wait_screen("the hidden CANNOT ATTACH card", |screen| {
+    let __pty_mark_5 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_5, "the focused rail", |screen| {
+        shows(screen, "↑↓ move")
+    });
+    let __pty_mark_6 = run.write(b"\x1b[B\x1b[B\x1b[B\x1b[B\r");
+    let hidden = run.wait_screen(__pty_mark_6, "the hidden CANNOT ATTACH card", |screen| {
         !shows(screen, "CANNOT ATTACH")
     });
     assert!(
@@ -298,8 +300,8 @@ fn a_hub_on_another_build_names_it_and_its_rows() {
 
     // Quitting restores the primary screen; the hub-exit wait ends when
     // the fake hub removes the socket at end of file.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_7 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_7, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let exited = run.wait();
