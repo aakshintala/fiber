@@ -109,12 +109,11 @@ fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
     let update_prefix = format!("fiber-update-{pid}-");
     let fetch_prefix = format!("fiber-fetch-{pid}-");
     let names = listing();
-    assert_eq!(
-        names
-            .iter()
-            .filter(|name| name.starts_with(&update_prefix))
-            .count(),
-        1,
+    // `docs/state.md`, "Cache": the directory holds a fetch in progress. The
+    // doc promises no count of scratches, so the test asks only that this
+    // update's scratch is there.
+    assert!(
+        names.iter().any(|name| name.starts_with(&update_prefix)),
         "{names:?}"
     );
     assert!(

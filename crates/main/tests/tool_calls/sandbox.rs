@@ -2728,6 +2728,154 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
     live.finish();
 }
 
+/// An extension fetch in progress stages its scratch in Fiber home
+/// (`docs/sandbox.md`, "What it cannot do"). A confined call can neither read
+/// nor change what is staged there: the refusal comes back, the staged bytes
+/// stay out of the output, and the staged file is untouched.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
+    use fakes::ProviderServer;
+    use serde_json::{Value, json};
+    use support::{function_call, hello, stream};
+
+    let setup = Setup::new_with_sandbox_root();
+    let staged_dir = setup.home().join("cache/extension-fetch/fiber-fetch-1-0");
+    fs::create_dir_all(&staged_dir).unwrap();
+    let staged = staged_dir.join("source");
+    fs::write(&staged, "staged-source\n").unwrap();
+    let server = ProviderServer::start([
+        stream(&[function_call(
+            "read_1",
+            "shell",
+            &json!({"command": format!("cat {}", staged.display())}),
+        )]),
+        stream(&[function_call(
+            "write_1",
+            "shell",
+            &json!({"command": format!("cat /dev/null > {}", staged.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    fs::write(
+        setup.home().join("config.json"),
+        serde_json::to_string(&json!({"model": "fake/m", "sandbox": {"enabled": true}})).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "cat "})
+        ),
+    )
+    .unwrap();
+
+    let run = setup.fiber_run(&["ask", "poke the staged fetch"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let lines: Vec<Value> = run
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let calls: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_started")
+        .collect();
+    assert_eq!(calls.len(), 2, "one start per requested call: {calls:?}");
+    for started in calls {
+        assert_eq!(started["payload"]["confined"], true, "{started}");
+        let completed = lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_completed" && line["action_id"] == started["action_id"]
+            })
+            .expect("a completion for the call");
+        let text = completed.to_string();
+        assert!(text.contains("Permission denied"), "refused: {text}");
+        assert!(!text.contains("staged-source"), "no staged bytes: {text}");
+    }
+    assert!(
+        !run.stdout.contains("staged-source"),
+        "no staged bytes reach the output: {}",
+        run.stdout
+    );
+    assert_eq!(fs::read_to_string(&staged).unwrap(), "staged-source\n");
+}
+
+/// A write grant that covers the staging directory makes the sandbox
+/// unavailable at startup, as one that covers `credentials/` does: the
+/// session says so and the next call runs reviewed, not confined.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_write_grant_over_the_extension_fetch_staging_makes_the_sandbox_unavailable() {
+    use serde_json::json;
+    use support::{function_call, hello, stream};
+
+    let setup = Setup::new_with_sandbox_root();
+    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let cache = setup.home().join("cache");
+    let staging = cache.join("extension-fetch");
+    fs::create_dir_all(&staging).unwrap();
+    let probe = setup.workspace().join("probe.txt");
+    fs::write(&probe, "hi\n").unwrap();
+    let server = fakes::ProviderServer::start([
+        stream(&[function_call(
+            "call_shell",
+            "shell",
+            &json!({"command": format!("cat {}", probe.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let config = json!({
+        "model": "fake/m",
+        "sandbox": {"enabled": true, "allow_write": [cache.display().to_string()]}
+    });
+    prepare(&setup, &config);
+    let id = ::support::mint("s_");
+    let mut running = setup.start_session(&id, &[]);
+    running.wait_for("notice");
+    let unavailable: Vec<serde_json::Value> = running
+        .first
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|line: &serde_json::Value| {
+            line["kind"] == "notice"
+                && line["payload"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .starts_with("sandbox unavailable: ")
+        })
+        .collect();
+    assert_eq!(unavailable.len(), 1, "{unavailable:?}");
+    let message = unavailable[0]["payload"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(&*staging.to_string_lossy()),
+        "names the staging directory: {message}"
+    );
+    let client = running.connect(&setup.socket(&id));
+    send(
+        &client,
+        r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#,
+    );
+    let taken = until_session(&client, "subscription", |line| {
+        line["kind"] == "command_accepted"
+    });
+    let mut live = Live {
+        running,
+        client,
+        taken,
+    };
+    live.turn("p1", "read the probe");
+    let log = session_log(&setup, &id);
+    reviewed(&log, shell_started(&log), "hi\n");
+    live.finish();
+}
+
 /// An enable followed by a reload says the on line once total, and the
 /// reload restores the configured off state for the next call.
 #[cfg(target_os = "linux")]

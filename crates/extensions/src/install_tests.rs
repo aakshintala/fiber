@@ -418,7 +418,10 @@ fn fetch_scratch_in_home_refuses_a_link_at_the_fetch_directory() {
     };
     assert_eq!(path, &fetch);
     assert_eq!(source.kind(), io::ErrorKind::InvalidInput, "{err}");
-    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    // `docs/sandbox.md`, "What it cannot do": staging lives in
+    // `cache/extension-fetch/` in Fiber home, so a link must not lead it to
+    // another directory.
+    assert!(fs::read_dir(&target).unwrap().next().is_none());
 }
 
 #[test]
@@ -438,7 +441,10 @@ fn fetch_scratch_in_home_refuses_a_link_at_cache() {
     };
     assert_eq!(path, &fetch);
     assert!(!target.join("extension-fetch").exists());
-    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    // `docs/sandbox.md`, "What it cannot do": staging lives in
+    // `cache/extension-fetch/` in Fiber home, so a link must not lead it to
+    // another directory.
+    assert!(fs::read_dir(&target).unwrap().next().is_none());
 }
 
 fn journal(dir: &Path, committed: bool, steps: serde_json::Value) {
