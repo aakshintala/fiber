@@ -30,7 +30,7 @@ fn read_log(path: &Path) -> Result<String, String> {
 /// line each, in file order. A final line with no newline is a torn
 /// record and is dropped. With no file or no records the text says so
 /// and that spans record at debug only.
-pub(crate) fn startup_spans_text(home: &Path, pid: u32) -> String {
+fn startup_spans_text(home: &Path, pid: u32) -> String {
     let name = format!("tui-{pid}.log");
     let absent = format!("no startup spans in {name} (spans record at debug only)");
     let Ok(contents) = read_log(&home.join("logs").join(&name)) else {
@@ -78,7 +78,7 @@ fn tail_of(text: &str, cap: usize) -> String {
 /// The last lines of the `tui-<pid>` and hub logs, each under its name;
 /// a log that cannot be read says why. The whole section stays under
 /// [`REPORT_CAP`].
-pub(crate) fn recent_log_tail(home: &Path, pid: u32) -> String {
+fn recent_log_tail(home: &Path, pid: u32) -> String {
     let logs = home.join("logs");
     let sections: Vec<String> = [format!("tui-{pid}.log"), "hub.log".to_string()]
         .into_iter()
@@ -100,7 +100,7 @@ pub(crate) fn recent_log_tail(home: &Path, pid: u32) -> String {
 
 /// The failure text: the wait that expired, then the spans, then the log
 /// tail.
-pub(crate) fn first_frame_report(what: &str, spans: &str, tail: &str) -> String {
+fn first_frame_report(what: &str, spans: &str, tail: &str) -> String {
     format!(
         "first home frame wait expired for {what}\n\nstartup spans:\n{spans}\n\nrecent log tail:\n{tail}"
     )
