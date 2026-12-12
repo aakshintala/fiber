@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use super::{Paths, commit_all, swap};
@@ -357,6 +357,88 @@ fn a_scratch_directory_is_created_with_its_mode() {
     let got = super::Scratch::create(held.path(), "fiber-release", 0o700).unwrap();
     let mode = fs::metadata(got.path()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn fetch_scratch_in_home_is_private_and_inside_the_fetch_directory() {
+    let held = fakes::TempDir::new("fiber-fetch-scratch-private");
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    let got = super::Scratch::in_fetch_dir(&home, "fiber-fetch").unwrap();
+    assert_eq!(got.path().parent(), Some(fetch.as_path()));
+    let name = got.path().file_name().unwrap().to_string_lossy();
+    assert!(
+        name.starts_with(&format!("fiber-fetch-{}-", std::process::id())),
+        "{name}"
+    );
+    for dir in [got.path(), fetch.as_path(), &home.join("cache"), &home] {
+        assert_eq!(mode(dir), 0o700, "{}", dir.display());
+    }
+    let scratch = got.path().to_path_buf();
+    drop(got);
+    assert!(!scratch.exists(), "the scratch is removed on drop");
+    assert!(fetch.is_dir(), "the fetch directory stays");
+}
+
+#[test]
+fn fetch_scratch_in_home_names_the_directory_it_could_not_make() {
+    let held = fakes::TempDir::new("fiber-fetch-scratch-blocked");
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    let Err(err) = super::Scratch::in_fetch_dir(&home, "fiber-fetch") else {
+        panic!("a scratch was made where the fetch directory is a file");
+    };
+    let crate::Error::Io { path, source } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(path, &fetch);
+    assert_eq!(source.kind(), io::ErrorKind::AlreadyExists, "{err}");
+}
+
+#[test]
+fn fetch_scratch_in_home_refuses_a_link_at_the_fetch_directory() {
+    let held = fakes::TempDir::new("fiber-fetch-scratch-link");
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    let target = held.path().join("elsewhere");
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::create_dir(&target).unwrap();
+    symlink(&target, &fetch).unwrap();
+    let Err(err) = super::Scratch::in_fetch_dir(&home, "fiber-fetch") else {
+        panic!("a scratch was made through a link at the fetch directory");
+    };
+    let crate::Error::Io { path, source } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(path, &fetch);
+    assert_eq!(source.kind(), io::ErrorKind::InvalidInput, "{err}");
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+}
+
+#[test]
+fn fetch_scratch_in_home_refuses_a_link_at_cache() {
+    let held = fakes::TempDir::new("fiber-fetch-scratch-cache-link");
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    let target = held.path().join("elsewhere");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir(&target).unwrap();
+    symlink(&target, home.join("cache")).unwrap();
+    let Err(err) = super::Scratch::in_fetch_dir(&home, "fiber-fetch") else {
+        panic!("a scratch was made through a link at cache/");
+    };
+    let crate::Error::Io { path, .. } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(path, &fetch);
+    assert!(!target.join("extension-fetch").exists());
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
 }
 
 fn journal(dir: &Path, committed: bool, steps: serde_json::Value) {

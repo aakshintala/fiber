@@ -351,12 +351,14 @@ fn a_commit_that_cannot_be_put_back_is_finished_by_the_next_lock() {
     assert_eq!(commit_of(&home, "memory"), "aaa");
 }
 
-/// This process's scratch directories left in the system temporary
-/// directory.
-fn scratch_left() -> Vec<String> {
+/// This process's release scratch directories left in `home`'s fetch
+/// directory; an absent fetch directory holds none.
+fn scratch_left(home: &Path) -> Vec<String> {
     let prefix = format!("fiber-release-{}-", std::process::id());
-    fs::read_dir(std::env::temp_dir())
-        .unwrap()
+    let Ok(entries) = fs::read_dir(config::fetch_scratch_dir(home)) else {
+        return Vec::new();
+    };
+    entries
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name.starts_with(&prefix))
         .collect()
@@ -367,7 +369,14 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
     let held = fakes::TempDir::new("fiber-release-scratch");
     let home = held.path().join("home");
     let clock = fakes::clock::FakeClock::new();
-    let rename = |from: &Path, to: &Path| fs::rename(from, to);
+    // The scratch exists in the fetch directory while the install renames.
+    let seen_in_flight = Cell::new(false);
+    let rename = |from: &Path, to: &Path| {
+        if !scratch_left(&home).is_empty() {
+            seen_in_flight.set(true);
+        }
+        fs::rename(from, to)
+    };
     install_release_with(
         &home,
         &release(&serve("one"), "aaa"),
@@ -376,7 +385,11 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
         &silent(clock.as_ref()),
     )
     .unwrap();
-    assert_eq!(scratch_left(), Vec::<String>::new());
+    assert!(
+        seen_in_flight.get(),
+        "the scratch was made in the fetch directory"
+    );
+    assert_eq!(scratch_left(&home), Vec::<String>::new());
 
     let bad = gzip(&archive(&[(header("acme/x", b'0', 0, 0o644, ""), b"")]));
     let docs = gzip(&archive(&[(header("v", b'0', 0, 0o644, ""), b"")]));
@@ -406,7 +419,7 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
     )
     .unwrap_err();
     assert!(matches!(err, Error::BadArchive { .. }), "{err:?}");
-    assert_eq!(scratch_left(), Vec::<String>::new());
+    assert_eq!(scratch_left(&home), Vec::<String>::new());
 }
 
 /// A home whose `cache/extension-fetch` is a regular file, so no scratch

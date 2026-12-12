@@ -74,6 +74,69 @@ fn published_archives_match_the_releasing_table() {
     assert_eq!(documented, PUBLISHED_ARCHIVES);
 }
 
+#[test]
+fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let listing = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(config::fetch_scratch_dir(&setup.home()))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let update_prefix = format!("fiber-update-{pid}-");
+    let fetch_prefix = format!("fiber-fetch-{pid}-");
+    let names = listing();
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| name.starts_with(&update_prefix))
+            .count(),
+        1,
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .all(|name| name.starts_with(&update_prefix) || name.starts_with(&fetch_prefix)),
+        "{names:?}"
+    );
+    let in_temp = fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&update_prefix)
+        });
+    assert!(!in_temp, "no update scratch in the system temp directory");
+    drop(staged);
+    assert_eq!(listing(), Vec::<String>::new());
+}
+
 /// A fixture release served over HTTP: a binary archive holding `marker`
 /// as the top-level `fiber` file, the docs archive holding `docs`, the
 /// first-party extensions archive holding `shorts` (each short with its
@@ -439,7 +502,7 @@ fn cross_device_commit_falls_back_to_copy() {
         "`/dev/shm` is absent: the cross-device commit test needs it"
     );
     let shm = fakes::TempDir::under(Path::new("/dev/shm"), "fiber-update");
-    // The scratch directory lives under the system temporary directory,
+    // The scratch directory lives under Fiber home inside the test root,
     // so a probe rename from the test root to `/dev/shm` takes the same
     // cross-filesystem path the commit's rename takes.
     let probe_src = setup.root.path().join("probe");

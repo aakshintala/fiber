@@ -121,7 +121,7 @@ pub fn install_docs_if_missing_observed(
     if fs::symlink_metadata(config::docs_dir(home)).is_ok() {
         return Ok(());
     }
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release-docs", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release-docs")?;
     let archive = fetch_verified_observed(release, DOCS, observe)?;
     let fresh = stage_docs_from(home, &archive, scratch.path())?;
     swap_docs_in(home, &fresh)
@@ -274,7 +274,7 @@ pub(crate) fn install_release_with(
     let extensions = fetch_observed(release, EXTENSIONS, observe)?;
     verify(release, DOCS, &docs)?;
     verify(release, EXTENSIONS, &extensions)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release")?;
     let docs_dir = unpack_into(&scratch, &docs.bytes, DOCS, "docs")?;
     if fs::read_dir(&docs_dir)
         .map_err(io(&docs_dir))?
