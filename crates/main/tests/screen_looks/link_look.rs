@@ -122,13 +122,12 @@ fn links_and_the_image_line_take_the_link_look() {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"show me\r");
+    let start_mark = run.write(b"show me\r");
     // The turn's closing line arrives last, so the whole reply is drawn.
-    let screen = run.wait_screen("the reply", |screen| {
+    let screen = run.wait_screen(start_mark, "the reply", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("▣ completed"))
     });
-    run.turn_finished(from);
+    let _completion_mark = run.turn_finished(start_mark);
 
     // The markdown link, the bare URL and the table link cell all draw
     // in the accent colour.
@@ -157,8 +156,8 @@ fn links_and_the_image_line_take_the_link_look() {
     assert_underlined(full.screen(), cell, "site", "table link cell");
 
     // Ctrl+O opens the ledger: the read's image draws as its one line.
-    run.write(b"\x0f");
-    let screen = run.wait_screen("the image line", |screen| {
+    let open_mark = run.write(b"\x0f");
+    let screen = run.wait_screen(open_mark, "the image line", |screen| {
         (0..48).any(|y| {
             let row = row_text(screen, y);
             row.contains("▣ ") && row.contains("1×1")
@@ -210,17 +209,17 @@ fn links_and_the_image_line_take_the_link_look() {
     // draws: every click target is a focus stop (`docs/tui.md`, "Moving through the conversation"), so step until the focused link's
     // hint shows, at most one Down per drawn row. A new segment adds
     // its own stop and the walk takes it without recounting. Every key
-    // waits for the frame the previous key drew: the output offset is
-    // taken before the write and the frame-end marker proves a frame
-    // drew after that key, so no key is written on a stale grid
+    // waits for the frame the previous key drew: each byte and frame
+    // boundary comes from that key's Mark, then the frame-end match
+    // proves a frame drew after it, so no key is written on a stale grid
     // (`docs/testing/screens.md`, "Screens"). The focused link sits on
     // `surface_raised` with the dim hint under it.
     // settled: image-line wait frame; no input since.
     let mut inverse = reversed_cells(&screen);
-    let mut from = run.output().len();
-    run.write(b"\x1b[Z");
-    run.wait_bytes(from, FRAME_END, "the conversation frame");
-    let mut screen = run.wait_screen("the walk moves a stop", |next| {
+    let write_mark = run.write(b"\x1b[Z");
+    let mut from = run.wait_bytes(write_mark, FRAME_END, "the conversation frame");
+    let mut screen_mark = write_mark;
+    let mut screen = run.wait_screen(screen_mark, "the walk moves a stop", |next| {
         reversed_cells(next) != inverse
     });
     for _ in 0..48 {
@@ -229,14 +228,14 @@ fn links_and_the_image_line_take_the_link_look() {
         }
         // settled: walk wait frame; no input since.
         inverse = reversed_cells(&screen);
-        from = run.output().len();
-        run.write(b"\x1b[B");
-        run.wait_bytes(from, FRAME_END, "the walk frame");
-        screen = run.wait_screen("the walk moves a stop", |next| {
+        let write_mark = run.write(b"\x1b[B");
+        from = run.wait_bytes(write_mark, FRAME_END, "the walk frame");
+        screen_mark = write_mark;
+        screen = run.wait_screen(screen_mark, "the walk moves a stop", |next| {
             reversed_cells(next) != inverse
         });
     }
-    let screen = run.wait_screen("the focused link", |screen| {
+    let screen = run.wait_screen(screen_mark, "the focused link", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
     });
     let hinted: Vec<u16> = (0..48)
@@ -269,6 +268,7 @@ fn links_and_the_image_line_take_the_link_look() {
         }
     }
     assert_eq!(focused.len(), 1, "one focused link in {above:?}");
+    let _last_frame_boundary = from;
     let (_, fx, len) = focused[0];
     for dx in 0..len {
         assert_eq!(
@@ -287,8 +287,8 @@ fn links_and_the_image_line_take_the_link_look() {
 
 /// Parks the pointer on the cell at `(x, y)`: an SGR motion report
 /// with no button, as the look hover test sends.
-fn hover(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<35;{};{}M", x + 1, y + 1).as_bytes());
+fn hover(run: &mut Run, x: u16, y: u16) -> support::pty::Mark {
+    run.write(format!("\x1b[<35;{};{}M", x + 1, y + 1).as_bytes())
 }
 
 /// The frame's rows from `lo` to `hi` with trailing blanks trimmed,
@@ -316,7 +316,7 @@ fn frame_text(grid: &Grid, lo: u16, hi: u16, cells: &[(&str, u16, u16)]) -> Stri
 /// settled focus grid, the focused row and the hint row. The walk
 /// must put focus on "the spec": a wrong focus fails here by name,
 /// not at the hover.
-fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
+fn focus_the_spec() -> (Setup, Run, Grid, u16, u16, support::pty::Mark) {
     let setup = Setup::new();
     let reply = "See [the spec](https://example.com/spec) and https://example.com/plain for details.\n\n| name | link |\n|---|---|\n| spec | [site](https://example.com/site) |";
     support::write_json(
@@ -331,26 +331,25 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"show me\r");
-    let reply = run.wait_screen("the reply", |screen| {
+    let start_mark = run.write(b"show me\r");
+    let reply = run.wait_screen(start_mark, "the reply", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("▣ completed"))
     });
-    run.turn_finished(from);
+    let _completion_mark = run.turn_finished(start_mark);
 
     // The existing test's derived walk: Shift+Tab reaches the
     // conversation, then down the drawn stops until the focused
     // link's hint shows, at most one Down per drawn row (the 48-row
-    // grid). Every key waits for the frame the previous key drew: the
-    // output offset is taken before the write and the frame-end marker
-    // proves a frame drew after that key, so no key is written on a
-    // stale grid (`docs/testing/screens.md`, "Screens").
+    // grid). Every key waits for the frame the previous key drew: each
+    // byte and frame boundary comes from that key's Mark, then the frame-end
+    // match proves a frame drew after it, so no key is written on a stale
+    // grid (`docs/testing/screens.md`, "Screens").
     // settled: reply wait frame; turn_finished wrote nothing.
     let mut inverse = reversed_cells(&reply);
-    let mut from = run.output().len();
-    run.write(b"\x1b[Z");
-    run.wait_bytes(from, FRAME_END, "the conversation frame");
-    let mut screen = run.wait_screen("the walk moves a stop", |next| {
+    let write_mark = run.write(b"\x1b[Z");
+    let mut from = run.wait_bytes(write_mark, FRAME_END, "the conversation frame");
+    let mut screen_mark = write_mark;
+    let mut screen = run.wait_screen(screen_mark, "the walk moves a stop", |next| {
         reversed_cells(next) != inverse
     });
     for _ in 0..48 {
@@ -359,14 +358,14 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
         }
         // settled: walk wait frame; no input since.
         inverse = reversed_cells(&screen);
-        from = run.output().len();
-        run.write(b"\x1b[B");
-        run.wait_bytes(from, FRAME_END, "the walk frame");
-        screen = run.wait_screen("the walk moves a stop", |next| {
+        let write_mark = run.write(b"\x1b[B");
+        from = run.wait_bytes(write_mark, FRAME_END, "the walk frame");
+        screen_mark = write_mark;
+        screen = run.wait_screen(screen_mark, "the walk moves a stop", |next| {
             reversed_cells(next) != inverse
         });
     }
-    let screen = run.wait_screen("the focused link", |screen| {
+    let screen = run.wait_screen(screen_mark, "the focused link", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
     });
     let hinted: Vec<u16> = (0..48)
@@ -392,12 +391,12 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
         ["the spec"],
         "focus sits on the spec, in {above:?}"
     );
-    (setup, run, screen, hint - 1, hint)
+    (setup, run, screen, hint - 1, hint, from)
 }
 
 #[test]
 fn a_link_on_the_focused_row_takes_the_hover_tint() {
-    let (_setup, mut run, focus, md, hint) = focus_the_spec();
+    let (_setup, mut run, focus, md, hint, _focus_mark) = focus_the_spec();
     // The bare URL shares the focused row.
     assert!(
         row_text(&focus, md).contains("https://example.com/plain"),
@@ -422,12 +421,13 @@ fn a_link_on_the_focused_row_takes_the_hover_tint() {
         ("hovered", ux, uy),
         ("hint-first", hx, hint),
     ];
-    hover(&mut run, ux, uy);
+    let hover_mark = hover(&mut run, ux, uy);
     // The reporting wait is the plan's hover wait with its own
     // deadline: on expiry its panic already names the wait and shows
     // the last grid's text, and the settled focus frame rides along,
     // so the timeout keeps the colours the panic drops.
     let hovered = run.wait_screen_reporting(
+        hover_mark,
         "the hovered bare URL",
         |screen| screen.cell(ux, uy).bg == LIFTED_TURN,
         || {
@@ -474,7 +474,7 @@ fn a_link_on_the_focused_row_takes_the_hover_tint() {
 
 #[test]
 fn a_hover_below_the_focused_link_keeps_its_lift() {
-    let (_setup, mut run, focus, md, hint) = focus_the_spec();
+    let (_setup, mut run, focus, md, hint, _focus_mark) = focus_the_spec();
     // The table link cell's row, read from the grid after the hint
     // shows, so the row is the shifted one.
     let site = (0..48)
@@ -494,12 +494,13 @@ fn a_hover_below_the_focused_link_keeps_its_lift() {
         ("hovered", sx, sy),
         ("hint-first", hx, hint),
     ];
-    hover(&mut run, sx, sy);
+    let hover_mark = hover(&mut run, sx, sy);
     // The reporting wait is the plan's hover wait with its own
     // deadline: on expiry its panic already names the wait and shows
     // the last grid's text, and the settled focus frame rides along,
     // so the timeout keeps the colours the panic drops.
     let hovered = run.wait_screen_reporting(
+        hover_mark,
         "the hovered site link",
         |screen| screen.cell(sx, sy).bg == LIFTED_TURN,
         || {

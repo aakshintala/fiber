@@ -12,6 +12,7 @@
 
 use crate::support;
 
+use std::io::Write;
 use std::sync::mpsc;
 use std::thread;
 
@@ -113,16 +114,16 @@ fn every_frame_is_wrapped_in_synchronized_output() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    // The footer's first words prove the last row drew before the resize.
-    run.wait_screen("the footer", |grid| grid.contents.contains("Enter open"));
+    run.wait_screen_any("the first frame and footer", |grid| {
+        grid.contents.contains("›") && grid.contents.contains("Enter open")
+    });
+    let __pty_mark_1 = run.ready();
     let pre_resize = run.output().len();
     run.resize(40, 10);
     // The redrawn home at 40 by 10: the box moves to the bottom, with
     // the input line on row 5 and the footer hint on row 9. Only a redraw
     // at the new size lays the frame out this way.
-    let grid = run.wait_screen("the redrawn grid at the new size", |grid| {
+    let grid = run.wait_screen(__pty_mark_1, "the redrawn grid at the new size", |grid| {
         grid.rows.len() == 10
             && grid
                 .rows
@@ -144,10 +145,10 @@ fn every_frame_is_wrapped_in_synchronized_output() {
         true,
         "the hub to start",
     );
-    run.write(b"\x03\x03");
+    let __pty_mark_2 = run.write(b"\x03\x03");
     // No session runs, so no resume line follows: the restored primary
     // screen is the assertion.
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen(__pty_mark_2, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -301,6 +302,259 @@ fn the_harness_joins_a_marker_split_across_reads() {
     }
 }
 
+/// A stream marker already present before input cannot satisfy a wait
+/// starting at that input's mark. The second occurrence is split across
+/// reader chunks after a complete prefix has proved the first chunk landed.
+#[test]
+fn byte_marks_start_at_the_write_and_match_across_reads() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(b"marker").unwrap();
+    let first = run.wait_bytes_any(b"marker", "the earlier marker");
+    assert_eq!(first.byte(), b"marker".len());
+
+    let from = run.write(b"input");
+    assert_eq!(from.byte(), first.byte());
+    run.wait_bytes(from, b"input", "the input echo");
+    terminal.write_all(b"markerab").unwrap();
+    let __pty_mark_3 = run.wait_bytes(from, b"markerab", "the split marker prefix");
+    terminal.write_all(b"c").unwrap();
+    let matched = run.wait_bytes(from, b"markerabc", "the marker split across reads");
+    assert_eq!(
+        matched.byte(),
+        from.byte() + b"input".len() + b"markerabc".len()
+    );
+    assert!(matched.byte() > from.byte());
+}
+
+/// Two markers both search from the same pre-marker mark, regardless of
+/// which one arrives first.
+#[test]
+fn byte_marks_preserve_either_marker_order() {
+    for (first_marker, second_marker) in [
+        (b"second".as_slice(), b"first".as_slice()),
+        (b"first".as_slice(), b"second".as_slice()),
+    ] {
+        let (_setup, mut run, mut terminal) = attached_run();
+        terminal.write_all(b"baseline").unwrap();
+        let from = run.wait_bytes_any(b"baseline", "the baseline marker");
+        terminal.write_all(first_marker).unwrap();
+        terminal.write_all(second_marker).unwrap();
+        let first = run.wait_bytes(from, first_marker, "the first marker");
+        let second = run.wait_bytes(from, second_marker, "the second marker");
+        assert_eq!(first.byte(), from.byte() + first_marker.len());
+        assert_eq!(
+            second.byte(),
+            from.byte() + first_marker.len() + second_marker.len()
+        );
+    }
+}
+
+/// The finished-title match carries the last frame completed before its
+/// bytes, even when frame and title share a reader chunk.
+#[test]
+fn a_finished_title_mark_pairs_with_its_complete_frame() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(b"before").unwrap();
+    let from = run.wait_bytes_any(b"before", "the preceding output");
+    let output = [frame("▣ completed"), support::pty::FINISHED_TITLE.to_vec()].concat();
+    terminal.write_all(&output).unwrap();
+
+    let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+    assert_eq!(finished.byte(), b"before".len() + output.len());
+    assert_eq!(finished.frame(), from.frame() + 1);
+    let paired = run.turn_finished(from);
+    assert_eq!(paired.byte(), finished.byte());
+    assert_eq!(paired.frame(), finished.frame());
+    run.wait_screen(
+        paired,
+        "the completed frame paired with its title",
+        |grid| grid.contents.contains("▣ completed"),
+    );
+}
+
+/// A title mark inside one reader chunk pairs with the last frame completed
+/// before its bytes, not a later frame completed in that same chunk.
+#[test]
+fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
+    let mut shared = support::pty::Shared::new(20, 5);
+    shared.publish(b"before");
+    let from = shared
+        .match_mark_any(b"before")
+        .expect("the preceding output has a mark");
+    let output = [
+        frame("completed"),
+        support::pty::FINISHED_TITLE.to_vec(),
+        frame("later"),
+    ]
+    .concat();
+    shared.publish(&output);
+
+    let finished = shared
+        .match_mark(from, support::pty::FINISHED_TITLE)
+        .expect("the finished title follows the completed frame");
+    assert_eq!(finished.frame(), from.frame() + 1);
+    assert_eq!(shared.frame(), finished.frame() + 1);
+    // settled: the same-chunk title-frame pairing puts `later` after the title's paired frame.
+    assert!(shared.grid().contents.contains("later"));
+}
+
+/// A finished title may precede the completed paint; the helper waits for
+/// the first complete frame at or after the title under its single bound.
+#[test]
+fn turn_finished_pairs_with_the_first_frame_after_its_title() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(b"before").unwrap();
+    let from = run.wait_bytes_any(b"before", "the preceding output");
+    let still_working = frame("⠋ Working");
+    let completed = frame("▣ completed");
+    let output = [
+        still_working.clone(),
+        support::pty::FINISHED_TITLE.to_vec(),
+        completed,
+    ]
+    .concat();
+    terminal.write_all(&output).unwrap();
+
+    let finished = run.turn_finished(from);
+    assert_eq!(
+        finished.byte(),
+        b"before".len() + still_working.len() + support::pty::FINISHED_TITLE.len()
+    );
+    assert_eq!(finished.frame(), from.frame() + 1);
+    // settled: turn_finished returned only after the first post-title frame showed completion.
+    assert!(run.screen().contents.contains("▣ completed"));
+}
+
+/// A title match's Mark keeps the last frame completed before its bytes,
+/// while a later frame in the same reader chunk is still published.
+#[test]
+fn a_title_mark_retains_the_preceding_frame_generation_in_one_chunk() {
+    let mut shared = support::pty::Shared::new(20, 5);
+    shared.publish(b"before");
+    let from = shared
+        .match_mark_any(b"before")
+        .expect("the preceding output has a mark");
+    let output = [
+        frame("completed"),
+        support::pty::FINISHED_TITLE.to_vec(),
+        frame("later"),
+    ]
+    .concat();
+    shared.publish(&output);
+
+    let finished = shared
+        .match_mark(from, support::pty::FINISHED_TITLE)
+        .expect("the finished title follows the completed frame");
+    assert_eq!(finished.frame(), from.frame() + 1);
+    assert_eq!(shared.frame(), finished.frame() + 1);
+    // settled: the same-chunk title-frame pairing puts `later` after the title's paired frame.
+    assert!(shared.grid().contents.contains("later"));
+}
+
+/// The first frame after a finished title is authoritative: an incomplete
+/// paint fails immediately rather than waiting for a later completed frame.
+#[test]
+fn turn_finished_fails_immediately_when_its_first_post_title_frame_is_incomplete() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    let from = run.write(b"request");
+    terminal
+        .write_all(
+            &[
+                frame("⠋ Working"),
+                support::pty::FINISHED_TITLE.to_vec(),
+                frame("⠋ Working"),
+                frame("▣ completed"),
+            ]
+            .concat(),
+        )
+        .unwrap();
+
+    let failure =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.turn_finished(from)))
+            .expect_err("the first frame after the title does not show a completed turn");
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message
+            .contains("first decisive frame after the finished title shows the turn still running"),
+        "failure names the incomplete post-title frame: {message}"
+    );
+}
+
+/// If output ends after the title but before a following complete frame,
+/// the helper reports that it cannot prove completion.
+#[test]
+fn turn_finished_fails_when_the_terminal_ends_before_its_post_title_frame() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    let from = run.write(b"request");
+    terminal
+        .write_all(&[BEGIN, support::pty::FINISHED_TITLE].concat())
+        .unwrap();
+    drop(terminal);
+
+    let failure =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.turn_finished(from)))
+            .expect_err("the terminal ended before publishing a frame after its title");
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains("terminal ended while waiting for the finished title and its completed frame; last frame:"),
+        "failure names the incomplete terminal stream: {message}"
+    );
+}
+
+/// A synchronized frame advances the published generation only at its
+/// complete end marker, including when either marker is split across reads.
+#[test]
+fn the_frame_generation_advances_only_after_a_complete_synchronized_snapshot() {
+    for begin_split in 1..BEGIN.len() {
+        for end_split in 1..END.len() {
+            let mut shared = support::pty::Shared::new(20, 5);
+            let initial = shared.frame();
+            shared.publish(&BEGIN[..begin_split]);
+            assert_eq!(shared.frame(), initial + 1, "partial begin {begin_split}");
+            shared.publish(&[&BEGIN[begin_split..], b"completed"].concat());
+            assert_eq!(
+                shared.frame(),
+                initial + 1,
+                "open frame after begin {begin_split}"
+            );
+            shared.publish(&END[..end_split]);
+            assert_eq!(shared.frame(), initial + 1, "partial end {end_split}");
+            shared.publish(&END[end_split..]);
+            assert_eq!(
+                shared.frame(),
+                initial + 2,
+                "closed frame {begin_split}/{end_split}"
+            );
+        }
+    }
+}
+
+/// An unmarked stream publishes one complete grid for every read.
+#[test]
+fn an_unmarked_read_advances_one_complete_frame() {
+    let mut shared = support::pty::Shared::new(20, 5);
+    let initial = shared.frame();
+    shared.publish(b"a");
+    assert_eq!(shared.frame(), initial + 1);
+    shared.publish(b"b");
+    assert_eq!(shared.frame(), initial + 2);
+}
+
+fn attached_run() -> (support::Setup, support::pty::Run, std::fs::File) {
+    let setup = support::Setup::new();
+    let terminal = support::pty::open(20, 5);
+    let run = support::pty::Run::attach(terminal.main.into(), 20, 5, setup.deadline);
+    (setup, run, terminal.terminal)
+}
+
 /// The live grid's text.
 fn live(shared: &support::pty::Shared) -> String {
     // settled: the caller's publish returned, so no reader thread races
@@ -342,23 +596,37 @@ fn a_retained_frame_survives_a_later_frame_in_the_same_read() {
     );
 }
 
-/// A read that closes the needle's frame and opens the next takes no live
-/// snapshot, yet the closed frame is retained.
+/// Closing one frame and opening the next publishes the closed frame at
+/// once; the open tail holds only what follows.
 #[test]
 fn a_retained_frame_survives_the_next_frame_opening_in_the_same_read() {
     let mut shared = support::pty::Shared::new(20, 5);
-    let blank = live(&shared);
     shared.retain("notice");
     shared.publish(&[frame("notice"), BEGIN.to_vec(), b"\x1b[2Jpart".to_vec()].concat());
-    assert_eq!(
-        live(&shared),
-        blank,
-        "no live snapshot lands with a block open at the read's end"
-    );
-    let kept = kept(&shared).expect("the notice frame is retained");
+    let live_grid = live(&shared);
     assert!(
-        kept.contains("notice") && !kept.contains("part"),
-        "the retained grid is the closed frame alone: {kept:?}",
+        live_grid.contains("notice") && !live_grid.contains("part"),
+        "the live grid shows the closed frame, not the open tail: {live_grid:?}",
+    );
+    let kept_grid = kept(&shared).expect("the notice frame is retained");
+    assert!(
+        kept_grid.contains("notice") && !kept_grid.contains("part"),
+        "the retained grid is the closed frame alone: {kept_grid:?}",
+    );
+
+    let mut split = support::pty::Shared::new(20, 5);
+    split.retain("notice");
+    split.publish(&[frame("notice"), BEGIN.to_vec()].concat());
+    split.publish(b"\x1b[2Jpart");
+    assert_eq!(
+        live(&split),
+        live_grid,
+        "splitting the read leaves the same live grid",
+    );
+    assert_eq!(
+        kept(&split),
+        Some(kept_grid),
+        "splitting the read leaves the same retained grid",
     );
 }
 
@@ -501,22 +769,21 @@ fn an_inline_image_transmits_places_and_draws_placeholders() {
     )
     .unwrap();
     let mut run = terminal(&setup, 60, 24, &[], &[]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_5 = run.ready();
     // The probe went out with setup: answer it, and the images size to
     // the placeholder grid.
-    run.wait_bytes(0, SETUP_END, "the graphics probe");
-    run.write(PROBE_REPLY);
+    let __pty_mark_6 = run.wait_bytes_any(SETUP_END, "the graphics probe");
+    let __pty_mark_7 = run.write(PROBE_REPLY);
     // The turn's tool result carries the PNG: its grid draws inline.
-    let from = run.output().len();
-    run.write(b"look at the logo\r");
-    run.turn_finished(from);
+    let __pty_mark_8 = run.write(b"look at the logo\r");
+    let __pty_mark_9 = run.turn_finished(__pty_mark_8);
     // The call's group opens, and the image draws its grid under the
     // ledger row: only a drawn grid queues its display fetch. The grid,
     // not the raw wire, carries the caption: the wire splits short
     // mixed-style rows into positioned runs.
-    run.write(b"\x0f");
-    let grid = run.wait_screen("the inline grid", |grid| {
+    let __pty_mark_10 = run.write(b"\x0f");
+    let grid = run.wait_screen(__pty_mark_10, "the inline grid", |grid| {
         grid.contents.contains("· 640×160")
     });
     assert!(
@@ -526,7 +793,7 @@ fn an_inline_image_transmits_places_and_draws_placeholders() {
     // The place follows the whole transmit out of the post-draw drain, so
     // waiting for the image's place sees every chunk: the logo's earlier
     // place (id 30) would end the wait before the image transmits.
-    run.wait_bytes(from, b"Ga=p,U=1,i=1,", "the display place");
+    let __pty_mark_11 = run.wait_bytes(__pty_mark_10, b"Ga=p,U=1,i=1,", "the display place");
     let wire = String::from_utf8_lossy(&run.output()).into_owned();
     // The transmit payload is the stored artifact's bytes in base64,
     // chunked at 4096: reassemble the wire chunks and compare.
@@ -558,15 +825,15 @@ fn an_inline_image_transmits_places_and_draws_placeholders() {
     // through Unicode placeholders.
     assert!(wire.contains("\u{10EEEE}"), "placeholder cells drew");
     // Closing the session quits cleanly off the alternate screen.
-    run.write(b"/close\r");
+    let __pty_mark_12 = run.write(b"/close\r");
     support::pty::until_hub_exits(
         setup.deadline,
         &setup.session_socket(&id),
         std::path::Path::new(""),
         "the closed session to exit",
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |screen| {
+    let __pty_mark_13 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_13, "the restored primary screen", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let output = run.wait();

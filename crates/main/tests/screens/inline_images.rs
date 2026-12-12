@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use support::Deadline;
-use support::pty::{Grid, Run};
+use support::pty::{Grid, Mark, Run};
 use support::{Setup, TRUECOLOUR, write_json};
 
 /// A solid-colour 120 by 80 PNG fixture.
@@ -69,10 +69,11 @@ fn wheel_until(
             return grid;
         }
         let prev = grid.rows.clone();
-        let offset = run.output().len();
-        run.write(event);
-        run.wait_bytes(offset, FRAME_END, "the scroll frame");
-        grid = run.wait_screen("the scroll step", |next| next.rows != prev || done(next));
+        let __pty_mark_1 = run.write(event);
+        run.wait_bytes(__pty_mark_1, FRAME_END, "the scroll frame");
+        grid = run.wait_screen(__pty_mark_1, "the scroll step", |next| {
+            next.rows != prev || done(next)
+        });
     }
     panic!(
         "did not reach {what} after 40 wheel steps; grid:\n{}",
@@ -161,21 +162,20 @@ fn terminal(setup: &Setup, env: &[(&str, &str)]) -> Run {
 /// view no matter how long the turn's tail grows. Returns that
 /// completed grid, so wheel loops start from a waited frame.
 fn started(run: &mut Run) -> Grid {
-    let mut from = run.ready();
-    run.write(b"go\r");
+    let mut mark = run.write(b"go\r");
     loop {
-        let grid = run.wait_screen("approval or done", |grid| {
+        let grid = run.wait_screen(mark, "approval or done", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains("▣ completed")
         });
         if grid.contents.contains("▣ completed") {
             break;
         }
-        let approval = run.wait_bytes(from, b"Allow once", "the approval prompt");
-        from = run.wait_bytes(approval, FRAME_END, "the approval frame");
-        run.write(b"\r");
+        let approval = run.wait_bytes(mark, b"Allow once", "the approval prompt");
+        run.wait_bytes(approval, FRAME_END, "the approval frame");
+        mark = run.write(b"\r");
     }
-    run.turn_finished(from);
-    run.wait_screen("the completed turn", |grid| {
+    run.turn_finished(mark);
+    run.wait_screen(mark, "the completed turn", |grid| {
         grid.contents.contains("▣ completed")
     })
 }
@@ -195,9 +195,8 @@ fn sessions(setup: &Setup) -> Vec<PathBuf> {
 
 /// Opens the ledger's `read` call on its settled scroll frame. The
 /// closed call draws no placeholder until after this click.
-fn open_call(run: &mut Run, name: &str) -> usize {
-    let from = run.output().len();
-    run.click_where("the ledger call", |grid| grid.text_at(name));
+fn open_call(run: &mut Run, name: &str) -> Mark {
+    let from = run.click_where("the ledger call", |grid| grid.text_at(name));
     run.wait_bytes(from, FRAME_END, "the opened call frame");
     from
 }
@@ -367,8 +366,10 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     let from = open_call(&mut run, "Read 1 file");
     // The opened call emits its placeholder grid before its caption.
     let placeholder = run.wait_bytes(from, PLACEHOLDER, "the placeholder grid");
-    run.wait_bytes(placeholder, FRAME_END, "the inline image frame");
-    let inline = run.wait_screen("the inline grid", |grid| grid.contents.contains(&caption));
+    let __pty_mark_9 = run.wait_bytes(placeholder, FRAME_END, "the inline image frame");
+    let inline = run.wait_screen(from, "the inline grid", |grid| {
+        grid.contents.contains(&caption)
+    });
 
     // Scroll away and back, then resize. Each input follows the prior
     // frame's end; each redraw still places the image without a second
@@ -376,22 +377,19 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     let away = wheel_until(&mut run, inline, false, "the scrolled-away grid", |grid| {
         !grid.contents.contains(&caption)
     });
-    let from = run.output().len();
     wheel_until(&mut run, away, true, "the followed grid", |grid| {
         grid.contents.contains(&caption)
     });
-    let placeholder = run.wait_bytes(from, PLACEHOLDER, "the followed grid");
-    run.wait_bytes(placeholder, FRAME_END, "the followed frame");
-    let resized_from = run.output().len();
+    let placeholder = run.wait_bytes(__pty_mark_9, PLACEHOLDER, "the followed grid");
+    let __pty_mark_10 = run.wait_bytes(placeholder, FRAME_END, "the followed frame");
     run.resize(80, 24);
-    let placeholder = run.wait_bytes(resized_from, PLACEHOLDER, "the recounted grid");
+    let placeholder = run.wait_bytes(__pty_mark_10, PLACEHOLDER, "the recounted grid");
     run.wait_bytes(placeholder, FRAME_END, "the recounted frame");
-    run.wait_screen("the clickable caption", |grid| {
+    run.wait_screen(from, "the clickable caption", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });
-    let clicked_from = run.output().len();
-    run.click_where("the image caption", |grid| grid.text_at(&caption));
-    run.wait_bytes(clicked_from, FRAME_END, "the caption click frame");
+    let __pty_mark_12 = run.click_where("the image caption", |grid| grid.text_at(&caption));
+    let __pty_mark_13 = run.wait_bytes(__pty_mark_12, FRAME_END, "the caption click frame");
 
     // Wait for the viewer's complete path, not just its redirected file:
     // the shell creates that file before printf writes the path.
@@ -424,16 +422,13 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // The kitty `CSI 27u` Esc returns the click-landed row focus to the
     // input box. Wait for the typed prompt's frame before Enter starts the
     // session's text-only turn.
-    run.write(b"\x1b[27u");
-    let prompt_from = run.output().len();
-    run.write(b"second");
-    let prompt = run.wait_bytes(prompt_from, b"second", "the input box echo");
-    run.wait_bytes(prompt, FRAME_END, "the input box frame");
-    run.wait_screen("the box holds the prompt", |grid| {
+    let __pty_mark_14 = run.write(b"\x1b[27u");
+    let __pty_mark_15 = run.write(b"second");
+    run.wait_bytes(__pty_mark_15, b"second", "the input box echo");
+    run.wait_screen(__pty_mark_15, "the box holds the prompt", |grid| {
         grid.contents.contains("second")
     });
-    let second_turn_from = run.output().len();
-    run.write(b"\r");
+    let __pty_mark_17 = run.write(b"\r");
     let events = sessions[0].join("events.jsonl");
     let waiting = events.clone();
     fakes::wait_until("the second turn to start", setup.deadline, move || {
@@ -458,11 +453,11 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // records completion before the terminal renders it; the fresh
     // finished title follows the completed frame.
     run.wait_bytes(
-        second_turn_from,
+        __pty_mark_17,
         support::pty::FINISHED_TITLE,
         "the second-turn finished title",
     );
-    run.wait_screen("the new-messages row", |grid| {
+    run.wait_screen(__pty_mark_17, "the new-messages row", |grid| {
         grid.contents.contains("New messages below · End")
     });
     // The app can advance the frame between the click's find and its
@@ -471,9 +466,8 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // still up. Every attempt reuses this test's own deadline through
     // the click helper, adding no new wait, bound or count.
     let mut first_follow_click = true;
-    loop {
-        let follow_from = run.output().len();
-        run.click_where("the new-messages pill", |grid| {
+    let followed = loop {
+        let follow_from = run.click_where("the new-messages pill", |grid| {
             let found = grid.text_at("New messages below");
             if miss_first_follow_click && first_follow_click {
                 first_follow_click = false;
@@ -483,24 +477,25 @@ fn follow_click_journey(miss_first_follow_click: bool) {
             }
         });
         run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
-        // settled: "the new-messages row" checked the pill row and the click helper re-found it in the frame it acted on; the followed frame's end shows that click's effect.
+        // settled: the wait above checked the pill, and the followed frame's end shows the click's effect.
         if !run.screen().contents.contains("New messages below · End") {
-            break;
+            break follow_from;
         }
-    }
-    run.wait_screen("the second turn", |grid| grid.contents.contains("Second."));
+    };
+    run.wait_screen(followed, "the second turn", |grid| {
+        grid.contents.contains("Second.")
+    });
 
     // Closing changes the session, deleting the shown image.
-    let home_from = run.output().len();
-    run.write(b"\x1b[27u/close\r");
-    run.wait_screen("home", |grid| {
+    let __pty_mark_19 = run.write(b"\x1b[27u/close\r");
+    run.wait_screen(__pty_mark_19, "home", |grid| {
         !grid.contents.contains("Second.") && grid.contents.contains("›")
     });
-    run.wait_bytes(home_from, support::pty::HOME_TITLE, "the home title");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_20 = run.wait_bytes(__pty_mark_19, support::pty::HOME_TITLE, "the home title");
+    let __pty_mark_21 = run.write(b"\x03\x03\r");
     // The closed session has no resume line; quitting restores the
     // primary screen and cursor.
-    run.wait_screen("the restored primary screen", |grid| {
+    run.wait_screen(__pty_mark_21, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -549,7 +544,7 @@ fn the_same_image_stays_one_line_with_the_flag_off() {
         grid.rows.iter().any(|row| row.contains("Read 1 file"))
     });
     open_call(&mut run, "Read 1 file");
-    run.wait_screen("the one line", |grid| {
+    run.wait_screen_any("the one line", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });
     assert_eq!(
@@ -557,10 +552,14 @@ fn the_same_image_stays_one_line_with_the_flag_off() {
         0,
         "no placeholder grid without the flag"
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_22 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_22,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -598,17 +597,16 @@ fn image_only_paste_draws_inline_in_its_prompt_bubble() {
         env.push(("WAYLAND_DISPLAY", "fiber-test"));
     }
     let mut run = Run::spawn_pixels(&setup, 100, 30, 1000, 600, &[], &env);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(&[0x16]);
-    run.wait_screen("the pasted image", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_23 = run.ready();
+    let __pty_mark_24 = run.write(&[0x16]);
+    run.wait_screen(__pty_mark_24, "the pasted image", |grid| {
         grid.contents.contains("[Image #1]")
     });
     let from = run.output().len();
-    run.write(b"\r");
-    let placeholder = run.wait_bytes(from, PLACEHOLDER, "the image-only prompt grid");
-    run.wait_bytes(placeholder, FRAME_END, "the image-only prompt frame");
-    let grid = run.wait_screen("the image-only prompt bubble", |grid| {
+    let __pty_mark_25 = run.write(b"\r");
+    run.wait_bytes(__pty_mark_25, PLACEHOLDER, "the image-only prompt grid");
+    let grid = run.wait_screen(__pty_mark_25, "the image-only prompt bubble", |grid| {
         grid.contents.contains("120×80") && grid.contents.contains("Seen.")
     });
     assert!(
@@ -619,8 +617,8 @@ fn image_only_paste_draws_inline_in_its_prompt_bubble() {
         count(&run.output()[from..], PLACEHOLDER) > 0,
         "the image-only prompt draws inline placeholders"
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen", |grid| {
+    let __pty_mark_27 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_27, "the primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));

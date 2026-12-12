@@ -128,8 +128,8 @@ fn refusal_is_visible(has_id: bool, notice: Option<usize>, input: Option<usize>)
 }
 
 fn quit_clean(mut run: support::pty::Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_1, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -171,8 +171,10 @@ fn bind_timeout_refusal_is_shown_on_screen() {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
+    let after = run.ready();
     held.wait_held(setup.deadline);
     run.wait_screen_reporting(
+        after,
         "the bind-timeout io_failed refusal notice",
         |grid| {
             let notice = grid.rows.iter().position(|row| row.contains("io_failed"));

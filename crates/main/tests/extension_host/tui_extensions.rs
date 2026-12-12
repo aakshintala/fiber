@@ -126,15 +126,14 @@ fn install_path_names_lock_when_busy_past_deadline() {
 fn turn(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
-    let from = run.output().len();
-    run.write(b"run the tool\r");
-    run.turn_finished(from);
+    let __pty_mark_1 = run.write(b"run the tool\r");
+    let __pty_mark_2 = run.turn_finished(__pty_mark_1);
     run.write(b"\x0f"); // Ctrl+O exposes the ledger rows under test.
     run
 }
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("restored terminal", |grid| {
+    let __pty_mark_3 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_3, "restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -147,7 +146,7 @@ fn conflicting_rows_stay_builtin_and_configured_winner_draws() {
         install(&setup, "alpha", &source("ALPHA-ROW"), None);
         install(&setup, "beta", &source("BETA-ROW"), None);
         let mut run = turn(&setup);
-        run.wait_screen("conflict fallback or configured winner", |grid| {
+        run.wait_screen_any("conflict fallback or configured winner", |grid| {
             if winner.is_some() {
                 grid.contents.contains("ALPHA-ROW")
                     && !grid.contents.contains("BETA-ROW")
@@ -176,7 +175,7 @@ fn session_gate_event_keeps_builtin_and_names_both_versions_once() {
         Some(json!({"min":"v4.0.0"})),
     );
     let mut run = turn(&setup);
-    run.wait_screen("incompatible session-half fallback", |grid| {
+    run.wait_screen_any("incompatible session-half fallback", |grid| {
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("extension_incompatible")
             && grid.contents.contains("TUI v3.0.0")
@@ -196,7 +195,7 @@ fn specific_conflict_never_falls_through_to_a_valid_catch_all() {
     install(&setup, "beta", &specific, None);
     install(&setup, "generic", &source("CATCHALL"), None);
     let mut run = turn(&setup);
-    run.wait_screen("suppressed specific slot uses builtin", |grid| {
+    run.wait_screen_any("suppressed specific slot uses builtin", |grid| {
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("command_conflict")
             && grid.contents.contains("ledger_row:shell")
@@ -213,7 +212,7 @@ fn incompatible_specific_slot_allows_catch_all_and_preserves_version_notice() {
     install(&setup, "specific", &specific, Some(json!({"min":"v9.0.0"})));
     install(&setup, "generic", &source("CATCHALL"), None);
     let mut run = turn(&setup);
-    run.wait_screen("absent specific slot allows catchall", |grid| {
+    run.wait_screen_any("absent specific slot allows catchall", |grid| {
         grid.contents.contains("CATCHALL")
             && grid.contents.contains("extension_incompatible")
             && !grid.contents.contains("SPECIFIC")
@@ -237,7 +236,7 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
     );
     install(&setup, "beta", &source("BETA-REPLACEMENT"), None);
     let mut run = turn(&setup);
-    run.wait_screen("timeout hands cached X to surviving B", |grid| {
+    run.wait_screen_any("timeout hands cached X to surviving B", |grid| {
         // `docs/tui.md`, "When an extension fails": the timeout switches the extension off, so both rows leave it for the surviving contender.
         grid.contents.matches("BETA-REPLACEMENT").count() == 2
             && !grid.contents.contains("ALPHA-CACHED")
@@ -262,15 +261,14 @@ fn abandoned_session_command_notice_is_visible() {
 
     let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
-    let from = run.output().len();
-    run.write(b"run the tool\r");
-    run.turn_finished(from);
-    run.write(b"/spin");
-    run.wait_screen("the extension command draft", |grid| {
+    let __pty_mark_4 = run.write(b"run the tool\r");
+    let __pty_mark_5 = run.turn_finished(__pty_mark_4);
+    let __pty_mark_6 = run.write(b"/spin");
+    run.wait_screen(__pty_mark_6, "the extension command draft", |grid| {
         grid.rows.iter().any(|row| row.contains("/spin"))
     });
-    run.write(b"\r");
-    run.wait_screen("abandoned session extension notice", |grid| {
+    let __pty_mark_7 = run.write(b"\r");
+    run.wait_screen(__pty_mark_7, "abandoned session extension notice", |grid| {
         grid.contents.contains("extension_abandoned") && grid.contents.contains("spin")
     });
     // `docs/extensions.md`, "When an extension misbehaves": Fiber shows the
@@ -287,7 +285,7 @@ fn load_failure_is_already_visible_in_the_first_frame() {
     let end = run.ready();
     let output = run.output();
     let mut parser = vt100::Parser::new(48, 160, 0);
-    parser.process(&output[..end]);
+    parser.process(&output[..end.byte()]);
     let first = parser.screen().contents();
     assert!(first.contains("extension_failed"), "{first}");
     assert!(first.contains("first-frame-fixture"), "{first}");
@@ -311,7 +309,7 @@ fn abandoned_tui_renderer_notice_is_visible() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("abandoned renderer fallback", |grid| {
+    run.wait_screen_any("abandoned renderer fallback", |grid| {
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("extension_abandoned")
             && grid.contents.contains("slow")
@@ -322,10 +320,12 @@ fn abandoned_tui_renderer_notice_is_visible() {
         source("REBUILT-AFTER-ABANDON"),
     )
     .unwrap();
-    run.write(b"/reload\r");
-    run.wait_screen("reload does not wait for an abandoned worker", |grid| {
-        grid.contents.contains("REBUILT-AFTER-ABANDON")
-    });
+    let __pty_mark_8 = run.write(b"/reload\r");
+    run.wait_screen(
+        __pty_mark_8,
+        "reload does not wait for an abandoned worker",
+        |grid| grid.contents.contains("REBUILT-AFTER-ABANDON"),
+    );
     quit(run);
 }
 
@@ -340,7 +340,7 @@ fn renderer_timeout_switches_off_with_one_extension_notice() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("timeout fallback", |grid| {
+    run.wait_screen_any("timeout fallback", |grid| {
         let timeout_notices = grid.contents.matches("extension_failed").count()
             + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
@@ -363,7 +363,7 @@ fn configured_malformed_contender_is_named_in_the_hook_notice() {
     );
     install(&setup, "beta", &source("BETA-ROW"), None);
     let mut run = turn(&setup);
-    run.wait_screen("selected malformed span falls back", |grid| {
+    run.wait_screen_any("selected malformed span falls back", |grid| {
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("hook_failed")
             && grid
@@ -387,7 +387,7 @@ fn reload_rebuilds_a_timed_out_vm_from_changed_source() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("disabled VM notice", |grid| {
+    run.wait_screen_any("disabled VM notice", |grid| {
         let timeout_notices = grid.contents.matches("extension_failed").count()
             + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
@@ -399,10 +399,12 @@ fn reload_rebuilds_a_timed_out_vm_from_changed_source() {
         source("REBUILT-AFTER-TIMEOUT"),
     )
     .unwrap();
-    run.write(b"/reload\r");
-    run.wait_screen("rebuilt renderer after slash reload", |grid| {
-        grid.contents.contains("REBUILT-AFTER-TIMEOUT")
-    });
+    let __pty_mark_9 = run.write(b"/reload\r");
+    run.wait_screen(
+        __pty_mark_9,
+        "rebuilt renderer after slash reload",
+        |grid| grid.contents.contains("REBUILT-AFTER-TIMEOUT"),
+    );
     quit(run);
 }
 #[test]
@@ -418,7 +420,7 @@ fn animated_row_renders_frame_zero_then_stops() {
     let mut run = turn(&setup);
     // The first paint draws frame 0 and stops: the binary renders the
     // frame the adapter counts, then holds it.
-    run.wait_screen("animated still frame", |grid| {
+    run.wait_screen_any("animated still frame", |grid| {
         grid.contents.contains("ANIM-FRAME-0")
     });
     quit(run);
@@ -455,8 +457,8 @@ fn reduced_motion_draws_the_animated_notice_still_frame() {
         None,
     );
     let mut run = turn(&setup);
-    run.write(b"/nope\r");
-    let grid = run.wait_screen("animated notice still frame", |grid| {
+    let __pty_mark_10 = run.write(b"/nope\r");
+    let grid = run.wait_screen(__pty_mark_10, "animated notice still frame", |grid| {
         notice_frames(&grid.contents).contains(&0)
     });
     assert!(
@@ -468,7 +470,7 @@ fn reduced_motion_draws_the_animated_notice_still_frame() {
     );
     // The refusal keeps `/nope` in the draft: one press clears it, so
     // quit's own two presses land on an empty box.
-    run.write(b"\x03");
+    let __pty_mark_11 = run.write(b"\x03");
     quit(run);
 }
 #[test]
@@ -494,7 +496,7 @@ fn reduced_motion_draws_the_animated_still_frame() {
     let mut run = turn(&setup);
     // `docs/tui.md`, "Animation": under reduced motion the terminal draws frame 0
     // once and makes no animation calls.
-    let grid = run.wait_screen("animated still frame", |grid| {
+    let grid = run.wait_screen_any("animated still frame", |grid| {
         grid.contents.contains("ANIM-FRAME-0")
     });
     assert!(grid.contents.contains("ANIM-FRAME-0"), "{}", grid.contents);
@@ -517,7 +519,7 @@ fn renderer_error_draws_builtin_and_one_hook_notice() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("renderer error fallback", |grid| {
+    run.wait_screen_any("renderer error fallback", |grid| {
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("hook_failed")
             && grid.contents.contains("broken")

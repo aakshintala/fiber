@@ -344,6 +344,53 @@ fn an_unresolved_write_root_is_unavailable() {
     assert_eq!(unavailable.code(), contract::ErrorCode::ToolError);
 }
 
+/// A write grant of `<home>/cache` covers the extension fetch staging
+/// directory, so the sandbox is unavailable, as for `credentials/`.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_grant_covering_the_fetch_staging_dir_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    let fiber_home = dir.path().join("fiber-home");
+    let cache = fiber_home.join("cache");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&cache).expect("create cache");
+    let mut settings = workspace_settings(&fiber_home);
+    settings.allow_write.push(cache.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("cache grant refused");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: config::fetch_scratch_dir(&fiber_home),
+            overlapping: config::fetch_scratch_dir(&fiber_home),
+            root: cache,
+        }
+    );
+}
+
+/// A write grant of the staging directory itself is refused the same way.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_grant_of_the_fetch_staging_dir_itself_is_unavailable() {
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    let fiber_home = dir.path().join("fiber-home");
+    let staging = config::fetch_scratch_dir(&fiber_home);
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    std::fs::create_dir_all(&staging).expect("create staging");
+    let mut settings = workspace_settings(&fiber_home);
+    settings.allow_write.push(staging.clone());
+    let unavailable = check_available(&settings, &workspace).expect_err("staging grant refused");
+    assert_eq!(
+        unavailable,
+        Unavailable::DenyInsideWrite {
+            configured: staging.clone(),
+            overlapping: staging.clone(),
+            root: staging,
+        }
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn denied_paths_compare_as_a_set() {
@@ -358,6 +405,7 @@ fn denied_paths_compare_as_a_set() {
     };
     let mut expected = BTreeSet::new();
     expected.insert(fiber_home.join("credentials"));
+    expected.insert(config::fetch_scratch_dir(&fiber_home));
     expected.extend(denied);
     assert_eq!(
         denied_paths(&settings).into_iter().collect::<BTreeSet<_>>(),
@@ -6668,6 +6716,155 @@ mod protected_mutant_regressions {
             panic!("regular file keeps its kind");
         };
         assert_eq!(mode & 0o7777, 0o751, "all permission bits are captured");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_never_reads_a_file_through_a_name_swapped_for_a_symlink() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-file");
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"recorded").expect("file");
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"victim").expect("victim");
+        let target = victim.clone();
+        let _armed = gap::arm(Site::SnapshotRead, move |name| {
+            std::fs::remove_file(name).expect("name cleared");
+            std::os::unix::fs::symlink(&target, name).expect("name linked to the victim");
+        });
+
+        let result = baseline::snapshot_kind(&path);
+
+        let error = result.expect_err("a swapped name is not recorded through its link");
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_never_lists_a_directory_through_a_name_swapped_for_a_symlink() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-dir");
+        let path = dir.path().join("tree");
+        std::fs::create_dir(&path).expect("tree");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).expect("outside");
+        std::fs::write(outside.join("secret"), b"outside").expect("outside file");
+        let (target, moved) = (outside.clone(), dir.path().join("moved"));
+        let _armed = gap::arm(Site::SnapshotList, move |name| {
+            std::fs::rename(name, &moved).expect("directory moved away");
+            std::os::unix::fs::symlink(&target, name).expect("name linked outside");
+        });
+
+        let result = baseline::snapshot_kind(&path);
+
+        let error = result.expect_err("a swapped name is not listed through its link");
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_swapped_in_at_snapshot_is_an_error_not_a_hang() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-fifo");
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"recorded").expect("file");
+        let name = path.clone();
+        let _armed = gap::arm(Site::SnapshotRead, move |_| {
+            std::fs::remove_file(&name).expect("file removed");
+            fakes::fifo(&name);
+        });
+
+        let error = baseline::snapshot_kind(&path).expect_err("a FIFO is not recorded as a file");
+
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_of_a_path_whose_parent_is_missing_is_missing() {
+        use super::super::protected::baseline::EntryKind;
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-no-parent");
+
+        let kind = baseline::snapshot_kind(&dir.path().join("absent/inner/file"))
+            .expect("a missing parent is not an error");
+
+        assert_eq!(kind, EntryKind::Missing);
+        assert!(
+            !dir.path().join("absent").exists(),
+            "a snapshot creates nothing"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_whose_name_cannot_be_looked_up_fails_instead_of_recording_missing() {
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-long-name");
+        // Longer than NAME_MAX: the lookup fails with ENAMETOOLONG, not ENOENT.
+        let path = dir.path().join("n".repeat(300));
+
+        let error = baseline::snapshot_kind(&path)
+            .expect_err("a name that cannot be looked up is not a missing path");
+
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_records_a_nested_tree_through_descriptors() {
+        use super::super::protected::baseline::EntryKind;
+        use std::collections::BTreeMap;
+        use std::ffi::OsString;
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-tree");
+        let tree = dir.path().join("tree");
+        std::fs::create_dir_all(tree.join("sub")).expect("tree");
+        fakes::set_mode(&tree, 0o750);
+        fakes::set_mode(&tree.join("sub"), 0o700);
+        std::fs::write(tree.join("file"), b"bytes").expect("file");
+        fakes::set_mode(&tree.join("file"), 0o640);
+        std::os::unix::fs::symlink("file", tree.join("link")).expect("link");
+        std::fs::write(tree.join("sub/inner"), b"in").expect("inner");
+        fakes::set_mode(&tree.join("sub/inner"), 0o600);
+
+        let kind = baseline::snapshot_kind(&tree).expect("snapshot");
+
+        // The baseline records the whole mode word, file-type bits included.
+        let expected = EntryKind::Dir {
+            mode: 0o040_750,
+            children: BTreeMap::from([
+                (
+                    OsString::from("file"),
+                    EntryKind::File {
+                        mode: 0o100_640,
+                        bytes: b"bytes".to_vec(),
+                    },
+                ),
+                (
+                    OsString::from("link"),
+                    EntryKind::Symlink {
+                        target: "file".into(),
+                    },
+                ),
+                (
+                    OsString::from("sub"),
+                    EntryKind::Dir {
+                        mode: 0o040_700,
+                        children: BTreeMap::from([(
+                            OsString::from("inner"),
+                            EntryKind::File {
+                                mode: 0o100_600,
+                                bytes: b"in".to_vec(),
+                            },
+                        )]),
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(kind, expected);
     }
 
     #[cfg(unix)]

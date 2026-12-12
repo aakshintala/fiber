@@ -299,18 +299,18 @@ fn changed_files_editor_remote() {
         TRUECOLOUR[2],
     ];
     let mut run = Run::spawn(&world.b, 200, 32, &["--hub", "box"], &env);
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_2, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
             && recents_row(screen)
             && shows(screen, "remote session")
     });
-    run.write(&[0x7f; 64]);
-    run.write(b"\r");
-    run.wait_screen("the chosen hub workspace", |screen| {
+    let __pty_mark_3 = run.write(&[0x7f; 64]);
+    let __pty_mark_4 = run.write(b"\r");
+    run.wait_screen(__pty_mark_4, "the chosen hub workspace", |screen| {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
@@ -318,40 +318,37 @@ fn changed_files_editor_remote() {
     // The scripted model appends the hub-side line through Fiber's edit
     // tool, so the hub file is dirty the same way a person's edit would
     // leave it.
-    let from = run.output().len();
-    run.write(b"add a hub line\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Done."));
-    run.turn_finished(from);
+    let __pty_mark_5 = run.write(b"add a hub line\r");
+    run.wait_screen(__pty_mark_5, "the reply", |screen| shows(screen, "Done."));
+    let __pty_mark_6 = run.turn_finished(__pty_mark_5);
     // The Changed files list opens through `/diff`, keyboard-only: no
     // pointer input, so no row-position signal is needed
     // (`docs/testing/screens.md`, "Screens"). The frame-end
     // marker proves the list drew after the command, and the file row
     // proves the swapped list is on screen.
-    let list_from = run.output().len();
-    run.write(b"/diff\r");
-    run.wait_bytes(list_from, FRAME_END, "the changed files frame");
-    run.wait_screen("the changed files card", |screen| {
+    let __pty_mark_7 = run.write(b"/diff\r");
+    let _frame_end_mark = run.wait_bytes(__pty_mark_7, FRAME_END, "the changed files frame");
+    run.wait_screen(__pty_mark_7, "the changed files card", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "only-on-a.txt")
     });
     // Enter opens the file's diff; Ctrl+G fetches the hub file and
     // opens the client editor on the temporary copy.
-    let diff_from = run.output().len();
-    run.write(b"\r");
-    run.wait_bytes(diff_from, FRAME_END, "the file diff frame");
-    run.wait_screen("the file diff", |screen| {
+    let __pty_mark_9 = run.write(b"\r");
+    let _frame_end_mark = run.wait_bytes(__pty_mark_9, FRAME_END, "the file diff frame");
+    run.wait_screen(__pty_mark_9, "the file diff", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+hub line")
     });
-    run.write(b"\x07");
+    let __pty_mark_11 = run.write(b"\x07");
     // The marker proves the fetch landed and the editor waits; releasing
     // the sentinel lets it append: the copy writes back on the fetched
     // version, so the hub file holds the edit. The reread screen proves
     // the editor ran and exited, so the recorded arguments and the hub
     // file read whole with no wait.
-    run.wait_screen("the editor start", |screen| {
+    run.wait_screen(__pty_mark_11, "the editor start", |screen| {
         shows(screen, "fiber-editor-started")
     });
     fs::write(&sentinel, "go\n").unwrap();
-    let grid = run.wait_screen("the edited hunk", |screen| {
+    let grid = run.wait_screen(__pty_mark_11, "the edited hunk", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+editor line")
     });
     let recorded: Vec<String> = fs::read_to_string(&argv)
@@ -382,35 +379,37 @@ fn changed_files_editor_remote() {
     // round-trips through the hub, so the wait names the new counts and
     // the list footer, which neither the diff card nor the stale row
     // matches.
-    let list_from = run.output().len();
-    run.write(b"\x1b[D");
-    run.wait_bytes(list_from, FRAME_END, "the returned list frame");
-    let grid = run.wait_screen("the refreshed row", |screen| {
+    let __pty_mark_12 = run.write(b"\x1b[D");
+    let _frame_end_mark = run.wait_bytes(__pty_mark_12, FRAME_END, "the returned list frame");
+    // The editor-return frame may already show the refreshed row before
+    // the navigation write's mark; keep it eligible from the Ctrl+G write.
+    let grid = run.wait_screen(__pty_mark_11, "the refreshed row", |screen| {
         shows(screen, "open in editor") && shows(screen, "    M  only-on-a.txt  +2 −0")
     });
     let _ = row_with(&grid, "only-on-a.txt");
     // A second Ctrl+G fetches the edited file; a hub-side edit in
     // mid-editor leaves the copy unwritten with the changed-file
     // notice, and the view still rereads the diff and numstat.
-    let diff_from = run.output().len();
-    run.write(b"\r");
-    run.wait_bytes(diff_from, FRAME_END, "the file diff frame again");
-    run.wait_screen("the file diff again", |screen| {
+    let __pty_mark_14 = run.write(b"\r");
+    let _frame_end_mark = run.wait_bytes(__pty_mark_14, FRAME_END, "the file diff frame again");
+    run.wait_screen(__pty_mark_14, "the file diff again", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+editor line")
     });
-    run.write(b"\x07");
+    let __pty_mark_16 = run.write(b"\x07");
     // The marker proves the fetch landed, so the hub-side edit lands
     // after it and the write-back finds the stale version.
-    run.wait_screen("the second editor start", |screen| {
+    run.wait_screen(__pty_mark_16, "the second editor start", |screen| {
         shows(screen, "fiber-editor-started")
     });
     let mut hub_text = fs::read_to_string(&hub_file).unwrap();
     hub_text.push_str("hub-side\n");
     fs::write(&hub_file, hub_text).unwrap();
     fs::write(&sentinel, "go\n").unwrap();
-    let grid = run.wait_screen("the stale notice and reread diff", |screen| {
-        shows(screen, "changed since it was read") && shows(screen, "+hub-side")
-    });
+    let grid = run.wait_screen(
+        __pty_mark_16,
+        "the stale notice and reread diff",
+        |screen| shows(screen, "changed since it was read") && shows(screen, "+hub-side"),
+    );
     let recorded: Vec<String> = fs::read_to_string(&argv)
         .unwrap()
         .lines()
@@ -423,7 +422,7 @@ fn changed_files_editor_remote() {
         "hub only\nhub line\neditor line\nhub-side\n",
         "the stale write-back leaves the hub file unwritten"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_17 = run.write(b"\x03\x03\r");
     let sockets: Vec<String> = fs::read_dir(world.a.home().join("run"))
         .unwrap()
         .flatten()
@@ -431,13 +430,17 @@ fn changed_files_editor_remote() {
         .filter(|name| name != "hub")
         .collect();
     assert_eq!(sockets.len(), 1, "the hub started one session");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen
-            && !grid.hide_cursor
-            && grid
-                .contents
-                .contains(&format!("fiber resume {} --hub box", sockets[0]))
-    });
+    run.wait_screen(
+        __pty_mark_17,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen
+                && !grid.hide_cursor
+                && grid
+                    .contents
+                    .contains(&format!("fiber resume {} --hub box", sockets[0]))
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     assert!(
@@ -466,43 +469,40 @@ fn changed_files_remote_untracked_file_draws_a_with_hub_line_counts() {
         TRUECOLOUR[2],
     ];
     let mut run = Run::spawn(&world.b, 200, 32, &["--hub", "box"], &env);
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_18 = run.ready();
+    let __pty_mark_19 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_19, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
             && recents_row(screen)
             && shows(screen, "remote session")
     });
-    run.write(&[0x7f; 64]);
-    run.write(b"\r");
-    run.wait_screen("the chosen hub workspace", |screen| {
+    let __pty_mark_20 = run.write(&[0x7f; 64]);
+    let __pty_mark_21 = run.write(b"\r");
+    run.wait_screen(__pty_mark_21, "the chosen hub workspace", |screen| {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
     let guard = support::SessionGuard::arm(world.a.deadline, &ws);
-    let from = run.output().len();
-    run.write(b"create the new file\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Done."));
-    run.turn_finished(from);
+    let __pty_mark_22 = run.write(b"create the new file\r");
+    run.wait_screen(__pty_mark_22, "the reply", |screen| shows(screen, "Done."));
+    let __pty_mark_23 = run.turn_finished(__pty_mark_22);
     // The Changed files list opens through `/diff`, keyboard-only.
-    let list_from = run.output().len();
-    run.write(b"/diff\r");
-    run.wait_bytes(list_from, FRAME_END, "the changed files frame");
+    let __pty_mark_24 = run.write(b"/diff\r");
+    let __pty_mark_25 = run.wait_bytes(__pty_mark_24, FRAME_END, "the changed files frame");
     // The hub-side untracked file draws A with its line counts, dimmed
     // nowhere: the tracking answer carries what the hub counted.
-    run.wait_screen("the untracked file row", |screen| {
+    run.wait_screen(__pty_mark_25, "the untracked file row", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "    A  hub-new.txt  +3 −0")
     });
     // Enter reads its diff through --no-index as lines, never empty.
-    let diff_from = run.output().len();
-    run.write(b"\r");
-    run.wait_bytes(diff_from, FRAME_END, "the untracked file diff frame");
-    run.wait_screen("the untracked file diff", |screen| {
+    let __pty_mark_26 = run.write(b"\r");
+    let __pty_mark_27 = run.wait_bytes(__pty_mark_26, FRAME_END, "the untracked file diff frame");
+    run.wait_screen(__pty_mark_27, "the untracked file diff", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+one")
     });
-    run.write(b"\x03\x03\r");
+    let __pty_mark_28 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     assert!(

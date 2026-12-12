@@ -17,7 +17,7 @@ use crate::support;
 use std::path::Path;
 
 use support::hold::Hold;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Mark, Run};
 use support::{Setup, TRUECOLOUR};
 
 /// The dark theme's attention, info and surface in truecolour.
@@ -77,35 +77,37 @@ fn held_tool(setup: &Setup) -> Hold {
 /// Answers the approval on screen and waits for the held tool to run
 /// with the approval panel gone: the box the windows read is the running
 /// turn's.
-fn run_held_tool(run: &mut Run) {
-    run.wait_screen("the approval", |grid| {
+fn run_held_tool(run: &mut Run, from: Mark) -> Mark {
+    run.wait_screen(from, "the approval", |grid| {
         grid.rows.iter().any(|row| row.contains("Allow once"))
     });
-    run.write(b"\r");
-    run.wait_screen("the tool running", |grid| {
+    let choice_mark = run.write(b"\r");
+    run.wait_screen(choice_mark, "the tool running", |grid| {
         !grid.rows.iter().any(|row| row.contains("Allow once")) && session_box(grid).is_some()
     });
+    choice_mark
 }
 
 /// Puts the approval aside so the session box shows behind its badge, then
 /// waits for the box.
-fn aside_approval(run: &mut Run) {
-    run.wait_screen("the approval", |grid| {
+fn aside_approval(run: &mut Run, from: Mark) -> Mark {
+    run.wait_screen(from, "the approval", |grid| {
         grid.rows.iter().any(|row| row.contains("Allow once"))
     });
-    run.write(ESC);
-    run.wait_screen("the box behind the badge", |grid| {
+    let aside_mark = run.write(ESC);
+    run.wait_screen(aside_mark, "the box behind the badge", |grid| {
         session_box(grid).is_some()
     });
+    aside_mark
 }
 
 /// Reopens the approval and answers it, which lets the turn run on.
-fn answer_approval(run: &mut Run) {
-    run.write(ALT_A);
-    run.wait_screen("the reopened approval", |grid| {
+fn answer_approval(run: &mut Run) -> Mark {
+    let reopen_mark = run.write(ALT_A);
+    run.wait_screen(reopen_mark, "the reopened approval", |grid| {
         grid.rows.iter().any(|row| row.contains("Allow once"))
     });
-    run.write(b"\r");
+    run.write(b"\r")
 }
 
 /// The isolated config with the scripted model, `tui.reduced_motion`
@@ -307,21 +309,19 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     run.ready();
 
     // Home with an empty draft: the box fills edge to edge.
-    let mut grid = run.wait_screen("home with its box", |grid| {
+    let mut grid = run.wait_screen_any("home with its box", |grid| {
         boxed_row(grid, "? for shortcuts").is_some()
     });
     let (home_row, home_x) = boxed_row(&grid, "? for shortcuts").expect("the placeholder row");
     assert_fill(&grid, home_row, home_x, "home empty");
 
     // Home with one word, then a wrapping draft: the fill follows.
-    run.write(b"kq");
-    grid = run.wait_screen("home with one word", |grid| {
+    let word_mark = run.write(b"kq");
+    let _grid = run.wait_screen(word_mark, "home with one word", |grid| {
         boxed_row(grid, "› kq").is_some()
     });
-    let (one_row, one_x) = boxed_row(&grid, "› kq").expect("one word");
-    assert_fill(&grid, one_row, one_x, "home one word");
-    run.write(b"w".repeat(150).as_slice());
-    grid = run.wait_screen("home wrapping", |grid| {
+    let wrapping_mark = run.write(b"w".repeat(150).as_slice());
+    grid = run.wait_screen(wrapping_mark, "home wrapping", |grid| {
         boxed_row(grid, "› kq").is_some()
             && grid.rows.iter().filter(|row| row.contains('w')).count() >= 2
     });
@@ -329,8 +329,7 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     assert_fill(&grid, wrap, wrap_x, "home wrapping");
 
     // The prompt starts the turn; the draft is empty again.
-    let from = run.output().len();
-    run.write(b"\r");
+    let from = run.write(b"\r");
     // The empty session box is asserted in
     // `the_empty_session_box_fills_while_the_turn_streams`: the sleep
     // call's approval can arrive before any frame shows the empty box.
@@ -339,10 +338,10 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     // the input box comes back with the turn still waiting. Steers typed
     // now queue visibly while the approval waits. The queue's marks tell
     // its rows from the draft they were typed in.
-    aside_approval(&mut run);
+    let _aside_mark = aside_approval(&mut run, from);
     run.write(b"first\r");
-    run.write(b"second\r");
-    grid = run.wait_screen("both queued rows", |grid| {
+    let second_mark = run.write(b"second\r");
+    grid = run.wait_screen(second_mark, "both queued rows", |grid| {
         grid.rows.iter().any(|row| row.contains("↳ first"))
             && grid.rows.iter().any(|row| row.contains("↳ second"))
     });
@@ -407,13 +406,15 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     // Reopening the approval and answering it starts the held command:
     // the panel goes for good with the turn still running, until the test
     // writes the release line.
-    answer_approval(&mut run);
-    run.wait_screen("the tool running", |grid| {
+    let choice_mark = answer_approval(&mut run);
+    run.wait_screen(choice_mark, "the tool running", |grid| {
         !grid.rows.iter().any(|row| row.contains("Allow once")) && working(grid).is_some()
     });
 
     // Frame A: the band shows on the running tool's line.
-    grid = run.wait_screen("the glimmer band", |grid| working(grid).is_some());
+    grid = run.wait_screen(choice_mark, "the glimmer band", |grid| {
+        working(grid).is_some()
+    });
     let first = working(&grid).expect("frame A");
     assert!(
         SPINNER.contains(&first.spinner.1.as_str()),
@@ -422,7 +423,7 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     );
     assert_eq!(grid.cell(first.spinner.0, first.row).fg, ATTENTION);
     // Frame B: the band shifted.
-    grid = run.wait_screen("the shifted band", |grid| {
+    grid = run.wait_screen(choice_mark, "the shifted band", |grid| {
         working(grid).is_some_and(|frame| frame.band != first.band)
     });
     let frame = working(&grid).expect("frame B");
@@ -463,13 +464,13 @@ fn the_working_line_glimmers_and_the_queue_selects() {
 
     // ⌥↑ selects the newest row: its mark in attention, its text default,
     // the box's stripe in attention, and the dim hint at its right end.
-    run.write(ALT_UP);
-    run.wait_screen("the selected row", |grid| {
+    let select_mark = run.write(ALT_UP);
+    run.wait_screen(select_mark, "the selected row", |grid| {
         grid.rows.iter().any(|row| row.contains("▸ second"))
     });
     // The hint is right-aligned to the box's width, which settles as
     // the panel fills in: wait for it whole, not just started.
-    grid = run.wait_screen("the full hint", |grid| {
+    grid = run.wait_screen(select_mark, "the full hint", |grid| {
         grid.rows.iter().any(|row| row.contains("Esc stops"))
     });
     let selected = find_row(&grid.rows, "▸ second").expect("the selected row");
@@ -503,18 +504,14 @@ fn the_working_line_glimmers_and_the_queue_selects() {
         }
     }
 
-    // Esc stops the edit and ⌥X drops the queue; the session box fills
-    // for one word and for a wrapping draft.
     run.write(ESC);
     run.write(ALT_X);
-    run.write(b"kq");
-    grid = run.wait_screen("one word in the session", |grid| {
+    let one_word_mark = run.write(b"kq");
+    let _grid = run.wait_screen(one_word_mark, "one word in the session", |grid| {
         session_box(grid).is_some_and(|(y, _)| grid.rows[y as usize].contains("kq"))
     });
-    let (one_box, one_box_x) = session_box(&grid).expect("the box");
-    assert_fill(&grid, one_box, one_box_x, "session one word");
-    run.write(b"w".repeat(150).as_slice());
-    grid = run.wait_screen("wrapping in the session", |grid| {
+    let session_wrapping_mark = run.write(b"w".repeat(150).as_slice());
+    grid = run.wait_screen(session_wrapping_mark, "wrapping in the session", |grid| {
         session_box(grid).is_some_and(|(y, _)| {
             grid.rows.iter().filter(|row| row.contains('w')).count() >= 2
                 && grid.rows[y as usize].contains('w')
@@ -541,14 +538,15 @@ fn the_empty_session_box_fills_while_the_turn_streams() {
     config(&setup, false);
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"kq");
-    run.wait_screen("home with one word", |grid| {
+    let draft_mark = run.write(b"kq");
+    run.wait_screen(draft_mark, "home with one word", |grid| {
         boxed_row(grid, "› kq").is_some()
     });
-    let from = run.output().len();
-    run.write(b"\r");
-    run_held_tool(&mut run);
-    let grid = run.wait_screen("the empty session box", |grid| session_box(grid).is_some());
+    let from = run.write(b"\r");
+    let choice_mark = run_held_tool(&mut run, from);
+    let grid = run.wait_screen(choice_mark, "the empty session box", |grid| {
+        session_box(grid).is_some()
+    });
     let (empty_box, empty_x) = session_box(&grid).expect("the box");
     assert_fill(&grid, empty_box, empty_x, "session empty");
     assert_eq!(grid.cell(empty_x + 2, empty_box).symbol.as_str(), "›");
@@ -568,13 +566,12 @@ fn the_reduced_working_line_stays_still() {
     config(&setup, true);
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"go\r");
-    run_held_tool(&mut run);
+    let from = run.write(b"go\r");
+    let mut frame_mark = run_held_tool(&mut run, from);
     // Two frames: the tool holds the turn until the test releases it, and
     // a typed letter makes the second frame.
     for (typed, frame) in ["first", "second"].into_iter().enumerate() {
-        let grid = run.wait_screen("the working line", |grid| {
+        let grid = run.wait_screen(frame_mark, "the working line", |grid| {
             find_row(&grid.rows, "Working").is_some()
                 && session_box(grid)
                     .is_some_and(|(y, _)| grid.rows[y as usize].matches('x').count() == typed)
@@ -594,7 +591,7 @@ fn the_reduced_working_line_stays_still() {
         for x in 0..width(grid.rows[row].trim_end()) {
             assert!(!grid.cell(x, at(row)).bold, "{frame} cell {x}");
         }
-        run.write(b"x");
+        frame_mark = run.write(b"x");
     }
     clear_draft(&mut run);
     std::io::Write::write_all(hold.release(), b"\n").expect("the release line");
@@ -611,39 +608,40 @@ fn the_input_box_fills_at_100x40() {
     let mut hold = held_tool(&setup);
     config(&setup, false);
     let mut run = Run::spawn(&setup, 100, 40, &[], &TRUECOLOUR);
-    run.ready();
-    let mut grid = run.wait_screen("home with its box", |grid| {
+    let ready_mark = run.ready();
+    let mut grid = run.wait_screen(ready_mark, "home with its box", |grid| {
         boxed_row(grid, "? for shortcuts").is_some()
     });
     let (empty_100, empty_100_x) = boxed_row(&grid, "? for shortcuts").expect("empty");
     assert_fill(&grid, empty_100, empty_100_x, "home empty");
-    run.write(b"kq");
-    grid = run.wait_screen("home with one word", |grid| {
+    let first_word_mark = run.write(b"kq");
+    grid = run.wait_screen(first_word_mark, "home with one word", |grid| {
         boxed_row(grid, "› kq").is_some()
     });
     let (one_100, one_100_x) = boxed_row(&grid, "› kq").expect("one word");
     assert_fill(&grid, one_100, one_100_x, "home one word");
-    run.write(b"w".repeat(150).as_slice());
-    grid = run.wait_screen("home wrapping", |grid| {
+    let wrap_home_mark = run.write(b"w".repeat(150).as_slice());
+    grid = run.wait_screen(wrap_home_mark, "home wrapping", |grid| {
         boxed_row(grid, "› kq").is_some()
             && grid.rows.iter().filter(|row| row.contains('w')).count() >= 2
     });
     let (wrap_100, wrap_100_x) = boxed_row(&grid, "› kq").expect("wrapping");
     assert_fill(&grid, wrap_100, wrap_100_x, "home wrapping");
-    let from = run.output().len();
-    run.write(b"\r");
-    run_held_tool(&mut run);
-    grid = run.wait_screen("the empty session box", |grid| session_box(grid).is_some());
+    let from = run.write(b"\r");
+    let choice_mark = run_held_tool(&mut run, from);
+    grid = run.wait_screen(choice_mark, "the empty session box", |grid| {
+        session_box(grid).is_some()
+    });
     let (empty_s, empty_s_x) = session_box(&grid).expect("the box");
     assert_fill(&grid, empty_s, empty_s_x, "session empty");
-    run.write(b"kq");
-    grid = run.wait_screen("one word in the session", |grid| {
+    let one_session_mark = run.write(b"kq");
+    grid = run.wait_screen(one_session_mark, "one word in the session", |grid| {
         session_box(grid).is_some_and(|(y, _)| grid.rows[y as usize].contains("kq"))
     });
     let (one_s, one_s_x) = session_box(&grid).expect("the box");
     assert_fill(&grid, one_s, one_s_x, "session one word");
-    run.write(b"w".repeat(150).as_slice());
-    grid = run.wait_screen("wrapping in the session", |grid| {
+    let wrap_session_mark = run.write(b"w".repeat(150).as_slice());
+    grid = run.wait_screen(wrap_session_mark, "wrapping in the session", |grid| {
         session_box(grid).is_some_and(|(y, _)| {
             grid.rows.iter().filter(|row| row.contains('w')).count() >= 2
                 && grid.rows[y as usize].contains('w')

@@ -126,22 +126,27 @@ fn bare_fiber_with_model_and_dash_c_starts_each_session_with_both_overrides() {
     // The first frame draws the input line: with no model configured,
     // only the run's `--model` sets the chip, so a prompt starts a
     // session instead of opening the picker.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"say hi\r");
     // The reply streams in; the turn's close says it finished. Attempts
     // 0 in the file would fail the first 503 at once, so a finished
     // turn proves the `-c` layer rode the `start`.
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
-    run.turn_finished(from);
+    run.wait_screen(__pty_mark_2, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
     // The turn just ended, so quitting either exits at once or asks
     // first; the Enter leaves the session running, and exiting prints
     // its resume line.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_4 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_4,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     // The `start` carried both overrides: the session ran on the run's

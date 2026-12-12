@@ -438,8 +438,8 @@ fn client(world: &World, args: &[&str]) -> Run {
 /// assertion. Returns what the run drained, for the notice cases.
 fn quit_idle(run: Run) -> support::pty::Exited {
     let mut run = run;
-    run.write(b"\x03\x03");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_1 = run.write(b"\x03\x03");
+    run.wait_screen(__pty_mark_1, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let finished = run.wait();
@@ -473,12 +473,12 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
     // chosen, the hub's model on the chip, and a footer that offers no
     // Esc.
     let mut run = client(&world, &["--hub", "box"]);
-    run.ready();
+    let __pty_mark_2 = run.ready();
     // The loop pushes kitty's flags only after it processes the
     // harness's reply, so the Esc below goes out kitty-encoded and never
     // reads as Alt with the keystrokes after it.
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    let picker = run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_3 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let picker = run.wait_screen(__pty_mark_3, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "projects")
@@ -518,15 +518,17 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
     );
     // Esc cannot close the picker with no workspace chosen: the prompt
     // typed next still lands in the picker's typed row.
-    run.write(b"\x1b[27u");
-    run.write(b"say hi");
-    run.wait_screen("the typed prompt in the still-open picker", |screen| {
-        shows(screen, "› ~/say hi") && shows(screen, "Workspaces")
-    });
+    let __pty_mark_4 = run.write(b"\x1b[27u");
+    let __pty_mark_5 = run.write(b"say hi");
+    run.wait_screen(
+        __pty_mark_5,
+        "the typed prompt in the still-open picker",
+        |screen| shows(screen, "› ~/say hi") && shows(screen, "Workspaces"),
+    );
     // Enter on the typed non-directory resolves to nothing: the picker
     // stays open with its missing row, and the hub starts no session.
-    run.write(b"\r");
-    run.wait_screen("the missing directory row", |screen| {
+    let __pty_mark_6 = run.write(b"\r");
+    run.wait_screen(__pty_mark_6, "the missing directory row", |screen| {
         shows(screen, "no such directory") && shows(screen, "Workspaces")
     });
     assert_eq!(
@@ -537,17 +539,16 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
     // Choosing the recent row, typing a prompt, then Enter starts the
     // session on the hub in that workspace: emptying the typed row
     // returns to the recents alone, and Enter chooses the first one.
-    run.write(&[0x7f; 64]);
-    run.write(b"\r");
-    run.wait_screen("the chosen hub workspace", |screen| {
+    let __pty_mark_7 = run.write(&[0x7f; 64]);
+    let __pty_mark_8 = run.write(b"\r");
+    run.wait_screen(__pty_mark_8, "the chosen hub workspace", |screen| {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
     let guard = support::SessionGuard::arm(world.a.deadline, &ws);
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hello."));
-    run.turn_finished(from);
+    let __pty_mark_9 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_9, "the reply", |screen| shows(screen, "Hello."));
+    let __pty_mark_10 = run.turn_finished(__pty_mark_9);
     // The hub's run directory gains the session's socket.
     let sockets: Vec<String> = fs::read_dir(world.a.home().join("run"))
         .unwrap()
@@ -558,17 +559,17 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
     assert_eq!(sockets.len(), 1, "the hub started one session");
     // In that session `@` shows the file that exists only on the hub,
     // never the client's own.
-    run.write(b"@only");
-    run.wait_screen("the hub-only file", |screen| {
+    let __pty_mark_11 = run.write(b"@only");
+    run.wait_screen(__pty_mark_11, "the hub-only file", |screen| {
         shows(screen, "only-on-a.txt") && !shows(screen, "blocal")
     });
-    run.write(&[0x7f; 6]);
+    let __pty_mark_12 = run.write(&[0x7f; 6]);
     // `/settings` splits the two owners: the client's own `tui.*` keys
     // read the client's config (hover is off there, on by default on the
     // hub), and every other key reads the hub machine's, never the
     // client's.
-    run.write(b"/settings\r");
-    run.wait_screen("the client's appearance", |screen| {
+    let __pty_mark_13 = run.write(b"/settings\r");
+    run.wait_screen(__pty_mark_13, "the client's appearance", |screen| {
         shows(screen, "Settings")
             && shows(screen, "Hover")
             && screen
@@ -576,42 +577,50 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
                 .iter()
                 .any(|row| row.contains("Hover") && row.contains("[ ] Off"))
     });
-    run.write(b"\x1b[B");
-    run.wait_screen("the non-numeric Appearance row", |screen| {
+    let __pty_mark_14 = run.write(b"\x1b[B");
+    run.wait_screen(__pty_mark_14, "the non-numeric Appearance row", |screen| {
         screen
             .rows
             .iter()
             .any(|row| row.contains("› Inline images"))
     });
-    run.write(b"\x1b[C");
-    run.wait_screen("the focused Notifications row", |screen| {
+    let __pty_mark_15 = run.write(b"\x1b[C");
+    run.wait_screen(__pty_mark_15, "the focused Notifications row", |screen| {
         screen.rows.iter().any(|row| row.contains("› Quota notice"))
     });
-    run.write(b"\x1b[B");
-    run.wait_screen("the non-numeric Notifications row", |screen| {
-        screen.rows.iter().any(|row| row.contains("› Bell"))
-    });
-    run.write(b"\x1b[C");
-    run.wait_screen("the hub settings", |screen| {
+    let __pty_mark_16 = run.write(b"\x1b[B");
+    run.wait_screen(
+        __pty_mark_16,
+        "the non-numeric Notifications row",
+        |screen| screen.rows.iter().any(|row| row.contains("› Bell")),
+    );
+    let __pty_mark_17 = run.write(b"\x1b[C");
+    run.wait_screen(__pty_mark_17, "the hub settings", |screen| {
         screen
             .rows
             .iter()
             .any(|row| row.contains("Default model") && row.contains("fake/m ›"))
             && !shows(screen, "client/other")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the closed settings", |screen| !shows(screen, "Settings"));
+    let __pty_mark_18 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_18, "the closed settings", |screen| {
+        !shows(screen, "Settings")
+    });
     // Quitting is taken in any state; the restored grid above proves the
     // terminal drew before the quit goes out, and one resume line per
     // live session is on it, naming the hub.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen
-            && !grid.hide_cursor
-            && grid
-                .contents
-                .contains(&format!("fiber resume {id} --hub box", id = sockets[0]))
-    });
+    let __pty_mark_19 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_19,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen
+                && !grid.hide_cursor
+                && grid
+                    .contents
+                    .contains(&format!("fiber resume {id} --hub box", id = sockets[0]))
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     assert!(
@@ -634,26 +643,25 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
 /// journey, which quits and reopens it.
 fn start_on_hub(world: &World) -> (String, SessionGuard) {
     let mut run = client(world, &["--hub", "box"]);
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_20 = run.ready();
+    let __pty_mark_21 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_21, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
             && recents_row(screen)
             && shows(screen, "remote session")
     });
-    run.write(&[0x7f; 64]);
-    run.write(b"\r");
-    run.wait_screen("the chosen hub workspace", |screen| {
+    let __pty_mark_22 = run.write(&[0x7f; 64]);
+    let __pty_mark_23 = run.write(b"\r");
+    run.wait_screen(__pty_mark_23, "the chosen hub workspace", |screen| {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
     let guard = support::SessionGuard::arm(world.a.deadline, &ws);
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hello."));
-    run.turn_finished(from);
+    let __pty_mark_24 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_24, "the reply", |screen| shows(screen, "Hello."));
+    let __pty_mark_25 = run.turn_finished(__pty_mark_24);
     let sockets: Vec<String> = fs::read_dir(world.a.home().join("run"))
         .unwrap()
         .flatten()
@@ -662,14 +670,18 @@ fn start_on_hub(world: &World) -> (String, SessionGuard) {
         .collect();
     assert_eq!(sockets.len(), 1, "the hub started one session");
     let id = sockets[0].clone();
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen
-            && !grid.hide_cursor
-            && grid
-                .contents
-                .contains(&format!("fiber resume {id} --hub box"))
-    });
+    let __pty_mark_26 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_26,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen
+                && !grid.hide_cursor
+                && grid
+                    .contents
+                    .contains(&format!("fiber resume {id} --hub box"))
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     (id, guard)
@@ -684,18 +696,22 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     // `fiber resume --hub box <prefix>` reopens that session: its reply
     // is on screen.
     let mut run = client(&world, &["resume", "--hub", "box", &prefix]);
-    run.ready();
-    run.wait_screen("the resumed session", |screen| {
+    let __pty_mark_27 = run.ready();
+    run.wait_screen(__pty_mark_27, "the resumed session", |screen| {
         screen.alternate_screen && shows(screen, "Hello.")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen
-            && !grid.hide_cursor
-            && grid
-                .contents
-                .contains(&format!("fiber resume {id} --hub box"))
-    });
+    let __pty_mark_28 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_28,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen
+                && !grid.hide_cursor
+                && grid
+                    .contents
+                    .contains(&format!("fiber resume {id} --hub box"))
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     // A prefix matching nothing exits 1 with the not-found sentence and
@@ -714,12 +730,18 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     );
     // `fiber resume --hub box` with no id shows the session in the list.
     let mut run = client(&world, &["resume", "--hub", "box"]);
-    run.ready();
-    run.wait_screen("the hub session list", |screen| shows(screen, &id));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    let __pty_mark_29 = run.ready();
+    run.wait_screen(__pty_mark_29, "the hub session list", |screen| {
+        shows(screen, &id)
     });
+    let __pty_mark_30 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_30,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
     assert!(
@@ -758,9 +780,9 @@ fn unknown_hub_and_run_layer_default() {
         &["-c", "hub.default=box"],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_31 = run.ready();
+    let __pty_mark_32 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_32, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
@@ -794,9 +816,9 @@ fn forwarded_hub_opens_the_same_remote_home() {
         "a forwarded hub keeps no token"
     );
     let mut run = client(&world, &["--hub", "fwd"]);
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_33 = run.ready();
+    let __pty_mark_34 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_34, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
@@ -825,9 +847,9 @@ fn repository_hub_default_is_ignored_with_a_notice() {
     // notice names the key and the file exactly once, before the picker
     // opens the hub's home.
     let mut run = client(&world, &["--hub", "box"]);
-    run.ready();
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen("the hub home picker", |screen| {
+    let __pty_mark_35 = run.ready();
+    let __pty_mark_36 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_36, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "── recents ──")
             && recents_row(screen)

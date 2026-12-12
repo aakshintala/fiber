@@ -181,7 +181,7 @@ fn borrowed<'a>(env: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str
 fn a_gcloud_token_signs_every_call_of_a_turn_and_is_fetched_once() {
     let setup = Setup::new();
     let (server, env, ran) = vertex(&setup, [Response::stream(CALL), Response::stream(ANSWER)]);
-
+    let request_mark = server.mark();
     let run = run(
         &setup,
         &["ask", "--model", "vertex/gemini-3.1-flash-lite", "hi"],
@@ -229,7 +229,7 @@ fn a_gcloud_token_signs_every_call_of_a_turn_and_is_fetched_once() {
     // Two calls, one `gcloud` run: the token is cached until shortly
     // before it expires.
     assert_eq!(std::fs::read_to_string(&ran).unwrap().lines().count(), 1);
-    let requests = server.requests();
+    let requests = server.requests_since(&request_mark);
     assert_eq!(requests.len(), 2, "{requests:?}");
     for sent in &requests {
         assert_eq!(
@@ -251,7 +251,7 @@ fn a_rejected_token_is_fiber_s_sentence_without_fiber_login() {
         &setup,
         [Response::status(401, GEMINI_BAD_TOKEN).header("content-type", "application/json")],
     );
-
+    let request_mark = server.mark();
     let run = run(
         &setup,
         &["ask", "--model", "vertex/gemini-3.1-flash-lite", "hi"],
@@ -276,7 +276,7 @@ fn a_rejected_token_is_fiber_s_sentence_without_fiber_login() {
         said.starts_with("Request had invalid authentication credentials."),
         "{said}"
     );
-    assert_eq!(server.requests().len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
 }
 
 #[test]

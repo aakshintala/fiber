@@ -51,6 +51,35 @@ fn calls_take_the_script_in_order_and_requests_are_recorded() {
 }
 
 #[test]
+fn request_mark_scopes_the_log_without_changing_full_history() {
+    let provider = ScriptedProvider::new([
+        Scripted::text("before"),
+        Scripted::text("after one"),
+        Scripted::text("after two"),
+    ]);
+    provider.call(&request("before"));
+    let mark = provider.request_mark();
+    for prompt in ["after one", "after two"] {
+        provider.call(&request(prompt));
+    }
+
+    let prompts = |requests: Vec<contract::provider::ModelRequest>| {
+        requests
+            .into_iter()
+            .map(|request| request.system_prompt)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        prompts(provider.requests_since(mark)),
+        ["after one", "after two"]
+    );
+    assert_eq!(
+        prompts(provider.requests()),
+        ["before", "after one", "after two"]
+    );
+}
+
+#[test]
 fn text_splits_on_a_character_boundary() {
     let scripted = Scripted::text("héllo");
     let parts: Vec<&str> = scripted.deltas.iter().map(text).collect();

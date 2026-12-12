@@ -37,8 +37,9 @@ the person's `sandbox.deny_read` paths.
 
 ## What a confined call can do
 
-- Read any file except Fiber home's `credentials/` and the person's extra
-  denies (`sandbox.deny_read`), built at spawn by the ancestor walk below.
+- Read any file except Fiber home's `credentials/`, its extension fetch
+  staging directory and the person's extra denies (`sandbox.deny_read`),
+  built at spawn by the ancestor walk below.
 - Write the workspace and temp: the workspace root the session launched
   against, the system temp directory, and the extra paths the person grants
   (`sandbox.allow_write`, such as `~/.pi/agent`).
@@ -51,6 +52,14 @@ the person's `sandbox.deny_read` paths.
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
   or socket access for pushes.
+- Reach extension fetch, update or release staging. It lives in
+  `cache/extension-fetch/` in Fiber home, never in the system temp directory,
+  so a confined call cannot change a source between its fetch and its
+  install. The staging directory is denied like `credentials/`: the sandbox is
+  unavailable for the session when a writable root covers it, such as a
+  `sandbox.allow_write` grant of Fiber home's `cache/` or of the staging
+  directory itself, or when a `deny_read` path lies inside a writable root
+  ("How read denies are built").
 - Open any socket: no internet, DNS, localhost TCP or Unix sockets, on
   Linux by the seccomp filter and on macOS by the Seatbelt policy's deny by
   default. This blocks the hub, session socket, `docker.sock` and
@@ -167,6 +176,18 @@ call starting under the active lock.
 
 The supervisor restores paths after collecting the call's final output,
 outside the call's confinement. Restoration is not a sandbox write grant.
+Fiber records and restores each protected path through open directory
+descriptors: it resolves the entry's parent once, opens it without following
+a link, and reaches every name below it through that descriptor, never
+following a link in the entry's own name or any name below it. It restores a
+file by building a new file (unnamed on Linux), renaming it over the old name
+in one step, then checking that the name holds the inode it built and that the
+inode holds the recorded bytes and mode. A path a call swaps while the
+supervisor works cannot redirect its read or its write. A file a call slips in
+as the replacement, or bytes it changes in the temporary file, are put right
+from the supervisor's own descriptor; on a platform without unnamed files a
+swapped temporary name fails the restore instead.
+The ancestors above the parent are resolved once, not pinned.
 Protection against signals from the call depends on the kernel. From
 Landlock ABI 6, signal scoping covers every process outside
 the sandbox and no seccomp signal rule is added. Below ABI 6, signals aimed

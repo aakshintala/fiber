@@ -360,6 +360,7 @@ fn a_configured_server_declares_and_runs_its_tools() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     let run = setup.run(&["ask", "echo hi"]);
 
@@ -368,7 +369,7 @@ fn a_configured_server_declares_and_runs_its_tools() {
     // The tools in one globally sorted order, with the server's name as
     // the MCP tool's registrar.
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     assert_eq!(
         tool_names(&requests[0].body),
         [
@@ -618,13 +619,14 @@ fn disabled_hides_a_tool() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, json!({"tools": {"disabled": ["hidden"]}}));
+    let request_mark = server.mark();
 
     let run = setup.run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_hello_kinds(&run, &[]);
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     assert_eq!(
         tool_names(&requests[0].body),
         [
@@ -897,6 +899,7 @@ fn a_second_session_declares_cached_tools_without_starting() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     // The first session misses the cache and starts the server.
     let first = setup.run(&["ask", "hi"]);
@@ -913,7 +916,7 @@ fn a_second_session_declares_cached_tools_without_starting() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_hello_kinds(&second, &[]);
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     assert!(
         tool_names(&requests[1].body).contains(&"mcp__fx__echo".to_owned()),
         "the cached tools are declared on the first request"
@@ -1016,6 +1019,7 @@ fn a_cached_server_that_fails_on_the_call_fails_the_call() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     // The first session populates the cache.
     let first = setup.run(&["ask", "hi"]);
@@ -1028,7 +1032,7 @@ fn a_cached_server_that_fails_on_the_call_fails_the_call() {
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     assert!(
         tool_names(&requests[1].body).contains(&"mcp__fx__echo".to_owned()),
         "the cached tools are declared on the first request"
@@ -1277,6 +1281,7 @@ fn a_server_that_dies_twice_stays_dead_with_its_tools_declared() {
     let server = ProviderServer::start(replies(&["die", "echo", "die", "echo"])).unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     let run = setup.run(&["ask", "die twice"]);
 
@@ -1302,7 +1307,7 @@ fn a_server_that_dies_twice_stays_dead_with_its_tools_declared() {
     // The dead server's tools stay declared on every request, so the
     // prompt cache holds.
     let requests = server.requests();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(server.requests_since(&request_mark).len(), 5);
     for request in &requests {
         let names = tool_names(&request.body);
         assert!(names.contains(&"mcp__fx__die".to_owned()), "{names:?}");
@@ -1325,6 +1330,7 @@ fn a_list_changed_notice_changes_nothing_until_the_next_session() {
     let server = ProviderServer::start(script).unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     // The first session caches `echo` and `notify`.
     let first = setup.run(&["ask", "hi"]);
@@ -1357,7 +1363,7 @@ fn a_list_changed_notice_changes_nothing_until_the_next_session() {
         "the notice fetched no list: {log}",
     );
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     let declared = tool_names(&requests[1].body);
     assert!(declared.contains(&"mcp__fx__notify".to_owned()));
     assert!(!declared.contains(&"mcp__fx__extra".to_owned()));
@@ -1390,6 +1396,7 @@ fn fiber_ask_runs_a_servers_prompt_with_its_arguments() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
+    let request_mark = server.mark();
 
     let run = setup.run(&["ask", "/greet Ada warm"]);
 
@@ -1411,7 +1418,7 @@ fn fiber_ask_runs_a_servers_prompt_with_its_arguments() {
         "the get sends the named arguments: {log}",
     );
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     assert!(
         String::from_utf8_lossy(&requests[0].body).contains("Say hello to Ada, warmly."),
         "the provider's request holds the prompt's text",

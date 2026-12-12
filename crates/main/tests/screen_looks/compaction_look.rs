@@ -155,9 +155,11 @@ fn the_compaction_band_matches_the_doc() {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let turn_mark = run.write(b"go\r");
     // The band once the request after the compaction reports its size.
-    let grid = run.wait_screen("the sized band", |grid| band_cells(grid).is_some());
+    let grid = run.wait_screen(turn_mark, "the sized band", |grid| {
+        band_cells(grid).is_some()
+    });
     let (band, left, right, sizes_at) = band_cells(&grid).expect("the sized band");
     let width = right - left + 1;
     let (left, right) = (left as u16, right as u16);
@@ -220,7 +222,7 @@ fn the_compaction_band_matches_the_doc() {
     // The close lands after the sized band, so it gets its own wait:
     // one ▣ line below the band, none above, both cards on the turn
     // tint, every property the close assertions read.
-    let grid = run.wait_screen("the closed turn", |grid| {
+    let grid = run.wait_screen(turn_mark, "the closed turn", |grid| {
         let Some((band, left, _, _)) = band_cells(grid) else {
             return false;
         };

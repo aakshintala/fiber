@@ -2759,7 +2759,7 @@ mod supervised {
         ]);
         session.prompt("go");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-        let first_requests = reviewer.requests().len();
+        let first_requests = reviewer.request_mark();
         // The supervisor steers its grant as driver words; the person's own
         // prompt would arrive the same way (`docs/permissions.md`,
         // "Supervised sessions": "The reviewer reads the supervisor's
@@ -2854,8 +2854,7 @@ mod supervised {
         // supervisor never answers an approval"). The grant read below
         // already proves a post-steer review ran, so no separate count is
         // pinned.
-        let requests = reviewer.requests();
-        let (earlier, later) = requests.split_at(first_requests);
+        let requests = reviewer.requests_since(first_requests);
         let reads_grant = |request: &contract::provider::ModelRequest| {
             request.conversation.iter().any(|input| match input {
                 contract::provider::Input::User { text, .. } => text.contains("you may run probe"),
@@ -2866,6 +2865,8 @@ mod supervised {
                 | contract::provider::Input::ToolSearchResult { .. } => false,
             })
         };
+        let all = reviewer.requests();
+        let earlier = &all[..all.len() - requests.len()];
         // The later passes read the grant as the person's words, while the
         // earlier ones predate the steer (`docs/permissions.md`, "What it
         // is shown" and "Supervised sessions": only the person's messages
@@ -2876,7 +2877,7 @@ mod supervised {
             "the block's reviews predate the grant"
         );
         assert!(
-            later.iter().any(reads_grant),
+            requests.iter().any(reads_grant),
             "the retry's reviews read the grant"
         );
         assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));

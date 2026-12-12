@@ -244,13 +244,14 @@ fn a_deferred_search_loads_before_the_call_it_loads() {
     setup.provider_with_deferral(&server, true);
     configure_fx(&setup, &dir);
 
+    let request_mark = server.mark();
     let run = setup.tool_search_run(&["ask", "echo hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.kinds(), search_then_call_kinds());
     // Request 1 declares the native search alongside the deferred echo.
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     let first = request_tools(&requests[0].body);
     assert!(has_native_search(&first), "{first:?}");
     assert_eq!(
@@ -304,12 +305,13 @@ fn a_declare_in_full_server_declares_whole_with_no_search() {
     fx["declare_in_full"] = json!(true);
     setup.configure_with(&json!({"fx": fx}), &json!({}));
 
+    let request_mark = server.mark();
     let run = setup.tool_search_run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.kinds(), HELLO_KINDS.to_vec());
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(!has_native_search(&tools), "{tools:?}");
     assert!(
@@ -337,12 +339,13 @@ fn without_deferred_tools_everything_is_full_with_no_search() {
     setup.provider_with_deferral(&server, false);
     configure_fx(&setup, &dir);
 
+    let request_mark = server.mark();
     let run = setup.tool_search_run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.kinds(), HELLO_KINDS.to_vec());
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(!has_native_search(&tools), "{tools:?}");
     assert!(
@@ -367,12 +370,13 @@ fn an_echo_deferral_key_sends_echo_whole_with_no_search() {
         &json!({"mcp__fx__echo": {"deferred": false}}),
     );
 
+    let request_mark = server.mark();
     let run = setup.tool_search_run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.kinds(), HELLO_KINDS.to_vec());
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(!has_native_search(&tools), "{tools:?}");
     assert!(
@@ -398,6 +402,7 @@ fn an_oversize_notice_says_deferral_is_off_for_a_model_without_deferred_tools() 
     let _guard = setup.guard();
     let dir = setup.tool_search_fixture(&json!([big_tool(), echo_tool()]), &[]);
     let server = ProviderServer::start([hello()]).unwrap();
+    let request_mark = server.mark();
     let run = oversize_run(&setup, &dir, &server, false);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -424,7 +429,7 @@ fn an_oversize_notice_says_deferral_is_off_for_a_model_without_deferred_tools() 
     // One step is one round-trip, and a reply with no tool call ends the
     // turn without a next one (`docs/loop.md`, "One step"): the hello
     // reply takes exactly one request.
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(!has_native_search(&tools), "{tools:?}");
 }
@@ -438,6 +443,7 @@ fn an_oversize_notice_leaves_the_off_sentence_out_for_a_model_with_deferred_tool
     let _guard = setup.guard();
     let dir = setup.tool_search_fixture(&json!([big_tool(), echo_tool()]), &[]);
     let server = ProviderServer::start([hello()]).unwrap();
+    let request_mark = server.mark();
     let run = oversize_run(&setup, &dir, &server, true);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -461,7 +467,7 @@ fn an_oversize_notice_leaves_the_off_sentence_out_for_a_model_with_deferred_tool
     // One step is one round-trip, and a reply with no tool call ends the
     // turn without a next one (`docs/loop.md`, "One step"): the hello
     // reply takes exactly one request.
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(has_native_search(&tools), "{tools:?}");
     assert_eq!(
@@ -485,6 +491,7 @@ fn a_tool_search_deferral_key_logs_one_notice_and_declares() {
         &json!({"tool_search": {"deferred": false}}),
     );
 
+    let request_mark = server.mark();
     let run = setup.tool_search_run(&["ask", "hi"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -499,7 +506,7 @@ fn a_tool_search_deferral_key_logs_one_notice_and_declares() {
         "`tools.\"tool_search\".deferred` has no effect: `tool_search` is never deferred."
     );
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let tools = request_tools(&requests[0].body);
     assert!(has_native_search(&tools), "{tools:?}");
     assert_eq!(
@@ -521,6 +528,7 @@ fn a_reload_applies_an_echo_deferral_key() {
     setup.provider_with_deferral(&server, true);
     configure_fx(&setup, &dir);
 
+    let request_mark = server.mark();
     let mut session = Session::start(setup);
     session.first_hello_turn();
     assert!(
@@ -529,7 +537,7 @@ fn a_reload_applies_an_echo_deferral_key() {
     );
     // The first turn starts deferring, with (a)'s request shape.
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let first = request_tools(&requests[0].body);
     assert!(has_native_search(&first), "{first:?}");
     assert_eq!(
@@ -554,6 +562,7 @@ fn a_reload_applies_an_echo_deferral_key() {
         &json!({"mcp__fx__echo": {"deferred": false}}),
     );
     session.reload();
+    let second_mark = server.mark();
     session.hello_turn();
     assert!(
         server.await_requests(2, session.setup.deadline),
@@ -562,7 +571,7 @@ fn a_reload_applies_an_echo_deferral_key() {
     // The next turn declares echo whole with no search, and the rows keep
     // echo's source, now full, with no search row.
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&second_mark).len(), 1);
     let tools = request_tools(&requests[1].body);
     assert!(!has_native_search(&tools), "{tools:?}");
     assert!(

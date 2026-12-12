@@ -2728,6 +2728,252 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
     live.finish();
 }
 
+/// An extension fetch in progress stages its scratch in Fiber home
+/// (`docs/sandbox.md`, "What it cannot do"). The test holds a real fetch
+/// open: a plan that cloned and staged an extension keeps its scratch until
+/// it drops. A confined call can neither read nor change the staged source:
+/// the refusal comes back, the staged bytes reach neither the output nor any
+/// file under Fiber home, and the staged file is untouched.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
+    use fakes::ProviderServer;
+    use serde_json::{Value, json};
+    use support::{function_call, hello, stream};
+
+    const NAME: &str = "github.com/acme/fiber-staged";
+    const STAGED: &str = "staged-source\n";
+
+    /// Every regular file under `dir` whose bytes hold `needle`.
+    fn holding(dir: &std::path::Path, needle: &[u8], found: &mut Vec<std::path::PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                holding(&path, needle, found);
+            } else if fs::read(&path)
+                .unwrap()
+                .windows(needle.len())
+                .any(|window| window == needle)
+            {
+                found.push(path);
+            }
+        }
+    }
+
+    let setup = Setup::new_with_sandbox_root();
+    let home = setup.home();
+    // The provider's script is fixed before the fetch exists, and the fetch
+    // holds the extensions lock the provider's install needs; the commands
+    // read their targets from files the test writes once the fetch is held.
+    let read_pointer = setup.workspace().join("staging-path");
+    let write_pointer = setup.workspace().join("staged-path");
+    let server = ProviderServer::start([
+        stream(&[function_call(
+            "read_1",
+            "shell",
+            &json!({"command": format!("cat \"$(cat {})\"", read_pointer.display())}),
+        )]),
+        stream(&[function_call(
+            "write_1",
+            "shell",
+            &json!({"command": format!("cat /dev/null > \"$(cat {})\"", write_pointer.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    fs::write(
+        home.join("config.json"),
+        serde_json::to_string(&json!({"model": "fake/m", "sandbox": {"enabled": true}})).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        home.join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "cat "})
+        ),
+    )
+    .unwrap();
+
+    let repo = fakes::git::repo("fiber-fetch-in-progress");
+    fs::write(
+        repo.path().join("extension.json"),
+        json!({"name": NAME, "version": "0.1.0", "fiber": "0.1.0", "api": 1}).to_string(),
+    )
+    .unwrap();
+    fs::write(repo.path().join("source.txt"), STAGED).unwrap();
+    fakes::git::git(repo.path(), &["add", "."]);
+    fakes::git::git(repo.path(), &["commit", "--quiet", "-m", "extension"]);
+    fakes::git::git(repo.path(), &["tag", "v0.1.0"]);
+    let origin = extensions::Origin::new("git", {
+        let url = format!("file://{}", repo.path().display());
+        move |_| url.clone()
+    });
+    let clock = fakes::clock::FakeClock::new();
+    // The fetch in progress: the plan holds the cloned source in its scratch
+    // until it drops, at the end of the test.
+    let fetch = extensions::plan(
+        &home,
+        &extensions::Request::Install(NAME.into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap();
+    let staging = config::fetch_scratch_dir(&home);
+    // The write aims at the source the supervisor installs: the plan's staged
+    // item, which sits beside its install target, outside the staging
+    // directory and not writable to a confined call.
+    let staged = fetch
+        .items()
+        .next()
+        .expect("the fetch plans one extension")
+        .staged()
+        .join("source.txt");
+    assert_eq!(fs::read_to_string(&staged).unwrap(), STAGED);
+    // The read aims at the fetch's clone in the staging directory, which a
+    // confined call cannot read (`docs/sandbox.md`, "What a confined call can
+    // do"); any file there holds the denied bytes, so the test needs one.
+    let mut clones = Vec::new();
+    holding(&staging, STAGED.as_bytes(), &mut clones);
+    let clone = clones
+        .first()
+        .unwrap_or_else(|| panic!("the fetch holds its clone in {staging:?}"));
+    fs::write(&read_pointer, clone.display().to_string()).unwrap();
+    fs::write(&write_pointer, staged.display().to_string()).unwrap();
+
+    let run = setup.fiber_run(&["ask", "poke the staged fetch"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let lines: Vec<Value> = run
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    // `docs/sandbox.md` promises that a confined call can neither reach the
+    // staging directory nor change a source before its install. The read of
+    // the clone and the write over the staged source must each have started,
+    // confined, and been refused.
+    let call = |write: bool| -> (&Value, &Value) {
+        let requested = lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_requested"
+                    && line["payload"]["arguments"]["command"]
+                        .as_str()
+                        .is_some_and(|command| command.contains("/dev/null") == write)
+            })
+            .unwrap_or_else(|| panic!("the model requested the call (write: {write}): {lines:?}"));
+        let find = |kind: &str| {
+            lines
+                .iter()
+                .find(|line| line["kind"] == kind && line["action_id"] == requested["action_id"])
+        };
+        (
+            find("tool_call_started")
+                .unwrap_or_else(|| panic!("the call started (write: {write}): {lines:?}")),
+            find("tool_call_completed")
+                .unwrap_or_else(|| panic!("the call completed (write: {write}): {lines:?}")),
+        )
+    };
+    for write in [false, true] {
+        let (started, completed) = call(write);
+        assert_eq!(started["payload"]["confined"], true, "{started}");
+        let text = completed.to_string();
+        assert!(text.contains("Permission denied"), "refused: {text}");
+        assert!(!text.contains("staged-source"), "no staged bytes: {text}");
+    }
+    assert!(
+        !run.stdout.contains("staged-source"),
+        "no staged bytes reach the output: {}",
+        run.stdout
+    );
+    assert_eq!(fs::read_to_string(&staged).unwrap(), STAGED);
+    // No artifact the run wrote under Fiber home holds the bytes either: the
+    // only copies are the fetch's own, its clone and the plan's staged item.
+    let mut copies = Vec::new();
+    holding(&home, STAGED.as_bytes(), &mut copies);
+    let item_dirs: Vec<_> = fetch.items().map(extensions::Item::staged).collect();
+    copies.retain(|path| {
+        !path.starts_with(&staging) && !item_dirs.iter().any(|dir| path.starts_with(dir))
+    });
+    assert_eq!(copies, Vec::<std::path::PathBuf>::new());
+    drop(fetch);
+}
+
+/// A write grant that covers the staging directory makes the sandbox
+/// unavailable at startup, as one that covers `credentials/` does: the
+/// session says so and the next call runs reviewed, not confined.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_write_grant_over_the_extension_fetch_staging_makes_the_sandbox_unavailable() {
+    use serde_json::json;
+    use support::{function_call, hello, stream};
+
+    let setup = Setup::new_with_sandbox_root();
+    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let cache = setup.home().join("cache");
+    let staging = cache.join("extension-fetch");
+    fs::create_dir_all(&staging).unwrap();
+    let probe = setup.workspace().join("probe.txt");
+    fs::write(&probe, "hi\n").unwrap();
+    let server = fakes::ProviderServer::start([
+        stream(&[function_call(
+            "call_shell",
+            "shell",
+            &json!({"command": format!("cat {}", probe.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let config = json!({
+        "model": "fake/m",
+        "sandbox": {"enabled": true, "allow_write": [cache.display().to_string()]}
+    });
+    prepare(&setup, &config);
+    let id = ::support::mint("s_");
+    let mut running = setup.start_session(&id, &[]);
+    running.wait_for("notice");
+    let unavailable: Vec<serde_json::Value> = running
+        .first
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|line: &serde_json::Value| {
+            line["kind"] == "notice"
+                && line["payload"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .starts_with("sandbox unavailable: ")
+        })
+        .collect();
+    // `docs/sandbox.md`, "How read denies are built": the sandbox shows one
+    // notice naming the path and falls back to ordinary review.
+    assert_eq!(unavailable.len(), 1, "{unavailable:?}");
+    let message = unavailable[0]["payload"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(&*staging.to_string_lossy()),
+        "names the staging directory: {message}"
+    );
+    let client = running.connect(&setup.socket(&id));
+    send(
+        &client,
+        r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#,
+    );
+    let taken = until_session(&client, "subscription", |line| {
+        line["kind"] == "command_accepted"
+    });
+    let mut live = Live {
+        running,
+        client,
+        taken,
+    };
+    live.turn("p1", "read the probe");
+    let log = session_log(&setup, &id);
+    reviewed(&log, shell_started(&log), "hi\n");
+    live.finish();
+}
+
 /// An enable followed by a reload says the on line once total, and the
 /// reload restores the configured off state for the next call.
 #[cfg(target_os = "linux")]
@@ -2880,6 +3126,7 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}}),
     );
     live.toggle("sb_on", true);
+    let request_mark = server.mark();
     live.turn("p1", "start the detached command");
     let log = session_log(&setup, &id);
     let action = log
@@ -2908,7 +3155,7 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
     // Model, reviewer verdict, model: the standing allow never covers a
     // detached call, so the reviewer is consulted.
     assert_eq!(
-        server.requests().len(),
+        server.requests_since(&request_mark).len(),
         3,
         "the detached call reaches the reviewer"
     );

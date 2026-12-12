@@ -61,11 +61,10 @@ fn rules_setup() -> Setup {
 /// Quits from home after Ctrl+C clears any remaining input, then checks
 /// the restored terminal and a clean exit.
 fn quit(mut run: support::DetachedTerminal, command: &str) {
-    let input = run.output().len();
-    run.write(b"\x03");
-    run.wait_bytes(input, FRAME_END, "the cleared home-input frame");
-    run.write(b"/quit\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let __pty_mark_1 = run.write(b"\x03");
+    let __pty_mark_2 = run.wait_bytes(__pty_mark_1, FRAME_END, "the cleared home-input frame");
+    let __pty_mark_3 = run.write(b"/quit\r");
+    run.wait_screen(__pty_mark_3, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     run.stop_hub();
@@ -85,13 +84,12 @@ fn row_with(grid: &support::pty::Grid, needle: &str, command: &str) -> String {
 /// Types `prefix`, waits for the slash-list row and its frame to finish,
 /// types `rest`, and returns the output offset before `rest`.
 fn run_slash(run: &mut Run, prefix: &str, row: &str, rest: &str, command: &str) -> usize {
-    let prefix_input = run.output().len();
-    run.write(prefix.as_bytes());
+    let __pty_mark_4 = run.write(prefix.as_bytes());
     let what = format!("the slash-list row for {command}");
-    run.wait_screen(&what, |grid| grid.contents.contains(row));
-    run.wait_bytes(prefix_input, FRAME_END, "the slash-list frame");
+    run.wait_screen(__pty_mark_4, &what, |grid| grid.contents.contains(row));
+    let __pty_mark_5 = run.wait_bytes(__pty_mark_4, FRAME_END, "the slash-list frame");
     let rest_input = run.output().len();
-    run.write(rest.as_bytes());
+    let __pty_mark_6 = run.write(rest.as_bytes());
     rest_input
 }
 
@@ -106,19 +104,20 @@ fn view_row(
     marker: &str,
 ) -> String {
     let mut run = terminal(setup);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let rest_input = run_slash(&mut run, prefix, row, rest, command);
-    let view = run.wait_screen("the command view", |grid| grid.contents.contains(marker));
-    run.wait_bytes(rest_input, FRAME_END, "the command view frame");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_7 = run.ready();
+    run_slash(&mut run, prefix, row, rest, command);
+    let view = run.wait_screen(__pty_mark_7, "the command view", |grid| {
+        grid.contents.contains(marker)
+    });
+    let __pty_mark_8 = run.wait_bytes(__pty_mark_7, FRAME_END, "the command view frame");
     let found = row_with(&view, marker, command);
 
-    let close_input = run.output().len();
     run.write(b"\x1b[27u"); // Kitty-protocol Esc
-    run.wait_screen("the closed command view", |grid| {
+    run.wait_screen(__pty_mark_8, "the closed command view", |grid| {
         !grid.contents.contains(marker)
     });
-    run.wait_bytes(close_input, FRAME_END, "the closed command view frame");
+    let __pty_mark_9 = run.wait_bytes(__pty_mark_8, FRAME_END, "the closed command view frame");
     quit(run, command);
     found
 }
@@ -163,11 +162,13 @@ fn permissions_opens_the_standing_rules_like_rules() {
 fn home_notice(command: &str, prefix: &str, row: &str, rest: &str, notice: &str) -> String {
     let setup = Setup::new();
     let mut run = terminal(&setup);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let rest_input = run_slash(&mut run, prefix, row, rest, command);
-    let grid = run.wait_screen("the home notice", |grid| grid.contents.contains(notice));
-    run.wait_bytes(rest_input, FRAME_END, "the home notice frame");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_10 = run.ready();
+    run_slash(&mut run, prefix, row, rest, command);
+    let grid = run.wait_screen(__pty_mark_10, "the home notice", |grid| {
+        grid.contents.contains(notice)
+    });
+    let __pty_mark_11 = run.wait_bytes(__pty_mark_10, FRAME_END, "the home notice frame");
     let found = row_with(&grid, notice, command);
     quit(run, command);
     found
@@ -308,31 +309,29 @@ fn running_case(command: &str) {
     // (`docs/tui.md`, "Slash commands").
     let (setup, _server, ready, release) = jobs_setup();
     let mut run = scripted(&setup);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"go\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_12 = run.ready();
+    let __pty_mark_13 = run.write(b"go\r");
     // Child readiness: the background job's group id.
     let group = ready.wait(setup.deadline)[0];
     // The finished turn plus the Jobs rail chip's `1 running` are the
     // stronger signal: Fiber has folded `job_started`, so the job list
     // holds the job.
-    run.wait_screen("the finished turn", |grid| {
+    run.wait_screen(__pty_mark_13, "the finished turn", |grid| {
         grid.contents.contains("Done.") && grid.contents.contains("1 running")
     });
     // The slash row carries the aliases; Enter opens the list.
-    let prefix_input = run.output().len();
-    run.write(command.as_bytes());
-    run.wait_screen("the slash-list row", |grid| {
+    let __pty_mark_14 = run.write(command.as_bytes());
+    run.wait_screen(__pty_mark_14, "the slash-list row", |grid| {
         grid.contents.contains(JOBS_ROW)
     });
-    run.wait_bytes(prefix_input, FRAME_END, "the slash-list frame");
-    let view_input = run.output().len();
-    run.write(b"\r");
+    let __pty_mark_15 = run.wait_bytes(__pty_mark_14, FRAME_END, "the slash-list frame");
+    let __pty_mark_16 = run.write(b"\r");
     // The Jobs card has this heading and one row per job (`docs/tui.md`, "Swapped views").
-    let view = run.wait_screen("the jobs list", |grid| {
+    let view = run.wait_screen(__pty_mark_16, "the jobs list", |grid| {
         grid.contents.contains("Jobs · 1 running")
     });
-    run.wait_bytes(view_input, FRAME_END, "the jobs list frame");
+    let __pty_mark_17 = run.wait_bytes(__pty_mark_16, FRAME_END, "the jobs list frame");
     let _heading = row_with(&view, "Jobs · 1 running", command);
     assert!(
         view.rows.iter().any(|row| row.contains("◆")),
@@ -340,18 +339,17 @@ fn running_case(command: &str) {
         view.contents
     );
     // Esc closes the list again, back on the conversation.
-    let esc_input = run.output().len();
     run.write(b"\x1b[27u"); // Kitty-protocol Esc
-    let _closed = run.wait_screen("the closed jobs list", |grid| {
+    let _closed = run.wait_screen(__pty_mark_17, "the closed jobs list", |grid| {
         !grid.contents.contains("Jobs · 1 running") && grid.contents.contains("Done.")
     });
-    run.wait_bytes(esc_input, FRAME_END, "the closed jobs list frame");
+    let __pty_mark_18 = run.wait_bytes(__pty_mark_17, FRAME_END, "the closed jobs list frame");
     // `/close` returns home and stops the held job: its group empties.
     // `/close` stops the session's jobs (`docs/tui.md`, "Quit"); a command
     // ends when its group empties, and stopping sends SIGTERM/SIGKILL
     // (`docs/tools.md`, "Running a command").
-    run.write(b"/close\r");
-    run.wait_screen("home after /close", |grid| {
+    let __pty_mark_19 = run.write(b"/close\r");
+    run.wait_screen(__pty_mark_19, "home after /close", |grid| {
         grid.contents.contains("Enter starts a session")
     });
     assert!(
@@ -375,29 +373,29 @@ fn empty_case(command: &str) {
     // (`docs/tui.md`, "Slash commands").
     let (setup, _server) = empty_setup();
     let mut run = scripted(&setup);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"go\r");
-    run.wait_screen("the finished turn", |grid| grid.contents.contains("Done."));
-    let prefix_input = run.output().len();
-    run.write(command.as_bytes());
-    run.wait_screen("the slash-list row", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_20 = run.ready();
+    let __pty_mark_21 = run.write(b"go\r");
+    run.wait_screen(__pty_mark_21, "the finished turn", |grid| {
+        grid.contents.contains("Done.")
+    });
+    let __pty_mark_22 = run.write(command.as_bytes());
+    run.wait_screen(__pty_mark_22, "the slash-list row", |grid| {
         grid.contents.contains(JOBS_ROW)
     });
-    run.wait_bytes(prefix_input, FRAME_END, "the slash-list frame");
-    let notice_input = run.output().len();
-    run.write(b"\r");
-    let grid = run.wait_screen("the empty notice", |grid| {
+    let __pty_mark_23 = run.wait_bytes(__pty_mark_22, FRAME_END, "the slash-list frame");
+    let __pty_mark_24 = run.write(b"\r");
+    let grid = run.wait_screen(__pty_mark_24, "the empty notice", |grid| {
         grid.contents.contains("No jobs running")
     });
-    run.wait_bytes(notice_input, FRAME_END, "the empty notice frame");
+    let __pty_mark_25 = run.wait_bytes(__pty_mark_24, FRAME_END, "the empty notice frame");
     // No list opens: the conversation stays on screen, with no empty frame.
     assert!(grid.contents.contains("Done."), "{command}");
     assert!(!grid.contents.contains("Nothing running."), "{command}");
     let _notice = row_with(&grid, "No jobs running", command);
     // `/close` returns home; `/quit` exits once the session has.
-    run.write(b"/close\r");
-    run.wait_screen("home after /close", |grid| {
+    let __pty_mark_26 = run.write(b"/close\r");
+    run.wait_screen(__pty_mark_26, "home after /close", |grid| {
         grid.contents.contains("Enter starts a session")
     });
     until_no_sessions(
@@ -435,13 +433,13 @@ fn jobs_on_home_shows_no_session_on_screen() {
     let command = "/jobs";
     let setup = Setup::new();
     let mut run = terminal(&setup);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    let rest_input = run_slash(&mut run, command, JOBS_ROW, "\r", command);
-    let grid = run.wait_screen("the home notice", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_27 = run.ready();
+    run_slash(&mut run, command, JOBS_ROW, "\r", command);
+    let grid = run.wait_screen(__pty_mark_27, "the home notice", |grid| {
         grid.contents.contains("No session on screen.")
     });
-    run.wait_bytes(rest_input, FRAME_END, "the home notice frame");
+    let __pty_mark_28 = run.wait_bytes(__pty_mark_27, FRAME_END, "the home notice frame");
     // Nothing opens: home stays on screen, with no jobs frame.
     assert!(
         grid.contents.contains("Enter starts a session"),
