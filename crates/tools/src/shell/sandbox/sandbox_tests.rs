@@ -6911,7 +6911,7 @@ fn a_dead_call_that_registered_nothing_leaves_no_quarantine_directory() {
 
 #[test]
 fn the_probe_is_released_before_the_baseline_lock() {
-    // docs/sandbox.md, "Protected paths": a recovery releases the active-lock
+    // `docs/sandbox.md`, "Protected paths": a recovery releases the active-lock
     // probe before the baseline lock.
     use std::cell::RefCell;
     use std::rc::Rc;
