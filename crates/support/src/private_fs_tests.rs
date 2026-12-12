@@ -113,6 +113,33 @@ fn copies_use_private_modes_instead_of_source_modes() {
 }
 
 #[test]
+fn startup_normalization_propagates_metadata_errors_other_than_not_found() {
+    let root = TempDir::new("private-fs-startup-error");
+    let home = root.path().join("home");
+    fs::write(&home, b"not a directory").unwrap();
+
+    let error = normalize_startup_tree(&home).unwrap_err();
+
+    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+}
+
+#[test]
+fn startup_normalization_skips_regular_files_unchanged() {
+    let root = TempDir::new("private-fs-startup-file");
+    let home = root.path().join("home");
+    create_private_dir(&home).unwrap();
+    let run = home.join("run");
+    fs::write(&run, b"leave this file alone").unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let changed = normalize_startup_tree(&home).unwrap();
+
+    assert!(changed.is_empty());
+    assert_eq!(fs::read(&run).unwrap(), b"leave this file alone");
+    assert_eq!(mode(&run), 0o644);
+}
+
+#[test]
 fn startup_normalization_reports_only_existing_directories_that_changed() {
     let root = TempDir::new("private-fs-startup");
     let home = root.path().join("home");

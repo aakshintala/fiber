@@ -97,12 +97,7 @@ pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
                     changed.push(directory);
                 }
             }
-            Ok(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("{} is not a directory", directory.display()),
-                ));
-            }
+            Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
