@@ -2059,8 +2059,8 @@ fn this_platforms_binary_is_downloaded_checked_and_made_executable() {
     let file = setup.home().join("extensions/acme/bin/acme");
     assert_eq!(fs::read(&file).unwrap(), b"#!/bin/sh\necho hi\n");
     assert_eq!(
-        fs::metadata(&file).unwrap().permissions().mode() & 0o111,
-        0o111
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o700
     );
 }
 

@@ -7,7 +7,7 @@ use std::hash::BuildHasher;
 use std::io;
 #[cfg(any(target_os = "macos", test))]
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -750,7 +750,7 @@ fn sweep_must_keep_directory(owner_alive: bool, has_holders: impl FnOnce() -> bo
 fn create(parent: &Path, prefix: &str, suffixes: impl Iterator<Item = String>) -> PathBuf {
     for suffix in suffixes.take(ATTEMPTS) {
         let path = parent.join(format!("{prefix}-{suffix}"));
-        match fs::create_dir(&path) {
+        match fs::DirBuilder::new().mode(0o700).create(&path) {
             Ok(()) => return path,
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
             Err(err) => panic!("creating {}: {err}", path.display()),
