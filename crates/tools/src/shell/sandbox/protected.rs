@@ -25,7 +25,11 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+mod raw_names;
 mod restore;
+
+#[cfg(test)]
+mod raw_names_tests;
 
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
