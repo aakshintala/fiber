@@ -35,8 +35,8 @@ fn ctrl_a_and_ctrl_e_move_on_the_cursor_line() {
     let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
     run.ready(); // The input reader runs before any typing goes out.
     // A two-line draft with the cursor at its end.
-    run.write(b"qx\x0ajz");
-    run.wait_screen("the two-line draft", |grid| {
+    let __pty_mark_1 = run.write(b"qx\x0ajz");
+    run.wait_screen(__pty_mark_1, "the two-line draft", |grid| {
         grid.rows.iter().any(|row| row.contains("qx"))
             && grid.rows.iter().any(|row| row.contains("jz"))
     });
@@ -44,8 +44,8 @@ fn ctrl_a_and_ctrl_e_move_on_the_cursor_line() {
     // before it, not at the draft's start. The cursor keeps the covered
     // character, so the row reads "Xjz" with `j` reversed over its own
     // colours.
-    run.write(b"\x01X");
-    let grid = run.wait_screen("the line-start edit", |grid| {
+    let __pty_mark_2 = run.write(b"\x01X");
+    let grid = run.wait_screen(__pty_mark_2, "the line-start edit", |grid| {
         grid.rows.iter().any(|row| row.contains("Xjz"))
             && !grid.rows.iter().any(|row| row.contains("Xqx"))
     });
@@ -75,14 +75,14 @@ fn ctrl_a_and_ctrl_e_move_on_the_cursor_line() {
         grid.contents
     );
     // `\x05` moves to the end of the cursor's line.
-    run.write(b"\x05Y");
-    run.wait_screen("the line-end edit", |grid| {
+    let __pty_mark_3 = run.write(b"\x05Y");
+    run.wait_screen(__pty_mark_3, "the line-end edit", |grid| {
         grid.rows.iter().any(|row| row.contains("XjzY"))
     });
     // From the first line, `\x05` stays on it instead of jumping to the
     // draft's end.
-    run.write(b"\x1b[A\x05Q");
-    let grid = run.wait_screen("the first line's end", |grid| {
+    let __pty_mark_4 = run.write(b"\x1b[A\x05Q");
+    let grid = run.wait_screen(__pty_mark_4, "the first line's end", |grid| {
         grid.rows.iter().any(|row| row.contains("qxQ"))
             && !grid
                 .rows
@@ -98,12 +98,12 @@ fn ctrl_a_and_ctrl_e_move_on_the_cursor_line() {
     );
     // One Ctrl+C clears the draft, and the usual sequence quits from
     // the empty box.
-    run.write(b"\x03");
-    run.wait_screen("the cleared draft", |grid| {
+    let __pty_mark_5 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_5, "the cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains("XjzY"))
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let __pty_mark_6 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_6, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));

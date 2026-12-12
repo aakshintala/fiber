@@ -83,7 +83,7 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     std::fs::remove_dir_all(&workspace).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 240, 32, &["resume", &session], &[]);
-    run.wait_screen("the hub's missing-workspace refusal", |grid| {
+    run.wait_screen_any("the hub's missing-workspace refusal", |grid| {
         let text = grid
             .contents
             .split_whitespace()
@@ -91,9 +91,9 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
             .join(" ");
         text.contains(&format!("`{}` no longer exists", workspace.display()))
     });
-    run.ready();
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_2, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let exited = run.wait();
@@ -203,13 +203,13 @@ fn continue_finds_session_in_deleted_external_worktree() {
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 240, 32, &["continue"], &[]);
-    run.wait_screen("the hub's missing-workspace refusal", |grid| {
+    run.wait_screen_any("the hub's missing-workspace refusal", |grid| {
         grid.contents
             .contains(&format!("`{}` no longer exists", workspace.display()))
     });
-    run.ready();
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_3 = run.ready();
+    let __pty_mark_4 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_4, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -274,13 +274,13 @@ fn resume_finds_session_in_deleted_external_worktree() {
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 240, 32, &["resume", &session], &[]);
-    run.wait_screen("the hub's missing-workspace refusal", |grid| {
+    run.wait_screen_any("the hub's missing-workspace refusal", |grid| {
         grid.contents
             .contains(&format!("`{}` no longer exists", workspace.display()))
     });
-    run.ready();
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let __pty_mark_5 = run.ready();
+    let __pty_mark_6 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_6, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));

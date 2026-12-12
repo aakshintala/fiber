@@ -18,20 +18,26 @@ use support::hello;
 /// Starts a session with `say hi` and waits for the reply's first
 /// delta: the turn ran, so its `session_started` folded before it.
 fn start_session(run: &mut support::pty::Run) {
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
-    run.wait_screen("the first delta", |grid| grid.contents.contains("Hel"));
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_2, "the first delta", |grid| {
+        grid.contents.contains("Hel")
+    });
 }
 
 /// Quits with the session left running and waits for a clean exit: the
 /// primary screen is back, one resume line per live session is on it,
 /// and the process ends 0.
 fn quit_with_session(mut run: support::DetachedTerminal) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_3 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_3,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     run.stop_hub();
     let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0));
@@ -46,8 +52,8 @@ fn workspace_notice(command: &str) {
     let workspace = workspace.to_string_lossy().into_owned();
     let mut run = support::with_provider(&setup, &server);
     start_session(&mut run);
-    run.write(format!("{command}\r").as_bytes());
-    run.wait_screen("the workspace notice", |grid| {
+    let __pty_mark_4 = run.write(format!("{command}\r").as_bytes());
+    run.wait_screen(__pty_mark_4, "the workspace notice", |grid| {
         grid.contents.contains(&workspace)
     });
     quit_with_session(run);
@@ -70,14 +76,14 @@ fn pwd_on_home_shows_no_session() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     let mut run = support::with_provider(&setup, &server);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"/pwd\r");
-    run.wait_screen("the no-session notice", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_5 = run.ready();
+    let __pty_mark_6 = run.write(b"/pwd\r");
+    run.wait_screen(__pty_mark_6, "the no-session notice", |grid| {
         grid.contents.contains("No session on screen")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let __pty_mark_7 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_7, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     run.stop_hub();

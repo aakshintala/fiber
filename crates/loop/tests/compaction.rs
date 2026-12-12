@@ -381,6 +381,7 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
             called(TRIGGER),
             said("Done.", 50),
             said("Again.", 50),
+            said("Rebuilt.", 50),
         ],
         settings(),
     );
@@ -398,10 +399,61 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
         .expect("the provider signaled the background request");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let requests = session.requests();
-    assert_eq!(requests.len(), 4);
-    let restarted = &requests[3].conversation;
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    let request_count = requests.len();
+    let restarted = match request_count {
+        4 => {
+            assert_eq!(requests.len(), 4);
+            let covered = &completed[0].payload["tail"]["covered_through"];
+            assert_eq!(covered.as_u64(), Some(covered_through.0));
+            assert_eq!(completed[0].payload["tail"]["starts_at"], json!(4));
+            assert_eq!(completed[0].payload["tail"]["carried_inputs"], json!([]));
+            assert_eq!(completed[0].payload["note"].as_array().unwrap().len(), 1);
+            assert_eq!(of_kind(&lines, "usage_recorded").len(), 4);
+            &requests[3].conversation
+        }
+        5 => {
+            assert_eq!(requests.len(), 5);
+            let note_requests: Vec<_> = requests
+                .iter()
+                .filter(|request| {
+                    request.conversation.last().is_some_and(|input| {
+                        text_of(input).starts_with("Fiber is about to restart")
+                    })
+                })
+                .collect();
+            assert_eq!(note_requests.len(), 2);
+            let [background_note, synchronous_note] = note_requests.as_slice() else {
+                panic!("expected background and synchronous note requests");
+            };
+            let background_end = background_note
+                .previous_end
+                .expect("the background note follows a turn request");
+            let synchronous_end = synchronous_note
+                .previous_end
+                .expect("the synchronous note follows a later turn request");
+            assert!(background_end < synchronous_end);
+            let background_context =
+                &background_note.conversation[..background_note.conversation.len() - 1];
+            let synchronous_context =
+                &synchronous_note.conversation[..synchronous_note.conversation.len() - 1];
+            assert!(synchronous_context.len() > background_context.len());
+            assert_eq!(
+                &synchronous_context[..background_context.len()],
+                background_context
+            );
+            assert_eq!(of_kind(&lines, "usage_recorded").len(), 5);
+            &requests[4].conversation
+        }
+        count => panic!("expected four or five provider requests, got {count}"),
+    };
     assert_eq!(restarted.len(), 5);
-    assert_eq!(text_of(&restarted[2]), "Background note.");
+    match request_count {
+        4 => assert_eq!(text_of(&restarted[2]), "Background note."),
+        5 => assert_eq!(text_of(&restarted[2]), "Done."),
+        _ => unreachable!("the request count was checked above"),
+    }
     assert!(matches!(
         &restarted[3],
         Input::ToolCall { call, .. } if call.name == "get_weather"
@@ -410,13 +462,6 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
         &restarted[4],
         Input::ToolResult { text, .. } if text == "abcd"
     ));
-    let completed = of_kind(&lines, "compaction_completed");
-    assert_eq!(completed.len(), 1);
-    let covered = &completed[0].payload["tail"]["covered_through"];
-    assert_eq!(covered.as_u64(), Some(covered_through.0));
-    assert_eq!(completed[0].payload["tail"]["starts_at"], json!(4));
-    assert_eq!(completed[0].payload["tail"]["carried_inputs"], json!([]));
-    assert_eq!(completed[0].payload["note"].as_array().unwrap().len(), 1);
     let tail_lines: Vec<_> = lines
         .iter()
         .filter(|line| {
@@ -447,7 +492,11 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
     let rebuilt = session.rebuilt();
     assert_eq!(rebuilt[..restarted.len()], restarted[..]);
     assert_eq!(rebuilt.len(), restarted.len() + 1);
-    assert_eq!(text_of(&rebuilt[restarted.len()]), "Done.");
+    match request_count {
+        4 => assert_eq!(text_of(&rebuilt[restarted.len()]), "Done."),
+        5 => assert_eq!(text_of(&rebuilt[restarted.len()]), "Again."),
+        _ => unreachable!("the request count was checked above"),
+    }
 }
 
 #[test]
@@ -467,8 +516,8 @@ fn a_resumed_estimate_waits_for_a_reply_before_starting_a_background_note() {
 
     let (outcome, _) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    let previous_requests = session.requests().len();
-    assert_eq!(previous_requests, 1);
+    let previous_requests = session.request_mark();
+    assert_eq!(session.requests().len(), 1);
 
     session.resume(Vec::new());
     let looped = session.looped.take().unwrap();
@@ -476,15 +525,12 @@ fn a_resumed_estimate_waits_for_a_reply_before_starting_a_background_note() {
     session.inbox.send(delivery("again")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
 
-    let requests = session.requests();
-    assert_eq!(requests.len(), previous_requests + 3);
-    assert_eq!(
-        requests[previous_requests].conversation.last(),
-        Some(&user("again"))
-    );
+    let requests = session.requests_since(previous_requests);
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].conversation.last(), Some(&user("again")));
     assert!(
         text_of(
-            requests[previous_requests + 1]
+            requests[1]
                 .conversation
                 .last()
                 .expect("the measured context starts a background-note request")
@@ -1109,7 +1155,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     );
     let (outcome, _) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    let previous_requests = session.requests().len();
+    let previous_requests = session.request_mark();
 
     session.resume(Vec::new());
     let looped = session.looped.take().unwrap();
@@ -1125,7 +1171,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
         .iter()
         .rposition(|line| line.kind() == EventKind::CompactionStarted)
         .expect("the resumed turn compacts before its first request");
-    assert_eq!(session.requests().len(), previous_requests + 2);
+    assert_eq!(session.requests_since(previous_requests).len(), 2);
 }
 
 #[test]

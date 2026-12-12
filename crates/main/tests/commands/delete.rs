@@ -557,9 +557,9 @@ fn launch_blocked(
         hub,
         client,
     );
-    run.ready();
-    run.write(b"run it\r");
-    run.wait_screen("the running shell job", |grid| {
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"run it\r");
+    run.wait_screen(__pty_mark_2, "the running shell job", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("Jobs") && row.contains("1 running"))
@@ -577,7 +577,7 @@ fn launch_blocked(
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
 fn quit_pty(mut run: support::DetachedTerminal, guard: SessionGuard) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_3 = run.write(b"\x03\x03\r");
     run.stop_hub();
     let output = run.run.wait();
     assert_eq!(output.status.code(), Some(0));
@@ -593,19 +593,21 @@ fn no_session_delete_shows_the_shared_notice() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
+    let __pty_mark_4 = run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
     // offline `/delete` is deliberately a no-op and preserves the draft.
     let hub_log = setup.home().join("logs").join("hub.log");
     fakes::wait_until("the terminal's Hub connection", setup.deadline, move || {
         fs::read_to_string(&hub_log).is_ok_and(|log| log.contains("client_connected"))
     });
-    run.write(b"/delete");
-    run.wait_screen("the /delete draft and its completion row", |grid| {
-        grid.contents.contains("/delete") && grid.contents.contains("Stops, then deletes")
-    });
-    run.write(b"\r");
-    let notice = run.wait_screen("the no-session notice", |grid| {
+    let __pty_mark_5 = run.write(b"/delete");
+    run.wait_screen(
+        __pty_mark_5,
+        "the /delete draft and its completion row",
+        |grid| grid.contents.contains("/delete") && grid.contents.contains("Stops, then deletes"),
+    );
+    let __pty_mark_6 = run.write(b"\r");
+    let notice = run.wait_screen(__pty_mark_6, "the no-session notice", |grid| {
         grid.contents.contains("No session on screen.")
     });
     assert!(notice.contents.contains("No session on screen."));
@@ -624,9 +626,11 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
-    run.write(b"run it\r");
-    let first = run.wait_screen("the first reply", |grid| grid.contents.contains("first."));
+    let __pty_mark_7 = run.ready();
+    let __pty_mark_8 = run.write(b"run it\r");
+    let first = run.wait_screen(__pty_mark_8, "the first reply", |grid| {
+        grid.contents.contains("first.")
+    });
     assert!(first.contents.contains("run it"));
     let a = wait_stored(&setup, 1).into_iter().next().unwrap();
     // Rendered reply text is not proof the turn ended: `text_completed`
@@ -639,13 +643,13 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         fs::read_to_string(first_dir.join("events.jsonl"))
             .is_ok_and(|events| events.contains("turn_completed"))
     });
-    run.write(b"/delete\r");
-    let question = run.wait_screen("the delete question", |grid| {
+    let __pty_mark_9 = run.write(b"/delete\r");
+    let question = run.wait_screen(__pty_mark_9, "the delete question", |grid| {
         grid.contents.contains("It cannot be undone")
     });
     assert!(question.contents.contains("It cannot be undone"));
-    run.write(b"\x1b[27u");
-    let back = run.wait_screen("the session after Esc", |grid| {
+    let __pty_mark_10 = run.write(b"\x1b[27u");
+    let back = run.wait_screen(__pty_mark_10, "the session after Esc", |grid| {
         grid.contents.contains("first.") && !grid.contents.contains("It cannot be undone")
     });
     assert!(back.contents.contains("first."));
@@ -653,8 +657,10 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         lock_held(&setup, &a),
         "the session is still running after Esc"
     );
-    run.write(b"again\r");
-    run.wait_screen("the second reply", |grid| grid.contents.contains("second."));
+    let __pty_mark_11 = run.write(b"again\r");
+    run.wait_screen(__pty_mark_11, "the second reply", |grid| {
+        grid.contents.contains("second.")
+    });
     let dir = session_dir(&setup, &a);
     assert!(dir.is_dir(), "the session directory stays");
     // Rendered reply text is not proof the turn ended: `text_completed`
@@ -800,15 +806,15 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     session(&setup, b, Some(&a));
     session(&setup, c, Some(&a));
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
-    run.write(b"/delete\r");
-    let question = run.wait_screen("the delete question", |grid| {
+    let __pty_mark_12 = run.write(b"/delete\r");
+    let question = run.wait_screen(__pty_mark_12, "the delete question", |grid| {
         grid.contents.contains("It cannot be undone")
             && grid.contents.contains("delete all")
             && grid.contents.contains(b)
             && grid.contents.contains(c)
     });
     assert!(question.contents.contains("It cannot be undone"));
-    run.write(b"\r");
+    let __pty_mark_13 = run.write(b"\r");
     let leaving = a.clone();
     if let Err(failure) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         until(&feed_watch, "the parent to leave", move |line| {
@@ -830,7 +836,7 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     let expected = [a.clone(), b.to_owned(), c.to_owned()];
     let mut feed_lines = Vec::new();
     let mut recent_answers = Vec::new();
-    run.wait_screen_leading(
+    run.wait_screen_leading(__pty_mark_13,
         "home after delete",
         |grid| grid.contents.contains("No sessions yet."),
         || {
@@ -912,14 +918,14 @@ fn held_fork_refusal_keeps_both_sessions() {
     held.try_lock().unwrap();
     assert!(lock_held(&setup, b), "the fork reads held");
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
-    run.write(b"/delete\r");
-    let question = run.wait_screen("the delete question", |grid| {
+    let __pty_mark_14 = run.write(b"/delete\r");
+    let question = run.wait_screen(__pty_mark_14, "the delete question", |grid| {
         grid.contents.contains("It cannot be undone")
             && grid.contents.contains("delete all")
             && grid.contents.contains(b)
     });
     assert!(question.contents.contains(b));
-    run.write(b"\r");
+    let __pty_mark_15 = run.write(b"\r");
     let leaving = a.clone();
     until(&feed_watch, "the parent to leave", move |line| {
         line["kind"] == "session_left"
@@ -931,7 +937,7 @@ fn held_fork_refusal_keeps_both_sessions() {
     // the captured target name: `Not deleted: run it is running again.
     // Nothing was deleted.` (`delete.rs`, "Not deleted"; the refusal's
     // `session_held` code).
-    let refused = run.wait_screen("the held refusal", |grid| {
+    let refused = run.wait_screen(__pty_mark_15, "the held refusal", |grid| {
         grid.contents.contains("session_held")
             && grid.contents.contains("Not deleted:")
             && grid.contents.contains("run it is running again")
@@ -1013,8 +1019,8 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         &[],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    run.ready();
-    run.write(b"run it\r");
+    let __pty_mark_16 = run.ready();
+    let __pty_mark_17 = run.write(b"run it\r");
     let sessions_dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until("the delegate start event", setup.deadline, move || {
         stored_at(&sessions_dir).is_some_and(|ids| {
@@ -1063,14 +1069,14 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     let mut hub_lines = until(&feed_watch, "the parent in the live feed", |line| {
         line["kind"] == "session_status" && line["session_id"] == parent_status.as_str()
     });
-    run.write(b"/delete\r");
-    let question = run.wait_screen("the cascading delete question", |grid| {
+    let __pty_mark_18 = run.write(b"/delete\r");
+    let question = run.wait_screen(__pty_mark_18, "the cascading delete question", |grid| {
         grid.contents.contains("It cannot be undone")
             && grid.contents.contains("delete all")
             && grid.contents.contains(&delegate)
     });
     assert!(question.contents.contains(&delegate));
-    run.write(b"\r");
+    let __pty_mark_19 = run.write(b"\r");
 
     let leaving = parent.clone();
     let exited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1088,6 +1094,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         fs::read_to_string(session_dir(&setup, &parent).join("events.jsonl")).unwrap_or_default()
     );
     run.wait_screen_leading(
+        __pty_mark_19,
         "home after the exact-set delete",
         |grid| grid.contents.contains("No sessions yet."),
         || {
@@ -1135,8 +1142,8 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     session(&setup, b, Some(&a));
     session(&setup, c, Some(&a));
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
-    run.write(b"/delete\r");
-    run.wait_screen("the delete question", |grid| {
+    let __pty_mark_20 = run.write(b"/delete\r");
+    run.wait_screen(__pty_mark_20, "the delete question", |grid| {
         grid.contents.contains("It cannot be undone")
             && grid.contents.contains("delete all")
             && grid.contents.contains(b)
@@ -1152,7 +1159,7 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
         !session_dir(&setup, b).exists(),
         "the CLI removed the fork while the question stood"
     );
-    run.write(b"\r");
+    let __pty_mark_21 = run.write(b"\r");
     let leaving = a.clone();
     until(&feed_watch, "the parent to leave", move |line| {
         line["kind"] == "session_left"
@@ -1169,7 +1176,7 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let home = run.wait_screen("home with the stopped parent", |grid| {
+    let home = run.wait_screen(__pty_mark_21, "home with the stopped parent", |grid| {
         grid.contents.contains(&expected) && grid.contents.contains(c)
     });
     assert!(home.contents.contains(&expected));

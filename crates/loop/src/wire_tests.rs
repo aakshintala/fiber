@@ -928,11 +928,11 @@ fn a_switch_moves_session_reviewer_and_warm_to_the_new_factories() {
     // the old provider through its own factory, run after the switch.
     let old_vec = Arc::new(Mutex::new(Vec::new()));
     let old_factory = gated(&old_vec, Arc::clone(&world.provider), None);
-    let old_requests = world.provider.requests().len();
+    let old_requests = world.provider.request_mark();
     let before = old_factory(&minimal_request(), NonZeroU32::MIN);
     assert_eq!(
-        world.provider.requests().len(),
-        old_requests + 1,
+        world.provider.requests_since(old_requests).len(),
+        1,
         "the capture built before the switch"
     );
     prompt(&world, "hi");
@@ -987,7 +987,7 @@ fn a_switch_to_bare_factories_clears_the_old_ones() {
     prompt(&world, "hi");
     assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
     let old_reviewer = world.reviewer.clone().expect("a reviewer provider");
-    let reviewer_requests = old_reviewer.requests().len();
+    let reviewer_requests = old_reviewer.request_mark();
     switch(&mut world);
     // The next turn calls the new providers directly: no factory builds.
     prompt(&world, "second");
@@ -1005,9 +1005,8 @@ fn a_switch_to_bare_factories_clears_the_old_ones() {
         2,
         "both steps reached the new provider directly"
     );
-    assert_eq!(
-        old_reviewer.requests().len(),
-        reviewer_requests,
+    assert!(
+        old_reviewer.requests_since(reviewer_requests).is_empty(),
         "the old reviewer sees nothing more"
     );
 }

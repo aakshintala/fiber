@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use serde_json::{Value, json};
-use support::pty::{Grid, Reader, Shared, TITLE, Writer, open_with_pixels, write_within};
+use support::pty::{Grid, Mark, Reader, Shared, TITLE, Writer, open_with_pixels, write_within};
 use support::{Deadline, Setup};
 
 /// The pty size the scroll draws on.
@@ -240,22 +240,27 @@ impl Driver {
         self.shared.lock().unwrap().retain(needle);
     }
 
-    /// Whether the output at or after `from` holds `needle`.
-    fn holds_since(&self, from: usize, needle: &[u8]) -> bool {
-        let output = self.shared.lock().unwrap().output();
-        output.len() >= from
-            && output[from..]
-                .windows(needle.len())
-                .any(|window| window == needle)
-    }
-
     /// Waits until the output at or after `from` holds `needle`.
     #[track_caller]
-    fn wait_bytes(&self, from: usize, needle: &[u8], what: &str) {
+    fn wait_bytes(&self, from: Mark, needle: &[u8], what: &str) -> Mark {
         let wait = self.deadline.start_wait();
         loop {
-            if self.holds_since(from, needle) {
-                return;
+            if let Some(mark) = self.shared.lock().unwrap().match_mark(from, needle) {
+                return mark;
+            }
+            if wait.recv(&self.wakes).is_err() {
+                panic!("waited until the deadline for {what}");
+            }
+        }
+    }
+
+    /// Waits for a byte marker that precedes every causal input.
+    #[track_caller]
+    fn wait_bytes_any(&self, needle: &[u8], what: &str) -> Mark {
+        let wait = self.deadline.start_wait();
+        loop {
+            if let Some(mark) = self.shared.lock().unwrap().match_mark_any(needle) {
+                return mark;
             }
             if wait.recv(&self.wakes).is_err() {
                 panic!("waited until the deadline for {what}");
@@ -281,17 +286,18 @@ impl Driver {
     #[track_caller]
     fn wait_batch(
         &self,
-        from: usize,
+        from: Mark,
         seen: &Mutex<Vec<String>>,
         until_gone: Option<&str>,
         what: &str,
-    ) {
+    ) -> Mark {
         let wait = self.deadline.start_wait();
         loop {
-            if self.holds_since(from, FRAME_END)
-                || (top_page_requested(seen) && until_gone.is_none_or(|text| self.lacks(text)))
-            {
-                return;
+            if let Some(mark) = self.shared.lock().unwrap().match_mark(from, FRAME_END) {
+                return mark;
+            }
+            if top_page_requested(seen) && until_gone.is_none_or(|text| self.lacks(text)) {
+                return from;
             }
             if wait.recv(&self.wakes).is_err() {
                 panic!(
@@ -479,7 +485,7 @@ fn scrolling_past_a_page_that_cannot_load_still_draws_and_quits() {
     });
     // The end of the first frame proves the input reader runs before
     // any typing goes out.
-    driver.wait_bytes(0, TITLE, "the end of the first frame");
+    let mut from = driver.wait_bytes_any(TITLE, "the end of the first frame");
     driver.wait_screen(
         Frames::Live,
         "the last turn's rows",
@@ -516,12 +522,11 @@ fn scrolling_past_a_page_that_cannot_load_still_draws_and_quits() {
             "the scroll to reach the top after {batches} batches of 5: hub saw {:?}",
             seen.lock().unwrap(),
         );
-        let from = driver.output().len();
         for _ in 0..5 {
             driver.write(b"\x1b[5~");
         }
         batches += 1;
-        driver.wait_batch(
+        from = driver.wait_batch(
             from,
             &seen,
             Some(LAST),
@@ -555,12 +560,11 @@ fn scrolling_past_a_page_that_cannot_load_still_draws_and_quits() {
             "the top page was never requested after {batches} batches of 5: hub saw {:?}",
             seen.lock().unwrap(),
         );
-        let from = driver.output().len();
         for _ in 0..5 {
             driver.write(b"\x1b[5~");
         }
         batches += 1;
-        driver.wait_batch(
+        from = driver.wait_batch(
             from,
             &seen,
             None,
@@ -578,7 +582,7 @@ fn scrolling_past_a_page_that_cannot_load_still_draws_and_quits() {
     );
     // Back down past it: the last rows draw again, beside the one
     // notice, and a frame drew for the scroll.
-    let scrolled_at = driver.output().len();
+    let scrolled_at = driver.wait_bytes_any(NOTICE.as_bytes(), "the load-failure notice bytes");
     for _ in 0..SCROLLS {
         driver.write(b"\x1b[6~");
     }

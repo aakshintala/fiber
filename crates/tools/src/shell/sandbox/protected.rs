@@ -41,6 +41,7 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+pub(crate) mod pinned;
 mod raw_names;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod registry;

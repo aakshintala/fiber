@@ -50,10 +50,13 @@ fn the_session_card_counts_the_cache_reset_down() {
     let setup = setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(b"go\r");
-    run.turn_finished(from);
-    let grid = run.wait_screen("the figured cache countdown", countdown_drawn);
+    let turn_mark = run.write(b"go\r");
+    let finished_mark = run.turn_finished(turn_mark);
+    let grid = run.wait_screen(
+        finished_mark,
+        "the figured cache countdown",
+        countdown_drawn,
+    );
     assert!(
         countdown_drawn(&grid),
         "a figured countdown in\n{}",

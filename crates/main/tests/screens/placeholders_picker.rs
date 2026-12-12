@@ -76,15 +76,17 @@ fn a_placeholder_with_no_value_stays_silent_and_the_picker_counts_it() {
     );
     // The end of the first frame proves the input reader runs before
     // the background catalogue read answers.
-    run.ready();
+    let __pty_mark_1 = run.ready();
     // Ctrl+L opens the picker: the open wait names the picker frame,
     // so a stall says whether the picker never opened.
-    run.write(b"\x0c");
-    run.wait_screen("the open picker", |screen| shows(screen, "Type to search"));
+    let __pty_mark_2 = run.write(b"\x0c");
+    run.wait_screen(__pty_mark_2, "the open picker", |screen| {
+        shows(screen, "Type to search")
+    });
     // The count row proves the grouped read answered with the `fake`
     // group: the same read that raises per-model notices at launch,
     // so a valueless placeholder had its chance to raise one.
-    let counted_grid = run.wait_screen("the picker count row", |screen| {
+    let counted_grid = run.wait_screen(__pty_mark_2, "the picker count row", |screen| {
         shows(screen, "1 model needs workspace: run `fiber login fake`")
             && !shows(screen, "model_unconfigured")
             && screen
@@ -115,10 +117,12 @@ fn a_placeholder_with_no_value_stays_silent_and_the_picker_counts_it() {
     );
     // Esc closes the picker at once with no query typed, and the quit
     // goes out at home.
-    run.write(b"\x1b[27u");
-    run.wait_screen("home again", |screen| !shows(screen, "Type to search"));
-    run.write(b"\x03\x03");
-    run.wait_screen("the restored terminal", |screen| {
+    let __pty_mark_3 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_3, "home again", |screen| {
+        !shows(screen, "Type to search")
+    });
+    let __pty_mark_4 = run.write(b"\x03\x03");
+    run.wait_screen(__pty_mark_4, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();

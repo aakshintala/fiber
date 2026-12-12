@@ -85,10 +85,14 @@ fn assert_empty_conversation(setup: &Setup, id: &str, what: &str) {
 
 /// Quits the terminal to the resume line and waits for a clean exit.
 fn quit(mut run: Run, hub: Arc<Mutex<Option<DetachedHub>>>) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_1,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     stop_detached(&hub);
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
@@ -106,8 +110,8 @@ fn finish(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, run: Run) {
 /// Tears the hub down from the home screen, which prints no resume line:
 /// quits and waits for a clean exit, then reaps whatever remains.
 fn finish_home(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, mut run: Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen", |grid| {
+    let __pty_mark_2 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_2, "the primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     stop_detached(&hub);
@@ -162,9 +166,9 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
-    run.write(b"run it\r");
-    run.wait_screen("A's running shell job", |grid| {
+    let __pty_mark_3 = run.ready();
+    let __pty_mark_4 = run.write(b"run it\r");
+    run.wait_screen(__pty_mark_4, "A's running shell job", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("Jobs") && row.contains("1 running"))
@@ -180,20 +184,20 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let a = wait_stored(&setup, 1).into_iter().next().unwrap();
     let watch = Socket::connect(setup.deadline, &setup.hub_socket());
     let sub = subscribe(&watch, &a);
-    run.write(b"/clear\r");
+    let __pty_mark_5 = run.write(b"/clear\r");
     // The polite close folds first, while the shell still waits on the
     // FIFO: the hub reports the old session closing.
     until(&watch, "the polite close to fold", |line| {
         line["kind"] == "session_status" && line["payload"]["closing"] == json!(true)
     });
     // The switch folded: the new session shows an empty conversation.
-    run.wait_screen("the new empty session", |grid| {
+    run.wait_screen(__pty_mark_5, "the new empty session", |grid| {
         !grid.contents.contains("run it")
     });
     // Home keeps the old session as a live CLOSING row while its shell
     // waits on the FIFO.
-    run.write(b"/home\r");
-    run.wait_screen("the old row closing", |grid| {
+    let __pty_mark_6 = run.write(b"/home\r");
+    run.wait_screen(__pty_mark_6, "the old row closing", |grid| {
         grid.contents.contains("CLOSING")
     });
     // The release lets the old turn finish; only the finished turn lets
@@ -209,7 +213,7 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let b = ids.into_iter().find(|id| id != &a).unwrap();
     assert_empty_conversation(&setup, &b, "run it");
     // The old row leaves with its session.
-    run.wait_screen("the old row gone", |grid| {
+    run.wait_screen(__pty_mark_6, "the old row gone", |grid| {
         !grid.contents.contains("CLOSING")
     });
     drop((watch, control));
@@ -227,9 +231,9 @@ fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
-    run.write(b"run it\r");
-    let old_screen = run.wait_screen("the old session reply", |grid| {
+    let __pty_mark_7 = run.ready();
+    let __pty_mark_8 = run.write(b"run it\r");
+    let old_screen = run.wait_screen(__pty_mark_8, "the old session reply", |grid| {
         grid.contents.contains("ready.")
     });
     assert!(old_screen.contents.contains("run it"));
@@ -243,8 +247,8 @@ fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&workspace));
     let moved = workspace.with_file_name("w-moved");
     fs::rename(&workspace, &moved).unwrap();
-    run.write(b"/clear\r");
-    let refused = run.wait_screen_reporting(
+    let __pty_mark_9 = run.write(b"/clear\r");
+    let refused = run.wait_screen_reporting(__pty_mark_9,
         "the refused clear start",
         |grid| grid.contents.contains("not an existing directory"),
         || {
@@ -296,9 +300,9 @@ fn clear_on_a_waiting_session_closes_it_at_once() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
-    run.write(b"run it\r");
-    run.wait_screen("the approval panel", |grid| {
+    let __pty_mark_10 = run.ready();
+    let __pty_mark_11 = run.write(b"run it\r");
+    run.wait_screen(__pty_mark_11, "the approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
     let a = wait_stored(&setup, 1).into_iter().next().unwrap();
@@ -306,20 +310,20 @@ fn clear_on_a_waiting_session_closes_it_at_once() {
     let sub = subscribe(&watch, &a);
     // Esc puts the approval aside behind its badge; the session still
     // waits on it.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the badge for one", |grid| {
+    let __pty_mark_12 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_12, "the badge for one", |grid| {
         grid.contents
             .contains("1 approvals waiting · click to reopen")
     });
-    run.write(b"/clear\r");
-    run.wait_screen("the clear question", |grid| {
+    let __pty_mark_13 = run.write(b"/clear\r");
+    run.wait_screen(__pty_mark_13, "the clear question", |grid| {
         grid.contents.contains("Clear") && grid.contents.contains("waits on an approval.")
     });
     // Esc stays: the question closes, the old session stays attached, and
     // no start went out. The consumed command left the draft, so the next
     // `/clear` dispatches fresh.
-    run.write(b"\x1b[27u");
-    run.wait_screen("stayed on the old session", |grid| {
+    let __pty_mark_14 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_14, "stayed on the old session", |grid| {
         grid.contents
             .contains("1 approvals waiting · click to reopen")
             && !grid.contents.contains("waits on an approval.")
@@ -328,11 +332,11 @@ fn clear_on_a_waiting_session_closes_it_at_once() {
     // Enter clears anyway: the new session attaches on the `start` answer,
     // and the old session leaves at once instead of waiting for the
     // approval's answer, which nobody sends.
-    run.write(b"/clear\r");
-    run.wait_screen("the clear question again", |grid| {
+    let __pty_mark_15 = run.write(b"/clear\r");
+    run.wait_screen(__pty_mark_15, "the clear question again", |grid| {
         grid.contents.contains("Clear") && grid.contents.contains("waits on an approval.")
     });
-    run.write(b"\r");
+    let __pty_mark_16 = run.write(b"\r");
     until_after(&watch, &sub, "A to exit at once", |line| {
         line["kind"] == "fiber_exited"
     });
