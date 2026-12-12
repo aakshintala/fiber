@@ -3,13 +3,6 @@
 //! is opened once; every name below it is then read, written, listed and
 //! removed through that descriptor with no-follow opens, so a name a call
 //! swaps for a link while the supervisor works is refused, never followed.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the restore and the snapshot take these over in the commits that follow"
-    )
-)]
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;

@@ -56,10 +56,10 @@ fn a_restore_write_never_follows_a_name_swapped_for_a_symlink() {
     let victim = root.path().join("victim");
     std::fs::write(&victim, b"victim").expect("victim written");
     let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
-    let target = victim.clone();
-    let _armed = gap::arm(Site::RestoreReplace, move |path| {
+    let (target, name) = (victim.clone(), note.clone());
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
         // The restore cleared the name just before this point.
-        std::os::unix::fs::symlink(&target, path).expect("name linked to the victim");
+        std::os::unix::fs::symlink(&target, &name).expect("name linked to the victim");
     });
 
     let report = compare_restore_entries(&[entry]);
@@ -139,5 +139,210 @@ fn a_directory_restore_never_changes_the_mode_of_a_swapped_in_link_target() {
         mode & 0o7777,
         0o700,
         "the restore changed the mode of a link's target, got {report:?}"
+    );
+}
+
+#[test]
+fn a_restored_file_takes_the_recorded_mode_whatever_the_umask() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = fakes::TempDir::new("fiber-restore-mode");
+    let fiber = root.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("fiber dir created");
+    let note = fiber.join("note");
+    std::fs::write(&note, b"changed").expect("note written");
+    // 0o777 loses the group and other write bits to the usual 022 umask;
+    // 0o4751 has a bit above 0o777.
+    for mode in [0o777, 0o4751] {
+        let entry = file_entry(&note, ".fiber/note", mode, b"baseline");
+
+        let report = compare_restore_entries(&[entry]);
+
+        assert!(report.failed.is_empty(), "{report:?}");
+        assert_eq!(std::fs::read(&note).expect("note reads"), b"baseline");
+        assert_eq!(
+            std::fs::metadata(&note)
+                .expect("note exists")
+                .permissions()
+                .mode()
+                & 0o7777,
+            mode,
+            "the recorded mode is applied as recorded"
+        );
+        std::fs::write(&note, b"changed").expect("note changed again");
+    }
+}
+
+#[test]
+fn a_missing_parent_of_a_protected_file_is_recreated_without_following_a_link() {
+    let root = fakes::TempDir::new("fiber-restore-parent");
+    let note = root.path().join(".fiber/sub/note");
+    let entry = file_entry(&note, ".fiber/sub/note", 0o600, b"baseline");
+
+    let report = compare_restore_entries(std::slice::from_ref(&entry));
+
+    assert_eq!(report.restored, [".fiber/sub/note"], "{report:?}");
+    assert_eq!(std::fs::read(&note).expect("note restored"), b"baseline");
+
+    // A link where a directory belongs fails the entry: nothing is made
+    // through it.
+    let planted = fakes::TempDir::new("fiber-restore-parent-link");
+    let nowhere = planted.path().join("nowhere");
+    std::os::unix::fs::symlink(&nowhere, planted.path().join(".fiber")).expect("dangling link");
+    let note = planted.path().join(".fiber/sub/note");
+    let entry = file_entry(&note, ".fiber/sub/note", 0o600, b"baseline");
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert!(!nowhere.exists(), "the link's target is never created");
+}
+
+#[test]
+fn a_fifo_swapped_in_at_compare_is_a_failed_entry_not_a_hang() {
+    let root = fakes::TempDir::new("fiber-restore-fifo");
+    let note = root.path().join("note");
+    std::fs::write(&note, b"baseline").expect("note written");
+    let entry = file_entry(&note, "note", 0o600, b"baseline");
+    let name = note.clone();
+    let _armed = gap::arm(Site::RestoreCompare, move |_| {
+        std::fs::remove_file(&name).expect("file removed");
+        fakes::fifo(&name);
+    });
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert!(report.restored.is_empty(), "{report:?}");
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    let failure = report.failed.first().expect("one failure");
+    assert_eq!(failure.path, "note");
+    assert!(
+        failure.message.contains("could not be compared"),
+        "{failure:?}"
+    );
+}
+
+#[test]
+fn a_failed_replacement_leaves_no_temp_file() {
+    let root = fakes::TempDir::new("fiber-restore-no-temp");
+    let fiber = root.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("fiber dir created");
+    let note = fiber.join("note");
+    std::fs::write(&note, b"changed").expect("note written");
+    let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
+    let name = note.clone();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        std::fs::create_dir(&name).expect("directory planted");
+        std::fs::write(name.join("inside"), b"x").expect("directory filled");
+    });
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert!(report.restored.is_empty(), "{report:?}");
+    assert_eq!(
+        names(&fiber),
+        [OsString::from("note")],
+        "no temporary name is left beside the planted directory"
+    );
+}
+
+#[test]
+fn a_symlink_entry_is_restored_without_following_the_name() {
+    let root = fakes::TempDir::new("fiber-restore-symlink");
+    let fiber = root.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("fiber dir created");
+    fakes::set_mode(&fiber, 0o755);
+    std::os::unix::fs::symlink("other", fiber.join("link")).expect("link changed");
+    let outside = root.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside dir created");
+    let moved = root.path().join("moved");
+    let children = BTreeMap::from([(
+        OsString::from("link"),
+        EntryKind::Symlink {
+            target: "keep".into(),
+        },
+    )]);
+    let entry = dir_entry(&fiber, ".fiber", 0o755, children);
+    let (swapped, link, away) = (fiber.clone(), outside.clone(), moved.clone());
+    let _armed = gap::arm(Site::RestoreSymlink, move |_| {
+        std::fs::rename(&swapped, &away).expect("parent moved away");
+        std::os::unix::fs::symlink(&link, &swapped).expect("parent linked outside");
+    });
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert!(
+        names(&outside).is_empty(),
+        "the link was made through a swapped-in parent, got {report:?}"
+    );
+    assert_eq!(
+        std::fs::read_link(moved.join("link")).expect("link restored"),
+        Path::new("keep")
+    );
+}
+
+#[test]
+fn a_directory_swapped_in_after_a_symlink_compare_is_cleared_and_the_link_restored() {
+    let root = fakes::TempDir::new("fiber-restore-symlink-dir");
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink("other", &link).expect("link changed");
+    let entry = Entry {
+        path: link.clone(),
+        display: "link".to_owned(),
+        kind: EntryKind::Symlink {
+            target: "keep".into(),
+        },
+    };
+    let name = link.clone();
+    let _armed = gap::arm(Site::RestoreSymlink, move |_| {
+        std::fs::remove_file(&name).expect("link removed");
+        std::fs::create_dir(&name).expect("directory planted");
+        std::fs::write(name.join("inside"), b"x").expect("directory filled");
+    });
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert_eq!(report.restored, ["link"], "{report:?}");
+    assert_eq!(
+        std::fs::read_link(&link).expect("link restored"),
+        Path::new("keep")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unreadable_protected_directory_gets_its_mode_back() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = fakes::TempDir::new("fiber-restore-unreadable-dir");
+    let fiber = root.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("fiber dir created");
+    std::fs::write(fiber.join("note"), b"baseline").expect("note written");
+    let children = BTreeMap::from([(
+        OsString::from("note"),
+        EntryKind::File {
+            mode: 0o644,
+            bytes: b"baseline".to_vec(),
+        },
+    )]);
+    let entry = dir_entry(&fiber, ".fiber", 0o755, children);
+    fakes::set_mode(&fiber, 0o000);
+    if std::fs::read_dir(&fiber).is_ok() {
+        // A privileged runner reads through the mode: nothing to repair.
+        fakes::set_mode(&fiber, 0o755);
+        return;
+    }
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert_eq!(
+        std::fs::metadata(&fiber)
+            .expect("fiber dir exists")
+            .permissions()
+            .mode()
+            & 0o7777,
+        0o755
     );
 }
