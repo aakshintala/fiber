@@ -58,8 +58,7 @@ fn a_restore_write_never_follows_a_name_swapped_for_a_symlink() {
     let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
     let (target, name) = (victim.clone(), note.clone());
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
-        // A racing call replaces the name just before the restore renames.
-        std::fs::remove_file(&name).expect("file removed");
+        // A racing call replaces the name just before the restore installs the file.
         std::os::unix::fs::symlink(&target, &name).expect("name linked to the victim");
     });
 
@@ -239,7 +238,6 @@ fn a_failed_replacement_leaves_no_temp_file() {
     let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
     let name = note.clone();
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
-        std::fs::remove_file(&name).expect("file removed");
         std::fs::create_dir(&name).expect("directory planted");
         std::fs::write(name.join("inside"), b"x").expect("directory filled");
     });
