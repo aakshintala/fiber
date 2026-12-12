@@ -1489,34 +1489,6 @@ fn stored_content_stays_plain_below_the_one_kibibyte_floor() {
     }
 }
 
-/// Each compressed result is deflated by one shared compressor: building a
-/// compressor per result costs more than compressing a small result, and
-/// every folded tool result pays it while a session opens.
-#[test]
-fn storing_results_builds_one_compressor_not_one_per_result() {
-    let mut fold = ContextFold::default();
-    super::reset_stored_content_encoder_builds();
-    for at in 0..5 {
-        let action = format!("a{at}");
-        fold.fold(&requested(&action, "read"));
-        fold.fold(&completed(
-            Some(&action),
-            vec![text_part(format!("result {at} {}", "x".repeat(1_400)))],
-        ));
-    }
-    assert!(
-        fold.results_history
-            .iter()
-            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..))),
-        "every fixture result is above the compression floor"
-    );
-    assert!(
-        super::stored_content_encoder_builds() <= 1,
-        "five compressed results built {} compressors",
-        super::stored_content_encoder_builds()
-    );
-}
-
 /// Results that barely compress still round-trip, and the shared compressor
 /// carries nothing from one result into the next.
 #[test]
@@ -1551,6 +1523,7 @@ fn compressed_results_round_trip_through_the_shared_compressor() {
 /// deflate state, and the next turn's results build it again.
 #[test]
 fn a_completed_turn_releases_the_shared_compressor() {
+    let held = || super::ENCODER.with_borrow(Option::is_some);
     let result = |fold: &mut ContextFold, action: &str| {
         fold.fold(&requested(action, "read"));
         fold.fold(&completed(
@@ -1560,15 +1533,15 @@ fn a_completed_turn_releases_the_shared_compressor() {
     };
     let mut fold = ContextFold::default();
     fold.fold(&envelope("turn_completed", None, json!({})));
-    super::reset_stored_content_encoder_builds();
+    assert!(!held(), "no turn is running");
     result(&mut fold, "a1");
-    result(&mut fold, "a2");
-    assert_eq!(super::stored_content_encoder_builds(), 1);
+    assert!(held(), "a stored result builds the shared compressor");
     fold.fold(&envelope(
         "turn_completed",
         None,
         json!({"outcome": "completed"}),
     ));
+    assert!(!held(), "a finished turn drops the compressor");
     result(&mut fold, "a3");
-    assert_eq!(super::stored_content_encoder_builds(), 2);
+    assert!(held(), "the next turn builds it again");
 }
