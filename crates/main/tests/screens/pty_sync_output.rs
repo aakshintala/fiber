@@ -412,13 +412,12 @@ fn a_write_mark_still_needs_a_frame_after_it() {
         });
         let early = Deadline::after(Duration::from_millis(300)).recv(&answered);
         terminal.write_all(&frame("fresh")).unwrap();
-        let late = setup.deadline.recv_or_fail(&answered, "the wait to answer");
         assert!(
             early.is_err(),
             "the wait answered on the frame at the mark: {:?}",
             early.map(|grid| grid.contents)
         );
-        late
+        setup.deadline.recv_or_fail(&answered, "the wait to answer")
     });
     assert!(
         grid.contents.contains("fresh"),
