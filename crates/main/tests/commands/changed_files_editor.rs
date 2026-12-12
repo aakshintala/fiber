@@ -119,7 +119,9 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     // card) is on screen.
     let __pty_mark_4 = run.write(b"/diff\r");
     let _frame_end_mark = run.wait_bytes(__pty_mark_4, FRAME_END, "the changed files frame");
-    run.wait_screen(__pty_mark_4, "the changed files card", |grid| {
+    // The changed-files screen can already be drawn by the time `/diff`
+    // is typed, so keep its card eligible from the turn's causal prompt.
+    run.wait_screen(__pty_mark_2, "the changed files card", |grid| {
         grid.rows[0].contains("Changed files") && find_row(grid, "M  f.txt  +1").is_some()
     });
     // Enter opens the file's diff, keyboard-only. The frame-end marker

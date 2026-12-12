@@ -381,7 +381,9 @@ fn changed_files_editor_remote() {
     // matches.
     let __pty_mark_12 = run.write(b"\x1b[D");
     let _frame_end_mark = run.wait_bytes(__pty_mark_12, FRAME_END, "the returned list frame");
-    let grid = run.wait_screen(__pty_mark_12, "the refreshed row", |screen| {
+    // The editor-return frame may already show the refreshed row before
+    // the navigation write's mark; keep it eligible from the Ctrl+G write.
+    let grid = run.wait_screen(__pty_mark_11, "the refreshed row", |screen| {
         shows(screen, "open in editor") && shows(screen, "    M  only-on-a.txt  +2 −0")
     });
     let _ = row_with(&grid, "only-on-a.txt");
