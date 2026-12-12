@@ -365,7 +365,7 @@ fn install_release_checked(
     staging.0.push(fresh.clone());
     copy(&docs_dir, &fresh)?;
     commit_all(&staged, rename, |_, _| Ok(()))?;
-    swap_docs(&fresh, &home.join("docs"), &old, rename)?;
+    swap_docs(&fresh, &config::docs_dir(home), &old, rename)?;
     // A newly named member commits under its short, so the slugged
     // directory an older install used is stale. A stale directory that
     // cannot be removed fails the install, so success leaves one
