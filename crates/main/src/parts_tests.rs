@@ -121,6 +121,49 @@ fn protected_path_notice_names_a_failed_restore() {
 }
 
 #[test]
+fn protected_path_notice_names_each_moved_registration_and_how_to_put_it_back() {
+    let admin = ".git/worktrees/new-wt (moved to quarantine ~/repo/.git/fiber-quarantine/1700000000123/worktrees/new-wt; the files in new-wt remain)";
+    let pointer = "new-wt/.git (moved to quarantine ~/repo/new-wt/.git.fiber-quarantined-1700000000123; the files in new-wt remain)";
+    let sentence = format!(
+        "moved registrations to quarantine: {admin}, {pointer}; to put one back, rename each destination back to the path named before it (a relative path is relative to the repository root)"
+    );
+    let moved = || vec![admin.to_owned(), pointer.to_owned()];
+
+    let mixed = contract::shapes::ProtectedPaths {
+        restored: [vec![".fiber".to_owned()], moved()].concat(),
+        failed: Vec::new(),
+    };
+    let notice = super::protected_paths_notice(Some(mixed)).expect("a move is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
+    assert_eq!(
+        notice.message,
+        format!("restored protected paths: .fiber; {sentence}")
+    );
+
+    let moved_only = contract::shapes::ProtectedPaths {
+        restored: moved(),
+        failed: Vec::new(),
+    };
+    let notice = super::protected_paths_notice(Some(moved_only)).expect("a move is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
+    assert_eq!(notice.message, sentence);
+
+    let failed = contract::shapes::ProtectedPaths {
+        restored: moved(),
+        failed: vec![contract::shapes::ProtectedPathFailure {
+            path: ".git/config".to_owned(),
+            message: "denied".to_owned(),
+        }],
+    };
+    let notice = super::protected_paths_notice(Some(failed)).expect("a failure is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestoreFailed);
+    assert_eq!(
+        notice.message,
+        format!("{sentence}; could not restore protected paths: .git/config: denied")
+    );
+}
+
+#[test]
 fn session_composition_defers_protected_git_discovery() {
     let temp = fakes::TempDir::new("fiber-session-deferred-protection");
     let home = temp.path().join("home");

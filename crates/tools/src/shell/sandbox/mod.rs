@@ -338,12 +338,16 @@ fn check_roots(settings: &Settings, roots: &[&Path]) -> Result<(), Unavailable> 
     Ok(())
 }
 
-/// The denied paths for one spawn: Fiber home's `credentials/` plus the
-/// person's extra denies, each at its configured lexical location.
+/// The denied paths for one spawn: Fiber home's `credentials/`, the
+/// extension fetch staging directory, and the person's extra denies, each at
+/// its configured lexical location. The staging directory is denied so a
+/// writable root that covers it makes the sandbox unavailable: a confined
+/// call must not change a source between its fetch and its install.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn denied_paths(settings: &Settings) -> Vec<PathBuf> {
     let mut denied = Vec::new();
     denied.push(settings.fiber_home.join("credentials"));
+    denied.push(config::fetch_scratch_dir(&settings.fiber_home));
     denied.extend(settings.deny_read.iter().cloned());
     denied
 }

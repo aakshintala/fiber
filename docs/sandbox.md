@@ -37,8 +37,9 @@ the person's `sandbox.deny_read` paths.
 
 ## What a confined call can do
 
-- Read any file except Fiber home's `credentials/` and the person's extra
-  denies (`sandbox.deny_read`), built at spawn by the ancestor walk below.
+- Read any file except Fiber home's `credentials/`, its extension fetch
+  staging directory and the person's extra denies (`sandbox.deny_read`),
+  built at spawn by the ancestor walk below.
 - Write the workspace and temp: the workspace root the session launched
   against, the system temp directory, and the extra paths the person grants
   (`sandbox.allow_write`, such as `~/.pi/agent`).
@@ -51,6 +52,14 @@ the person's `sandbox.deny_read` paths.
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
   or socket access for pushes.
+- Reach extension fetch, update or release staging. It lives in
+  `cache/extension-fetch/` in Fiber home, never in the system temp directory,
+  so a confined call cannot change a source between its fetch and its
+  install. The staging directory is denied like `credentials/`: the sandbox is
+  unavailable for the session when a writable root covers it, such as a
+  `sandbox.allow_write` grant of Fiber home's `cache/` or of the staging
+  directory itself, or when a `deny_read` path lies inside a writable root
+  ("How read denies are built").
 - Open any socket: no internet, DNS, localhost TCP or Unix sockets, on
   Linux by the seccomp filter and on macOS by the Seatbelt policy's deny by
   default. This blocks the hub, session socket, `docker.sock` and
@@ -146,7 +155,11 @@ A registration made during a confined call by anything but Fiber itself, such
 as a worktree or submodule, is removed when the call ends, and its files are
 left in place.
 
-A session that dies mid-call keeps a worktree registered during that call.
+After a session dies mid-call, a worktree or submodule registered since its
+last call started is moved aside at the next start: its git directory goes to
+`<git common dir>/fiber-quarantine/<timestamp>/` and its `.git` file is renamed
+in place to `.git.fiber-quarantined-<timestamp>`, and the notice says how to
+put both back.
 
 A session that died mid-call leaves a stale baseline behind. At startup,
 before its first call, the next session finds no active holder, restores what
@@ -157,13 +170,38 @@ confined call fails as above until the restore succeeds or the baseline is
 deleted.
 A live baseline is never touched while a call holds it.
 
+A baseline left by a dead call looks the same as one left by calls that
+all ended, so Fiber marks the difference. A call that finds no other call
+running leaves a `call-open` file beside the baseline, and the last call to
+end removes it, so a baseline left by calls that all ended has none. A call
+that starts, or a session that opens, with no other call running and the file
+present treats the baseline as a dead call's. Each worktree or submodule
+registration the baseline does not hold is moved, not removed: its git
+directory, under the repository's `worktrees` or `modules` directory, keeps
+that relative path under `fiber-quarantine/<timestamp>/` in the git common
+directory, and the checkout's `.git` file is renamed beside itself. Both moves
+stay inside one directory tree, so no copy is involved. The checkout's own
+files, including its `.fiber` directory, are not touched. Git no longer sees
+the worktree. Fiber never cleans quarantine up; each later recovery adds a
+new timestamped directory. A registration a person made after the session died
+and before the next start cannot be told from the dead call's, so it is moved
+with it; renaming both entries back restores it. A registration made after the
+last call ended, with no file present, is kept, and so is one Fiber made
+itself. A move that fails refuses calls like a failed restore: the baseline
+and the file stay; fix the cause or delete the baseline to accept the live
+state. An end whose restore failed leaves the file with the
+baseline, and the next start finishes the job.
+
 Two locks guard the baseline. The baseline lock is exclusive and short: a
 call holds it only while it reads, compares or writes the file, never while
 a command runs. The active lock is shared and lasts the whole call: each
 call holds it from start to its final report, including after adoption, so
 the baseline stays fixed while any call is active. Every probe is
 non-blocking, so a call ending under the baseline lock cannot deadlock a
-call starting under the active lock.
+call starting under the active lock. A recovery releases its active-lock probe
+before the baseline lock, so a call queued on the baseline lock never finds
+the probe held and reads the baseline the recovery just removed as a live
+call's.
 
 The supervisor restores paths after collecting the call's final output,
 outside the call's confinement. Restoration is not a sandbox write grant.
@@ -192,6 +230,12 @@ gives the person one warning line, "Protected path `<path>` changed while a
 confined call ran; Fiber restored it.", or, when the restore failed,
 "…; Fiber could not restore it: `<cause>`.". The terminal UI draws it with
 the call; a headless run prints it on stderr as `fiber: ` and the line.
+A registration moved to quarantine is not restored, so the startup notice and a
+call's own warning line share one sentence for it, "moved registrations to
+quarantine: `<each move, with its source and destination>`; to put one back,
+rename each destination back to the path named before it", and never say
+Fiber restored it. Each path in a move is written exactly, with any comma it
+holds.
 
 ## How read denies are built
 

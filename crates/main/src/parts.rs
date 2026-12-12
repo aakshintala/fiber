@@ -361,12 +361,14 @@ fn protected_paths_notice(
 ) -> Option<contract::events::Notice> {
     let report = report.filter(|report| !report.is_empty())?;
     let mut parts = Vec::new();
-    if !report.restored.is_empty() {
-        parts.push(format!(
-            "restored protected paths: {}",
-            report.restored.join(", ")
-        ));
+    let restored = report.restored_paths();
+    if !restored.is_empty() {
+        parts.push(format!("restored protected paths: {}", restored.join(", ")));
     }
+    // A registration moved to quarantine was not restored: the notice says
+    // where it went and how to put it back, in the words a call's own
+    // warning line uses.
+    parts.extend(report.moved_text());
     if !report.failed.is_empty() {
         let failed: Vec<String> = report
             .failed
