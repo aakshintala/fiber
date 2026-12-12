@@ -38,6 +38,10 @@ mod registry {
     use super::baseline::{Entry, StatePaths};
     use super::{Report, restore};
 
+    // Exempted from mutation testing: mutants run on Linux, where this
+    // off-Linux shim is not compiled; macOS tests build the real registry, so
+    // the shim only forwards to the compare.
+    #[cfg_attr(false, mutants::skip)]
     pub(crate) fn restore_entries(
         entries: &[Entry],
         _dir: &StatePaths,
@@ -46,6 +50,10 @@ mod registry {
         restore::compare_restore_entries(entries)
     }
 
+    // Exempted from mutation testing: mutants run on Linux, where this
+    // off-Linux shim is not compiled; macOS tests build the real registry, so
+    // the shim only forwards to the compare.
+    #[cfg_attr(false, mutants::skip)]
     pub(crate) fn restore_report(
         dir: &StatePaths,
         _workspace: &Path,
@@ -588,6 +596,9 @@ impl ProtectedPaths {
 
     /// Off Linux: nothing confines a call, so there is nothing to approve.
     #[cfg(not(any(target_os = "linux", test)))]
+    // Exempted from mutation testing: mutants run on Linux, where this
+    // off-Linux twin is not compiled; it only runs `create`.
+    #[cfg_attr(false, mutants::skip)]
     pub fn registering<T, E>(
         &self,
         _workspace: &Path,

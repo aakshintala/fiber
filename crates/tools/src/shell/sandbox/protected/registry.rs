@@ -223,7 +223,7 @@ fn verify(candidate: &Candidate, common: &Path) -> Result<Option<Vec<PathBuf>>, 
 
 /// The text of a checkout's `.git` pointer file. A missing pointer is `None`;
 /// a pointer that is not a regular file is an error.
-fn regular_pointer(pointer: &Path) -> Result<Option<String>, String> {
+pub(crate) fn regular_pointer(pointer: &Path) -> Result<Option<String>, String> {
     let metadata = match std::fs::symlink_metadata(pointer) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

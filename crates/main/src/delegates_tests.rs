@@ -933,7 +933,34 @@ fn worktree_creator_holds_the_baseline_lock_across_git_add() {
                 .expect("the hook is executable");
             let protection = tools::ProtectedPaths::deferred(home.path(), workspace.path())
                 .expect("the handle defers");
-            let create = super::worktree_creator(home.path(), &clock, Some(protection));
+            // Through the session's own wiring, so a `with_protection` that
+            // drops the handle, or a wiring that does not pass it, creates
+            // with no lock held and fails the hook's probe below.
+            let jobs = jobs::Registry::new(
+                home.path().join("artifacts"),
+                Arc::clone(&clock),
+                Arc::new(fakes::Recorder::default()),
+            );
+            let create = super::Delegates::new(
+                "/bin/fiber".into(),
+                home.path().into(),
+                SessionId("s_parent".into()),
+                workspace.path().into(),
+                home.path().join("sessions"),
+                jobs,
+                Arc::clone(&clock),
+                jobs::Resolve {
+                    lookup: Arc::new(|_| Err("unused".into())),
+                    catalogue: Arc::from("unused"),
+                    roles: Arc::from("unused"),
+                    closest: Arc::new(|_| Vec::new()),
+                    credential: Arc::new(|_| Ok(None)),
+                },
+                sandbox_handle(false),
+            )
+            .with_protection(protection)
+            .wiring()
+            .create;
             let id = SessionId("s_0123456789abcdef".into());
 
             let (end, _guard) = match create(workspace.path(), &id) {
