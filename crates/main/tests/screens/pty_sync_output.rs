@@ -393,36 +393,6 @@ fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
     assert!(shared.grid().contents.contains("later"));
 }
 
-/// Completion is checked on the title's paired frame, not by waiting for
-/// an unrelated later paint.
-#[test]
-fn turn_finished_fails_immediately_when_its_paired_grid_is_incomplete() {
-    let (_setup, mut run, mut terminal) = attached_run();
-    let from = run.write(b"request");
-    terminal
-        .write_all(
-            &[
-                frame("still working"),
-                support::pty::FINISHED_TITLE.to_vec(),
-            ]
-            .concat(),
-        )
-        .unwrap();
-
-    let failure =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.turn_finished(from)))
-            .expect_err("the paired frame does not show a completed turn");
-    let message = failure
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| failure.downcast_ref::<&str>().copied())
-        .unwrap_or_default();
-    assert!(
-        message.contains("completed"),
-        "failure names the missing completion: {message}"
-    );
-}
-
 /// A synchronized frame advances the published generation only at its
 /// complete end marker, including when either marker is split across reads.
 #[test]

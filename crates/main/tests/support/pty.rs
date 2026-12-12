@@ -811,15 +811,6 @@ impl Shared {
         Mark { byte, frame }
     }
 
-    /// The grid paired with `frame`, if that frame has been published.
-    fn grid_at_frame(&self, frame: u64) -> Option<&Grid> {
-        self.frames
-            .iter()
-            .rev()
-            .find(|snapshot| snapshot.frame == frame)
-            .map(|snapshot| &snapshot.grid)
-    }
-
     /// Publishes a complete frame at its output boundary.
     fn publish_frame(&mut self, byte_end: usize, grid: Grid) {
         self.frame += 1;
@@ -1718,23 +1709,12 @@ impl Run {
         self.wait_bytes_any(TITLE, "the end of the first frame")
     }
 
-    /// The turn started from `from` finished: the finished-title bytes and
-    /// their paired frame come from the same loop cycle. The title marks the
-    /// end of the finished turn, so this checks that frame immediately for
-    /// `completed` and never waits for a later paint.
+    /// The turn started from `from` finished: the finished-title bytes mark
+    /// the end of the finished turn. The completed-frame check lives in the
+    /// pairing PR, which takes the first grid after the title's mark.
     #[track_caller]
     pub(crate) fn turn_finished(&mut self, from: Mark) -> Mark {
-        let finished = self.wait_bytes(from, FINISHED_TITLE, "the finished title");
-        let shared = self.shared.lock().unwrap();
-        let grid = shared
-            .grid_at_frame(finished.frame)
-            .unwrap_or_else(|| panic!("the finished title has no paired complete frame"));
-        assert!(
-            grid.contents.contains("completed"),
-            "the frame paired with the finished title does not show completed: {}",
-            grid.contents
-        );
-        finished
+        self.wait_bytes(from, FINISHED_TITLE, "the finished title")
     }
 
     /// Resizes the terminal to `cols` by `rows`: the size is recorded

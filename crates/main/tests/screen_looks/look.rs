@@ -817,26 +817,6 @@ fn the_hub_wait_outlives_the_sockets_absence() {
     watchdog.stand_down(deadline.cleanup_phase());
 }
 
-/// The finished title keeps the frame already drawn; it cannot borrow a
-/// completed paint that arrives afterward.
-#[test]
-#[should_panic(expected = "the frame paired with the finished title does not show completed")]
-fn the_finished_title_before_the_completed_paint_fails_the_turn() {
-    let deadline = Deadline::start();
-    let (main, mut terminal) = pair_sized(160, 48);
-    let mut run = Run::attach(main, 160, 48, deadline);
-    // A cursor-home control anchors the stream-start Mark before the
-    // title/grid pair; it does not change the screen contents.
-    terminal.write_all(b"\x1b[1;1H").unwrap();
-    let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
-    terminal.write_all(FINISHED_TITLE).unwrap();
-    terminal
-        .write_all("\x1b[1;1HHel\x1b[2;1H▣ completed".as_bytes())
-        .unwrap();
-    drop(terminal);
-    run.turn_finished(from);
-}
-
 /// The same waits finish when the pair arrives in the other order.
 #[test]
 fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
