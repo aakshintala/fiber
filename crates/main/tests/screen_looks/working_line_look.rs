@@ -609,9 +609,13 @@ fn the_input_box_fills_at_100x40() {
     config(&setup, false);
     let mut run = Run::spawn(&setup, 100, 40, &[], &TRUECOLOUR);
     let ready_mark = run.ready();
-    let mut grid = run.wait_screen(ready_mark, "home with its box", |grid| {
-        boxed_row(grid, "? for shortcuts").is_some()
-    });
+    let pid = run.id();
+    let mut grid = run.wait_screen_leading(
+        ready_mark,
+        "home with its box",
+        |grid| boxed_row(grid, "? for shortcuts").is_some(),
+        || support::first_frame::first_frame_lead(&setup, pid),
+    );
     let (empty_100, empty_100_x) = boxed_row(&grid, "? for shortcuts").expect("empty");
     assert_fill(&grid, empty_100, empty_100_x, "home empty");
     let first_word_mark = run.write(b"kq");

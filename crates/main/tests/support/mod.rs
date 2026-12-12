@@ -68,6 +68,7 @@ where
     )
 }
 
+pub(crate) mod first_frame;
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;
