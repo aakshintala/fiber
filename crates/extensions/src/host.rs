@@ -692,7 +692,8 @@ fn http_request(opts: &Table, timeout: Option<Duration>) -> mlua::Result<HttpReq
 
 /// Runs `request`. A status other than 2xx is a reply, not an error. The
 /// failure is the code and message `host.http` raises: a passed backstop
-/// is `timeout`, any other transport failure `connection_failed`.
+/// is `timeout`, a TLS handshake or certificate failure `tls_failed`, any
+/// other transport failure `connection_failed`.
 pub(crate) fn perform(
     request: &HttpRequest,
 ) -> Result<(u16, Vec<u8>), (contract::ErrorCode, String)> {
@@ -757,15 +758,19 @@ fn execute(
     request: &HttpRequest,
     observation: Option<&HttpObservation>,
 ) -> Result<(u16, Vec<u8>), (contract::ErrorCode, String)> {
-    use contract::ErrorCode::{ConnectionFailed, Timeout};
-    // A passed backstop is `timeout`; DNS, TLS, a refused or dropped
-    // connection, and an unreadable body are `connection_failed`.
+    use contract::ErrorCode::{ConnectionFailed, Timeout, TlsFailed};
+    // A passed backstop is `timeout`; a TLS handshake or certificate failure
+    // is `tls_failed`; DNS, a refused or dropped connection, and an
+    // unreadable body are `connection_failed`.
     let transport = |e: ureq::Error| {
-        if matches!(e, ureq::Error::Timeout(_)) {
-            (Timeout, format!("host.http: {e}"))
+        let code = if matches!(e, ureq::Error::Timeout(_)) {
+            Timeout
+        } else if net::tls_failed(&e) {
+            TlsFailed
         } else {
-            (ConnectionFailed, format!("host.http: {e}"))
-        }
+            ConnectionFailed
+        };
+        (code, format!("host.http: {e}"))
     };
     let config = net::config()
         .http_status_as_error(false)
