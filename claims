@@ -119,3 +119,4 @@ docs/sandbox.md:212-215	fiber-6053	plan	2026-12-12T17:29:17Z	roundhouse-7010-plu
 docs/user/README.md:11-11	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
 docs/user/doctor.md:9-9	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
 docs/user/headless.md	fiber-6057	plan	2026-12-12T17:29:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6057-headless-page	
+docs/user/install.md,docs/user/README.md,docs/user/hub-clients.md,docs/releasing.md	fiber-6062	grant	2026-12-12T17:31:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/6062-install-page-fixes	
