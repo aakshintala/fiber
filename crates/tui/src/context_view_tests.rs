@@ -1516,3 +1516,59 @@ fn storing_results_builds_one_compressor_not_one_per_result() {
         super::stored_content_encoder_builds()
     );
 }
+
+/// Results that barely compress still round-trip, and the shared compressor
+/// carries nothing from one result into the next.
+#[test]
+fn compressed_results_round_trip_through_the_shared_compressor() {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut noise = |len: usize| -> String {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                char::from(b'!' + u8::try_from(state % 90).unwrap_or(0))
+            })
+            .collect()
+    };
+    let contents = [
+        vec![text_part(noise(8_192))],
+        vec![text_part("y".repeat(3_000)), json!({"type": "image"})],
+        vec![text_part(noise(1_500))],
+    ];
+    for content in contents {
+        let stored = super::StoredContent::compress(content.clone());
+        assert!(
+            matches!(&stored, super::StoredContent::Compressed(..)),
+            "the fixture is above the compression floor"
+        );
+        assert_eq!(stored.decode(), content);
+    }
+}
+
+/// A finished turn drops the shared compressor: an idle session holds no
+/// deflate state, and the next turn's results build it again.
+#[test]
+fn a_completed_turn_releases_the_shared_compressor() {
+    let result = |fold: &mut ContextFold, action: &str| {
+        fold.fold(&requested(action, "read"));
+        fold.fold(&completed(
+            Some(action),
+            vec![text_part(format!("{action} {}", "x".repeat(1_400)))],
+        ));
+    };
+    let mut fold = ContextFold::default();
+    fold.fold(&envelope("turn_completed", None, json!({})));
+    super::reset_stored_content_encoder_builds();
+    result(&mut fold, "a1");
+    result(&mut fold, "a2");
+    assert_eq!(super::stored_content_encoder_builds(), 1);
+    fold.fold(&envelope(
+        "turn_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    result(&mut fold, "a3");
+    assert_eq!(super::stored_content_encoder_builds(), 2);
+}

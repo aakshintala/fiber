@@ -185,6 +185,9 @@ pub fn measure_open(
             .saturating_add(clock.now().saturating_duration_since(started));
         if app.session().is_none() {
             app.attach(envelope.session_id.clone());
+            // The loop settles after the input that attached, so the first
+            // batch counts its pages at the width the attached screen keeps.
+            app.settle();
         }
         pending.push(envelope);
         // The batch ends at the frame boundary or the loop's batch,
