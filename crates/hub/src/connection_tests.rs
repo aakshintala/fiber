@@ -2069,6 +2069,7 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
     release_tx.send(()).unwrap();
     let (id, _) = accepted(&client.next("the relayed command answer"));
     assert_eq!(id, "c_relayed");
+    // debt: no post-recording test hook exists, so this polls the settled count, the hub gains one that signals after `response_written` records the answer
     await_true("the answer reached the client", {
         let hub = Arc::clone(&hub);
         move || hub.unanswered_count() == 0
@@ -2136,6 +2137,7 @@ fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
     client.send(&relayed_subscribe("c_sub2", sid, "full"));
     let (id, _) = accepted(&client.next("the replacement subscribe acknowledgement"));
     assert_eq!(id, "c_sub2");
+    // debt: no post-recording test hook exists, so this polls the settled count, the hub gains one that signals after `response_written` records the answer
     await_true("the replacement subscribe to count exactly one", {
         let hub = Arc::clone(&hub);
         move || hub.unanswered_count() == 1
