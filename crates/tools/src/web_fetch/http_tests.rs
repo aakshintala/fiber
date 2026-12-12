@@ -1,7 +1,7 @@
 //! Tests beside [`super`]: the watcher, the socket the hop keeps, and the
 //! resolver that holds a connection to the addresses already checked.
 
-use std::io::Read;
+use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -246,8 +246,64 @@ fn a_stopped_hop_sends_no_request() {
         proxy: None,
         observe: None,
     };
-    let result = hop.get(&request, |_, _| Ok(()));
-    assert!(result.is_err());
+    let failure = hop.get(&request, |_, _| Ok(())).unwrap_err();
+    assert_eq!(failure.message, "the fetch was stopped");
+    assert!(!failure.tls);
+}
+
+/// `hop.get` of `uri` pinned to `address`, under its own deadline, and the
+/// failure it returns.
+#[track_caller]
+fn failure_of(address: SocketAddr, uri: &str) -> super::Failure {
+    let uri: Uri = uri.parse().unwrap();
+    fakes::within("one GET that fails", Deadline::after(SIGNAL), move || {
+        let request = super::Get {
+            uri: &uri,
+            pinned: Some(&[address]),
+            proxy: None,
+            observe: None,
+        };
+        Arc::new(Hop::default())
+            .get(&request, |_, _| Ok(()))
+            .unwrap_err()
+    })
+}
+
+#[test]
+fn a_tls_handshake_failure_is_a_tls_failure() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let failure = failure_of(origin.addr(), &origin.url());
+    assert!(failure.tls, "{}", failure.message);
+    assert!(!failure.message.is_empty());
+    assert!(
+        origin.await_alert(Deadline::after(SIGNAL)),
+        "the origin wrote its alert"
+    );
+    origin.finish(Deadline::after(SIGNAL));
+}
+
+#[test]
+fn a_refused_connection_is_not_a_tls_failure() {
+    let failure = failure_of(
+        SocketAddr::V4(fakes::refused::ADDR),
+        &format!("{}/", fakes::refused::url()),
+    );
+    assert!(!failure.tls, "{}", failure.message);
+    assert!(!failure.message.is_empty());
+}
+
+#[test]
+fn a_read_failure_is_a_tls_failure_only_when_it_carries_one() {
+    let tls = io::Error::other(ureq::Error::Tls("handshake failed"));
+    let message = tls.to_string();
+    let failure = super::Failure::read(tls);
+    assert!(failure.tls);
+    assert_eq!(failure.message, message);
+    let reset = io::Error::new(io::ErrorKind::ConnectionReset, "reset");
+    let message = reset.to_string();
+    let failure = super::Failure::read(reset);
+    assert!(!failure.tls);
+    assert_eq!(failure.message, message);
 }
 
 fn resolve(pinned: Option<Vec<SocketAddr>>, uri: &str) -> Result<Vec<SocketAddr>, ureq::Error> {

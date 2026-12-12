@@ -23,10 +23,22 @@ use std::time::Duration;
 #[test]
 fn string_bearing_variants_never_print_their_string() {
     for error in [
-        LoginError::Unreachable("secret".to_owned()),
-        LoginError::Discovery("secret".to_owned()),
-        LoginError::Registration("secret".to_owned()),
-        LoginError::Exchange("secret".to_owned()),
+        LoginError::Unreachable {
+            step: "secret".to_owned(),
+            tls: false,
+        },
+        LoginError::Discovery {
+            step: "secret".to_owned(),
+            cause: StepCause::Answered,
+        },
+        LoginError::Registration {
+            step: "secret".to_owned(),
+            cause: StepCause::Answered,
+        },
+        LoginError::Exchange {
+            step: "secret".to_owned(),
+            cause: StepCause::Answered,
+        },
         LoginError::Callback("secret".to_owned()),
         LoginError::Denied("secret".to_owned()),
     ] {
@@ -43,19 +55,80 @@ fn each_login_error_maps_to_its_stable_code() {
         (LoginError::Url, ErrorCode::ConfigInvalid),
         (LoginError::Userinfo, ErrorCode::ConfigInvalid),
         (
-            LoginError::Unreachable("step".to_owned()),
+            LoginError::Unreachable {
+                step: "step".to_owned(),
+                tls: false,
+            },
             ErrorCode::ConnectionFailed,
         ),
         (
-            LoginError::Discovery("step".to_owned()),
+            LoginError::Unreachable {
+                step: "step".to_owned(),
+                tls: true,
+            },
+            ErrorCode::TlsFailed,
+        ),
+        (
+            LoginError::Discovery {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            ErrorCode::TlsFailed,
+        ),
+        (
+            LoginError::Discovery {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: false },
+            },
+            ErrorCode::ConnectionFailed,
+        ),
+        (
+            LoginError::Discovery {
+                step: "step".to_owned(),
+                cause: StepCause::Answered,
+            },
             ErrorCode::AuthenticationFailed,
         ),
         (
-            LoginError::Registration("step".to_owned()),
+            LoginError::Registration {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            ErrorCode::TlsFailed,
+        ),
+        (
+            LoginError::Registration {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: false },
+            },
+            ErrorCode::ConnectionFailed,
+        ),
+        (
+            LoginError::Registration {
+                step: "step".to_owned(),
+                cause: StepCause::Answered,
+            },
             ErrorCode::AuthenticationFailed,
         ),
         (
-            LoginError::Exchange("step".to_owned()),
+            LoginError::Exchange {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            ErrorCode::TlsFailed,
+        ),
+        (
+            LoginError::Exchange {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: false },
+            },
+            ErrorCode::ConnectionFailed,
+        ),
+        (
+            LoginError::Exchange {
+                step: "step".to_owned(),
+                cause: StepCause::Answered,
+            },
             ErrorCode::AuthenticationFailed,
         ),
         (
@@ -314,9 +387,128 @@ fn a_dead_server_is_unreachable_and_stores_nothing() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Unreachable(_)));
+    assert!(matches!(error, LoginError::Unreachable { tls: false, .. }));
     assert_eq!(error.code(), ErrorCode::ConnectionFailed);
     assert!(files.read("anything").unwrap().is_none());
+}
+
+/// Runs `login` against `url` on its own thread, under its own deadline, and
+/// returns the failure with whether the token store stayed empty. The call
+/// blocks on the network, and the TLS handshake and any refused connect
+/// settle on the floor, so a hang names this wait.
+#[track_caller]
+fn failed_login(url: String) -> (LoginError, bool) {
+    fakes::within(
+        "the login against an origin that fails",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let files = FakeTokens::default();
+            let clock = fakes::clock::FakeClock::new();
+            let error = login(
+                &files,
+                &url,
+                &|_| panic!("no authorization URL is shown"),
+                &*clock,
+            )
+            .unwrap_err();
+            let empty = files
+                .read(&crate::token::token_key(&url).unwrap())
+                .unwrap()
+                .is_none();
+            (error, empty)
+        },
+    )
+}
+
+#[test]
+fn a_tls_failure_on_the_probe_is_unreachable_and_tls_failed() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let (error, stored_nothing) = failed_login(origin.url());
+    assert!(
+        matches!(error, LoginError::Unreachable { tls: true, .. }),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), ErrorCode::TlsFailed);
+    assert!(stored_nothing);
+    assert!(origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_tls_failure_at_discovery_is_tls_failed() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    // The probe answers with a challenge that names the TLS-alert origin as
+    // the resource metadata, so the discovery fetch fails on the transport.
+    let target = origin.url();
+    let server = ProviderServer::start_responding(move |request: &Request| {
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/mcp") => Response::status(401, "{}").header(
+                "www-authenticate",
+                &format!("Bearer resource_metadata=\"{target}\""),
+            ),
+            _ => Response::status(404, "{}"),
+        }
+    })
+    .unwrap();
+    let (error, stored_nothing) = failed_login(server_url(&server));
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Transport { tls: true },
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), ErrorCode::TlsFailed);
+    assert!(stored_nothing);
+    assert!(origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_refused_authorization_server_at_exchange_is_connection_failed() {
+    // The metadata names a token endpoint nothing listens on, so the
+    // exchange post fails on the transport.
+    let server = ProviderServer::start_responding(|request: &Request| {
+        let base = base_of(request);
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/mcp") => Response::status(401, "{}"),
+            ("GET", "/.well-known/oauth-protected-resource/mcp") => {
+                json_response(&json!({"authorization_servers": [base.clone()]}))
+            }
+            ("GET", "/.well-known/oauth-authorization-server") => {
+                let mut document = authorization_document(&base);
+                document["token_endpoint"] = json!(format!("{}/token", fakes::refused::url()));
+                json_response(&document)
+            }
+            ("POST", "/register") => json_response(&json!({"client_id": "c1"})),
+            _ => Response::status(404, "{}"),
+        }
+    })
+    .unwrap();
+    let files = FakeTokens::default();
+    let clock = fakes::clock::FakeClock::new();
+    let url = server_url(&server);
+    let error = run_with_callback(&url, &files, &clock, succeed).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LoginError::Exchange {
+                cause: StepCause::Transport { tls: false },
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), ErrorCode::ConnectionFailed);
+    assert!(
+        files
+            .read(&crate::token::token_key(&url).unwrap())
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -358,7 +550,13 @@ fn a_404_continues_while_other_statuses_fail_discovery() {
             )
             .unwrap_err();
             assert!(
-                matches!(error, LoginError::Discovery(_)),
+                matches!(
+                    error,
+                    LoginError::Discovery {
+                        cause: StepCause::Answered,
+                        ..
+                    }
+                ),
                 "{status}: {error:?}"
             );
             assert!(
@@ -398,7 +596,16 @@ fn a_dropped_metadata_connection_fails_discovery() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Transport { tls: false },
+                ..
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -426,7 +633,16 @@ fn a_non_json_metadata_document_fails_discovery() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(!error.to_string().contains("not json secret"));
 }
 
@@ -448,7 +664,16 @@ fn an_absent_authorization_server_fails_discovery_naming_the_step() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(
         error.to_string().contains("authorization-server metadata"),
         "{}",
@@ -488,7 +713,16 @@ fn a_body_past_one_mib_fails_while_exactly_one_mib_reads() {
                 &*clock,
             )
             .unwrap_err();
-            assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+            assert!(
+                matches!(
+                    error,
+                    LoginError::Discovery {
+                        cause: StepCause::Answered,
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
             assert!(
                 files
                     .read(&crate::token::token_key(&url).unwrap())
@@ -535,8 +769,14 @@ fn registration_failures_are_terminal_with_no_second_request() {
             &*clock,
         )
         .unwrap_err();
+        // A dropped connection never got an answer: a transport failure.
+        let cause = if case == "dropped" {
+            StepCause::Transport { tls: false }
+        } else {
+            StepCause::Answered
+        };
         assert!(
-            matches!(error, LoginError::Registration(_)),
+            matches!(&error, LoginError::Registration { cause: seen, .. } if *seen == cause),
             "{case}: {error:?}"
         );
         assert!(
@@ -586,7 +826,16 @@ fn a_missing_registration_endpoint_fails_naming_it() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("client registration"), "{error}");
 }
 
@@ -619,7 +868,16 @@ fn a_token_endpoint_with_userinfo_fails_and_stores_nothing() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Discovery(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Discovery {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(
         files
             .read(&crate::token::token_key(&url).unwrap())
@@ -1311,7 +1569,13 @@ fn bad_token_replies_fail_and_store_nothing() {
         let url = server_url(&server);
         let error = run_with_callback(&url, &files, &clock, succeed).unwrap_err();
         assert!(
-            matches!(error, LoginError::Exchange(_)),
+            matches!(
+                error,
+                LoginError::Exchange {
+                    cause: StepCause::Answered,
+                    ..
+                }
+            ),
             "{what}: {error:?}"
         );
         assert!(!error.to_string().contains("secret"), "{what}: {error}");
@@ -1352,8 +1616,14 @@ fn exchange_failures_are_terminal_with_no_second_request() {
         let clock = fakes::clock::FakeClock::new();
         let url = server_url(&server);
         let error = run_with_callback(&url, &files, &clock, succeed).unwrap_err();
+        // A dropped connection never got an answer: a transport failure.
+        let cause = if case == "dropped" {
+            StepCause::Transport { tls: false }
+        } else {
+            StepCause::Answered
+        };
         assert!(
-            matches!(error, LoginError::Exchange(_)),
+            matches!(&error, LoginError::Exchange { cause: seen, .. } if *seen == cause),
             "{case}: {error:?}"
         );
         assert!(
@@ -1761,11 +2031,35 @@ fn debug_prints_each_variant_name_only() {
     for (error, name) in [
         (LoginError::Url, "Url"),
         (LoginError::Userinfo, "Userinfo"),
-        (LoginError::Unreachable("step".to_owned()), "Unreachable"),
+        (
+            LoginError::Unreachable {
+                step: "step".to_owned(),
+                tls: true,
+            },
+            "Unreachable",
+        ),
         (LoginError::Random, "Random"),
-        (LoginError::Discovery("step".to_owned()), "Discovery"),
-        (LoginError::Registration("step".to_owned()), "Registration"),
-        (LoginError::Exchange("step".to_owned()), "Exchange"),
+        (
+            LoginError::Discovery {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            "Discovery",
+        ),
+        (
+            LoginError::Registration {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            "Registration",
+        ),
+        (
+            LoginError::Exchange {
+                step: "step".to_owned(),
+                cause: StepCause::Transport { tls: true },
+            },
+            "Exchange",
+        ),
         (LoginError::Callback("step".to_owned()), "Callback"),
         (LoginError::Denied("access_denied".to_owned()), "Denied"),
         (LoginError::PkceUnsupported, "PkceUnsupported"),
@@ -1880,7 +2174,16 @@ fn register_rejects_a_non_2xx_with_a_valid_body() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Registration(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Registration {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -1910,7 +2213,16 @@ fn register_rejects_a_body_past_one_mib() {
         &*clock,
     )
     .unwrap_err();
-    assert!(matches!(error, LoginError::Registration(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Registration {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -1922,7 +2234,16 @@ fn exchange_rejects_a_non_2xx_with_a_valid_body() {
     let clock = fakes::clock::FakeClock::new();
     let url = server_url(&server);
     let error = run_with_callback(&url, &files, &clock, succeed).unwrap_err();
-    assert!(matches!(error, LoginError::Exchange(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Exchange {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(
         files
             .read(&crate::token::token_key(&url).unwrap())
@@ -1953,7 +2274,16 @@ fn exchange_rejects_a_body_past_one_mib() {
     let clock = fakes::clock::FakeClock::new();
     let url = server_url(&server);
     let error = run_with_callback(&url, &files, &clock, succeed).unwrap_err();
-    assert!(matches!(error, LoginError::Exchange(_)), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            LoginError::Exchange {
+                cause: StepCause::Answered,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert!(
         files
             .read(&crate::token::token_key(&url).unwrap())
