@@ -895,3 +895,14 @@ crates/tools/src/shell/sandbox/protected/restore_tests.rs	fiber-5950	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:6672-6673	fiber-5950	plan	2026-12-12T09:53:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/dependencies.md:153-153	fiber-5950	plan	2026-12-12T09:53:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/sandbox.md:169-170	fiber-5950	plan	2026-12-12T09:53:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
+crates/tools/src/shell/sandbox/protected.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/tools/src/shell/sandbox/protected/registry.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/contract/src/shapes.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/contract/src/shapes_tests.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/main/src/parts.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/main/src/parts_tests.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/tools/src/shell/command.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/tools/src/shell/hosted.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+docs/sandbox.md	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
+docs/errors.md	fiber-6036	plan	2026-12-12T09:54:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
