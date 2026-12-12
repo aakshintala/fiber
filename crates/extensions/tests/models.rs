@@ -89,10 +89,19 @@ fn vendor_only_models_receive_cautious_defaults_and_a_host_marker() {
     assert!(model.is_new);
 
     let reported = &enriched[1];
-    assert_eq!(reported.context_window, Some(128_000));
-    assert_eq!(reported.max_output_tokens, Some(8_192));
-    assert_eq!(reported.input, ["text"]);
-    assert!(reported.cost.is_none());
+    assert_eq!(reported.context_window, Some(32_000));
+    assert_eq!(reported.max_output_tokens, Some(4_000));
+    assert_eq!(reported.input, ["text", "image"]);
+    assert_eq!(
+        reported.cost,
+        Some(contract::provider::Cost {
+            input: 0.1,
+            output: 0.2,
+            cache_read: None,
+            cache_write: None,
+            tiers: Vec::new(),
+        })
+    );
     assert!(reported.is_new);
 }
 
@@ -5172,10 +5181,19 @@ fn vendor_row_keeps_declared_thinking_when_catalog_data_is_missing() {
         [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
     );
     assert_eq!(model.thinking_default, Some(contract::ThinkingLevel::High));
-    assert_eq!(model.input, ["text"]);
-    assert_eq!(model.context_window, Some(128_000));
-    assert_eq!(model.max_output_tokens, Some(8_192));
-    assert!(model.cost.is_none());
+    assert_eq!(model.input, ["text", "image"]);
+    assert_eq!(model.context_window, Some(32_000));
+    assert_eq!(model.max_output_tokens, Some(4_000));
+    assert_eq!(
+        model.cost,
+        Some(contract::provider::Cost {
+            input: 0.1,
+            output: 0.2,
+            cache_read: None,
+            cache_write: None,
+            tiers: Vec::new(),
+        })
+    );
 }
 
 #[test]

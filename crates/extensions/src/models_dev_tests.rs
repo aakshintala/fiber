@@ -449,6 +449,42 @@ fn shared_projection_rows_match_admission_and_application() {
     assert_eq!(admitted[0].cost.as_ref().unwrap().input, 0.1);
 }
 
+// Each field the provider declared survives; the cautious value fills only
+// the fields it left missing, and 0 reads as missing for the two limits.
+#[test]
+fn cautious_model_fills_only_the_fields_the_provider_left_missing() {
+    let model = |extra: Value| -> config::ModelData {
+        let mut row = json!({
+            "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    };
+
+    let window_only = super::cautious_model(model(json!({"context_window": 32000})));
+    assert_eq!(window_only.context_window, Some(32_000));
+    assert_eq!(window_only.max_output_tokens, Some(8_192));
+    assert_eq!(window_only.input, ["text"]);
+
+    let output_only = super::cautious_model(model(json!({"max_output_tokens": 4000})));
+    assert_eq!(output_only.context_window, Some(128_000));
+    assert_eq!(output_only.max_output_tokens, Some(4_000));
+
+    let input_only = super::cautious_model(model(json!({"input": ["text", "image"]})));
+    assert_eq!(input_only.input, ["text", "image"]);
+    assert_eq!(input_only.context_window, Some(128_000));
+
+    let zeroed = super::cautious_model(model(
+        json!({"context_window": 0, "max_output_tokens": 0, "input": []}),
+    ));
+    assert_eq!(zeroed.context_window, Some(128_000));
+    assert_eq!(zeroed.max_output_tokens, Some(8_192));
+    assert_eq!(zeroed.input, ["text"]);
+    assert!(zeroed.is_new);
+}
+
 // models.dev serves each source's rows under `models`, beside the source's
 // own `id`, `name` and `env` (`docs/model-routing.md`, "Model discovery").
 // A discovered model with no generated row keeps the thinking levels its
@@ -512,10 +548,19 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
         unknown.thinking_default,
         Some(contract::ThinkingLevel::High)
     );
-    assert_eq!(unknown.context_window, Some(128_000));
-    assert_eq!(unknown.max_output_tokens, Some(8_192));
-    assert_eq!(unknown.input, ["text"]);
-    assert!(unknown.cost.is_none());
+    assert_eq!(unknown.context_window, Some(32_000));
+    assert_eq!(unknown.max_output_tokens, Some(4_000));
+    assert_eq!(unknown.input, ["text", "image"]);
+    assert_eq!(
+        unknown.cost,
+        Some(contract::provider::Cost {
+            input: 0.1,
+            output: 0.2,
+            cache_read: None,
+            cache_write: None,
+            tiers: Vec::new(),
+        })
+    );
 
     assert_eq!(absent.id, "absent");
     assert!(absent.is_new);
