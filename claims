@@ -100,3 +100,6 @@ docs/sandbox.md:40-41	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-
 docs/sandbox.md:53-54	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:49-50	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
 docs/state.md:249-250	fiber-5952	plan	2026-12-12T15:43:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5952-fetch-staging-outside-roots	
+crates/tools/src/shell/sandbox/mod.rs	fiber-6053	grant	2026-12-12T17:17:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-6053	grant	2026-12-12T17:17:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
+docs/sandbox.md	fiber-6053	grant	2026-12-12T17:17:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6053-sandbox-reverse-overlap	
