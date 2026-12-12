@@ -918,8 +918,9 @@ docs/errors.md:466-466	fiber-6036	plan	2026-12-12T10:21:16Z	roundhouse-7010-plus
 docs/sandbox.md:149-149	fiber-6036	plan	2026-12-12T10:21:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
 docs/sandbox.md:159-160	fiber-6036	plan	2026-12-12T10:21:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
 docs/sandbox.md:182-183	fiber-6036	plan	2026-12-12T10:21:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
-.github/workflows/release.yml	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-docs/ci.md	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/nightly_publish_gate.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/nightly_publish_gate_tests.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/main.rs	fiber-3760	grant	2026-12-12T11:28:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+.github/workflows/release.yml:898-899	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+.github/workflows/release.yml:902-902	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+docs/ci.md:738-739	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/main.rs:168-169	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/nightly_publish_gate.rs	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
+xtask/src/nightly_publish_gate_tests.rs	fiber-3760	plan	2026-12-12T11:33:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
