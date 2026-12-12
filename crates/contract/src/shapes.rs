@@ -443,6 +443,10 @@ pub struct ProtectedPaths {
     pub failed: Vec<ProtectedPathFailure>,
 }
 
+/// What every label for a registration moved to quarantine contains; the
+/// readers split on it.
+pub const QUARANTINE_MARK: &str = " (moved to quarantine ";
+
 impl ProtectedPaths {
     /// No path changed and no restore failed: every surface omits the
     /// report.
@@ -450,15 +454,47 @@ impl ProtectedPaths {
         self.restored.is_empty() && self.failed.is_empty()
     }
 
-    /// The person's warning lines, one per path: what changed while the
-    /// confined call ran, never which call changed it.
+    /// The `restored` labels that hold no `QUARANTINE_MARK`: paths Fiber put
+    /// back, in order.
+    pub fn restored_paths(&self) -> Vec<&str> {
+        self.restored
+            .iter()
+            .map(String::as_str)
+            .filter(|label| !label.contains(QUARANTINE_MARK))
+            .collect()
+    }
+
+    /// `None` when no label holds the mark; else the one sentence the startup
+    /// notice and `warning_lines` share: each moved label, then how to put it
+    /// back.
+    pub fn moved_text(&self) -> Option<String> {
+        let moved: Vec<&str> = self
+            .restored
+            .iter()
+            .map(String::as_str)
+            .filter(|label| label.contains(QUARANTINE_MARK))
+            .collect();
+        if moved.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "moved registrations to quarantine: {}; to put one back, rename each destination back to the path named before it (a relative path is relative to the repository root)",
+            moved.join(", ")
+        ))
+    }
+
+    /// The person's warning lines: what changed while the confined call ran,
+    /// never which call changed it. One line per restored path, then one line
+    /// for every registration moved to quarantine (which Fiber did not
+    /// restore), then one per failed path.
     pub fn warning_lines(&self) -> Vec<String> {
         let mut lines = Vec::with_capacity(self.restored.len() + self.failed.len());
-        for path in &self.restored {
+        for path in self.restored_paths() {
             lines.push(format!(
                 "Protected path {path} changed while a confined call ran; Fiber restored it."
             ));
         }
+        lines.extend(self.moved_text());
         for failure in &self.failed {
             lines.push(format!(
                 "Protected path {} changed while a confined call ran; Fiber could not restore it: {}.",

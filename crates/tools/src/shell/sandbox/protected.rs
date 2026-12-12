@@ -24,6 +24,17 @@
 //! non-blocking, so an ending call waiting on the baseline lock cannot
 //! deadlock a beginning call.
 //!
+//! A `call-open` file beside the baseline tells a dead call's baseline from
+//! a finished one's. A call that finds no holder writes it with the fresh
+//! baseline; the last call to end removes it, under the baseline lock, once
+//! its compare and registry step left nothing failed. A baseline with the
+//! file present was left by a call that never ended: the next call or session
+//! start with no holder treats every worktree or submodule registration the
+//! baseline does not hold as ambiguous, since a person may have made it after
+//! the death, and moves it aside (`registry`) instead of deleting it. A
+//! baseline without the file was left by calls that all ended, so a
+//! registration made since is kept and adopted by the next snapshot.
+//!
 //! The baseline half lives in [`baseline`]: identity, storage, locking and
 //! capture, failing closed when discovery or capture is incomplete. The
 //! restore half lives in [`restore`]: one recursive reconciler with
@@ -63,6 +74,18 @@ mod registry {
     pub(crate) fn restore_report(
         dir: &StatePaths,
         _workspace: &Path,
+    ) -> Result<Report, std::io::Error> {
+        restore::compare_restore_report(dir)
+    }
+
+    // Exempted from mutation testing: mutants run on Linux, where this
+    // off-Linux shim is not compiled. Only `recover` calls it here; `begin`,
+    // which also quarantines, is Linux-only.
+    #[cfg_attr(false, mutants::skip)]
+    pub(crate) fn quarantine_report(
+        dir: &StatePaths,
+        _workspace: &Path,
+        _stamp: u64,
     ) -> Result<Report, std::io::Error> {
         restore::compare_restore_report(dir)
     }
@@ -274,7 +297,8 @@ impl ProtectedPaths {
                 None,
             ));
         }
-        let recovered = recover(&dir).map_err(ProtectedPathsOpenError::Recovery)?;
+        let recovered = recover(&dir, &normalized_workspace, clock)
+            .map_err(ProtectedPathsOpenError::Recovery)?;
         Ok((
             Arc::new(Self {
                 #[cfg(any(target_os = "linux", test))]
@@ -420,12 +444,24 @@ impl ProtectedPaths {
                 if let Some(report) = reclaim_failed_baseline(&dir).map_err(setup)? {
                     return Err(restore_refusal(&report, &failed_baseline(&dir)));
                 }
+                // A mark with the baseline means the last call died before its
+                // end: a registration the baseline does not hold may be a
+                // person's, so it is moved aside, never deleted.
+                let was_open = call_was_open(&dir);
+                let stamp = contract::clock::wall_ms(clock.wall());
                 let recovered = match pending_entries(&self.pending, &dir) {
                     Some(entries) => {
-                        let report = restore::compare_restore_entries(&entries);
+                        let report = if was_open {
+                            registry::quarantine_entries(&entries, &dir, workspace, stamp)
+                        } else {
+                            restore::compare_restore_entries(&entries)
+                        };
                         baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
                         clear_pending(&self.pending, &dir.dir);
                         report
+                    }
+                    None if was_open => {
+                        registry::quarantine_report(&dir, workspace, stamp).map_err(setup)?
                     }
                     None => restore::compare_restore_report(&dir).map_err(setup)?,
                 };
@@ -444,6 +480,7 @@ impl ProtectedPaths {
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
                 baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                mark_call_open(&dir).map_err(setup)?;
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
                 Begin {
@@ -725,6 +762,7 @@ impl Guard {
             #[cfg(any(target_os = "linux", test))]
             unrestored,
         } = self;
+        let mut active = Some(active);
         let end = match baseline::open_lock(&dir.baseline_lock) {
             Ok(file) => {
                 if file.lock().is_err() {
@@ -765,6 +803,19 @@ impl Guard {
                         },
                     };
                     let mut report = report;
+                    // The last call to end clears the mark, but only when
+                    // this end left nothing unrestored: a failed end keeps the
+                    // mark and the baseline, so the next start finishes the
+                    // job.
+                    if report.failed.is_empty()
+                        && let Some(active) = active.take()
+                        && let Err(message) = close_call(&dir, active)
+                    {
+                        report.failed.push(RestoreFailure {
+                            path: "call-open".to_owned(),
+                            message,
+                        });
+                    }
                     if !record_restore_failure(&dir, &mut report)
                         && std::fs::rename(&dir.baseline, failed_baseline(&dir)).is_err()
                     {
@@ -804,12 +855,96 @@ impl Guard {
         drop(active);
         report
     }
+
+    /// The end of a call that never spawned: takes the baseline lock, clears
+    /// the call's mark when it is the last call, and releases. Nothing ran, so
+    /// nothing is compared or reported.
+    ///
+    /// debt: a release that cannot take the baseline lock or clear the mark
+    /// leaves the mark, so the next start moves registrations made since into
+    /// quarantine; upgrade when these call sites can report a notice.
+    /// Trigger: a report of a registration moved after a refused call.
+    pub(crate) fn release(self) {
+        let Self { dir, active, .. } = self;
+        let Ok(file) = baseline::open_lock(&dir.baseline_lock) else {
+            return;
+        };
+        if file.lock().is_err() {
+            return;
+        }
+        let _closed = close_call(&dir, active);
+        drop(file);
+    }
+}
+
+/// The mark beside the baseline that says a call began against it and no call
+/// has ended since. An empty file.
+fn call_open_marker(dir: &baseline::StatePaths) -> PathBuf {
+    dir.baseline.with_file_name("call-open")
+}
+
+/// A dead call's baseline: the mark and `baseline.json` both exist. A mark
+/// with no baseline belongs to a baseline the owner deleted to accept the live
+/// state, so it is ignored.
+fn call_was_open(dir: &baseline::StatePaths) -> bool {
+    call_open_marker(dir).exists() && dir.baseline.exists()
+}
+
+/// Creates the mark if absent; never truncates it.
+#[cfg(any(target_os = "linux", test))]
+fn mark_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(call_open_marker(dir))
+        .map(drop)
+}
+
+/// Removes the mark. Absent is already removed.
+fn remove_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
+    match std::fs::remove_file(call_open_marker(dir)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The end of one call, under the baseline lock the caller holds: drops the
+/// call's own shared hold on `active.lock`, then probes it exclusively and
+/// non-blockingly. Success means no peer and no inherited child still holds
+/// the lock, so this was the last call and the mark goes; `WouldBlock` means
+/// another call is active and the mark stays for it. The probe is dropped
+/// before the caller releases the baseline lock.
+fn close_call(dir: &baseline::StatePaths, active: File) -> Result<(), String> {
+    drop(active);
+    let probe = baseline::open_lock(&dir.active_lock).map_err(|source| source.to_string())?;
+    match probe.try_lock() {
+        Ok(()) => {
+            remove_call_open(dir).map_err(|source| source.to_string())?;
+            drop(probe);
+            Ok(())
+        }
+        Err(TryLockError::WouldBlock) => Ok(()),
+        Err(TryLockError::Error(source)) => Err(source.to_string()),
+    }
+}
+
+/// Drops `probe`, the exclusive hold on `active.lock`, then `baseline`, the
+/// baseline lock: a call queued on the baseline lock must never find the probe
+/// still held, or it would read the baseline recovery just removed as a live
+/// call's.
+pub(super) fn release_in_order<P, B>(probe: P, baseline: B) {
+    drop(probe);
+    drop(baseline);
 }
 
 /// A stale-baseline recovery at session start: with no active holder,
 /// compares, restores and reports, then drops the baseline once every entry
 /// restored. With holders, or with no baseline, recovers nothing.
-fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
+fn recover(
+    dir: &baseline::StatePaths,
+    workspace: &Path,
+    clock: &dyn Clock,
+) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
     let active_file = baseline::open_lock(&dir.active_lock)?;
@@ -819,7 +954,15 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
             if let Some(report) = reclaim_failed_baseline(dir)? {
                 return Ok(Some(report));
             }
-            let mut report = restore::compare_restore_report(dir)?;
+            // A mark with the baseline means the dead call never ended: a
+            // registration the baseline does not hold may be a person's, so
+            // it is moved aside, never deleted.
+            let mut report = if call_was_open(dir) {
+                let stamp = contract::clock::wall_ms(clock.wall());
+                registry::quarantine_report(dir, workspace, stamp)?
+            } else {
+                restore::compare_restore_report(dir)?
+            };
             // A baseline whose restore failed is the only reference for the
             // damaged path: keep it, with the marker that tells calls
             // reusing it, until a later restore succeeds.
@@ -828,12 +971,12 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
                 if dir.baseline.exists() {
                     std::fs::remove_file(&dir.baseline)?;
                 }
+                remove_call_open(dir)?;
             } else {
                 // Same as `begin`: no holder, so the next call compares again.
                 let _marker = record_restore_failure(dir, &mut report);
             }
-            drop(baseline_file);
-            drop(active_file);
+            release_in_order(active_file, baseline_file);
             Ok((!report.is_empty()).then_some(report))
         }
         Err(TryLockError::WouldBlock) => {
@@ -847,8 +990,7 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
                     "the protected-path baseline belongs to another project identity",
                 ));
             }
-            drop(baseline_file);
-            drop(active_file);
+            release_in_order(active_file, baseline_file);
             Ok(None)
         }
         Err(TryLockError::Error(source)) => Err(source),

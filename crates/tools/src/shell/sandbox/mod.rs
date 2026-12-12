@@ -52,7 +52,8 @@ pub enum Unavailable {
         /// The binary path the check looked for.
         path: PathBuf,
     },
-    /// A deny path, lexical or resolved, sits inside a writable grant.
+    /// A deny path, lexical or resolved, and a writable root overlap: one
+    /// sits inside the other, or they are the same path.
     DenyInsideWrite {
         /// The configured `sandbox.deny_read` path, or Fiber home's
         /// `credentials/` for the built-in deny.
@@ -60,7 +61,7 @@ pub enum Unavailable {
         /// The path that overlaps the writable root: the configured path
         /// itself, or its resolved target when that one overlaps instead.
         overlapping: PathBuf,
-        /// The writable root it sits inside.
+        /// The writable root it overlaps, which may sit inside the deny.
         root: PathBuf,
     },
     /// A deny path could not be resolved: a symlink loop, more than 40
@@ -100,7 +101,7 @@ impl std::fmt::Display for Unavailable {
                 if overlapping != configured {
                     write!(f, " \u{2192} {}", overlapping.display())?;
                 }
-                write!(f, " is inside a writable path {}", root.display())
+                write!(f, " overlaps a writable path {}", root.display())
             }
             Self::UnresolvableDeny { configured } => write!(
                 f,
@@ -321,7 +322,10 @@ fn check_roots(settings: &Settings, roots: &[&Path]) -> Result<(), Unavailable> 
         let lexical = normalize_absolute(&deny.configured);
         for candidate in std::iter::once(&lexical).chain(deny.target.as_ref()) {
             for root in &writable {
-                if candidate.starts_with(root) {
+                // Overlap in either direction: a deny inside a writable root
+                // leaves the deny writable, and a writable root inside a deny
+                // is a grant the deny cannot withhold.
+                if candidate.starts_with(root) || root.starts_with(candidate) {
                     return Err(Unavailable::DenyInsideWrite {
                         configured: deny.configured.clone(),
                         overlapping: candidate.clone(),
