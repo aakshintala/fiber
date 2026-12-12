@@ -776,9 +776,13 @@ fn open_catalogue_and_quit(
         ],
     );
     let ready_mark = run.ready();
-    run.wait_screen(ready_mark, "home with its chip", |screen| {
-        shows(screen, "[cat/m1]")
-    });
+    let pid = run.id();
+    run.wait_screen_leading(
+        ready_mark,
+        "home with its chip",
+        |screen| shows(screen, "[cat/m1]"),
+        || support::first_frame::first_frame_lead(setup, pid),
+    );
     let picker_mark = run.write(b"\x0c");
     run.wait_screen(picker_mark, "the open picker", |screen| {
         shows(screen, "Type to search")
