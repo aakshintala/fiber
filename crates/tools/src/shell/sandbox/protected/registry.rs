@@ -390,9 +390,9 @@ fn move_aside(
     for (from, to) in [(admin, &admin_to), (pointer, &pointer_to)] {
         report.restored.push(format!(
             "{}{QUARANTINE_MARK}{}; the files in {} remain)",
-            shown(main_root, from),
-            to.display().to_string().replace(',', ";"),
-            shown(main_root, &candidate.root)
+            baseline::display(main_root, from),
+            to.display(),
+            baseline::display(main_root, &candidate.root)
         ));
     }
 }

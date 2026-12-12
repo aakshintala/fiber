@@ -6279,6 +6279,16 @@ fn made_writable(dir: &Path) {
 }
 
 #[cfg(target_os = "linux")]
+/// The failure `report` names for `path`; fails the test when it names none.
+fn failure_for<'a>(report: &'a Report, path: &str) -> &'a super::protected::RestoreFailure {
+    report
+        .failed
+        .iter()
+        .find(|failure| failure.path == path)
+        .unwrap_or_else(|| panic!("no failure for {path}, got {report:?}"))
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn quarantine_moves_an_outside_worktree_in_place() {
     let ms = 1_700_000_000_123;
@@ -6351,6 +6361,54 @@ fn quarantine_creates_no_directory_when_nothing_is_registered() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn quarantine_names_a_path_with_a_comma_exactly() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-comma");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let outside = fakes::TempDir::new("fiber-quarantine-comma-root");
+    let root = outside
+        .path()
+        .canonicalize()
+        .expect("outside resolves")
+        .join("out,wt");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            root.to_str().expect("UTF-8"),
+            "HEAD",
+        ],
+    );
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+
+    assert!(report.failed.is_empty(), "got {report:?}");
+    let main_root = repo.path().canonicalize().expect("repo resolves");
+    let shown = baseline::display(&main_root, &root);
+    let moved = root.join(format!(".git.fiber-quarantined-{ms}"));
+    assert!(moved.is_file());
+    assert_eq!(
+        restored_labels(&report),
+        [
+            format!(
+                ".git/worktrees/out,wt (moved to quarantine {}/worktrees/out,wt; the files in {shown} remain)",
+                quarantine_root(repo.path(), ms).display()
+            ),
+            format!(
+                "{shown}/.git (moved to quarantine {}; the files in {shown} remain)",
+                moved.display()
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn quarantine_never_reuses_a_directory_a_recovery_already_made() {
     let ms = 1_700_000_000_123;
     let repo = fakes::git::repo("fiber-quarantine-reuse");
@@ -6363,11 +6421,8 @@ fn quarantine_never_reuses_a_directory_a_recovery_already_made() {
 
     let second = quarantine_end_of_call(&home, repo.path(), &entries, ms);
 
-    assert_eq!(second.failed.len(), 1, "got {second:?}");
-    assert!(
-        second.failed[0].message.contains("not moved"),
-        "got {second:?}"
-    );
+    let failure = failure_for(&second, ".git/worktrees/second-wt");
+    assert!(failure.message.contains("not moved"), "got {second:?}");
     assert!(second.restored.is_empty(), "got {second:?}");
     assert_eq!(
         names_in(&quarantine_root(repo.path(), ms).join("worktrees")),
@@ -6416,12 +6471,8 @@ fn quarantine_puts_the_first_entry_back_when_the_second_cannot_move() {
     let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
     made_writable(&root);
 
-    assert_eq!(report.failed.len(), 1, "got {report:?}");
-    assert_eq!(report.failed[0].path, "new-wt/.git");
-    assert!(
-        report.failed[0].message.starts_with("not moved: "),
-        "got {report:?}"
-    );
+    let failure = failure_for(&report, "new-wt/.git");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
     assert!(report.restored.is_empty(), "got {report:?}");
     assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
     assert!(root.join(".git").is_file());
@@ -6447,12 +6498,8 @@ fn quarantine_never_overwrites_a_pointer_destination() {
 
     let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
 
-    assert_eq!(report.failed.len(), 1, "got {report:?}");
-    assert_eq!(report.failed[0].path, "new-wt/.git");
-    assert!(
-        report.failed[0].message.starts_with("not moved: "),
-        "got {report:?}"
-    );
+    let failure = failure_for(&report, "new-wt/.git");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
     assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
     assert!(root.join(".git").is_file());
     assert_eq!(
@@ -6476,14 +6523,10 @@ fn quarantine_fails_when_the_quarantine_directory_cannot_be_made() {
 
     let report = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
 
-    assert_eq!(report.failed.len(), 1, "got {report:?}");
-    assert_eq!(report.failed[0].path, ".git/worktrees/new-wt");
+    let failure = failure_for(&report, ".git/worktrees/new-wt");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
     assert!(
-        report.failed[0].message.starts_with("not moved: "),
-        "got {report:?}"
-    );
-    assert!(
-        report.failed[0].message.contains("os error"),
+        failure.message.contains("os error"),
         "the OS cause is named, got {report:?}"
     );
     assert!(report.restored.is_empty());
@@ -6531,8 +6574,7 @@ fn quarantine_refuses_a_registration_that_does_not_verify() {
 
     let report = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
 
-    assert_eq!(report.failed.len(), 1, "got {report:?}");
-    let message = &report.failed[0].message;
+    let message = &failure_for(&report, "new-wt").message;
     assert!(message.starts_with("not moved: "), "got {message}");
     assert!(
         message.ends_with("is not a regular Git pointer file"),
@@ -6869,6 +6911,8 @@ fn a_dead_call_that_registered_nothing_leaves_no_quarantine_directory() {
 
 #[test]
 fn the_probe_is_released_before_the_baseline_lock() {
+    // docs/sandbox.md, "Protected paths": a recovery releases the active-lock
+    // probe before the baseline lock.
     use std::cell::RefCell;
     use std::rc::Rc;
 

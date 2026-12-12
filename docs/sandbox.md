@@ -189,7 +189,10 @@ a command runs. The active lock is shared and lasts the whole call: each
 call holds it from start to its final report, including after adoption, so
 the baseline stays fixed while any call is active. Every probe is
 non-blocking, so a call ending under the baseline lock cannot deadlock a
-call starting under the active lock.
+call starting under the active lock. A recovery releases its active-lock probe
+before the baseline lock, so a call queued on the baseline lock never finds
+the probe held and reads the baseline the recovery just removed as a live
+call's.
 
 The supervisor restores paths after collecting the call's final output,
 outside the call's confinement. Restoration is not a sandbox write grant.
@@ -210,7 +213,8 @@ A registration moved to quarantine is not restored, so the startup notice and a
 call's own warning line share one sentence for it, "moved registrations to
 quarantine: `<each move, with its source and destination>`; to put one back,
 rename each destination back to the path named before it", and never say
-Fiber restored it.
+Fiber restored it. Each path in a move is written exactly, with any comma it
+holds.
 
 ## How read denies are built
 
