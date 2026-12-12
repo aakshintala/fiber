@@ -6487,6 +6487,31 @@ fn quarantine_puts_the_first_entry_back_when_the_second_cannot_move() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_quarantine_destination_keeps_only_worktrees_and_modules() {
+    let common = Path::new("/repo/.git");
+    let stamp = Path::new("/repo/.git/fiber-quarantine/1");
+    for (admin, kept) in [
+        ("/repo/.git/worktrees/a", Some("worktrees/a")),
+        ("/repo/.git/modules/a/b", Some("modules/a/b")),
+        ("/repo/.git/hooks/a", None),
+        ("/repo/.git/objects", None),
+        ("/repo/.git/worktrees/../objects", None),
+        ("/repo/.git", None),
+        ("/elsewhere/worktrees/a", None),
+    ] {
+        let got = registry::admin_destination(common, stamp, Path::new(admin));
+        match kept {
+            Some(relative) => assert_eq!(got, Ok(stamp.join(relative)), "{admin}"),
+            None => {
+                let message = got.expect_err(admin);
+                assert!(message.contains("is not inside"), "{admin}: {message}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn quarantine_never_overwrites_a_pointer_destination() {
     let ms = 1_700_000_000_123;
     let repo = fakes::git::repo("fiber-quarantine-overwrite");

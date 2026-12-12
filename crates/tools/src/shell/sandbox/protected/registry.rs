@@ -285,7 +285,11 @@ fn make_stamp_dir(common: &Path, stamp: u64) -> Result<PathBuf, String> {
 /// Where the admin or module directory `admin` goes: `<stamp_dir>/<admin
 /// relative to common>`. The relative path must begin with `worktrees` or
 /// `modules`, so no destination can leave the stamp directory.
-fn admin_destination(common: &Path, stamp_dir: &Path, admin: &Path) -> Result<PathBuf, String> {
+pub(crate) fn admin_destination(
+    common: &Path,
+    stamp_dir: &Path,
+    admin: &Path,
+) -> Result<PathBuf, String> {
     let outside = || {
         format!(
             "{} is not inside {} or {}",
@@ -315,15 +319,12 @@ fn pointer_destination(pointer: &Path, stamp: u64) -> PathBuf {
 }
 
 /// Fails when `destination` exists: a rename onto an existing path would
-/// replace it.
+/// replace it. A destination that cannot be looked at (permission, a file in
+/// the path) fails the rename that follows, so only a hit needs reporting.
 fn vacant(destination: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(destination) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "{} could not be read: {error}",
-            destination.display()
-        )),
         Ok(_) => Err(format!("{} already exists", destination.display())),
+        Err(_) => Ok(()),
     }
 }
 
