@@ -426,6 +426,7 @@ fn a_write_mark_still_needs_a_frame_after_it() {
             Event::Pending => {}
             Event::Answered(grid) => panic!(
                 "the wait answered on the frame at the mark: {:?}",
+                // settled: the "a frame after the mark" wait returned this grid, with no input since.
                 grid.contents
             ),
         }
@@ -438,8 +439,10 @@ fn a_write_mark_still_needs_a_frame_after_it() {
         }
     });
     assert!(
+        // settled: asserts which frame the wait returned; the grid is the wait's own result
         grid.contents.contains("fresh"),
         "the wait answered on {:?}",
+        // settled: asserts which frame the wait returned; the grid is the wait's own result
         grid.contents
     );
 }
@@ -485,8 +488,10 @@ fn the_first_screen_wait_after_ready_still_rejects_a_chipless_screen() {
         "the first inspection was not the chipless frame: {seen:?}"
     );
     assert!(
+        // settled: the "the home chip" wait returned this grid, with no input since.
         grid.contents.contains("home chip"),
         "the chipless frame was accepted: {:?}",
+        // settled: the "the home chip" wait returned this grid, with no input since.
         grid.contents
     );
 }
