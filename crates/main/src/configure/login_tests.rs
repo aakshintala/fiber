@@ -17,7 +17,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-configure-login");
-        fs::create_dir_all(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         Self { root }
     }
 
@@ -829,7 +829,7 @@ mod browser {
     fn a_browser_login_through_the_seam_stores_what_fiber_login_stores() {
         let root = fakes::TempDir::new("fiber-configure-login-browser");
         let home = root.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
         let (access, id) = tokens(EMAIL);
         let server = OauthServer::start(vec![exchange(&access, &id)]);
@@ -899,7 +899,7 @@ mod browser {
     fn cancelling_a_waiting_browser_login_through_the_seam_stores_nothing() {
         let root = fakes::TempDir::new("fiber-configure-login-cancel");
         let home = root.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
         let (access, id) = tokens(EMAIL);
         let server = OauthServer::start(vec![exchange(&access, &id)]);
@@ -980,7 +980,7 @@ mod browser {
         // cover the success path through `cli::browser_login`.
         let root = fakes::TempDir::new("fiber-configure-login-factory");
         let home = root.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
         let (access, id) = tokens(EMAIL);
         let server = OauthServer::start(vec![exchange(&access, &id)]);

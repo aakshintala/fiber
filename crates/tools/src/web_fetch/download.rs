@@ -5,6 +5,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -104,8 +105,13 @@ impl Artifact {
     /// A failure is recorded for [`Artifact::keep`], never returned.
     pub(super) fn create(dir: &Path, stem: &str, extension: &str, wrap: Option<&Wrap>) -> Self {
         let path = dir.join(format!("{stem}.{extension}"));
-        let opened = fs::create_dir_all(dir)
-            .and_then(|()| OpenOptions::new().write(true).create_new(true).open(&path));
+        let opened = support::private_fs::create_private_dir(dir).and_then(|()| {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+        });
         match opened {
             Ok(file) => Self {
                 file: Some(match wrap {

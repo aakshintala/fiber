@@ -37,6 +37,7 @@ struct Setup {
 fn setup() -> Setup {
     let held = fakes::TempDir::new("hf");
     let dir = held.path().join("h");
+    support::private_fs::create_private_dir(&dir).unwrap();
     fs::create_dir_all(dir.join("w")).unwrap();
     let clock = fakes::clock::FakeClock::new();
     let starter = FakeStarter::with_handshake(

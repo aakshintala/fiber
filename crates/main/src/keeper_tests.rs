@@ -34,7 +34,7 @@ fn spec(id: &str) -> Spawn {
 fn session_spawns_the_keeper_beside_fiber() {
     let root = fakes::TempDir::new("fiber-keeper-sibling");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let fiber = root.path().join("fiber");
     let keeper = root.path().join("fiber-keeper");
     std::fs::write(
@@ -71,6 +71,69 @@ fn a_missing_keeper_binary_is_named_in_the_start_error() {
         .recv_or_fail(&result, "missing keeper launch")
         .unwrap_err();
     assert!(failure.io.contains("fiber-keeper"), "{failure:?}");
+}
+
+#[test]
+fn the_start_probe_names_a_missing_keeper() {
+    let root = fakes::TempDir::new("fiber-keeper-probe-missing");
+    let fiber = root.path().join("fiber");
+    let keeper = fiber.with_file_name("fiber-keeper");
+    assert!(!keeper.exists());
+
+    let failure = check_keeper_once(&fiber).expect_err("missing keeper refuses session start");
+    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
+    assert!(
+        failure.message.contains(&keeper.display().to_string()),
+        "{failure:?}"
+    );
+    assert!(failure.message.contains("fiber update"), "{failure:?}");
+    assert!(failure.message.contains("install.sh"), "{failure:?}");
+}
+
+#[test]
+fn the_start_probe_rejects_a_non_executable_keeper() {
+    let root = fakes::TempDir::new("fiber-keeper-probe-non-executable");
+    let fiber = root.path().join("fiber");
+    let keeper = fiber.with_file_name("fiber-keeper");
+    std::fs::write(&keeper, "not an executable").unwrap();
+    std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let failure =
+        check_keeper_once(&fiber).expect_err("non-executable keeper refuses session start");
+    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
+    assert!(
+        failure.message.contains(&keeper.display().to_string()),
+        "{failure:?}"
+    );
+    assert!(failure.message.contains("fiber update"), "{failure:?}");
+    assert!(failure.message.contains("install.sh"), "{failure:?}");
+}
+
+#[test]
+fn the_start_probe_rejects_a_keeper_directory() {
+    let root = fakes::TempDir::new("fiber-keeper-probe-directory");
+    let fiber = root.path().join("fiber");
+    let keeper = fiber.with_file_name("fiber-keeper");
+    std::fs::create_dir(&keeper).unwrap();
+
+    let failure = check_keeper_once(&fiber).expect_err("keeper path must name a file");
+    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
+    assert!(
+        failure.message.contains(&keeper.display().to_string()),
+        "{failure:?}"
+    );
+    assert!(failure.message.contains("fiber update"), "{failure:?}");
+}
+
+#[test]
+fn the_start_probe_accepts_an_executable_keeper() {
+    let root = fakes::TempDir::new("fiber-keeper-probe-executable");
+    let fiber = root.path().join("fiber");
+    let keeper = fiber.with_file_name("fiber-keeper");
+    std::fs::write(&keeper, "executable").unwrap();
+    std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(check_keeper_once(&fiber).is_ok());
 }
 type Fixture = (
     Arc<Host>,

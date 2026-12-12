@@ -96,7 +96,7 @@ fn sorted(naming: Vec<(String, String)>) -> Vec<(String, String)> {
 fn credentialed(holders: &[&str]) -> (fakes::TempDir, Config) {
     let root = fakes::TempDir::new("fiber-naming-credentials");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     for holder in holders {
         config::store_credential(&home, holder, "default", &Secret::new("key".into())).unwrap();
     }
@@ -482,7 +482,7 @@ fn a_literal_id_only_a_switched_off_unconfigured_holder_names_is_credential_miss
 fn naming_returns_the_same_set_before_and_after_the_placeholder_fill() {
     let root = fakes::TempDir::new("fiber-naming-fill");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     // `acme/m` fills its host from the `workspace` setting, which has no
     // value, so the fill leaves it out with `model_unconfigured`.
     let mut placeholders = BTreeMap::new();
@@ -555,7 +555,7 @@ fn a_holder_flips_between_counted_and_logged_out_without_a_config_change() {
     let providers = registry(&[("pa", vec![model("m")])]);
     let root = fakes::TempDir::new("fiber-naming-presence-flip");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let config = Config::load(Sources {
         home: home.clone(),
         workspace: home.clone(),

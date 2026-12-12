@@ -602,6 +602,9 @@ that ticket's resolution holds the rationale and the rejected alternatives.
 - `detach` takes neither `run_in_background`, `tty`, `monitor`, nor a
   `timeout_ms` that is not null. Each of these fails with
   `invalid_arguments`, the message naming the argument.
+- An empty command is rejected. When `command` is empty or only
+  whitespace, the call completes as `failed` with code `invalid_arguments`
+  and never starts. The message says the command was empty.
 - A bare wait is rejected. When the call is not `run_in_background` and
   the first part of the command is `sleep N` with N of 25 seconds or more,
   alone or followed by other commands, the call completes as `failed` with
@@ -1194,7 +1197,9 @@ hub.
   that runs neither has no keeper. The keeper is the separate
   `fiber-keeper` executable, installed beside `fiber` and started with its
   session ID. `fiber` resolves it next to its own executable; it does not
-  fall back to a `fiber keeper` subcommand. A signal to the session's
+  fall back to a `fiber keeper` subcommand. Fiber checks that the keeper is
+  present and runnable once at session start, and fails the start if it is not.
+  A signal to the session's
   process group does not reach it. It is the parent of every command's
   process group and every Fiber delegate, and it reaps them. Each Fiber
   delegate gets a keeper-created Unix socketpair as stdin. The keeper holds
@@ -1447,6 +1452,7 @@ backend.
   included, after 5 minutes. Both fail with `timeout`.
 - An address that does not accept a connection within 15 seconds is skipped
   for the next; when none connects, the fetch fails with `connection_failed`.
+- A TLS handshake or certificate failure fails with `tls_failed`.
 - A status other than 2xx fails with `http_error`, giving the status and the
   start of the body.
 - Redirects are followed, to any host, for at most 10 hops. Fiber judges only

@@ -1,13 +1,27 @@
 //! Compare and restore baseline entries (`docs/sandbox.md`, "Protected
 //! paths"). One recursive reconciler restores file, directory, symlink and
-//! missing entries; the top-level wrapper creates parents and records the
-//! report. File comparison never follows symlinks.
+//! missing entries; the top-level wrapper opens the entry's parent, creating
+//! what is missing, and records the report. Every name below the parent is
+//! read, written, listed and removed through an open directory descriptor,
+//! so a path a call swaps while the restore runs cannot redirect it. File
+//! comparison never follows symlinks.
 
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::io::{self, Read as _};
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::path::Path;
 
 use super::baseline::{Entry, EntryKind, StatePaths, read_baseline};
+use super::pinned::{
+    NameKind, Site, gap, kind_at, list, make_dir_at, make_symlink_at, mode_of, open_dir_at,
+    open_file_at, open_parent, read_link_at, remove_at, replace_file_at, set_mode,
+};
 use super::{Report, RestoreFailure};
+
+#[cfg(test)]
+#[path = "restore_tests.rs"]
+mod tests;
 
 /// Compares every protected path against the baseline, restores any
 /// difference and reports it. A missing baseline records nothing, so a
@@ -55,123 +69,103 @@ pub(crate) fn compare_restore_entries(entries: &[Entry]) -> Report {
     report
 }
 
-/// Compares one top-level entry and restores it when it differs. The
-/// wrapper creates the parent a file needs and records the report; the
-/// recursive helper below owns every kind. Returns the cause when the
-/// compare or the restore fails.
+/// Compares one top-level entry and restores it when it differs. The entry's
+/// parent is opened once, creating the ancestors a file or directory needs,
+/// and everything below it is reached through that descriptor, so a name a
+/// call swaps for a link while the restore runs is never followed. Returns
+/// the cause when the compare or the restore fails.
 pub(crate) fn reconcile(entry: &Entry, report: &mut Report) -> Result<(), String> {
-    let path = Path::new(&entry.path);
-    if matches!(entry.kind, EntryKind::File { .. })
-        && let Some(parent) = path.parent()
-    {
-        std::fs::create_dir_all(parent).map_err(|source| source.to_string())?;
-    }
-    if reconcile_kind(path, &entry.kind)? {
+    let path = entry.path.as_path();
+    let create = matches!(entry.kind, EntryKind::File { .. } | EntryKind::Dir { .. });
+    let (parent, name) = match open_parent(path, create) {
+        Ok(opened) => opened,
+        Err(error)
+            if matches!(entry.kind, EntryKind::Missing)
+                && error.kind() == io::ErrorKind::NotFound =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if reconcile_at(parent.as_fd(), &name, path, &entry.kind)? {
         report.restored.push(entry.display.clone());
     }
     Ok(())
 }
 
-/// Compares one recorded kind against the live path and restores it when
-/// it differs. Returns whether the path changed. A symlink to a file with
-/// matching bytes is a changed symlink, never an unchanged file: the file
-/// case checks the entry type without following links.
-fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
+/// Compares one recorded kind against the name in `parent` and restores it
+/// when it differs. Returns whether the name changed. `path` is only for
+/// messages. A symlink to a file with matching bytes is a changed symlink,
+/// never an unchanged file: the file case checks the entry type without
+/// following links.
+fn reconcile_at(
+    parent: BorrowedFd<'_>,
+    name: &OsStr,
+    path: &Path,
+    kind: &EntryKind,
+) -> Result<bool, String> {
     match kind {
         EntryKind::File { mode, bytes } => {
-            // Without following symlinks: a symlink, a directory or a
-            // missing path is never an unchanged file. A read failure on
+            // A symlink, a directory or a missing name is never an unchanged
+            // file: it falls through to the restore below. A read failure on
             // a regular file is a failed compare, never a mismatch: the
-            // caller reports it with the path instead of restoring over
-            // an unreadable file.
-            // A non-file is never unchanged: it falls through to the
-            // restore below.
-            if is_regular_file(path) {
-                let current = std::fs::read(path).map_err(|source| {
+            // caller reports it with the path instead of restoring over an
+            // unreadable file.
+            if kind_at(parent, name).is_ok_and(|found| found == NameKind::File) {
+                gap::reach(Site::RestoreCompare, path);
+                let compared = |source: io::Error| {
                     format!("{} could not be compared: {source}", path.display())
-                })?;
-                if current == *bytes && mode_matches(path, *mode) {
+                };
+                let mut file = open_file_at(parent, name).map_err(compared)?;
+                let mut current = Vec::new();
+                file.read_to_end(&mut current).map_err(compared)?;
+                let recorded = mode & 0o7777;
+                if current == *bytes && mode_of(file.as_fd()).is_ok_and(|held| held == recorded) {
                     return Ok(false);
                 }
             }
-            remove_any(path)?;
-            std::fs::write(path, bytes).map_err(|source| source.to_string())?;
-            apply_mode(path, *mode)?;
+            replace_file_at(parent, name, bytes, *mode).map_err(|source| source.to_string())?;
             Ok(true)
         }
         EntryKind::Dir { mode, children } => {
-            let is_dir = std::fs::symlink_metadata(path)
-                .map(|meta| meta.file_type().is_dir())
-                .unwrap_or(false);
             let mut changed = false;
-            if !is_dir {
-                remove_any(path)?;
-                std::fs::create_dir_all(path).map_err(|source| source.to_string())?;
+            let dir = if kind_at(parent, name).is_ok_and(|found| found == NameKind::Dir) {
+                open_dir_at(parent, name, Some(*mode)).map_err(|source| source.to_string())?
+            } else {
+                remove_at(parent, name).map_err(|source| source.to_string())?;
+                make_dir_at(parent, name).map_err(|source| source.to_string())?;
+                changed = true;
+                open_dir_at(parent, name, Some(*mode)).map_err(|source| source.to_string())?
+            };
+            gap::reach(Site::RestoreMode, path);
+            set_mode(dir.as_fd(), *mode).map_err(|source| source.to_string())?;
+            if mode_of(dir.as_fd()).map_or(true, |held| held != mode & 0o7777) {
                 changed = true;
             }
-            apply_mode(path, *mode)?;
-            if !mode_matches(path, *mode) {
-                changed = true;
-            }
-            reconcile_children(path, children, &mut changed)?;
+            reconcile_children(dir.as_fd(), path, children, &mut changed)?;
             Ok(changed)
         }
         EntryKind::Symlink { target } => {
-            let same = std::fs::read_link(path)
-                .map(|current| current.to_string_lossy() == *target)
-                .unwrap_or(false);
+            // Bytes, not `Path` equality: that compares components, so `a/`
+            // and `./a` would pass for `a`.
+            let same =
+                read_link_at(parent, name).is_ok_and(|current| current == target.as_os_str());
             if same {
                 return Ok(false);
             }
-            remove_any(path)?;
-            std::os::unix::fs::symlink(target, path).map_err(|source| source.to_string())?;
+            gap::reach(Site::RestoreSymlink, path);
+            remove_at(parent, name).map_err(|source| source.to_string())?;
+            make_symlink_at(parent, name, target.as_os_str())
+                .map_err(|source| source.to_string())?;
             Ok(true)
         }
         EntryKind::Missing => {
-            if std::fs::symlink_metadata(path).is_err() {
+            if kind_at(parent, name).is_err() {
                 return Ok(false);
             }
-            remove_any(path)?;
+            remove_at(parent, name).map_err(|source| source.to_string())?;
             Ok(true)
         }
-    }
-}
-
-/// Whether `path` is a regular file, without following symlinks.
-fn is_regular_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path)
-        .map(|meta| meta.file_type().is_file())
-        .unwrap_or(false)
-}
-
-/// Whether the path's permission bits equal the recorded ones.
-fn mode_matches(path: &Path, mode: u32) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::metadata(path)
-            .map(|meta| (meta.permissions().mode() & 0o7777) == (mode & 0o7777))
-            .unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, mode);
-        true
-    }
-}
-
-/// Reapplies the recorded permission bits.
-fn apply_mode(path: &Path, mode: u32) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o7777))
-            .map_err(|source| source.to_string())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, mode);
-        Ok(())
     }
 }
 
@@ -179,24 +173,19 @@ fn apply_mode(path: &Path, mode: u32) -> Result<(), String> {
 /// child, and removes every current entry the baseline never recorded, so
 /// a rename, a new file or a new directory entry cannot escape detection.
 fn reconcile_children(
-    dir: &Path,
-    children: &BTreeMap<String, EntryKind>,
+    dir: BorrowedFd<'_>,
+    dir_path: &Path,
+    children: &BTreeMap<OsString, EntryKind>,
     changed: &mut bool,
 ) -> Result<(), String> {
     for (name, kind) in children {
-        let path = dir.join(name);
-        if reconcile_kind(&path, kind)? {
+        if reconcile_at(dir, name, &dir_path.join(name), kind)? {
             *changed = true;
         }
     }
-    let mut current = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(|source| source.to_string())? {
-        let entry = entry.map_err(|source| source.to_string())?;
-        current.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    for name in current {
+    for name in list(dir).map_err(|source| source.to_string())? {
         if !children.contains_key(&name) {
-            remove_any(&dir.join(&name))?;
+            remove_at(dir, &name).map_err(|source| source.to_string())?;
             *changed = true;
         }
     }
@@ -205,7 +194,8 @@ fn reconcile_children(
 
 /// Removes whatever `path` holds: a file or symlink, or a directory tree.
 /// Absent is already removed.
-fn remove_any(path: &Path) -> Result<(), String> {
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn remove_any(path: &Path) -> Result<(), String> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

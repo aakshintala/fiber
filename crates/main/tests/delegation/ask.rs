@@ -247,6 +247,11 @@ impl Setup {
     fn within(deadline: Deadline) -> Self {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         write(
             &root.path().join("h/config.json"),
@@ -1052,7 +1057,7 @@ Sessions:
   reviewer evidence --json                                                                                        Print the evidence behind the reviewer's notes as JSON
 
 Fiber itself:
-  setup [--provider <name>]... [--model <model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
+  setup [--provider <name>]... [--model <model>] [--reviewer-model <provider/model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
   update                                    Update the Fiber binary and every installed extension together; `upgrade` runs the same command, with `--channel stable|nightly`
   approve [--yes]                           Show what this repository ships and approve it
   login [<name>] [--as <label>] [--device]   Store a provider's key or an extension's secret

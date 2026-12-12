@@ -1255,17 +1255,46 @@ fn version_prints_the_version_alone_without_a_recorded_commit() {
     }
 }
 
-/// `nightly-version` bumps the `fiber` crate's patch and appends the
-/// date (`docs/releasing.md`, "Cutting a release"): a tree at `0.0.0`
-/// with `20261020` prints `0.0.1-nightly.20261020`.
+/// `nightly-version` derives the nightly version and appends the date
+/// (`docs/releasing.md`, "Versions"): a tree at `0.0.0` with `20261020`
+/// prints `1.0.0-nightly.20261020`.
 #[test]
-fn nightly_version_bumps_patch_and_appends_the_date() {
+fn nightly_version_starts_1_0_0_before_first_release() {
     let pack = Pack::start();
     pack.manifest("0.0.0");
     let tree = pack.path("tree").to_string_lossy().into_owned();
     let run = pack.pack(&["nightly-version", &tree, "20261020"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(run.stdout, "0.0.1-nightly.20261020\n");
+    assert_eq!(run.stdout, "1.0.0-nightly.20261020\n");
+}
+
+/// After the first stable release, nightly builds use the next minor
+/// version as a pre-release (`docs/releasing.md`, "Versions").
+#[test]
+fn nightly_version_bumps_minor_after_1_0() {
+    let pack = Pack::start();
+    pack.manifest("1.0.0");
+    let tree = pack.path("tree").to_string_lossy().into_owned();
+    let run = pack.pack(&["nightly-version", &tree, "20261020"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(run.stdout, "1.1.0-nightly.20261020\n");
+}
+
+/// Minor increments are numeric, and a higher major still uses its next
+/// minor pre-release (`docs/releasing.md`, "Versions").
+#[test]
+fn nightly_version_bumps_minor_numerically() {
+    for (version, expected) in [
+        ("1.9.0", "1.10.0-nightly.20261020\n"),
+        ("2.0.0", "2.1.0-nightly.20261020\n"),
+    ] {
+        let pack = Pack::start();
+        pack.manifest(version);
+        let tree = pack.path("tree").to_string_lossy().into_owned();
+        let run = pack.pack(&["nightly-version", &tree, "20261020"]);
+        assert_eq!(run.code, Some(0), "{version}: {}", run.stderr);
+        assert_eq!(run.stdout, expected, "{version}");
+    }
 }
 
 /// The bump carries across `0.0.9` to `0.0.10`: the compare is numeric,

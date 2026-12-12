@@ -136,6 +136,8 @@ codes! {
     InvalidRequest = "invalid_request",
     /// A filesystem failure; the message names the path.
     IoFailed = "io_failed",
+    /// The sibling `fiber-keeper` binary is missing or cannot run at session start.
+    KeeperMissing = "keeper_missing",
     /// The session stayed gone for 2 hours after a crash, so its keeper stopped the job.
     KeeperTimeout = "keeper_timeout",
     /// A log line that cannot be encoded, or does not parse.
@@ -204,8 +206,13 @@ codes! {
     PairingFailed = "pairing_failed",
     /// A symbolic link changed between the permission decision and the write.
     PathChanged = "path_changed",
+    /// Startup removed group or other permissions from a Fiber-home directory.
+    PermissionsTightened = "permissions_tightened",
     /// A reply was still paused after 5 continuations in a row.
     PausedTooLong = "paused_too_long",
+    /// A protected path changed while a confined call ran and startup
+    /// recovery could not restore it.
+    ProtectedPathsRestoreFailed = "protected_paths_restore_failed",
     /// A protected path changed while a confined call ran; startup
     /// recovery restored it.
     ProtectedPathsRestored = "protected_paths_restored",
@@ -265,6 +272,8 @@ codes! {
     SwitchPending = "switch_pending",
     /// A deadline passed.
     Timeout = "timeout",
+    /// The TLS handshake or verification for a model call or hub connection failed.
+    TlsFailed = "tls_failed",
     /// A `web_fetch` download larger than 10 MiB.
     TooLarge = "too_large",
     /// Full tool definitions take more than 10% of the context window.

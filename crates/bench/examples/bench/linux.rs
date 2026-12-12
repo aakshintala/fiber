@@ -279,7 +279,19 @@ pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
     threads_in(&dir)
 }
 
+fn thread_vanished(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error())
+}
+
 fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
+    threads_in_with(dir, |path| fs::read_to_string(path))
+}
+
+fn threads_in_with(
+    dir: &Path,
+    mut read_status: impl FnMut(&Path) -> std::io::Result<String>,
+) -> Result<BTreeMap<u32, Counts>, String> {
     let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
     let mut threads = BTreeMap::new();
     for entry in entries {
@@ -289,10 +301,10 @@ fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
             continue;
         };
         let status_path = entry.path().join("status");
-        let status = match fs::read_to_string(&status_path) {
+        let status = match read_status(&status_path) {
             Ok(status) => status,
             // The thread may exit after read_dir lists its TID.
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) if thread_vanished(&err) => continue,
             Err(err) => return Err(format!("reading {}: {err}", status_path.display())),
         };
         let mut counts = switches(&status)?;

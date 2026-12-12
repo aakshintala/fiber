@@ -221,6 +221,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     .unwrap();
     let held = ProviderServer::start([]).unwrap();
     held.hold();
+    let held_mark = held.mark();
     let held_url = held.url();
     setup.lua(
         "parked",
@@ -247,7 +248,13 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !held.await_requests(1, park_wait) {
         panic!(
             "waited for the watcher to park mid-session; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
+            diagnose(
+                &setup,
+                &marker,
+                held.requests_since(&held_mark).len(),
+                &model,
+                &model_mark
+            )
         );
     }
     // `docs/extensions.md`, "When a session ends" ("When a session ends"): the drain replays
@@ -258,14 +265,26 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
         Ok(text) => text,
         Err(error) => panic!(
             "the parked run's marker line was unreadable ({error}); {}",
-            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
+            diagnose(
+                &setup,
+                &marker,
+                held.requests_since(&held_mark).len(),
+                &model,
+                &model_mark
+            )
         ),
     };
     assert_eq!(
         parked,
         "run\n",
         "the watcher parked exactly once; {}",
-        diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
+        diagnose(
+            &setup,
+            &marker,
+            held.requests_since(&held_mark).len(),
+            &model,
+            &model_mark
+        )
     );
     // Free exactly one held model response while the hold stays on, so the
     // third request stays held. Only the second request can be waiting: the
@@ -278,7 +297,13 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !model.await_requests(3, model_wait) {
         panic!(
             "waited for the third model request after the model permit, proving stream 2 was consumed and call_2 ran while the ask stays alive; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
+            diagnose(
+                &setup,
+                &marker,
+                held.requests_since(&held_mark).len(),
+                &model,
+                &model_mark
+            )
         );
     }
     // Free every held callback: if the first run is still parked it ends
@@ -294,14 +319,20 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !held.await_requests(2, held_wait) {
         panic!(
             "waited for the mid-session run's held request while the third model response stays held; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
+            diagnose(
+                &setup,
+                &marker,
+                held.requests_since(&held_mark).len(),
+                &model,
+                &model_mark
+            )
         );
     }
     // Freeing the last held model response lets the turn end: the queued
     // offer executes once live while the turn waits on it, so both live
     // runs print before the exit and the drain replays neither.
     model.release();
-    let held_requests_at_release = held.requests().len();
+    let held_requests_at_release = held.requests_since(&held_mark).len();
     drop(held);
     // The exit wait's bound is minted here, after the final release.
     let completion_wait = setup.deadline.start_wait();

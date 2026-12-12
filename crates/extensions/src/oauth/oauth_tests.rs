@@ -703,6 +703,11 @@ fn a_malformed_or_symlinked_credential_is_io_failed_through_held() {
 }
 
 fn unattended_oauth_lua() -> Lua {
+    unattended_oauth_lua_with_state().0
+}
+
+/// As [`unattended_oauth_lua`], with the failure records the prelude wrote.
+fn unattended_oauth_lua_with_state() -> (Lua, crate::host::failure::FailureState) {
     let lua = Lua::new();
     let failures = crate::host::failure::install(&lua).unwrap();
     let host = lua.create_table().unwrap();
@@ -722,7 +727,48 @@ fn unattended_oauth_lua() -> Lua {
     .unwrap();
     lua.globals().set("host", host).unwrap();
     lua.globals().set("tag", tag).unwrap();
-    lua
+    (lua, failures.state)
+}
+
+/// Runs a refresh function that raises `raise`, after `requests` `host.http`
+/// yields answered with no reply, and returns the failure the prelude
+/// recorded for it.
+fn recorded_refresh_failure(requests: u32, raise: &str) -> crate::host::failure::PendingFailure {
+    let (lua, state) = unattended_oauth_lua_with_state();
+    let dir = fakes::TempDir::new("fiber-oauth-recorded-code");
+    let lock = CredentialFile::new(dir.path(), "acme", "default")
+        .unwrap()
+        .try_lock()
+        .unwrap()
+        .unwrap();
+    lua.globals()
+        .set(
+            "held",
+            Held::new(Holder::File(lock), fakes::clock::FakeClock::new()),
+        )
+        .unwrap();
+    lua.globals().set("requests", requests).unwrap();
+    let source = format!(
+        "local raised = setmetatable({raise}, {{ __tostring = function(t) return t.message end }})
+         local co = coroutine.create(function()
+           return host.oauth.refresh(function()
+             for _ = 1, requests do coroutine.yield(tag, 'http', {{}}) end
+             error(raised, 0)
+           end)
+         end)
+         local started, yielded, kind = coroutine.resume(co)
+         assert(started and yielded == tag and kind == 'lock')
+         local resumed, yielded, kind = coroutine.resume(co, held)
+         for _ = 1, requests do
+           assert(resumed and yielded == tag and kind == 'http')
+           resumed, yielded, kind = coroutine.resume(co, nil)
+         end
+         assert(not resumed and rawequal(yielded, raised))"
+    );
+    lua.load(source).exec().unwrap();
+    state
+        .take_matching(&mlua::Error::RuntimeError("offline".to_owned()))
+        .unwrap()
 }
 
 #[test]
@@ -758,6 +804,52 @@ fn unattended_oauth_calls_raise_tables_to_coroutine_resume() {
         );
         assert_eq!(failed.get::<String>("message").unwrap(), message);
     }
+}
+
+#[test]
+fn an_unreached_refresh_records_the_code_of_the_table_it_raised() {
+    use crate::host::failure::Boundary;
+    use contract::ErrorCode;
+    // Each row: the table the refresh function raises after one request with
+    // no reply, and the code the record keeps. A `code` that is no string,
+    // or missing, is unclassified.
+    for (raised, expected) in [
+        (
+            "{ code = 'tls_failed', message = 'offline' }",
+            ErrorCode::TlsFailed,
+        ),
+        (
+            "{ code = 'connection_failed', message = 'offline' }",
+            ErrorCode::ConnectionFailed,
+        ),
+        (
+            "{ code = 'vendor_tls', message = 'offline' }",
+            ErrorCode::Other("vendor_tls".into()),
+        ),
+        (
+            "{ code = 7, message = 'offline' }",
+            ErrorCode::Other(String::new()),
+        ),
+        ("{ message = 'offline' }", ErrorCode::Other(String::new())),
+    ] {
+        let recorded = recorded_refresh_failure(1, raised);
+        assert_eq!(
+            recorded.boundary,
+            Boundary::Refresh { reached: false },
+            "{raised}"
+        );
+        assert_eq!(recorded.code, expected, "{raised}");
+    }
+}
+
+#[test]
+fn a_refresh_that_made_no_request_records_reached_whatever_its_code() {
+    use crate::host::failure::Boundary;
+    // The code never changes the boundary: with no request at all, a table
+    // carrying `tls_failed` is still a refresh the endpoint did not refuse.
+    let recorded = recorded_refresh_failure(0, "{ code = 'tls_failed', message = 'offline' }");
+    assert_eq!(recorded.boundary, Boundary::Refresh { reached: true });
+    assert_eq!(recorded.code, contract::ErrorCode::TlsFailed);
 }
 
 #[test]

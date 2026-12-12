@@ -22,7 +22,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let root = fakes::TempDir::under(Path::new("/tmp"), "fiber-doctor-startup");
-        fs::create_dir_all(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir_all(root.path().join("workspace")).unwrap();
         Self { root }
     }
@@ -249,6 +249,42 @@ fn doctor_composition_parity() {
             .any(|line| line == "model: acme/m (provider acme)"),
         "doctor did not report its composed model: {lines:?}"
     );
+}
+
+#[test]
+fn doctor_marks_a_missing_reviewer_without_blocking_startup() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({"model": "fake/m"}));
+
+    let checked = setup.check(&[], &env_of(&[]));
+    assert!(
+        checked.blocker.is_none(),
+        "{:#?}",
+        checked.blocker.map(|b| b.line)
+    );
+    assert!(checked.blockers.is_empty());
+    assert!(checked.model.reviewer_model_missing);
+}
+
+#[test]
+fn doctor_silences_the_reviewer_finding_when_the_global_reviewer_is_set() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "reviewer": {"model": "chosen/provider-model"}
+    }));
+
+    let checked = setup.check(&[], &env_of(&[]));
+    assert!(
+        checked.blocker.is_none(),
+        "{:#?}",
+        checked.blocker.map(|b| b.line)
+    );
+    assert!(!checked.model.reviewer_model_missing);
 }
 
 #[test]
@@ -847,6 +883,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
             model: contract::feedback::DoctorModel {
                 name: None,
                 provider: None,
+                reviewer_model_missing: false,
                 credential: None,
             },
             providers: Vec::new(),

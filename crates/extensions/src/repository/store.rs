@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Seek, SeekFrom};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -574,7 +575,7 @@ impl Store {
                 fs::remove_file(copy).map_err(io_error(copy))?
             }
         }
-        fs::create_dir(copy).map_err(io_error(copy))?;
+        support::private_fs::create_private_dir(copy).map_err(io_error(copy))?;
         let unfinished = Unfinished(Some(copy.to_path_buf()));
         for file in &item.files {
             // The first path component `.fiber-depends` holds what the
@@ -597,7 +598,7 @@ impl Store {
             |file, source, metadata| {
                 let to = copy.join(&file.rel);
                 if let Some(parent) = to.parent() {
-                    fs::create_dir_all(parent).map_err(io_error(parent))?;
+                    support::private_fs::create_private_dir(parent).map_err(io_error(parent))?;
                 }
                 source
                     .seek(SeekFrom::Start(0))
@@ -605,12 +606,14 @@ impl Store {
                 let mut target = File::options()
                     .write(true)
                     .create_new(true)
+                    .mode(if metadata.permissions().mode() & 0o111 != 0 {
+                        0o700
+                    } else {
+                        0o600
+                    })
                     .open(&to)
                     .map_err(io_error(&to))?;
                 io::copy(source, &mut target).map_err(io_error(&file.path))?;
-                target
-                    .set_permissions(metadata.permissions())
-                    .map_err(io_error(&to))?;
                 copied.push(to);
                 Ok(())
             },
@@ -734,7 +737,7 @@ impl Store {
         // Checked before creating anything under it, so a link where the
         // home goes never receives a directory.
         check_dirs(&item.name, &self.home, &home, true)?;
-        fs::create_dir_all(&home).map_err(io_error(&home))?;
+        support::private_fs::create_private_dir(&home).map_err(io_error(&home))?;
         check_dirs(&item.name, &self.home, &home, false)?;
         check_dirs(&item.name, &self.home, &config::extensions_dir(&home), true)?;
         let planned = plan_depends(
@@ -759,7 +762,7 @@ impl Store {
         decision: &str,
     ) -> Result<(), Error> {
         let dir = Self::approvals_in(home, project, item.kind);
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        support::private_fs::create_private_dir(&dir).map_err(io_error(&dir))?;
         let files: Vec<&str> = item.files.iter().map(|f| f.rel.as_str()).collect();
         let files = Value::from(files);
         // Built with `json!` so the key order is the serializer's, never
@@ -788,7 +791,7 @@ impl Store {
         // with the file already in place; rewriting the same bytes is
         // idempotent, so a retry is safe.
         let target = dir.join(hash);
-        support::write_atomic(&target, body.as_bytes(), 0o666)
+        support::write_atomic(&target, body.as_bytes(), 0o600)
             .map_err(|error| config::atomic_error(&target, error))?;
         if item.kind == OfferedKind::McpServer {
             if decision == "approve" {
@@ -797,9 +800,9 @@ impl Store {
                 // removes nothing, leaving a copy with no project record,
                 // which prune keeps.
                 let servers = config::project_servers_dir(home, project);
-                fs::create_dir_all(&servers).map_err(io_error(&servers))?;
+                support::private_fs::create_private_dir(&servers).map_err(io_error(&servers))?;
                 let record = servers.join(hash);
-                support::write_atomic(&record, body.as_bytes(), 0o666)
+                support::write_atomic(&record, body.as_bytes(), 0o600)
                     .map_err(|error| config::atomic_error(&record, error))?;
             } else {
                 // A never writes no project record: it removes one an
@@ -971,7 +974,7 @@ fn pinned_lock(
     let pinned = home.join("pinned");
     check_dirs(name, home, &pinned, true)?;
     if create {
-        fs::create_dir_all(&pinned).map_err(io_error(&pinned))?;
+        support::private_fs::create_private_dir(&pinned).map_err(io_error(&pinned))?;
     } else if let Err(e) = fs::symlink_metadata(&pinned) {
         if e.kind() == io::ErrorKind::NotFound {
             return Ok(None);
@@ -983,6 +986,7 @@ fn pinned_lock(
     let lock = File::options()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(&lock_path)
         .map_err(io_error(&lock_path))?;
     signal_lock_attempt();
@@ -1065,6 +1069,7 @@ fn publish(item: &str, marker: &Path) -> Result<(), Error> {
     File::options()
         .write(true)
         .create_new(true)
+        .mode(0o600)
         .open(marker)
         .map(|_| ())
         .map_err(|e| {

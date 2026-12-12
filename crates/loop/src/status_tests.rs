@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use contract::events::{Git, SessionState, SessionStatus, Waiting, WaitingKind};
+use contract::shapes::{Origin, Sender};
 use contract::{Envelope, JobId, SessionId};
 use fakes::Deadline;
 use serde_json::{Value, json};
@@ -186,6 +187,211 @@ fn advance_git_clock_until<T>(
             Err(miss) => panic!("{what} parked unexpectedly: {miss}"),
         }
     }
+}
+
+fn git_setup(workspace: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn person_git_repo(workspace: &std::path::Path, branch: &str) {
+    std::fs::create_dir_all(workspace).unwrap();
+    git_setup(workspace, &["init", "-q", "-b", branch]);
+    git_setup(
+        workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(workspace, &["add", "file"]);
+    git_setup(workspace, &["commit", "-q", "-m", "initial"]);
+}
+
+#[test]
+fn person_git_preserves_pipe_in_branch_name_without_upstream() {
+    let root = fakes::TempDir::new("status-person-git-pipe-branch");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "evil|attacker");
+
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("branch metadata is available");
+    assert_eq!(git.branch.as_deref(), Some("evil|attacker"));
+    assert_eq!(git.upstream, None);
+}
+
+#[test]
+fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
+    let root = fakes::TempDir::new("status-person-git-fallbacks");
+    let origin = root.path().join("origin");
+    person_git_repo(&origin, "topic");
+    git_setup(
+        &origin,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    let clock = support::clock::System;
+    let git = super::person_git(&origin, &clock).expect("branch metadata is available");
+    assert_eq!(git.upstream.as_deref(), Some("origin"));
+    assert_eq!(git.default, Vec::<String>::new());
+
+    let local_defaults = root.path().join("local-defaults");
+    person_git_repo(&local_defaults, "topic");
+    git_setup(&local_defaults, &["branch", "main"]);
+    git_setup(&local_defaults, &["branch", "master"]);
+    let git = super::person_git(&local_defaults, &clock).expect("branch metadata is available");
+    assert_eq!(git.upstream, None);
+    assert_eq!(git.default, ["main", "master"]);
+
+    let detached = root.path().join("detached");
+    person_git_repo(&detached, "topic");
+    git_setup(&detached, &["checkout", "-q", "--detach"]);
+    assert!(super::person_git(&detached, &clock).is_none());
+
+    let not_a_repo = root.path().join("not-a-repo");
+    std::fs::create_dir_all(&not_a_repo).unwrap();
+    assert!(super::person_git(&not_a_repo, &clock).is_none());
+}
+
+#[test]
+fn person_git_uses_origin_fallback_when_other_remotes_exist() {
+    let root = fakes::TempDir::new("status-person-git-origin-fallback");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "topic");
+    git_setup(
+        &workspace,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    // A direct origin/HEAD has no symbolic target and must not become a default.
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/origin/HEAD", "HEAD"],
+    );
+
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("branch metadata is available");
+    assert_eq!(git.upstream.as_deref(), Some("origin"));
+    assert!(git.default.is_empty());
+}
+
+#[test]
+fn driver_git_captures_facts_only_for_driver_messages() {
+    let root = fakes::TempDir::new("status-driver-git-origin");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "topic");
+    let clock = support::clock::System;
+    let driver = Sender {
+        origin: Origin::Driver,
+        command_id: None,
+    };
+    let git = super::driver_git(&driver, &workspace, &clock)
+        .expect("driver messages capture the checked-out branch");
+    assert_eq!(git.branch.as_deref(), Some("topic"));
+
+    let extension = Sender {
+        origin: Origin::Extension {
+            extension: "test".into(),
+        },
+        command_id: None,
+    };
+    assert!(super::driver_git(&extension, &workspace, &clock).is_none());
+}
+
+#[test]
+fn person_git_captures_upstream_and_default_with_the_system_clock() {
+    let root = fakes::TempDir::new("status-person-git");
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    git_setup(&workspace, &["init", "-q", "-b", "topic"]);
+    git_setup(
+        &workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(&workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(&workspace, &["add", "file"]);
+    git_setup(&workspace, &["commit", "-q", "-m", "initial"]);
+    git_setup(&workspace, &["branch", "main"]);
+    git_setup(&workspace, &["branch", "master"]);
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git_setup(
+        &workspace,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    git_setup(
+        &workspace,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/upstream/topic", "HEAD"],
+    );
+    git_setup(
+        &workspace,
+        &["branch", "--set-upstream-to=upstream/topic", "topic"],
+    );
+    let upstream = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&workspace)
+        .args([
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ])
+        .output()
+        .unwrap();
+    assert!(upstream.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&upstream.stdout).trim(),
+        "upstream/topic"
+    );
+
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("a repository has person Git facts");
+    assert_eq!(git.branch.as_deref(), Some("topic"));
+    assert_eq!(git.upstream.as_deref(), Some("upstream"));
+    assert_eq!(git.default, ["main"]);
+
+    git_setup(
+        &workspace,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/missing",
+        ],
+    );
+    let git = super::person_git(&workspace, &clock)
+        .expect("the repository branch remains available with an unresolved origin/HEAD");
+    assert_eq!(git.default, ["main", "master"]);
 }
 
 fn branch_with_clock<T>(
@@ -1717,6 +1923,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -1908,6 +2115,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -2036,6 +2244,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     }));
@@ -2643,6 +2852,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -3207,6 +3417,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_1".into())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),

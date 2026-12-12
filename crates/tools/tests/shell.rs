@@ -3920,6 +3920,97 @@ fn a_confined_shell_restores_protected_checkout_paths_and_reports_them() {
     assert!(text(&output).contains(".git/config"));
 }
 
+/// A confined call's own `git worktree add` is rolled back when the call ends:
+/// the registration is removed, its files stay, and each removed path is
+/// reported (`docs/sandbox.md`, "Protected paths").
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_shell_removes_a_registration_it_made_and_reports_it() {
+    let root = fakes::TempDir::new("fiber-shell-registration");
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    fakes::git::git(&workspace, &["init", "-q"]);
+    fakes::git::git(&workspace, &["config", "fiber.probe", "config baseline"]);
+    fakes::git::git(
+        &workspace,
+        &["commit", "-q", "--allow-empty", "-m", "baseline"],
+    );
+    let (home, sandbox) = sandbox_settings_for_integration();
+    let fiber_home = home.fiber_home().to_path_buf();
+    let clock = FakeClock::new();
+    let (protection, recovery) = tools::ProtectedPaths::open(
+        &fiber_home,
+        &workspace,
+        "git",
+        // A day: the fake clock moves 10 ms per poll of the identity's git child.
+        Duration::from_secs(86_400),
+        clock.as_ref(),
+    )
+    .expect("the project baseline opens");
+    assert!(
+        recovery.is_none(),
+        "the first session has nothing to recover"
+    );
+    let shell = Shell::new(workspace.clone(), clock)
+        .with_sandbox(Arc::new(Mutex::new(sandbox)))
+        .with_protection(protection);
+
+    let arguments = args(
+        "git worktree add --detach new-wt HEAD && mkdir new-wt/.fiber && echo x > new-wt/.fiber/state",
+    );
+    assert!(
+        shell.effects(&arguments).unwrap().declared.confined,
+        "the test needs a confined Linux call"
+    );
+    let output = run_prepared(
+        &shell,
+        &arguments,
+        &CancelToken::new(),
+        &Recorder::default(),
+    );
+
+    assert!(
+        output.error.is_none(),
+        "the command completed: {}",
+        text(&output)
+    );
+    assert!(
+        !workspace.join("new-wt/.git").exists(),
+        "the registration's pointer is removed"
+    );
+    assert!(
+        !workspace.join("new-wt/.fiber").exists(),
+        "the worktree's state is removed"
+    );
+    assert!(
+        workspace.join("new-wt").is_dir(),
+        "the worktree's directory stays"
+    );
+    assert!(
+        !workspace.join(".git/worktrees/new-wt").exists(),
+        "the admin directory is removed"
+    );
+    let report = output
+        .protected_paths
+        .as_ref()
+        .expect("the rollback is in the result");
+    let restored: BTreeSet<&str> = report.restored.iter().map(String::as_str).collect();
+    assert_eq!(
+        restored,
+        BTreeSet::from_iter([
+            ".git/worktrees/new-wt (removed; the files in new-wt remain)",
+            "new-wt/.git (removed; the files in new-wt remain)",
+            "new-wt/.fiber (removed; the files in new-wt remain)",
+        ])
+    );
+    assert!(report.failed.is_empty(), "got {:?}", report.failed);
+    assert!(
+        text(&output).contains("new-wt/.git (removed; the files in new-wt remain)"),
+        "the model's result names each removed path: {}",
+        text(&output)
+    );
+}
+
 #[test]
 fn an_unavailable_sandbox_does_not_declare_the_shell_confined() {
     let dir = fakes::TempDir::new("fiber-tools-shell-sandbox-fail");

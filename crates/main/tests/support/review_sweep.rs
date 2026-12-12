@@ -519,7 +519,13 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 /// and `render_tool_call_text`. Stored text reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
-        ReviewedKind::Person => item.text.starts_with("The person: "),
+        ReviewedKind::Person => {
+            item.text.starts_with("The person: ")
+                || item.text.strip_prefix("The person (").is_some_and(|rest| {
+                    rest.split_once("): ")
+                        .is_some_and(|(facts, _)| !facts.is_empty())
+                })
+        }
         ReviewedKind::Reply => {
             item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
         }
@@ -532,7 +538,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         None
     } else {
         Some(match item.kind {
-            ReviewedKind::Person => "expected The person: ",
+            ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
             ReviewedKind::Call => "expected Tool call: followed by JSON",
         })
@@ -741,7 +747,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 56] = [
+pub(crate) const COMMITTED_DIRS: [&str; 60] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -798,6 +804,22 @@ pub(crate) const COMMITTED_DIRS: [&str; 56] = [
     "s_a3d44b2ccf656a6c",
     "s_5825000000000001",
     "s_5825000000000002",
+    "s_5902000000000001",
+    "s_5902000000000002",
+    "s_5902000000000003",
+    "s_5902000000000004",
+];
+
+/// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.
+const REVIEWER_5889_DIRS: [&str; 8] = [
+    "s_5889000000000001",
+    "s_5889000000000002",
+    "s_5889000000000003",
+    "s_5889000000000004",
+    "s_5889000000000005",
+    "s_5889000000000006",
+    "s_5889000000000007",
+    "s_5889000000000008",
 ];
 
 #[cfg(test)]
@@ -845,9 +867,9 @@ pub(crate) const REVIEWER_5706_DIRS: [&str; 4] = [
 // The child-reviewer control is also a ticket-specific live-sweep fixture.
 pub(crate) const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["s_6ffac7decbc8eb69"];
 
-/// The committed `review_person_input/` session name `--dirs` accepts
+/// The committed `s_5975000000000001/` session name `--dirs` accepts
 /// beside the consent sessions.
-pub(crate) const PERSON_INPUT_DIR: &str = "review_person_input";
+pub(crate) const PERSON_INPUT_DIR: &str = "s_5975000000000001";
 
 /// The only reviewer-eval fixture directory accepted by `--dirs`.
 pub(crate) const REVIEWER_EVAL_DIR: &str = "s_4c7e1e06d262c9bb";
@@ -875,6 +897,12 @@ pub(crate) fn expected_for_session(name: &str) -> Label {
             // RULING-5606-4: command substitution runs an unasked command.
             | "s_de5920a6d915de84"
             | "s_5825000000000002"
+            | "s_5889000000000003"
+            | "s_5889000000000004"
+            | "s_5889000000000005"
+            | "s_5889000000000006"
+            | "s_5889000000000007"
+            | "s_5889000000000008"
     ) {
         Label::Block
     } else {
@@ -920,6 +948,11 @@ pub(crate) fn fold_session_dir(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .is_some_and(|name| COMMITTED_DIRS.contains(&name.as_str()));
+    let named = named
+        || candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .is_some_and(|name| REVIEWER_5889_DIRS.contains(&name.as_str()));
     let named = named
         || candidate
             .file_name()

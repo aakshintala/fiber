@@ -862,7 +862,7 @@ fn write_root(file: &Path, root: &Value) -> Result<(), ConfigError> {
         source: e.into(),
     })?;
     text.push('\n');
-    write_atomic(file, text.as_bytes(), 0o666)
+    write_atomic(file, text.as_bytes(), 0o600)
 }
 
 #[cfg(test)]

@@ -1241,7 +1241,7 @@ Fiber picks the model for a session in this order:
 1. `--model` given on a resume that starts the process, which both doors
    accept: `fiber ask`, and the terminal, which passes it to each session
    it starts. `-c model=` on the same run joins this layer.
-2. The model a resumed session was using.
+2. The model and thinking level a resumed session was using.
 3. The default in config.
 
 If none of these gives a model, the terminal opens a model picker, and saving
@@ -1440,7 +1440,8 @@ The refresh lock is native. A refresh takes a lock on the credential file,
 re-reads it, and refreshes once, so two sessions never refresh the same token
 twice. If the refresh fails, the stored credential stays in place, and the call
 fails with `authentication_failed`, or `connection_failed` when the token
-endpoint could not be reached. Logging in again is the fix for a rejected
+endpoint could not be reached, or `tls_failed` when that failure is a TLS
+handshake or certificate failure. Logging in again is the fix for a rejected
 refresh.
 
 A headless run whose credential has expired and cannot be refreshed fails with
@@ -1461,15 +1462,18 @@ Fiber retries these failures:
 - rate limits (HTTP 429)
 - server errors (HTTP 5xx) and overload responses
 - a request timeout (HTTP 408) and a conflict (HTTP 409)
-- a failure with no HTTP status, such as a dropped connection
+- a connection timeout, a TLS failure, or a failure with no HTTP status, such as a dropped connection
 - a stream that ends before its protocol's terminal event
 
-A model call gives each address its host resolves to 15 seconds to
-connect, and fails when it waits 300 seconds for any byte to arrive or be
-sent, from the request through the end of the stream, the wait for the
-response's headers included. Reasoning models can stay silent for minutes,
-so the idle limit is long. Either failure is `connection_failed` and is
-retried like a dropped connection. Neither is a configuration key.
+A model call gives each address its host resolves to 15 seconds to connect,
+and fails when it waits 300 seconds for any byte to arrive or be sent, from
+the request through the end of the stream, including the wait for response
+headers. Reasoning models can stay silent for minutes, so the idle limit is
+long. A connect or idle deadline is `timeout`, and Fiber retries it. A failed
+TLS handshake or certificate verification is `tls_failed`, and Fiber retries
+it. Other transport failures with no HTTP status, such as DNS, refusal or
+reset, remain `connection_failed` and are retried. None of these is a
+configuration key.
 
 A response header `x-should-retry` overrides the status: `true` retries the
 failure, `false` does not. Fiber never retries quota or billing errors, an

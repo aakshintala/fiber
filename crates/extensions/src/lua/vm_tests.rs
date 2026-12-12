@@ -9,11 +9,12 @@ use super::{credential_headers_are_strings, pending_error};
 use crate::host::failure::{Boundary, PendingFailure};
 use crate::{Error, ErrorCode};
 
-fn pending(message: &str, boundary: Boundary) -> PendingFailure {
+fn pending(message: &str, boundary: Boundary, code: ErrorCode) -> PendingFailure {
     PendingFailure {
         text: message.to_owned(),
         message: message.to_owned(),
         boundary,
+        code,
     }
 }
 
@@ -26,6 +27,7 @@ fn unattended_oauth_keeps_authentication_failed_when_uncaught() {
             Boundary::Unattended {
                 call: "poll".to_owned(),
             },
+            ErrorCode::AuthenticationFailed,
         ),
     );
     assert!(matches!(&error, Error::Unattended { call, .. } if call == "poll"));
@@ -36,20 +38,60 @@ fn unattended_oauth_keeps_authentication_failed_when_uncaught() {
 fn a_reached_refresh_keeps_authentication_failed_when_uncaught() {
     let error = pending_error(
         "acme",
-        pending("offline", Boundary::Refresh { reached: true }),
+        pending(
+            "offline",
+            Boundary::Refresh { reached: true },
+            ErrorCode::ConnectionFailed,
+        ),
     );
     assert!(matches!(&error, Error::RefreshRejected { message, .. } if message == "offline"));
     assert_eq!(error.code(), ErrorCode::AuthenticationFailed);
 }
 
 #[test]
-fn an_unreached_refresh_keeps_connection_failed_when_uncaught() {
+fn a_reached_refresh_ignores_a_tls_code_when_uncaught() {
     let error = pending_error(
         "acme",
-        pending("host.http: offline", Boundary::Refresh { reached: false }),
+        pending(
+            "host.http: tls",
+            Boundary::Refresh { reached: true },
+            ErrorCode::TlsFailed,
+        ),
     );
-    assert!(matches!(&error, Error::RefreshUnreachable { .. }));
-    assert_eq!(error.code(), ErrorCode::ConnectionFailed);
+    assert!(matches!(&error, Error::RefreshRejected { .. }));
+    assert_eq!(error.code(), ErrorCode::AuthenticationFailed);
+}
+
+#[test]
+fn an_unreached_refresh_reports_tls_failed_only_for_a_tls_code() {
+    // Each row: the code the failed request carried, and the code the
+    // uncaught refresh reports.
+    let rows = [
+        (ErrorCode::TlsFailed, ErrorCode::TlsFailed),
+        (ErrorCode::ConnectionFailed, ErrorCode::ConnectionFailed),
+        (ErrorCode::Timeout, ErrorCode::ConnectionFailed),
+        (ErrorCode::AuthenticationFailed, ErrorCode::ConnectionFailed),
+        (
+            ErrorCode::Other("vendor_tls_failed".to_owned()),
+            ErrorCode::ConnectionFailed,
+        ),
+        (ErrorCode::Other(String::new()), ErrorCode::ConnectionFailed),
+    ];
+    for (carried, reported) in rows {
+        let error = pending_error(
+            "acme",
+            pending(
+                "host.http: offline",
+                Boundary::Refresh { reached: false },
+                carried.clone(),
+            ),
+        );
+        assert!(
+            matches!(&error, Error::RefreshUnreachable { message, .. } if message == "host.http: offline"),
+            "{carried:?}: {error:?}"
+        );
+        assert_eq!(error.code(), reported, "{carried:?}");
+    }
 }
 
 #[test]
@@ -139,6 +181,7 @@ fn an_unattended_show_keeps_authentication_failed_when_uncaught() {
             Boundary::Unattended {
                 call: "show".to_owned(),
             },
+            ErrorCode::AuthenticationFailed,
         ),
     );
     assert!(matches!(&error, Error::Unattended { call, .. } if call == "show"));

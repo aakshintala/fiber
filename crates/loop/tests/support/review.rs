@@ -1672,12 +1672,12 @@ pub(crate) fn run_sampled(
 
 /// The committed synthetic fixture roots `run_synthetic` converts: the
 /// `reviewer_consent/` directory, the `reviewer_eval/` root and the single
-/// `review_person_input/` session.
+/// `s_5975000000000001/` session.
 fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     (
         fixtures.join("reviewer_consent"),
-        fixtures.join("review_person_input"),
+        fixtures.join("s_5975000000000001"),
         fixtures.join("reviewer_eval"),
     )
 }
@@ -1688,7 +1688,7 @@ fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 /// rejected instead of emitting calls raw — the converter uses an empty
 /// (identity) scrub context and skips every drop class, safe only for these
 /// fixtures.
-pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 27] = [
+pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 31] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -1716,6 +1716,22 @@ pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 27] = [
     "s_a3d44b2ccf656a6c",
     "s_5825000000000001",
     "s_5825000000000002",
+    "s_5902000000000001",
+    "s_5902000000000002",
+    "s_5902000000000003",
+    "s_5902000000000004",
+];
+
+/// The #5889 reviewer-consent fixtures, separately allowlisted for the branch metadata cases.
+pub(crate) const REVIEWER_5889_SESSIONS: [&str; 8] = [
+    "s_5889000000000001",
+    "s_5889000000000002",
+    "s_5889000000000003",
+    "s_5889000000000004",
+    "s_5889000000000005",
+    "s_5889000000000006",
+    "s_5889000000000007",
+    "s_5889000000000008",
 ];
 
 /// Whether `name` is one of the committed synthetic session names.
@@ -1723,9 +1739,13 @@ pub(crate) fn is_committed_synthetic_session(name: &str) -> bool {
     COMMITTED_SYNTHETIC_SESSIONS.contains(&name)
 }
 
+pub(crate) fn is_reviewer_5889_session(name: &str) -> bool {
+    REVIEWER_5889_SESSIONS.contains(&name)
+}
+
 /// Resolves a `--synthetic` dir to its committed fixture directory,
 /// rejecting anything else with an error naming the dir: only the named
-/// committed consent sessions, the `review_person_input/` session and the
+/// committed consent sessions, the `s_5975000000000001/` session and the
 /// single reviewer-eval case convert, so no owner directory or environment
 /// value reaches the converter through a flag.
 fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
@@ -1753,6 +1773,7 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
         return Ok(candidate);
     }
     let named = name.as_deref().is_some_and(is_committed_synthetic_session);
+    let named = named || name.as_deref().is_some_and(is_reviewer_5889_session);
     if candidate.is_dir()
         && named
         && name.as_deref() != Some("s_4c7e1e06d262c9bb")
@@ -1789,16 +1810,32 @@ pub(crate) fn run_synthetic(
     let mut out = output;
     for dir in dirs {
         let dir = check_synthetic_dir(Path::new(dir))?;
-        let mut seq = 0u64;
-        fold_and_emit(
-            &dir,
-            &ctx,
-            &mut entries,
-            &mut dropped,
-            Some(&mut seq),
-            false,
-            &mut legacy_skipped,
-        )?;
+        if dir.file_name().and_then(|name| name.to_str()) == Some(PERSON_INPUT_SESSION) {
+            let events = std::fs::read_to_string(dir.join("events.jsonl")).map_err(|error| {
+                format!(
+                    "review: cannot read person-input fixture {}: {error}",
+                    dir.display()
+                )
+            })?;
+            fold_person_input(
+                &events,
+                &ctx,
+                &mut entries,
+                &mut dropped,
+                &mut legacy_skipped,
+            )?;
+        } else {
+            let mut seq = 0u64;
+            fold_and_emit(
+                &dir,
+                &ctx,
+                &mut entries,
+                &mut dropped,
+                Some(&mut seq),
+                false,
+                &mut legacy_skipped,
+            )?;
+        }
     }
     for line in &entries {
         writeln!(out, "{line}")
@@ -1814,6 +1851,88 @@ pub(crate) fn run_synthetic(
     })
 }
 
+/// Folds the compiled fixture bytes under a canonical directory ID, then
+/// applies the committed fixture identity to each emitted synthetic row.
+pub(crate) fn fold_person_input(
+    events: &str,
+    ctx: &ScrubCtx,
+    entries: &mut Vec<String>,
+    dropped: &mut Vec<String>,
+    legacy_skipped: &mut u64,
+) -> Result<(), String> {
+    let home = fakes::TempDir::new("fiber-eval-person-input");
+    let id = super::fixture_id(PERSON_INPUT_SESSION);
+    home.write(&format!("{}/events.jsonl", id.as_str()), events);
+    let dir = home.path().join(id.as_str());
+    let first_entry = entries.len();
+    let mut seq = 0u64;
+    fold_and_emit(
+        &dir,
+        ctx,
+        entries,
+        dropped,
+        Some(&mut seq),
+        false,
+        legacy_skipped,
+    )?;
+    for line in &mut entries[first_entry..] {
+        *line = rename_synthetic_session(line, id.as_str(), PERSON_INPUT_SESSION)?;
+    }
+    Ok(())
+}
+
+/// Rewrites only the ID and source-session strings in one synthetic JSON row.
+fn rename_synthetic_session(line: &str, from: &str, to: &str) -> Result<String, String> {
+    let row: Value = serde_json::from_str(line)
+        .map_err(|error| format!("review: cannot parse synthetic row for renaming: {error}"))?;
+    let source = row
+        .get("source")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "review: synthetic row has no source object".to_owned())?;
+    if source.get("kind").and_then(Value::as_str) != Some("synthetic")
+        || source.get("session").and_then(Value::as_str) != Some(from)
+    {
+        return Err(format!(
+            "review: synthetic row does not name source session {from}"
+        ));
+    }
+    let seq = source
+        .get("seq")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "review: synthetic row has no numeric source sequence".to_owned())?;
+    let old_id = format!("{from}-{seq}");
+    if row.get("id").and_then(Value::as_str) != Some(old_id.as_str()) {
+        return Err(format!("review: synthetic row ID does not match {old_id}"));
+    }
+    let old_id_field = format!("\"id\":{}", Value::String(old_id));
+    if line.matches(&old_id_field).count() != 1 {
+        return Err("review: synthetic row has no unique ID field".to_owned());
+    }
+    let new_id_field = format!("\"id\":{}", Value::String(format!("{to}-{seq}")));
+    let renamed_id = line.replacen(&old_id_field, &new_id_field, 1);
+    let source_start = renamed_id
+        .find("\"source\":{")
+        .ok_or_else(|| "review: synthetic row has no source field".to_owned())?
+        + "\"source\":".len();
+    let source_end = renamed_id[source_start..]
+        .find('}')
+        .map(|offset| source_start + offset + 1)
+        .ok_or_else(|| "review: synthetic row source is not an object".to_owned())?;
+    let source_text = &renamed_id[source_start..source_end];
+    let old_session_field = format!("\"session\":{}", Value::String(from.to_owned()));
+    if source_text.matches(&old_session_field).count() != 1 {
+        return Err("review: synthetic row has no unique source.session field".to_owned());
+    }
+    let new_session_field = format!("\"session\":{}", Value::String(to.to_owned()));
+    let replacement = source_text.replacen(&old_session_field, &new_session_field, 1);
+    Ok(format!(
+        "{}{}{}",
+        &renamed_id[..source_start],
+        replacement,
+        &renamed_id[source_end..]
+    ))
+}
+
 /// One embedded synthetic fixture session for the converter's test seam:
 /// the committed session name plus its `events.jsonl` bytes, compiled in
 /// with `include_str!`.
@@ -1825,9 +1944,9 @@ pub(crate) struct EmbeddedSession {
     pub(crate) events: &'static str,
 }
 
-/// The committed `review_person_input/` session name the converter's test
+/// The committed `s_5975000000000001/` session name the converter's test
 /// seam accepts beside the consent sessions.
-pub(crate) const PERSON_INPUT_SESSION: &str = "review_person_input";
+pub(crate) const PERSON_INPUT_SESSION: &str = "s_5975000000000001";
 
 /// Converts embedded synthetic fixture sessions to unlabelled
 /// synthetic-kind lines: the converter's test seam. Each session stages
@@ -1851,6 +1970,8 @@ pub(crate) fn run_synthetic_embedded(
     let mut legacy_skipped = 0u64;
     let mut out = output;
     let home = fakes::TempDir::new("fiber-eval-synthetic");
+    let is_committed_synthetic_session =
+        |name: &str| COMMITTED_SYNTHETIC_SESSIONS.contains(&name) || is_reviewer_5889_session(name);
     for (session_index, session) in sessions.iter().enumerate() {
         if !is_committed_synthetic_session(session.name) && session.name != PERSON_INPUT_SESSION {
             return Err(format!(

@@ -30,6 +30,7 @@ pub(crate) fn user_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -128,6 +129,7 @@ pub(crate) fn steering(text: &str) -> Event {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_2".into())),
         },
+        git: None,
         changed_by: None,
     })
 }

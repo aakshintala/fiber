@@ -965,6 +965,7 @@ fn compaction_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })

@@ -15,7 +15,7 @@ fn a_failed_model_selection_includes_manifest_notices() {
     let temp = fakes::TempDir::new("fiber-session-failed-model-notice");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let model = json!({
         "name": "acme",
@@ -87,7 +87,37 @@ fn protected_path_notice_distinguishes_empty_and_restored_reports() {
     };
     let notice = super::protected_paths_notice(Some(restored)).expect("restoration is announced");
     assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
-    assert!(notice.message.contains(".fiber"));
+    assert_eq!(notice.message, "restored protected paths: .fiber");
+}
+
+#[test]
+fn protected_path_notice_names_a_failed_restore() {
+    let failure = || contract::shapes::ProtectedPathFailure {
+        path: ".git/config".to_owned(),
+        message: "Permission denied (os error 13)".to_owned(),
+    };
+    let failed_only = contract::shapes::ProtectedPaths {
+        restored: Vec::new(),
+        failed: vec![failure()],
+    };
+    let notice =
+        super::protected_paths_notice(Some(failed_only)).expect("a failed restore is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestoreFailed);
+    assert_eq!(
+        notice.message,
+        "could not restore protected paths: .git/config: Permission denied (os error 13)"
+    );
+
+    let mixed = contract::shapes::ProtectedPaths {
+        restored: vec![".fiber".to_owned()],
+        failed: vec![failure()],
+    };
+    let notice = super::protected_paths_notice(Some(mixed)).expect("a mixed report is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestoreFailed);
+    assert_eq!(
+        notice.message,
+        "restored protected paths: .fiber; could not restore protected paths: .git/config: Permission denied (os error 13)"
+    );
 }
 
 #[test]
@@ -95,7 +125,7 @@ fn session_composition_defers_protected_git_discovery() {
     let temp = fakes::TempDir::new("fiber-session-deferred-protection");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join(".git/config"), b"malformed config\n").unwrap();
     std::fs::write(
@@ -149,7 +179,7 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
     let temp = fakes::TempDir::new("fiber-session-deprecated-model");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let models = json!([
         {"id":"retired", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000},
@@ -214,7 +244,7 @@ fn the_picker_catalogue_omits_deprecated_models() {
     let temp = fakes::TempDir::new("fiber-picker-deprecated-model");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let models = json!([
         {"id":"retired", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000},
@@ -274,7 +304,7 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     let temp = fakes::TempDir::new("fiber-switch-deprecated-model");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let models = json!([
         {"id":"retired", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000},
@@ -376,7 +406,7 @@ fn session_start_spawns_a_due_catalog_fetch() {
     let temp = fakes::TempDir::new("fiber-session-models-dev");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let (_, project) = cli::project_of(&home, &workspace).unwrap();
     let config = config::Config::load(config::Sources {
@@ -421,7 +451,7 @@ fn session_start_composition_parity() {
     let temp = fakes::TempDir::new("fiber-session-placeholder-catalog");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let models = json!([
         {"id":"m", "protocol":"openai-responses", "base_url":"https://{workspace}/v1", "context_window":1000}

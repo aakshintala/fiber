@@ -1,4 +1,30 @@
+use super::write_whole;
 use super::{DELIVERY_LIMIT, LINE_LIMIT, bound_lines};
+
+#[test]
+fn delivery_artifact_directories_and_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = fakes::TempDir::new("fiber-delivery-private-mode");
+    let session = temp.path().join("session");
+    std::fs::create_dir(&session).unwrap();
+    let file = session.join("artifacts/delivery.txt");
+
+    write_whole(&file, b"private delivery").unwrap();
+
+    assert_eq!(
+        std::fs::metadata(file.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
 
 #[test]
 fn replacement_line_limit_cuts_only_above_the_cap() {

@@ -516,8 +516,8 @@ fn a_resumed_estimate_waits_for_a_reply_before_starting_a_background_note() {
 
     let (outcome, _) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    let previous_requests = session.requests().len();
-    assert_eq!(previous_requests, 1);
+    let previous_requests = session.request_mark();
+    assert_eq!(session.requests().len(), 1);
 
     session.resume(Vec::new());
     let looped = session.looped.take().unwrap();
@@ -525,15 +525,12 @@ fn a_resumed_estimate_waits_for_a_reply_before_starting_a_background_note() {
     session.inbox.send(delivery("again")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
 
-    let requests = session.requests();
-    assert_eq!(requests.len(), previous_requests + 3);
-    assert_eq!(
-        requests[previous_requests].conversation.last(),
-        Some(&user("again"))
-    );
+    let requests = session.requests_since(previous_requests);
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].conversation.last(), Some(&user("again")));
     assert!(
         text_of(
-            requests[previous_requests + 1]
+            requests[1]
                 .conversation
                 .last()
                 .expect("the measured context starts a background-note request")
@@ -1158,7 +1155,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     );
     let (outcome, _) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    let previous_requests = session.requests().len();
+    let previous_requests = session.request_mark();
 
     session.resume(Vec::new());
     let looped = session.looped.take().unwrap();
@@ -1174,7 +1171,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
         .iter()
         .rposition(|line| line.kind() == EventKind::CompactionStarted)
         .expect("the resumed turn compacts before its first request");
-    assert_eq!(session.requests().len(), previous_requests + 2);
+    assert_eq!(session.requests_since(previous_requests).len(), 2);
 }
 
 #[test]

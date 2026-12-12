@@ -15,6 +15,7 @@ mod pdf;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 /// Exit code: the image was refused or cannot be decoded.
@@ -137,7 +138,11 @@ pub(crate) fn valid_stem(stem: &str) -> bool {
 /// Writes `bytes` to a file that must not exist yet, so a name is never
 /// reused for different bytes.
 pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
     file.write_all(bytes)?;
     file.flush()
 }

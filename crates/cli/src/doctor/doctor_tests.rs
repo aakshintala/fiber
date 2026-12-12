@@ -62,7 +62,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let root = fakes::TempDir::under(Path::new("/tmp"), "fiber-doctor-report");
-        fs::create_dir_all(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir_all(root.path().join("workspace")).unwrap();
         Self { root }
     }
@@ -307,7 +307,7 @@ fn the_ready_report_equals_the_literal() {
     assert_eq!(
         out,
         format!(
-            "✓ A session can start.\nNo key is checked against its server.\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\ncredential default: environment variable FIBER_TEST_FAKE_KEY (key found)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
+            "✓ A session can start.\nNo key is checked against its server.\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\nreviewer model is not set: run `fiber setup --reviewer-model <provider/model>`\ncredential default: environment variable FIBER_TEST_FAKE_KEY (key found)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
             logs = home.join("logs").display(),
             crash = home
                 .join("crashes/s_0123456789abcdef-1699989200000.txt")
@@ -484,7 +484,7 @@ fn no_key_blocks_directly_after_its_block() {
     assert_eq!(
         out,
         format!(
-            "✗ A session can't start.\nno key for fake: run `fiber login fake`\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\ncredential default: environment variable FIBER_TEST_FAKE_KEY (no key)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (no key)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
+            "✗ A session can't start.\nno key for fake: run `fiber login fake`\n\nFiber\nfiber {VERSION}\npermissions: auto\nMCP servers: 2\n\nModel\nmodel: fake/m (provider fake)\nreviewer model is not set: run `fiber setup --reviewer-model <provider/model>`\ncredential default: environment variable FIBER_TEST_FAKE_KEY (no key)\n\nProviders\nfake: key found\n  * default  environment variable FIBER_TEST_FAKE_KEY (no key)\n    work  stored in credentials/fake/work (key found)\n\nHub\nhub: not running\n\nLogs\nlogs: {logs}\nnewest error: hub.log, 2d old, config_invalid: The file config.json is not valid JSON.\nnewest crash: {crash}, 3h old\n",
             logs = home.join("logs").display(),
             crash = home
                 .join("crashes/s_0123456789abcdef-1699989200000.txt")

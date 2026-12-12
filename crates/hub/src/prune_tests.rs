@@ -34,6 +34,7 @@ use crate::testkit::{DEADLINE, args, hub, id};
 /// One named deadline per receive: the hub answers before it.
 fn exchange(machine: Arc<dyn crate::Machine>, commands: Vec<Value>) -> Vec<Value> {
     let temp = fakes::TempDir::new("hp");
+    support::private_fs::normalize_private_dir(temp.path()).unwrap();
     let clock: Arc<dyn Clock> = FakeClock::new();
     let hub = hub(temp.path(), Arc::new(FakeStarter::hang(temp.path())), clock);
     let hub = Arc::new(hub.with_machine(machine));
@@ -414,6 +415,7 @@ fn session(dir: &std::path::Path, project: &str, n: u64, from: Option<u64>) -> s
 #[test]
 fn the_passed_callback_deletes_through_the_hubs_own_delete() {
     let (held, dir) = crate::testkit::home("hp");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
     let root = session(&dir, "-p", 1, None);
     let fork = session(&dir, "-p", 2, Some(1));
     let row = crate::RecentRow {
@@ -478,6 +480,7 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
 #[test]
 fn prune_deletes_an_archived_session_like_any_other() {
     let (_held, dir) = crate::testkit::home("hp-archived");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
     let archived = session(&dir, "-p", 1, None);
     let mut log = fs::read_to_string(archived.join("events.jsonl")).unwrap();
     log.push_str(&format!(
@@ -518,6 +521,7 @@ fn append_moved(dir: &std::path::Path, old: u64, next: u64) {
 #[test]
 fn prune_with_cascade_removes_a_moved_parent_and_its_cross_project_child() {
     let (_held, dir) = crate::testkit::home("hp-moved");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
     let root = session(&dir, "-p", 1, None);
     append_moved(&root, 1, 2);
     let moved = session(&dir, "-q", 2, Some(1));
@@ -543,6 +547,7 @@ fn prune_with_cascade_removes_a_moved_parent_and_its_cross_project_child() {
 #[test]
 fn the_passed_callback_maps_a_forked_set_to_stale_request() {
     let (_held, dir) = crate::testkit::home("hp");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
     let root = session(&dir, "-p", 1, None);
     let fork = session(&dir, "-p", 2, Some(1));
     let clock: Arc<dyn Clock> = FakeClock::new();

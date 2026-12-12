@@ -13,12 +13,30 @@
 )]
 
 use std::fs;
+use std::path::Path;
 
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
-use super::pty::{Grid, Run};
+use super::pty::{Grid, Mark, Run};
 use super::{Setup, write_json};
+
+/// The report for a missing delegate model request: its wait name, recent
+/// session event tails and the current terminal screen. The screen is read
+/// here so a journey only asks for this report on the failure path.
+pub(crate) fn delegate_request_failure_report(run: &Run, sessions: &Path) -> String {
+    let screen = run.screen();
+    delegate_request_failure_report_from_screen(sessions, &screen.contents)
+}
+
+/// Composes the delegate-request failure report from captured diagnostics.
+pub(crate) fn delegate_request_failure_report_from_screen(sessions: &Path, screen: &str) -> String {
+    format!(
+        "the held delegate model request; session event tails:\n{}\nscreen:\n{}",
+        super::session_logs_tail(sessions),
+        screen
+    )
+}
 
 /// The spinner glyphs of the working line: braille frames, or `●` under
 /// reduced motion.
@@ -305,7 +323,7 @@ pub(crate) fn ctx_size_drawn(screen: &Grid) -> bool {
 /// then its release on the same cell. The notice fades only after ten
 /// seconds of real time, so a journey dismisses it instead.
 #[track_caller]
-pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) {
+pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) -> Mark {
     let y = screen
         .rows
         .iter()
@@ -316,7 +334,7 @@ pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) {
     let x = (0..cols)
         .find(|x| screen.cell(*x, y).symbol == "✕")
         .unwrap_or_else(|| panic!("no ✕ on the notice row in {:?}", screen.rows));
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes())
 }
 
 /// Installs a provider `fake` with models `alpha-1` (named

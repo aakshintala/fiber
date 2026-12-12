@@ -39,7 +39,7 @@ struct Env {
 impl Env {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-lazy-commands");
-        fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir(root.path().join("workspace")).unwrap();
         Self { root }
     }

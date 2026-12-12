@@ -90,8 +90,8 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     assert!(server.await_requests(1, setup.deadline), "the turn runs");
     // Home lists the live session; the entry bar has focus at launch.
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    let screen = run.wait_screen("the home session row", |screen| {
+    let ready_mark = run.ready();
+    let screen = run.wait_screen(ready_mark, "the home session row", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("first"))
     });
 
@@ -122,8 +122,8 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     // Down from the entry bar focuses the chip row on the workspace
     // chip. Either background proves the focus landed; the assertion
     // below pins which one.
-    run.write(b"\x1b[B");
-    let screen = run.wait_screen("the focused workspace chip", |screen| {
+    let focus_mark = run.write(b"\x1b[B");
+    let screen = run.wait_screen(focus_mark, "the focused workspace chip", |screen| {
         let bg = screen.cell(ws, chip).bg;
         bg == lifted || bg == hover
     });
@@ -162,8 +162,8 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
         .collect();
     assert!(brackets.len() >= 2, "another chip in {row:?}");
     let mx = brackets[1];
-    run.write(format!("\x1b[<35;{};{}M", mx + 1, chip + 1).as_bytes());
-    let screen = run.wait_screen("the hovered model chip", |screen| {
+    let hover_mark = run.write(format!("\x1b[<35;{};{}M", mx + 1, chip + 1).as_bytes());
+    let screen = run.wait_screen(hover_mark, "the hovered model chip", |screen| {
         let bg = screen.cell(mx, chip).bg;
         bg == lifted || bg == hover
     });
@@ -194,8 +194,8 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
         .find(|y| row_text(&screen, *y).contains("first"))
         .expect("the session row");
     let sx = find_col(&screen, srow, "first");
-    run.write(format!("\x1b[<35;{};{}M", sx + 1, srow + 1).as_bytes());
-    let screen = run.wait_screen("the hovered session row", |screen| {
+    let row_hover_mark = run.write(format!("\x1b[<35;{};{}M", sx + 1, srow + 1).as_bytes());
+    let screen = run.wait_screen(row_hover_mark, "the hovered session row", |screen| {
         screen.cell(sx, srow).bg == hover
     });
     for dx in 0..5 {

@@ -37,6 +37,7 @@ mod first;
 mod idle;
 mod listen;
 mod machine;
+mod nofile;
 mod pairing;
 mod port;
 mod prompt_history;
@@ -251,6 +252,11 @@ pub fn serve(
     machine: Arc<dyn Machine>,
     keeper_probe: Option<Arc<dyn KeeperProbe>>,
 ) -> Result<i32, StartError> {
+    let tightened =
+        support::private_fs::normalize_startup_tree(home).map_err(|source| StartError::Io {
+            path: home.to_path_buf(),
+            source,
+        })?;
     let lock = match mode {
         Mode::OnDemand => match listen::lock(home)? {
             Some(lock) => lock,
@@ -259,6 +265,15 @@ pub fn serve(
         Mode::Installed => listen::lock_wait(home)?,
     };
     let diag = crate::diag::open(home, Arc::clone(&clock));
+    for directory in tightened {
+        diag.line(
+            Severity::Info,
+            None,
+            "permissions_tightened",
+            &format!("Permissions were tightened for {}.", directory.display()),
+        );
+    }
+    crate::nofile::raise(&diag);
     let bound = match configure_and_bind(&lock, home, configure) {
         Ok(Some(bound)) => Ok(bound),
         Ok(None) => match mode {

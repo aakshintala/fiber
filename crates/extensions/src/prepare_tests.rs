@@ -592,6 +592,15 @@ fn prepare_binary_downloads_the_binary_but_runs_no_install_step() {
         std::fs::read(dir.path().join("bin").join("acme")).unwrap(),
         body
     );
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(dir.path().join("bin/acme"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
     assert!(
         !dir.path().join("step-ran").exists(),
         "the pre-stage runs no install step"

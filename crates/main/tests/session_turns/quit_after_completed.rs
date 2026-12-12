@@ -83,11 +83,11 @@ fn quitting_right_after_completed_exits_and_restores_the_terminal() {
     // order-free: each predicate reads the accumulated grid, and the
     // prompt, the reply and the completed paint all stay drawn (see
     // #1775).
-    run.wait_screen("the prompt", prompt);
-    run.ready();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", reply);
-    run.wait_screen("the completed turn", completed);
+    run.wait_screen_any("the prompt", prompt);
+    let _ready_mark = run.ready();
+    let answer_mark = run.write(b"say hi\r");
+    run.wait_screen(answer_mark, "the reply", reply);
+    run.wait_screen(answer_mark, "the completed turn", completed);
     let stalled_at = run.output().len();
     run.stall();
     // Quitting is taken in any state (`docs/tui.md`, "Quit"): the test's

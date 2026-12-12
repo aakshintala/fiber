@@ -246,6 +246,83 @@ fn threads_skip_a_tid_whose_status_disappeared() {
 }
 
 #[test]
+fn threads_treat_only_not_found_and_esrch_status_errors_as_vanished() {
+    for (os_error, vanished) in [
+        (2, true),
+        (rustix::io::Errno::SRCH.raw_os_error(), true),
+        (4, false),
+    ] {
+        let error = std::io::Error::from_raw_os_error(os_error);
+        assert_eq!(
+            super::thread_vanished(&error),
+            vanished,
+            "os error {os_error}"
+        );
+    }
+}
+
+#[test]
+fn threads_skip_a_tid_whose_status_vanishes_with_esrch_and_idle_check_reports_it() {
+    let root = fakes::TempDir::new("linux-threads-esrch");
+    let task = root.path().join("task");
+    let vanished = task.join("4101");
+    let survivor = task.join("4102");
+    std::fs::create_dir_all(&vanished).unwrap();
+    std::fs::create_dir_all(&survivor).unwrap();
+    std::fs::write(survivor.join("status"), STATUS).unwrap();
+    std::fs::write(survivor.join("comm"), "survivor\n").unwrap();
+    let vanished_status = vanished.join("status");
+
+    let after = super::threads_in_with(&task, |path| {
+        if path == vanished_status.as_path() {
+            let error = std::io::Error::from_raw_os_error(rustix::io::Errno::SRCH.raw_os_error());
+            assert_eq!(
+                error.raw_os_error(),
+                Some(rustix::io::Errno::SRCH.raw_os_error())
+            );
+            Err(error)
+        } else {
+            std::fs::read_to_string(path)
+        }
+    })
+    .unwrap();
+    assert_eq!(after.keys().copied().collect::<Vec<_>>(), vec![4102]);
+
+    let before = BTreeMap::from([
+        (4101, named(0, 0, "fiber-workspace")),
+        (4102, named(12, 3, "survivor")),
+    ]);
+    let mut notes = Vec::new();
+    idle_switches(&before, &after, &mut notes);
+    assert_eq!(
+        notes,
+        vec!["thread 4101 (fiber-workspace) exited during the idle window"]
+    );
+
+    let denied = super::threads_in_with(&task, |path| {
+        if path == vanished_status.as_path() {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "permission denied",
+            ))
+        } else {
+            std::fs::read_to_string(path)
+        }
+    });
+    assert!(denied.unwrap_err().contains("permission denied"));
+
+    let survivor_status = survivor.join("status");
+    let malformed = super::threads_in_with(&task, |path| {
+        if path == survivor_status.as_path() {
+            Ok("State: S (sleeping)\n".to_owned())
+        } else {
+            std::fs::read_to_string(path)
+        }
+    });
+    assert!(malformed.is_err());
+}
+
+#[test]
 fn threads_error_when_no_tid_has_a_readable_status() {
     let root = fakes::TempDir::new("linux-threads-no-survivor");
     let vanished = root.path().join("vanished");

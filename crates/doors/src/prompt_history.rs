@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -141,6 +142,7 @@ pub(crate) fn append(
     OpenOptions::new()
         .append(true)
         .create(true)
+        .mode(0o600)
         .open(path)?
         .write_all(line.as_bytes())
 }

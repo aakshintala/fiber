@@ -48,6 +48,11 @@ impl Setup {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         // A hard link, not a copy: the bytes and inode are the built
         // binary's, so nothing new is executed (`docs/testing.md`, "Waits
@@ -433,6 +438,7 @@ fn models_lists_openrouter_models_from_a_refresh_once_cached() {
     )])
     .unwrap();
     openrouter(&setup, &server);
+    let first_mark = server.mark();
     let first = setup.fiber(&["models", "--json"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     assert_eq!(first.stderr, "");
@@ -446,7 +452,7 @@ fn models_lists_openrouter_models_from_a_refresh_once_cached() {
             "openrouter/openrouter/auto",
         ]
     );
-    let requests = server.requests();
+    let requests = server.requests_since(&first_mark);
     assert_eq!(requests.len(), 1);
     let only = requests.first().unwrap();
     assert_eq!(only.method.as_str(), "GET");
@@ -454,10 +460,11 @@ fn models_lists_openrouter_models_from_a_refresh_once_cached() {
     assert_eq!(only.header("authorization"), None);
     assert!(setup.home().join("cache/models/openrouter.json").is_file());
 
+    let second_mark = server.mark();
     let second = setup.fiber(&["models", "--json"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_eq!(second.stdout, first.stdout);
-    assert_eq!(server.requests().len(), 1);
+    assert!(server.requests_since(&second_mark).is_empty());
 }
 
 #[test]
@@ -484,7 +491,7 @@ fn a_failed_openrouter_refresh_keeps_the_cached_list() {
         .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
         .unwrap();
     let cached = std::fs::read(&file).unwrap();
-
+    let refresh_mark = server.mark();
     let second = setup.fiber(&["models", "--json"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_eq!(second.stdout, first.stdout);
@@ -493,7 +500,7 @@ fn a_failed_openrouter_refresh_keeps_the_cached_list() {
     // the cache as it was, once the detached child has exited.
     wait_for_refresh_exit(setup.deadline, &setup.refresh_pattern());
     assert_eq!(std::fs::read(&file).unwrap(), cached);
-    assert_eq!(server.requests().len(), 2);
+    assert_eq!(server.requests_since(&refresh_mark).len(), 1);
 
     let third = setup.fiber(&["models", "--json"]);
     assert_eq!(third.code, Some(0), "stderr: {}", third.stderr);
@@ -672,7 +679,7 @@ fn models_prints_a_stale_list_at_once_and_it_is_fresh_on_the_next_run() {
         .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
         .unwrap();
     let old = std::fs::read(&file).unwrap();
-
+    let request_mark = server.mark();
     let first = setup.fiber(&["models"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     assert_eq!(first.stderr, "");
@@ -689,9 +696,11 @@ fn models_prints_a_stale_list_at_once_and_it_is_fresh_on_the_next_run() {
     // The held response keeps the child waiting, so the cache must still
     // equal `old` here and differ only after `release()`.
     assert!(
-        server.await_requests(1, setup.deadline),
+        server
+            .await_request(&request_mark, |_| true, setup.deadline)
+            .is_some(),
         "the refresh child never requested the model list: saw {} requests for {} (refresh child pids: {:?})",
-        server.requests().len(),
+        server.requests_since(&request_mark).len(),
         file.display(),
         fakes::matching(&setup.refresh_pattern(), setup.deadline.left() / 2),
     );

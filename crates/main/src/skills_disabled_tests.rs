@@ -15,7 +15,7 @@ impl Home {
         let held = fakes::TempDir::new("fiber-skills-disabled-reader");
         let home = held.path().join("home");
         let workspace = held.path().join("workspace");
-        std::fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         std::fs::create_dir_all(&workspace).unwrap();
         Self {
             _held: held,

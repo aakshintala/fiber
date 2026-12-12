@@ -280,11 +280,11 @@ fn the_first_frame_shows_the_last_rows_and_no_frame_shows_others_before_the_bar(
     );
     // The end of the first frame proves the input reader runs before
     // any typing goes out.
-    run.ready();
-    run.wait_screen("the last turn's rows", |grid| {
+    let __pty_mark_1 = run.ready();
+    run.wait_screen(__pty_mark_1, "the last turn's rows", |grid| {
         grid.contents.contains(LAST) && !grid.contents.contains(FIRST)
     });
-    run.wait_screen("the scroll bar's thumb", |grid| {
+    run.wait_screen(__pty_mark_1, "the scroll bar's thumb", |grid| {
         grid.contents.contains(THUMB)
     });
     let screens = screens(&run.output());
@@ -407,19 +407,22 @@ fn a_running_session_appends_live_lines_below_the_last_rows() {
         &["resume", ID],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    run.ready();
-    run.wait_screen("the last turn's rows", |grid| {
+    let __pty_mark_2 = run.ready();
+    run.wait_screen(__pty_mark_2, "the last turn's rows", |grid| {
         grid.contents.contains(LAST) && !grid.contents.contains(FIRST)
     });
-    run.wait_screen("the scroll bar's thumb", |grid| {
+    run.wait_screen(__pty_mark_2, "the scroll bar's thumb", |grid| {
         grid.contents.contains(THUMB)
     });
-    let from = run.output().len();
-    run.write(b"say hi\r");
+    let __pty_mark_3 = run.write(b"say hi\r");
     // The finished title after the typing proves the live prompt's own
     // turn completed, not an earlier one.
-    run.wait_bytes(from, FINISHED_TITLE, "the live turn's finished title");
-    let screen = run.wait_screen("the live reply below the last rows", |grid| {
+    let __pty_mark_4 = run.wait_bytes(
+        __pty_mark_3,
+        FINISHED_TITLE,
+        "the live turn's finished title",
+    );
+    let screen = run.wait_screen(__pty_mark_3, "the live reply below the last rows", |grid| {
         let contents = &grid.contents;
         match (contents.find(LAST), contents.find(REPLY)) {
             (Some(last), Some(reply)) => last < reply,

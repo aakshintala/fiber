@@ -444,6 +444,7 @@ fn saved_path(line: &str) -> &str {
 #[test]
 fn binary_content_is_written_to_a_content_addressed_file() {
     use base64::Engine as _;
+    use std::os::unix::fs::PermissionsExt;
     let dir = fakes::TempDir::new("mcp-tool-artifacts-write");
     let call = call(dir.path());
     let encoded = base64::engine::general_purpose::STANDARD.encode(b"hi");
@@ -460,6 +461,10 @@ fn binary_content_is_written_to_a_content_addressed_file() {
     let path = dir.path().join(saved_path(text));
     let read = std::fs::read(&path).expect("the artifact is written");
     assert_eq!(read, b"hi");
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     // A repeated result rewrites the same file.
     let again = answer(&call, &result, &cancel());
     assert_eq!(again.content, out.content);

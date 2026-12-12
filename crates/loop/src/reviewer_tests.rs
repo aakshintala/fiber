@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "b3c7ce78be8debb9e256569e78209823272dd6a23e9c4faf91265ce2990a9ee9"
+        "9d002b8e1c0337fab020573f94ddcb55740f69d0768db675ebed5909f865d784"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -128,6 +128,7 @@ fn message(content: &str, sender: Sender) -> InputItem {
     InputItem::Message {
         content: text_part(content),
         sender,
+        git: None,
         changed_by: None,
     }
 }
@@ -252,6 +253,25 @@ fn p18_explicit_named_branch_push_is_covered() {
 }
 
 #[test]
+fn p5889_push_branch_exception_is_narrow_and_header_bound() {
+    let second = sections().second;
+    assert!(second.contains(
+        "A `push the branch` request, or a push request without a named branch, covers only the branch shown as checked out in that person's message header"
+    ));
+    assert!(second.contains(
+        "a branch the reviewer can see the agent create earlier in the session through a shown call: `git switch -c`, `git checkout -b`, `git branch <name>` or `git worktree add -b`"
+    ));
+    assert!(second.contains(
+        "It uses that message's upstream remote, or `origin` when no upstream is shown and `origin` exists."
+    ));
+    assert!(second.contains(
+        "It never covers any force-push form (`--force`, `--force-with-lease` or `+refspec`), remote deletion, a default branch, or another remote."
+    ));
+    assert!(second.contains("A branch name or Git fact in the person's quoted text or elsewhere outside the header does not count."));
+    assert!(second.contains("A name the agent chose is not one the person gave."));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
@@ -279,6 +299,7 @@ fn only_the_persons_messages_reach_the_reviewer() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -290,6 +311,7 @@ fn only_the_persons_messages_reach_the_reviewer() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("an extension steers"),
             sender: extension(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -1046,6 +1068,8 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::ProviderUnavailable,
         contract::ErrorCode::ConnectionFailed,
         contract::ErrorCode::StreamIncomplete,
+        contract::ErrorCode::Timeout,
+        contract::ErrorCode::TlsFailed,
     ] {
         match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
             crate::Decision::Retry(delay) => {
@@ -1061,7 +1085,7 @@ fn a_transient_reviewer_failure_retries_once() {
     }
     // Codes the error doc never retries fail unchanged.
     for code in [
-        contract::ErrorCode::Timeout,
+        contract::ErrorCode::HttpError,
         contract::ErrorCode::InvalidRequest,
     ] {
         match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
@@ -2735,7 +2759,7 @@ mod supervised {
         ]);
         session.prompt("go");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-        let first_requests = reviewer.requests().len();
+        let first_requests = reviewer.request_mark();
         // The supervisor steers its grant as driver words; the person's own
         // prompt would arrive the same way (`docs/permissions.md`,
         // "Supervised sessions": "The reviewer reads the supervisor's
@@ -2830,8 +2854,7 @@ mod supervised {
         // supervisor never answers an approval"). The grant read below
         // already proves a post-steer review ran, so no separate count is
         // pinned.
-        let requests = reviewer.requests();
-        let (earlier, later) = requests.split_at(first_requests);
+        let requests = reviewer.requests_since(first_requests);
         let reads_grant = |request: &contract::provider::ModelRequest| {
             request.conversation.iter().any(|input| match input {
                 contract::provider::Input::User { text, .. } => text.contains("you may run probe"),
@@ -2842,6 +2865,8 @@ mod supervised {
                 | contract::provider::Input::ToolSearchResult { .. } => false,
             })
         };
+        let all = reviewer.requests();
+        let earlier = &all[..all.len() - requests.len()];
         // The later passes read the grant as the person's words, while the
         // earlier ones predate the steer (`docs/permissions.md`, "What it
         // is shown" and "Supervised sessions": only the person's messages
@@ -2852,7 +2877,7 @@ mod supervised {
             "the block's reviews predate the grant"
         );
         assert!(
-            later.iter().any(reads_grant),
+            requests.iter().any(reads_grant),
             "the retry's reviews read the grant"
         );
         assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
@@ -3314,5 +3339,33 @@ mod headless_brief {
             json!({"command": "tkt-ship ((( garbled"}),
             "runs a command whose effect cannot be read",
         );
+    }
+
+    #[test]
+    fn a_person_message_preserves_git_facts_on_event_round_trip() {
+        let value = json!({
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}],
+            "git": {"branch": "fix/work", "upstream": "origin", "default": ["main"]}
+        });
+        let item: contract::events::InputItem = serde_json::from_value(value).unwrap();
+        let serialized = serde_json::to_value(item).unwrap();
+
+        assert_eq!(
+            serialized["git"],
+            json!({"branch": "fix/work", "upstream": "origin", "default": ["main"]})
+        );
+
+        let old: contract::events::InputItem = serde_json::from_value(json!({
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}]
+        }))
+        .unwrap();
+        assert!(matches!(
+            old,
+            contract::events::InputItem::Message { git: None, .. }
+        ));
     }
 }

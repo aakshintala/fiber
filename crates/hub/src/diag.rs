@@ -8,8 +8,7 @@
 //! holds a credential or token, prompt or model text, a tool's arguments or
 //! a configuration value. A log write failure never stops the hub.
 
-use std::fs::{self, DirBuilder};
-use std::os::unix::fs::DirBuilderExt;
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -27,11 +26,9 @@ use log::diag::{Level, Process};
 /// `info` until `with_level`.
 pub(crate) fn open(home: &Path, clock: Arc<dyn Clock>) -> log::diag::Diag {
     let logs = home.join("logs");
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&logs)
-        .unwrap_or(());
+    support::private_fs::create_private_dir(&logs)
+        .and_then(|()| support::private_fs::normalize_private_dir(&logs))
+        .unwrap_or(false);
     prune(&logs, clock.wall());
     prune(&home.join("crashes"), clock.wall());
     log::diag::Diag::new(home, Process::Hub, Level::Info, clock).rotating(ROTATE_AT)

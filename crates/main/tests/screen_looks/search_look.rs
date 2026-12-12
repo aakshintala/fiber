@@ -22,7 +22,7 @@ use std::fs;
 
 use serde_json::json;
 use support::hold::Hold;
-use support::pty::{Colour, Grid, MOTION, Run, drag_bytes, hover_bytes};
+use support::pty::{Colour, Grid, MOTION, Mark, Run, drag_bytes, hover_bytes};
 use support::{Setup, TRUECOLOUR, write_json};
 
 /// `surface` in the dark theme.
@@ -59,13 +59,12 @@ fn setup_with_reply(reply: &str) -> Setup {
 
 /// Spawns `fiber` on a 160 by 48 terminal, sends `prompt`, and waits for
 /// the turn to finish.
-fn turned(setup: &Setup, prompt: &str) -> Run {
+fn turned(setup: &Setup, prompt: &str) -> (Run, Mark) {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    let from = run.output().len();
-    run.write(format!("{prompt}\r").as_bytes());
-    run.turn_finished(from);
-    run
+    let start_mark = run.write(format!("{prompt}\r").as_bytes());
+    run.turn_finished(start_mark);
+    (run, start_mark)
 }
 
 /// Whether the raw output holds a reverse-video SGR parameter: an SGR
@@ -332,12 +331,14 @@ fn selected_cells(grid: &Grid) -> Vec<(u16, u16)> {
 #[test]
 fn the_search_bar_matches_the_doc() {
     let setup = setup_with_reply("lock lock lock lock lock");
-    let mut run = turned(&setup, "go");
-    run.write(b"\x06lock");
+    let (mut run, _turn_mark) = turned(&setup, "go");
+    let search_mark = run.write(b"\x06lock");
     // The bar once the scan reports all five matches: every property
     // the asserts read is checked here, so a partial redraw cannot
     // satisfy the wait.
-    let grid = run.wait_screen("the search bar", |grid| slab_cells(grid).is_some());
+    let grid = run.wait_screen(search_mark, "the search bar", |grid| {
+        slab_cells(grid).is_some()
+    });
     let (y, first, last) = slab_cells(&grid).expect("the search bar");
     assert_eq!(last + 1 - first, 40, "the bar is 40 columns wide");
     // The content row sits on the `surface` tint across its width.
@@ -410,20 +411,22 @@ fn the_search_bar_matches_the_doc() {
 #[test]
 fn a_drag_selects_and_copies() {
     let setup = setup_with_reply("drag across this line to copy it");
-    let mut run = turned(&setup, "go");
-    let grid = run.wait_screen("the reply", |grid| grid.contents.contains("drag across"));
+    let (mut run, turn_mark) = turned(&setup, "go");
+    let grid = run.wait_screen(turn_mark, "the reply", |grid| {
+        grid.contents.contains("drag across")
+    });
     let y = row_with(&grid, "drag across");
     let from = col_at(&grid, y, "across");
     let to = from + 5;
     let before = run.output().len();
-    run.mouse_where(
+    let drag_mark = run.mouse_where(
         "the drag across the reply row",
         |grid| grid.text_at("across"),
         |point| drag_bytes(point, (point.0 + 5, point.1)),
     );
     // The selection once the release copies: every dragged cell on the
     // `selection` tint, and "Copied" at the top-right.
-    let grid = run.wait_screen("the selection", drag_selected);
+    let grid = run.wait_screen(drag_mark, "the selection", drag_selected);
     let cells = selected_cells(&grid);
     assert!(!cells.is_empty(), "the drag selects");
     for (x, row) in &cells {
@@ -453,15 +456,17 @@ fn a_drag_selects_and_copies() {
 #[test]
 fn copied_sits_below_the_search_box() {
     let setup = setup_with_reply("drag across this line to copy it");
-    let mut run = turned(&setup, "go");
-    run.write(b"\x06lock");
+    let (mut run, _turn_mark) = turned(&setup, "go");
+    let search_mark = run.write(b"\x06lock");
     // The bar opens first: its content row anchors the slab.
-    let grid = run.wait_screen("the search bar", |grid| grid.contents.contains('⌕'));
+    let grid = run.wait_screen(search_mark, "the search bar", |grid| {
+        grid.contents.contains('⌕')
+    });
     let bar = row_with(&grid, "⌕");
-    run.wait_screen("the reply under the bar", |grid| {
+    run.wait_screen(search_mark, "the reply under the bar", |grid| {
         grid.contents.contains("drag across")
     });
-    run.mouse_where(
+    let copied_mark = run.mouse_where(
         "the drag across the reply row",
         |grid| {
             let point = grid.text_at("across")?;
@@ -470,7 +475,7 @@ fn copied_sits_below_the_search_box() {
         },
         |point| drag_bytes(point, (point.0 + 5, point.1)),
     );
-    let grid = run.wait_screen("Copied under the bar", copied_below);
+    let grid = run.wait_screen(copied_mark, "Copied under the bar", copied_below);
     let copied = row_with(&grid, "Copied");
     // "Copied" sits on the row under the slab's lower edge, never
     // inside it.
@@ -659,8 +664,8 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
 /// content only, so it passes at the base; the asserts after it fail
 /// there, which is what makes this test red before the fix.
 fn open_view(run: &mut Run, command: &str) -> Grid {
-    run.write(format!("/{command}\r").as_bytes());
-    run.wait_screen("the view", |grid| {
+    let turn_mark = run.write(format!("/{command}\r").as_bytes());
+    run.wait_screen(turn_mark, "the view", |grid| {
         if grid.contents.contains(REPLY) {
             return false;
         }
@@ -675,17 +680,18 @@ fn open_view(run: &mut Run, command: &str) -> Grid {
 }
 
 /// Esc closes the open view: the reply is back on the screen.
-fn esc_closes(run: &mut Run) {
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation back", |grid| {
+fn esc_closes(run: &mut Run) -> Mark {
+    let close_mark = run.write(b"\x1b[27u");
+    run.wait_screen(close_mark, "the conversation back", |grid| {
         grid.contents.contains(REPLY)
     });
+    close_mark
 }
 
 #[test]
 fn the_context_usage_and_tools_top_rows_match_the_doc() {
     let (setup, _server) = setup_with_read();
-    let mut run = turned(&setup, "go");
+    let (mut run, _turn_mark) = turned(&setup, "go");
     // `/context`: the top row, the bold sizes, tool results in
     // `error`, and the compaction marker and label in `attention`.
     let grid = open_view(&mut run, "context");
@@ -756,8 +762,8 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
             .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc close")
     );
     // Enter opens the exact prompt captured from the latest preamble.
-    run.write(b"\r");
-    let prompt = run.wait_screen("the system prompt page", |grid| {
+    let prompt_mark = run.write(b"\r");
+    let prompt = run.wait_screen(prompt_mark, "the system prompt page", |grid| {
         grid.contents.contains("System prompt") && grid.contents.contains("Esc back")
     });
     assert!(
@@ -776,14 +782,14 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         // settled: the "system prompt page" wait shows the complete page.
         prompt.contents
     );
-    run.write(b"\x1b[27u");
-    run.wait_screen("the context breakdown again", |grid| {
+    let context_mark = run.write(b"\x1b[27u");
+    run.wait_screen(context_mark, "the context breakdown again", |grid| {
         grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
     });
     // The tool definitions page includes built-in and MCP sources, and Enter
     // opens the selected definition as JSON.
-    run.write(b"\x1b[B\r");
-    let definitions = run.wait_screen("the tool definitions page", |grid| {
+    let definitions_mark = run.write(b"\x1b[B\r");
+    let definitions = run.wait_screen(definitions_mark, "the tool definitions page", |grid| {
         grid.contents.contains("Tool definitions") && grid.contents.contains("Built-in")
     });
     assert!(
@@ -807,8 +813,8 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents
     );
-    run.write(b"\r");
-    let definition = run.wait_screen("the selected definition", |grid| {
+    let definition_mark = run.write(b"\r");
+    let definition = run.wait_screen(definition_mark, "the selected definition", |grid| {
         grid.contents.contains("Tool definition · shell")
             && grid.contents.contains("\"name\": \"shell\"")
             && grid.contents.contains("\"description\":")
@@ -820,18 +826,20 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         // settled: the "selected definition" wait shows the complete page.
         definition.contents
     );
-    run.write(b"\x1b[27u");
-    run.wait_screen("the definitions list again", |grid| {
+    let list_mark = run.write(b"\x1b[27u");
+    run.wait_screen(list_mark, "the definitions list again", |grid| {
         grid.contents.contains("Tool definitions") && grid.contents.contains("MCP · fx")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the context breakdown after definitions", |grid| {
-        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
-    });
+    let context_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        context_mark,
+        "the context breakdown after definitions",
+        |grid| grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate"),
+    );
     // The results page shows every result and keeps the four shell call
     // summaries distinct, even though their result sizes tie.
-    run.write(b"\x1b[B\x1b[B\r");
-    let results = run.wait_screen("the tool results page", |grid| {
+    let results_mark = run.write(b"\x1b[B\x1b[B\r");
+    let results = run.wait_screen(results_mark, "the tool results page", |grid| {
         grid.contents.contains("Tool results") && grid.contents.contains("shell")
     });
     let shell_rows: Vec<usize> = ["printf A", "printf B", "printf C", "printf D"]
@@ -860,17 +868,19 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
             .contents
             .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc back")
     );
-    run.write(b"\x1b[27u");
-    run.wait_screen("the context breakdown after results", |grid| {
-        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
-    });
+    let context_mark = run.write(b"\x1b[27u");
+    run.wait_screen(
+        context_mark,
+        "the context breakdown after results",
+        |grid| grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate"),
+    );
     // The footer's Esc close label is the context view's close target.
-    run.click_where("the context Esc close footer", |grid| {
+    let footer_mark = run.click_where("the context Esc close footer", |grid| {
         let y = row_with_or(&grid.rows, "Esc close")?;
         let x = col_at_or(grid, y, "Esc close")?;
         Some((x.saturating_add(4), y))
     });
-    run.wait_screen("the conversation back", |grid| {
+    run.wait_screen(footer_mark, "the conversation back", |grid| {
         grid.contents.contains(REPLY)
     });
     // The click leaves the pointer on row 0, where it would hover the
@@ -912,6 +922,11 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
 fn running_setup() -> (Setup, Hold, String) {
     let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "p3");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     let setup = Setup {
         root,
@@ -967,28 +982,35 @@ fn running_setup() -> (Setup, Hold, String) {
     (setup, hold, command)
 }
 
-fn narrow_running(setup: &Setup) -> Run {
+fn narrow_running(setup: &Setup) -> (Run, Mark) {
     let mut run = Run::spawn(setup, 80, 24, &[], &TRUECOLOUR);
     run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    run.write(b"go\r");
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let start_mark = run.write(b"go\r");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until(
         "the delegate and job started with usage copied",
         setup.deadline,
         move || children_started(&sessions) && delegate_usage_copied(&sessions),
     );
-    run.wait_screen("the parent reply", |grid| grid.contents.contains(REPLY));
-    run.wait_screen("the narrow running counts", |grid| {
+    run.wait_screen(start_mark, "the parent reply", |grid| {
+        grid.contents.contains(REPLY)
+    });
+    run.wait_screen(start_mark, "the narrow running counts", |grid| {
         grid.contents.contains("1 delegate running") && grid.contents.contains("1 job running")
     });
-    run
+    (run, start_mark)
 }
 
-fn open_running(run: &mut Run, count: &str, heading: &str) -> Grid {
-    run.wait_screen("the running count", |grid| grid.contents.contains(count));
-    run.click_where("the running count", |grid| grid.text_at(count));
-    run.wait_screen("the running list", |grid| grid.contents.contains(heading))
+fn open_running(run: &mut Run, from: Mark, count: &str, heading: &str) -> (Grid, Mark) {
+    run.wait_screen(from, "the running count", |grid| {
+        grid.contents.contains(count)
+    });
+    let click_mark = run.click_where("the running count", |grid| grid.text_at(count));
+    let grid = run.wait_screen(click_mark, "the running list", |grid| {
+        grid.contents.contains(heading)
+    });
+    (grid, click_mark)
 }
 
 /// Durations are normalised to their shape, never compared with real time.
@@ -1054,12 +1076,21 @@ fn delegate_list_ready(grid: &Grid) -> bool {
 #[test]
 fn the_running_lists_match_the_doc() {
     let (setup, _hold, command) = running_setup();
-    let mut run = narrow_running(&setup);
-    open_running(&mut run, "1 delegate running", "Delegates · 1 running");
-    let grid = run.wait_screen("the delegate list's rows and colours", delegate_list_ready);
+    let (mut run, start_mark) = narrow_running(&setup);
+    let (_, list_mark) = open_running(
+        &mut run,
+        start_mark,
+        "1 delegate running",
+        "Delegates · 1 running",
+    );
+    let grid = run.wait_screen(
+        list_mark,
+        "the delegate list's rows and colours",
+        delegate_list_ready,
+    );
     assert!(delegate_list_ready(&grid));
-    esc_closes(&mut run);
-    let grid = open_running(&mut run, "1 job running", "Jobs · 1 running");
+    let close_mark = esc_closes(&mut run);
+    let (grid, _) = open_running(&mut run, close_mark, "1 job running", "Jobs · 1 running");
     let heading = row_with(&grid, "Jobs · 1 running");
     let x = col_at(&grid, heading, "Jobs · 1 running");
     for dx in 0.."Jobs · 1 running".chars().count() as u16 {
@@ -1205,16 +1236,19 @@ fn the_search_results_rows_match_the_doc() {
         &setup.home().join("config.json"),
         &json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 1000}}),
     );
-    let mut run = turned(&setup, "first");
-    let from = run.output().len();
-    run.write(b"second\r");
-    run.turn_finished(from);
-    run.write(b"\x06lock");
-    run.wait_screen("the two search matches", |grid| {
+    let (mut run, _turn_mark) = turned(&setup, "first");
+    let second_mark = run.write(b"second\r");
+    run.turn_finished(second_mark);
+    let search_mark = run.write(b"\x06lock");
+    run.wait_screen(search_mark, "the two search matches", |grid| {
         grid.contents.contains("of 2")
     });
-    run.write(b"\x06");
-    let grid = run.wait_screen("the result rows, labels and inks", search_results_ready);
+    let results_mark = run.write(b"\x06");
+    let grid = run.wait_screen(
+        results_mark,
+        "the result rows, labels and inks",
+        search_results_ready,
+    );
     assert!(search_results_ready(&grid));
     assert_top_row(&grid, "Search", "⌕ lock");
     run.click_where("the search Esc close footer", |grid| {
@@ -1223,19 +1257,24 @@ fn the_search_results_rows_match_the_doc() {
         Some((col_at_or(grid, y, "Esc close")?, y))
     });
     run.wait_screen(
+        results_mark,
         "the conversation after clicking the search footer",
         |grid| {
             grid.contents.contains("lock two")
                 && !grid.contents.contains("Enter jumps to the match")
         },
     );
-    run.write(b"\x1b[27u");
-    run.wait_screen("the closed search bar", |grid| !grid.contents.contains('⌕'));
+    let close_mark = run.write(b"\x1b[27u");
+    run.wait_screen(close_mark, "the closed search bar", |grid| {
+        !grid.contents.contains('⌕')
+    });
     run.write(b"\x1b[<35;1;21M");
-    run.write(b"\x06filehit");
-    run.wait_screen("the file-call match", |grid| grid.contents.contains("of 1"));
-    run.write(b"\x06");
-    let grid = run.wait_screen("the file-call path and turn", |grid| {
+    let file_mark = run.write(b"\x06filehit");
+    run.wait_screen(file_mark, "the file-call match", |grid| {
+        grid.contents.contains("of 1")
+    });
+    let file_results_mark = run.write(b"\x06");
+    let grid = run.wait_screen(file_results_mark, "the file-call path and turn", |grid| {
         let Some(y) = row_with_or(&grid.rows, "turn 1") else {
             return false;
         };
@@ -1292,22 +1331,26 @@ fn the_changed_files_rows_match_the_doc() {
             "model": "scripted/s.json", "reviewer": {"model": "scripted/r.json"}, "hub": {"idle_exit_ms": 1000}
         }),
     );
-    let mut run = turned(&setup, "go");
+    let (mut run, _turn_mark) = turned(&setup, "go");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until(
         "the parent reply's turn completion",
         setup.deadline,
         move || parent_reply_completed(&sessions),
     );
-    run.wait_screen("the changed-files panel card", |grid| {
+    run.wait_screen(_turn_mark, "the changed-files panel card", |grid| {
         panel_item_at(grid, "changed.txt").is_some()
     });
-    run.click_where("the changed file's count", |grid| {
+    let count_mark = run.click_where("the changed file's count", |grid| {
         let (_, y) = panel_item_at(grid, "changed.txt")?;
         let count = y.checked_add(1)?;
         Some((col_at_or(grid, count, "+2")?, count))
     });
-    let grid = run.wait_screen("the changed-file row and inks", changed_file_row_ready);
+    let grid = run.wait_screen(
+        count_mark,
+        "the changed-file row and inks",
+        changed_file_row_ready,
+    );
     assert!(changed_file_row_ready(&grid));
 }
 
@@ -1425,7 +1468,7 @@ fn the_item_views_footer_closes_them() {
     let (setup, _hold, _command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let mut panel_mark = run.write(b"go\r");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until("the parent reply's turn completion", setup.deadline, {
         let sessions = sessions.clone();
@@ -1435,6 +1478,7 @@ fn the_item_views_footer_closes_them() {
         delegate_usage_copied(&sessions)
     });
     run.wait_screen(
+        panel_mark,
         "the completed parent reply and running panel cards",
         |grid| {
             grid.contents.contains(REPLY)
@@ -1446,8 +1490,8 @@ fn the_item_views_footer_closes_them() {
                 && panel_item_at(grid, "Jobs").is_some()
         },
     );
-    run.click_where("the Jobs card", |grid| panel_item_at(grid, "Jobs"));
-    run.wait_screen("the expanded Jobs card", |grid| {
+    panel_mark = run.click_where("the Jobs card", |grid| panel_item_at(grid, "Jobs"));
+    run.wait_screen(panel_mark, "the expanded Jobs card", |grid| {
         panel_item_at(grid, "head -n 1").is_some()
     });
     for (card, description, crumb) in [
@@ -1458,13 +1502,13 @@ fn the_item_views_footer_closes_them() {
         ),
         ("Jobs", "head -n 1", "Job  /jobs".to_owned()),
     ] {
-        run.wait_screen("the running panel card's first item", |grid| {
+        run.wait_screen(panel_mark, "the running panel card's first item", |grid| {
             panel_card_item_at(grid, card, description).is_some()
         });
         // The hover frame acknowledges this cell as a live click target.
         // Card surface (26, 26, 34) lifts by 20 per channel under the pointer.
         let hovered = std::cell::Cell::new((0u16, 0u16));
-        run.mouse_where(
+        let hover_mark = run.mouse_where(
             "the running item's hover",
             |grid| {
                 let point = panel_card_item_at(grid, card, description)?;
@@ -1473,14 +1517,19 @@ fn the_item_views_footer_closes_them() {
             },
             hover_bytes,
         );
-        run.wait_screen("the running item's hover acknowledgement", |grid| {
-            panel_card_item_at(grid, card, description) == Some(hovered.get())
-                && grid.cell(hovered.get().0, hovered.get().1).bg == Colour::Rgb(46, 46, 54)
-        });
-        run.click_where("the running item", |grid| {
+        run.wait_screen(
+            hover_mark,
+            "the running item's hover acknowledgement",
+            |grid| {
+                panel_card_item_at(grid, card, description) == Some(hovered.get())
+                    && grid.cell(hovered.get().0, hovered.get().1).bg == Colour::Rgb(46, 46, 54)
+            },
+        );
+        let item_mark = run.click_where("the running item", |grid| {
             panel_card_item_at(grid, card, description)
         });
         let grid = run.wait_screen(
+            item_mark,
             "the item's settled breadcrumb, footer and working state",
             |grid| {
                 let working_state = if crumb.starts_with("Job ") {
@@ -1501,13 +1550,14 @@ fn the_item_views_footer_closes_them() {
         assert!(!grid.rows[0].contains('✕'));
         // settled: the same completed frame shows the title-row Esc affordance is gone.
         assert!(!grid.rows[0].contains("Esc returns"));
-        run.click_where("the item's Esc close footer", |grid| {
+        panel_mark = run.click_where("the item's Esc close footer", |grid| {
             // settled: click_where resolves this target in the frame it will act on.
             let y = row_with_or(&grid.rows, "Esc close")?;
             let x = col_at_or(grid, y, "Esc close")?;
             Some((x.saturating_add(4), y))
         });
         run.wait_screen(
+            panel_mark,
             "the conversation after clicking the item's Esc close footer",
             |grid| grid.contents.contains(REPLY) && !grid.rows[0].contains(&crumb),
         );

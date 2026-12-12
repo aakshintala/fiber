@@ -17,7 +17,7 @@ fn repository_writers_refuse_when_fiber_home_is_the_workspace_fiber_directory() 
     let dir = TempDir::new("fiber-overlapping-repository-write");
     let workspace = dir.path().join("workspace");
     let home = workspace.join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     fs::write(&file, br#"{"mcp":{"servers":{"db":{"command":"run"}}}}"#).unwrap();
     let before = fs::read(&file).unwrap();
@@ -669,4 +669,39 @@ fn replace_global_on_a_valid_document_keeps_unknown_and_sibling_keys() {
     // Removing an absent reviewer key writes nothing.
     let removed = replace_global(&home, "providers.other.reviewer_model", None).unwrap();
     assert_eq!(removed, None);
+}
+
+#[test]
+fn config_writes_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempDir::new("fiber-config-private");
+    let file = home.path().join("config.json");
+
+    write_root(&file, &json!({"mcp": {"servers": {}}})).unwrap();
+
+    assert_eq!(
+        fs::metadata(file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn config_line_writes_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempDir::new("fiber-config-lines-private");
+    let file = home.path().join("history.jsonl");
+
+    append_line(&file, "first line").unwrap();
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    assert!(remove_line(&file, 1, "first line").unwrap());
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }

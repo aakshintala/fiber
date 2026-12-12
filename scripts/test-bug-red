@@ -623,6 +623,114 @@ a_plan_empty_on_both_legs_fails() {
 }
 a_plan_empty_on_both_legs_fails
 
+# A leg whose compiler index maps a touched test file to no tests drops the
+# file, names it, and goes on; only a plan empty on both legs fails. The
+# wrapper stands in for bug-filter on a leg: BUG_RED_LEG_FILTER is the plan
+# the platform compiles and BUG_RED_LEG_DROPPED the files it compiles out.
+mkdir -p "$tmp/bin-leg"
+cat >"$tmp/bin-leg/cargo" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1-}" = run ]; then
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+  [ "$#" -gt 0 ] && shift
+  [ "${1-}" = bug-filter ] && set -- xtask "$@"
+fi
+if [ "${1-}" = xtask ] && [ "${2-}" = bug-filter ]; then
+  printf 'filter\t%s\n' "${BUG_RED_LEG_FILTER-}"
+  printf 'package\ta\n'
+  for path in ${BUG_RED_LEG_DROPPED-}; do
+    printf 'dropped\t%s\n' "$path"
+  done
+  exit 0
+fi
+if [ "${1-}" = nextest ] && [ "${2-}" = run ]; then
+  printf '%s\n' "$@" >"$BUG_RED_NEXTEST_ARGS"
+  exit "${BUG_RED_NEXTEST_STATUS:-100}"
+fi
+exec "$BUG_RED_STUB_CARGO" "$@"
+WRAPPER
+chmod +x "$tmp/bin-leg/cargo"
+
+repo_l="$tmp/repo-leg"
+new_repo "$repo_l"
+mkdir -p "$repo_l/crates/a/tests" "$repo_l/crates/a/src"
+printf '// linux only\n' >"$repo_l/crates/a/tests/linux_only.rs"
+printf '// portable\n' >"$repo_l/crates/a/tests/portable.rs"
+git -C "$repo_l" add crates/a/tests
+git -C "$repo_l" commit -q -m red
+printf '// fix\n' >"$repo_l/crates/a/src/fix.rs"
+git -C "$repo_l" add crates/a/src/fix.rs
+git -C "$repo_l" commit -q -m fix
+base_l=$(git -C "$repo_l" rev-parse HEAD~2)
+head_l=$(git -C "$repo_l" rev-parse HEAD)
+
+# run_leg OUT FILTER DROPPED STATUS: one leg's --report run at the red
+# commit. Sets leg_rc, and leg_output to the GITHUB_OUTPUT contents.
+run_leg() {
+  local out=$1
+  rm -f "$tmp/args-leg.txt"
+  : >"$tmp/github-output-leg.txt"
+  export BUG_RED_LEG_FILTER=$2 BUG_RED_LEG_DROPPED=$3
+  export BUG_RED_NEXTEST_ARGS="$tmp/args-leg.txt" BUG_RED_NEXTEST_STATUS=$4
+  leg_rc=0
+  cd "$repo_l"
+  GITHUB_OUTPUT="$tmp/github-output-leg.txt" PATH="$tmp/bin-leg:$PATH" "$bug_red" --report "$base_l" "$head_l" >"$out" 2>&1 || leg_rc=$?
+  cd "$top"
+  leg_output=$(cat "$tmp/github-output-leg.txt")
+}
+
+# A red set the platform compiles none of: the leg names the dropped files,
+# records the no-match status and passes on; the other leg's failing test
+# carries the check.
+linux_only=crates/a/tests/linux_only.rs
+portable=crates/a/tests/portable.rs
+run_leg "$tmp/out-leg-gated.txt" "" "$linux_only $portable" 100
+[ "$leg_rc" -eq 0 ] || { cat "$tmp/out-leg-gated.txt" >&2; fail "leg that compiles none exited $leg_rc, want 0"; }
+[ "$leg_output" = status=4 ] || { cat "$tmp/out-leg-gated.txt" >&2; fail "leg that compiles none wrote '$leg_output', want status=4"; }
+for path in "$linux_only" "$portable"; do
+  grep -Fq "bug-red: dropping $path" "$tmp/out-leg-gated.txt" || { cat "$tmp/out-leg-gated.txt" >&2; fail "leg that compiles none does not name $path as dropped"; }
+done
+if grep -Fq "changes no test file" "$tmp/out-leg-gated.txt"; then
+  cat "$tmp/out-leg-gated.txt" >&2
+  fail "leg that compiles none reports a red commit with no test file"
+fi
+[ ! -f "$tmp/args-leg.txt" ] || { cat "$tmp/args-leg.txt" >&2; fail "leg that compiles none ran nextest"; }
+rc=0
+"$bug_red" --collect 100 4 >"$tmp/out-collect-leg.txt" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] || { cat "$tmp/out-collect-leg.txt" >&2; fail "red on one leg, none compiled on the other exited $rc, want 0"; }
+
+# The same set on both legs fails at the collector.
+rc=0
+"$bug_red" --collect 4 4 >"$tmp/out-collect-leg-both.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-leg-both.txt" >&2; fail "set empty on both legs exited $rc, want 1"; }
+
+# Outside a report the empty leg fails with the no-match message, not the
+# no-test-file one.
+rc=0
+cd "$repo_l"
+BUG_RED_LEG_FILTER="" BUG_RED_LEG_DROPPED="$linux_only $portable" PATH="$tmp/bin-leg:$PATH" "$bug_red" "$base_l" "$head_l" >"$tmp/out-leg-plain.txt" 2>&1 || rc=$?
+cd "$top"
+[ "$rc" -eq 1 ] || { cat "$tmp/out-leg-plain.txt" >&2; fail "plain leg that compiles none exited $rc, want 1"; }
+grep -Fq "none of the red commit's tests runs" "$tmp/out-leg-plain.txt" || { cat "$tmp/out-leg-plain.txt" >&2; fail "plain leg that compiles none misses the no-match message"; }
+
+# A mixed set plans only the compiled part: the dropped file is named and
+# its test is no part of the run.
+run_leg "$tmp/out-leg-mixed.txt" "$portable" "$linux_only" 100
+[ "$leg_rc" -eq 0 ] || { cat "$tmp/out-leg-mixed.txt" >&2; fail "mixed leg exited $leg_rc, want 0"; }
+[ "$leg_output" = status=100 ] || { cat "$tmp/out-leg-mixed.txt" >&2; fail "mixed leg wrote '$leg_output', want status=100"; }
+grep -Fq "bug-red: dropping $linux_only" "$tmp/out-leg-mixed.txt" || { cat "$tmp/out-leg-mixed.txt" >&2; fail "mixed leg does not name $linux_only as dropped"; }
+if grep -Fq "bug-red: dropping $portable" "$tmp/out-leg-mixed.txt"; then
+  cat "$tmp/out-leg-mixed.txt" >&2
+  fail "mixed leg drops the compiled file"
+fi
+grep -Fq "$portable" "$tmp/args-leg.txt" || { cat "$tmp/args-leg.txt" >&2; fail "mixed leg does not run the compiled file"; }
+if grep -Fq "$linux_only" "$tmp/args-leg.txt"; then
+  cat "$tmp/args-leg.txt" >&2
+  fail "mixed leg runs the dropped file"
+fi
+unset BUG_RED_LEG_FILTER BUG_RED_LEG_DROPPED BUG_RED_NEXTEST_ARGS BUG_RED_NEXTEST_STATUS
+
 # The red tree builds into the fixture's persistent target/bug-red dir and
 # never into its target/. The checked-in recording wrapper around the stub
 # cargo records the CARGO_TARGET_DIR each nextest invocation sees and, on

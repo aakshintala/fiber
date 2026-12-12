@@ -13,7 +13,7 @@ fn add_lua_detailed_reuses_suppression_for_combined_and_detailed_notices() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let extension_dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     fs::create_dir_all(&extension_dir).unwrap();
     config::write_model_cache(
@@ -119,7 +119,7 @@ fn models_arg_returns_a_credential_read_failure() {
     let root = fakes::TempDir::new("fiber-models-arg-credential-error");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     // A directory reads as a file nowhere: canonicalisation
     // succeeds, the read fails, and the failure holds on every
@@ -187,4 +187,148 @@ fn models_arg_returns_a_credential_read_failure() {
         "an unreadable credential file is the error, never an absent key: {error:?}"
     );
     assert_eq!(error.code(), ErrorCode::IoFailed);
+}
+
+fn clash_fixture(
+    overrides: &[&str],
+) -> (
+    fakes::TempDir,
+    Config,
+    Arc<LuaProvider>,
+    Arc<LuaProvider>,
+    Providers,
+) {
+    let root = fakes::TempDir::new("fiber-provider-name-clash");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    config::write_model_cache(
+        &home,
+        "dup",
+        &json!([{
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "context_window": 1000
+        }]),
+    )
+    .unwrap();
+    let config = Config::load(Sources {
+        home: home.clone(),
+        workspace,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: overrides.iter().map(|value| (*value).to_owned()).collect(),
+    })
+    .unwrap();
+    let provider = |short: &str| {
+        let dir = root.path().join(short);
+        fs::create_dir_all(&dir).unwrap();
+        let extension = Arc::new(crate::LuaExtension::new(
+            format!("fiber.test/{short}"),
+            dir,
+            home.clone(),
+            FakeClock::new(),
+        ));
+        LuaProvider::new(extension, "dup")
+    };
+    let mut providers = Providers::default();
+    for extension in ["fiber.test/a", "fiber.test/b"] {
+        providers.declared.insert(
+            extension.to_owned(),
+            BTreeMap::from([("dup".to_owned(), vec!["http://127.0.0.1:1/v1".to_owned()])]),
+        );
+    }
+    providers.code_candidates.insert("dup".to_owned());
+    let a = provider("a");
+    let b = provider("b");
+    (root, config, a, b, providers)
+}
+
+#[test]
+fn providers_added_by_different_extensions_clash_and_clear_the_first() {
+    let (_root, config, a, b, mut providers) = clash_fixture(&[]);
+    let first = providers.add_lua(
+        "fiber.test/a",
+        &a,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(first.is_empty(), "{first:?}");
+    assert_eq!(providers.names().collect::<Vec<_>>(), ["dup"]);
+
+    let notices = providers.add_lua(
+        "fiber.test/b",
+        &b,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    // `docs/extensions.md`, "What writing a provider looks like": a clash notice names both extensions.
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert_eq!(notices[0].extension, None);
+    assert_eq!(
+        notices[0].message,
+        "Extensions `fiber.test/a` and `fiber.test/b` both register the provider `dup`, so neither provides it."
+    );
+    assert!(providers.get("dup").is_none());
+    assert!(providers.lua("dup").is_none());
+    assert!(!providers.extension_of.contains_key("dup"));
+    assert!(!providers.addenda.contains_key("dup"));
+    assert!(!providers.unconfigured.contains_key("dup"));
+    assert!(!providers.code_candidates.contains("dup"));
+    assert!(!providers.could_register("dup"));
+    assert!(providers.names().next().is_none());
+
+    let repeated = providers.add_lua(
+        "fiber.test/a",
+        &a,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(repeated.is_empty(), "{repeated:?}");
+    assert!(providers.names().next().is_none());
+    let c_dir = _root.path().join("c");
+    fs::create_dir_all(&c_dir).unwrap();
+    let c_extension = Arc::new(crate::LuaExtension::new(
+        "fiber.test/c",
+        c_dir,
+        _root.path().join("home"),
+        FakeClock::new(),
+    ));
+    let c = LuaProvider::new(c_extension, "dup");
+    providers.declared.insert(
+        "fiber.test/c".to_owned(),
+        BTreeMap::from([("dup".to_owned(), vec!["http://127.0.0.1:1/v1".to_owned()])]),
+    );
+    let third = providers.add_lua(
+        "fiber.test/c",
+        &c,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(third.is_empty(), "{third:?}");
+    assert!(providers.names().next().is_none());
+}
+
+#[test]
+fn providers_disabled_for_one_extension_are_not_admitted() {
+    let override_value = r#"extensions."fiber.test/a".providers.disabled=["dup"]"#;
+    let (_root, config, a, _, mut providers) = clash_fixture(&[override_value]);
+    let notices = providers.add_lua(
+        "fiber.test/a",
+        &a,
+        &config,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(providers.names().next().is_none());
+    assert!(providers.get("dup").is_none());
+    assert!(providers.lua("dup").is_none());
+    assert!(!providers.coded.contains("fiber.test/a"));
 }

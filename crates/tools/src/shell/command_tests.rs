@@ -2369,7 +2369,7 @@ fn sandbox_home_is_owned_and_removed_on_drop() {
     let fiber_home = home.fiber_home().to_path_buf();
     assert_eq!(fiber_home, root.join("fiber-home"));
     assert!(fiber_home.starts_with(&root));
-    std::fs::create_dir_all(&fiber_home).expect("the test builds the home");
+    ::support::private_fs::create_private_dir(&fiber_home).expect("the test builds the home");
     std::fs::write(fiber_home.join("marker"), "x").expect("the test marks the home");
     drop(home);
     assert!(!root.exists(), "dropping the home removes the tree");

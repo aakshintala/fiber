@@ -89,7 +89,7 @@ fn config_with(layers: Layers) -> Config {
     let root = fakes::TempDir::new("fiber-get-differential");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let mut config = Config::load(Sources {
         home,

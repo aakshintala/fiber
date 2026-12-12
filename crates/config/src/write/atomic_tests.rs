@@ -65,3 +65,21 @@ fn atomic_error_maps_a_plain_error_to_io_with_the_destination() {
     assert_eq!(file, Path::new("/dest/file"));
     assert_eq!(source.kind(), io::ErrorKind::NotFound);
 }
+
+#[test]
+fn config_lock_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = fakes::TempDir::new("fiber-config-lock-mode");
+    let file = root.path().join("config.json");
+    drop(super::open_lock(&file, 0o666).unwrap());
+
+    assert_eq!(
+        std::fs::metadata(file.with_extension("json.lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}

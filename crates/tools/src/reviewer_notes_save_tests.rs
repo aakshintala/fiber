@@ -20,7 +20,7 @@ struct Rig {
 fn rig() -> Rig {
     let tmp = fakes::TempDir::new("fiber-reviewer-save");
     let home = tmp.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let key = config::ProjectKey::new("proj").unwrap();
     let tool = ReviewerNotesSave::new(home.clone(), key);
     Rig {
@@ -431,7 +431,7 @@ fn a_stale_save_reports_stale_and_writes_nothing() {
     let arguments = args(vec![line("internal_hosts", "global", "corp.example")]);
     let home = rig.home.clone();
     let ask = FakeAsk::sabotaging(yes(), move || {
-        std::fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         std::fs::write(
             home.join("config.json"),
             r#"{"reviewer": {"context": "someone else wrote first"}}"#,

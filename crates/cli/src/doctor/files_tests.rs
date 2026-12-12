@@ -27,8 +27,8 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-doctor-files");
-        fs::create_dir_all(root.path().join("home/logs")).unwrap();
-        fs::create_dir_all(root.path().join("home/crashes")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home/logs")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home/crashes")).unwrap();
         Self { root }
     }
 

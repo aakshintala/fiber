@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use super::{LoginError, MAX_BODY, Observe, get, origin_of};
+use super::{LoginError, MAX_BODY, Observe, StepCause, get, origin_of};
 use crate::token::url_has_userinfo;
 
 /// The endpoints discovery found: where to authorize, exchange, and
@@ -61,20 +61,31 @@ fn resource_metadata_url(header: &str) -> Option<String> {
 /// body past 1 MiB or not JSON fails the named step, and any other status
 /// or a transport error fails it too. Nothing fetched is retried.
 fn fetch_json(url: &str, step: &str, observe: &Observe) -> Result<Option<Value>, LoginError> {
-    let (status, _, body) =
-        get(url, observe).map_err(|_| LoginError::Discovery(step.to_owned()))?;
+    let (status, _, body) = get(url, observe).map_err(|error| LoginError::Discovery {
+        step: step.to_owned(),
+        cause: StepCause::of(&error),
+    })?;
     if status == 404 {
         return Ok(None);
     }
     if !(200..300).contains(&status) {
-        return Err(LoginError::Discovery(step.to_owned()));
+        return Err(LoginError::Discovery {
+            step: step.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     if body.len() > MAX_BODY {
-        return Err(LoginError::Discovery(step.to_owned()));
+        return Err(LoginError::Discovery {
+            step: step.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     serde_json::from_slice(&body)
         .map(Some)
-        .map_err(|_| LoginError::Discovery(step.to_owned()))
+        .map_err(|_| LoginError::Discovery {
+            step: step.to_owned(),
+            cause: StepCause::Answered,
+        })
 }
 
 /// The protected-resource metadata: the header's document when the probe
@@ -89,11 +100,17 @@ fn protected_resource(
     const STEP: &str = "protected-resource metadata";
     if let Some(url) = authenticate.and_then(resource_metadata_url) {
         if !is_usable_endpoint(&url) {
-            return Err(LoginError::Discovery(STEP.to_owned()));
+            return Err(LoginError::Discovery {
+                step: STEP.to_owned(),
+                cause: StepCause::Answered,
+            });
         }
         return match fetch_json(&url, STEP, observe)? {
             Some(document) => Ok(Some(document)),
-            None => Err(LoginError::Discovery(STEP.to_owned())),
+            None => Err(LoginError::Discovery {
+                step: STEP.to_owned(),
+                cause: StepCause::Answered,
+            }),
         };
     }
     let path = canonical
@@ -130,7 +147,10 @@ fn authorization_base(prm: Option<&Value>, origin: &str) -> Result<String, Login
     match first {
         Some(server) => {
             if !is_usable_endpoint(&server) {
-                return Err(LoginError::Discovery(STEP.to_owned()));
+                return Err(LoginError::Discovery {
+                    step: STEP.to_owned(),
+                    cause: StepCause::Answered,
+                });
             }
             Ok(server.trim_end_matches('/').to_owned())
         }
@@ -171,7 +191,10 @@ fn authorization_metadata(base: &str, observe: &Observe) -> Result<Value, LoginE
             None => continue,
         }
     }
-    Err(LoginError::Discovery(STEP.to_owned()))
+    Err(LoginError::Discovery {
+        step: STEP.to_owned(),
+        cause: StepCause::Answered,
+    })
 }
 
 fn discovered(metadata: &Value) -> Result<Discovered, LoginError> {
@@ -184,15 +207,22 @@ fn discovered(metadata: &Value) -> Result<Discovered, LoginError> {
             .map(str::to_owned)
     };
     let Some(authorization_endpoint) = endpoint("authorization_endpoint") else {
-        return Err(LoginError::Discovery(STEP.to_owned()));
+        return Err(LoginError::Discovery {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     };
     let Some(token_endpoint) = endpoint("token_endpoint") else {
-        return Err(LoginError::Discovery(STEP.to_owned()));
+        return Err(LoginError::Discovery {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     };
     let Some(registration_endpoint) = endpoint("registration_endpoint") else {
-        return Err(LoginError::Discovery(
-            "client registration endpoint".to_owned(),
-        ));
+        return Err(LoginError::Discovery {
+            step: "client registration endpoint".to_owned(),
+            cause: StepCause::Answered,
+        });
     };
     // MCP's authorization flow requires PKCE: an authorization server
     // whose metadata does not list `S256` is refused before anything is

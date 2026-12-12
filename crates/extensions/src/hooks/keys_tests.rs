@@ -42,7 +42,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-hook-keys");
-        fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir(root.path().join("workspace")).unwrap();
         Self { root }
     }
@@ -227,6 +227,7 @@ fn ask_full(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
                         origin: contract::shapes::Origin::Driver,
                         command_id: Some(contract::CommandId("c_1".into())),
                     },
+                    git: None,
                     changed_by: None,
                 },
                 InputItem::ShellCommand {

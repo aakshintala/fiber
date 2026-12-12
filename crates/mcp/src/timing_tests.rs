@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use contract::clock::Clock;
 use contract::diag::{Op, Timing, TimingName};
-use fakes::Deadline;
 use fakes::clock::FakeClock;
+use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
 
 use crate::test_support::{FakeImages, Setup, WITHIN};
@@ -159,9 +159,11 @@ fn start_observed(
         ))
         .unwrap_or(());
     });
-    Deadline::after(WITHIN)
+    // The whole start contains the floor-bound "the server start" wait, so
+    // the inner one expires first and names the stalled step.
+    Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&result)
-        .unwrap_or_else(|_| panic!("the observed start ends within {WITHIN:?}"))
+        .unwrap_or_else(|_| panic!("the observed start ends within {WHOLE_SUBSYSTEM_WITHIN:?}"))
 }
 
 /// Launches one spec observed on a worker, receiving the outcome within
@@ -186,9 +188,10 @@ fn launch_observed(
         ))
         .unwrap_or(());
     });
-    Deadline::after(WITHIN)
+    // The whole launch contains floor-bound waits: see `start_observed`.
+    Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&result)
-        .unwrap_or_else(|_| panic!("the observed launch ends within {WITHIN:?}"))
+        .unwrap_or_else(|_| panic!("the observed launch ends within {WHOLE_SUBSYSTEM_WITHIN:?}"))
 }
 
 /// The single completion an attempt must write: one `mcp.connect`
@@ -362,9 +365,9 @@ fn the_connection_ends_at_the_tool_list_before_prompts() {
         ))
         .unwrap_or(());
     });
-    let started: crate::start::Started = Deadline::after(WITHIN)
+    let started: crate::start::Started = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&result)
-        .unwrap_or_else(|_| panic!("the observed start ends within {WITHIN:?}"));
+        .unwrap_or_else(|_| panic!("the observed start ends within {WHOLE_SUBSYSTEM_WITHIN:?}"));
     assert!(started.failed.is_empty());
     assert!(
         !started.prompts.commands().is_empty(),

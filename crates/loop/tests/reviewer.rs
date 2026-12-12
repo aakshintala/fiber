@@ -19,7 +19,7 @@ use std::time::Duration;
 use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::events::{CacheLifetime, Decision, EventKind, TurnOutcome};
 use contract::inbox::Delivery;
-use contract::provider::{Input, ModelRequest};
+use contract::provider::{CallError, Input, ModelRequest};
 use contract::rules::{Rule, RuleDecision, StandingRules};
 use contract::shapes::{Effect, Failure};
 use contract::tool::Tool;
@@ -663,6 +663,31 @@ fn a_verdict_still_unreadable_escalates() {
     assert!(kinds(&lines).contains(&EventKind::ToolCallStarted));
 }
 
+/// A reviewer request that fails with a transport timeout, which Fiber
+/// retries once.
+///
+/// Retention criterion: the eleven fixtures that use this are kept as
+/// transport timeouts because none of them scripts the callback-deadline
+/// sentence "host.model: the callback's deadline passed". Only the dedicated
+/// deadline test scripts that sentence, with `should_retry` `Some(false)`.
+fn timed_out() -> Scripted {
+    Scripted::failed(Failure {
+        code: ErrorCode::Timeout,
+        message: "the reviewer timed out".into(),
+        retry_after_ms: None,
+        provider: None,
+    })
+}
+
+/// The default retry policy with no wait, so a retried send needs no clock move.
+fn instant_retry() -> r#loop::Retry {
+    r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    }
+}
+
 #[test]
 fn a_failed_reviewer_call_escalates_with_its_failure() {
     let tool = shell(None, None);
@@ -673,20 +698,16 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
-    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
-        message: "the reviewer timed out".into(),
-        retry_after_ms: None,
-        provider: None,
-    })]);
+    )
+    .retry(instant_retry());
+    let reviewer = session.reviewer(vec![timed_out(), timed_out()]);
     let answered = on_request(&session, {
         let inbox = session.inbox.clone();
         move |id| inbox.send(reply_delivery(id, allow())).unwrap()
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    // The failed review writes its usage line under a minted id.
+    // Each failed send writes its usage line under a minted id.
     let event_kinds = support::kinds(&lines);
     fakes::event_kinds::assert_kinds_multiset(
         &event_kinds,
@@ -700,6 +721,7 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
                 "tool_call_requested",
                 "usage_recorded",
                 "assistant_message_completed",
+                "usage_recorded",
                 "usage_recorded",
                 "permission_requested",
                 "permission_resolved",
@@ -737,22 +759,24 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "person");
     assert_eq!(tool.ran().len(), 1);
-    assert_eq!(reviewer.requests().len(), 1);
+    assert_eq!(reviewer.requests().len(), 2);
     // The failed review writes its record under an id Fiber minted, in no
     // action, at the reviewer's model.
     let review: Vec<_> = usages(&lines)
         .into_iter()
         .filter(|l| l.payload["model"] == REVIEWER_MODEL)
         .collect();
-    assert_eq!(review.len(), 1);
-    assert!(review[0].action_id.is_none());
-    assert!(
-        review[0].payload["generation_id"]
-            .as_str()
-            .unwrap()
-            .starts_with("fiber-")
-    );
-    assert!(review[0].payload["cost"].is_null());
+    assert_eq!(review.len(), 2);
+    for record in &review {
+        assert!(record.action_id.is_none());
+        assert!(
+            record.payload["generation_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("fiber-")
+        );
+        assert!(record.payload["cost"].is_null());
+    }
 }
 
 #[test]
@@ -1415,22 +1439,11 @@ fn headless_failures_count_toward_the_block_budget() {
         None,
         vec![tool.clone() as Arc<dyn Tool>],
     )
+    .retry(instant_retry())
     .answerable(false);
+    // Each of the two calls fails its send and its one retry.
     let reviewer = session.reviewer_limits(
-        vec![
-            Scripted::failed(Failure {
-                code: ErrorCode::Timeout,
-                message: "the reviewer timed out".into(),
-                retry_after_ms: None,
-                provider: None,
-            }),
-            Scripted::failed(Failure {
-                code: ErrorCode::Timeout,
-                message: "the reviewer timed out".into(),
-                retry_after_ms: None,
-                provider: None,
-            }),
-        ],
+        vec![timed_out(), timed_out(), timed_out(), timed_out()],
         r#loop::BlockLimits {
             consecutive: 1000,
             session: 2,
@@ -1458,6 +1471,8 @@ fn headless_failures_count_toward_the_block_budget() {
                 "permission_resolved",
             ][..],
             &[
+                "usage_recorded",
+                "usage_recorded",
                 "usage_recorded",
                 "permission_resolved",
                 "tool_call_completed",
@@ -1496,7 +1511,7 @@ fn headless_failures_count_toward_the_block_budget() {
         end.payload["error"]["message"],
         "The reviewer blocked 2 calls and no person can answer."
     );
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
 }
 
@@ -1514,22 +1529,15 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
         None,
         vec![tool.clone() as Arc<dyn Tool>],
     )
+    .retry(instant_retry())
     .answerable(false);
-    let reviewer = session.reviewer(vec![
-        Scripted::text("check"),
-        Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
-            message: "the reviewer timed out".into(),
-            retry_after_ms: None,
-            provider: None,
-        }),
-    ]);
+    let reviewer = session.reviewer(vec![Scripted::text("check"), timed_out(), timed_out()]);
     let lines = go(&mut session);
-    // Two usage lines: the `check` reply's, and the failed call's under an
-    // id Fiber minted.
+    // Three usage lines: the `check` reply's, and the failed send's and its
+    // retry's, each under an id Fiber minted.
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"], 3)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -1546,7 +1554,7 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     let done = completed(&lines)[0];
     assert_eq!(done.payload["status"], "denied");
     assert_eq!(done.payload["reason"], "reviewer");
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 3);
     assert!(tool.ran().is_empty());
 }
 
@@ -1680,14 +1688,6 @@ fn a_review_at_the_spending_budget_denies_without_sending() {
 #[test]
 fn failures_without_an_answer_count_toward_the_consecutive_limit() {
     let tool = shell(None, None);
-    let failed = || {
-        Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
-            message: "the reviewer timed out".into(),
-            retry_after_ms: None,
-            provider: None,
-        })
-    };
     let mut session = Session::with_tools(
         vec![
             calls_reply(
@@ -1698,16 +1698,19 @@ fn failures_without_an_answer_count_toward_the_consecutive_limit() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
+    )
+    .retry(instant_retry());
     // Stage 1 fans out, so its replies must be interchangeable: all three
-    // checks pair with any call, and the failures land serially at
-    // stage 2 in request order.
+    // checks pair with any call, and the failures (each a send and its one
+    // retry) land serially at stage 2 in request order.
     let reviewer = session.reviewer(vec![
         Scripted::text("check"),
         Scripted::text("check"),
         Scripted::text("check"),
-        failed(),
-        failed(),
+        timed_out(),
+        timed_out(),
+        timed_out(),
+        timed_out(),
         Scripted::text("third reason\nblock"),
     ]);
     // Swapping in an unrelated sender drops the session's only one: every
@@ -1748,6 +1751,8 @@ fn failures_without_an_answer_count_toward_the_consecutive_limit() {
                 "usage_recorded",
             ][..],
             &[
+                "usage_recorded",
+                "usage_recorded",
                 "permission_requested",
                 "permission_resolved",
                 "tool_call_completed",
@@ -1807,7 +1812,7 @@ fn failures_without_an_answer_count_toward_the_consecutive_limit() {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "no_person");
     }
-    assert_eq!(reviewer.requests().len(), 6);
+    assert_eq!(reviewer.requests().len(), 8);
     assert!(tool.ran().is_empty());
 }
 
@@ -1942,16 +1947,10 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
-    let failed = || {
-        Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
-            message: "the reviewer timed out".into(),
-            retry_after_ms: None,
-            provider: None,
-        })
-    };
-    let reviewer = session.reviewer(vec![failed(), failed()]);
+    )
+    .retry(instant_retry());
+    // Each of the two calls fails its send and its one retry.
+    let reviewer = session.reviewer(vec![timed_out(), timed_out(), timed_out(), timed_out()]);
     let closer = on_request(&session, {
         let inbox = session.inbox.clone();
         move |_| {
@@ -1962,8 +1961,8 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     closer.join().unwrap();
-    // One `permission_requested`, then two `permission_resolved`, with no
-    // reviewer `usage_recorded`: failed reviewer calls write no usage.
+    // One `permission_requested`, then two `permission_resolved`, with one
+    // `usage_recorded` per failed send: each call's send and its retry.
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
         &[
@@ -1983,6 +1982,8 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
             ][..],
             &[
                 "permission_resolved",
+                "usage_recorded",
+                "usage_recorded",
                 "usage_recorded",
                 "permission_resolved",
                 "tool_call_completed",
@@ -2042,7 +2043,7 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
     }
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
 }
 
@@ -2518,16 +2519,9 @@ fn a_shutdown_that_closes_the_inbox_during_an_escalation_leaves_the_request_pend
         vec![calls_reply("", &[("shell", paris())])],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
-    let failed = || {
-        Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
-            message: "the reviewer timed out".into(),
-            retry_after_ms: None,
-            provider: None,
-        })
-    };
-    let reviewer = session.reviewer(vec![failed()]);
+    )
+    .retry(instant_retry());
+    let reviewer = session.reviewer(vec![timed_out(), timed_out()]);
     // Swapping in an unrelated sender drops the session's only one once the
     // thread below drops it: the disconnect is the path taken, because the
     // loop is parked in `recv` when it lands.
@@ -2577,7 +2571,7 @@ fn a_shutdown_that_closes_the_inbox_during_an_escalation_leaves_the_request_pend
     assert_eq!(written.code, 143);
     let exited = log::read(&session.dir).unwrap().pop().unwrap();
     assert_eq!(exited.payload["suspended_on"], request_id);
-    assert_eq!(reviewer.requests().len(), 1);
+    assert_eq!(reviewer.requests().len(), 2);
 }
 
 #[test]
@@ -2858,17 +2852,13 @@ fn a_headless_reviewer_failure_logs_the_calls_declared_effects() {
         None,
         vec![tool.clone() as Arc<dyn Tool>],
     )
+    .retry(instant_retry())
     .answerable(false);
-    session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
-        message: "the reviewer timed out".into(),
-        retry_after_ms: None,
-        provider: None,
-    })]);
+    session.reviewer(vec![timed_out(), timed_out()]);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 1)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -3558,10 +3548,70 @@ fn an_unreadable_verdict_then_a_transient_failure_retries_then_reads() {
     }
 }
 
-/// A timeout is never retried: one request, and a headless session denies
-/// with the failure.
+/// A transport timeout retries once, then escalates with the final failure.
 #[test]
-fn a_timeout_is_not_retried() {
+fn a_transport_timeout_retries_once_then_escalates() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let timeout = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::Timeout,
+            message: "the reviewer timed out".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![timeout(), timeout()]);
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the timeout retry parks for the first backoff"
+    );
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_millis(2_000),
+        &Deadline::after(support::DEADLINE),
+    );
+    let lines = session.lines();
+    answered.join().unwrap();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+
+    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(
+        line(&lines, "permission_requested").payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {"code": "timeout", "message": "the reviewer timed out"},
+        })
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+/// The callback's own deadline escalates immediately, without a reviewer retry.
+#[test]
+fn a_callback_deadline_timeout_escalates_without_retry() {
     let tool = shell(None, None);
     let mut session = Session::with_tools(
         vec![
@@ -3571,20 +3621,48 @@ fn a_timeout_is_not_retried() {
         None,
         vec![tool.clone() as Arc<dyn Tool>],
     )
-    .answerable(false);
-    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
-        message: "the reviewer timed out".into(),
-        retry_after_ms: None,
-        provider: None,
-    })]);
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    // The deadline's public code is `timeout`, as a transport timeout's is;
+    // the failure's `should_retry: Some(false)` alone keeps it from retrying.
+    let reviewer = session.reviewer(vec![Scripted {
+        end: Err(CallError::Failed {
+            failure: Failure {
+                code: ErrorCode::Timeout,
+                message: "host.model: the callback's deadline passed".into(),
+                retry_after_ms: None,
+                provider: None,
+            },
+            should_retry: Some(false),
+            usage: Box::new(fakes::unnamed_usage()),
+        }),
+        ..Scripted::text("")
+    }]);
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
     let lines = go(&mut session);
+    answered.join().unwrap();
+
     assert_eq!(reviewer.requests().len(), 1);
+    assert_eq!(
+        line(&lines, "permission_requested").payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {
+                "code": "timeout",
+                "message": "host.model: the callback's deadline passed",
+            },
+        })
+    );
     let resolved = line(&lines, "permission_resolved");
-    assert_eq!(resolved.payload["decision"], "deny");
-    assert_eq!(resolved.payload["decided_by"], "reviewer");
-    assert_eq!(resolved.payload["reason"], "the reviewer timed out");
-    assert!(tool.ran().is_empty());
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert_eq!(tool.ran().len(), 1);
 }
 
 /// With no attempts configured, a transient failure is never retried.
@@ -4335,16 +4413,11 @@ fn a_cancel_after_prefetch_records_every_send() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
-    let reviewer = session.reviewer(vec![
-        Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
-            message: "the reviewer timed out".into(),
-            retry_after_ms: None,
-            provider: None,
-        }),
-        Scripted::text("allow"),
-    ]);
+    )
+    .retry(instant_retry());
+    // The fanned-out sends take the first two replies; the first call's
+    // retry, at write-back, takes the third.
+    let reviewer = session.reviewer(vec![timed_out(), Scripted::text("allow"), timed_out()]);
     let answered = on_request(&session, {
         let inbox = session.inbox.clone();
         let cancel = Arc::clone(&session.cancel);
@@ -4360,7 +4433,7 @@ fn a_cancel_after_prefetch_records_every_send() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 3);
     assert!(tool.ran().is_empty());
     // The escalation answers deny-by-cancel; the second call is decided
     // cancelled with no decision line and never starts.
@@ -4375,8 +4448,8 @@ fn a_cancel_after_prefetch_records_every_send() {
         lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted),
         "a cancelled batch starts nothing"
     );
-    // Both fanned-out sends record one `stage_1` usage each, in request
-    // order, even though only the first call applies.
+    // Both fanned-out sends record one `stage_1` usage each even though only
+    // the first call applies, and the first call's retry records a third.
     let requested: Vec<_> = lines
         .iter()
         .filter(|l| l.kind() == EventKind::ToolCallRequested)
@@ -4386,14 +4459,19 @@ fn a_cancel_after_prefetch_records_every_send() {
         .into_iter()
         .filter(|l| l.payload["model"] == REVIEWER_MODEL)
         .collect();
-    assert_eq!(review.len(), 2, "one stage_1 line per fanned-out send");
-    for (n, (usage, requested)) in review.iter().zip(requested.iter()).enumerate() {
-        let id = requested.action_id.as_ref().unwrap().0.clone();
-        assert_eq!(
-            usage.payload["reviewer"],
-            json!({"purpose": "stage_1", "action_id": id}),
-            "send {n}"
-        );
+    assert_eq!(review.len(), 3, "one stage_1 line per send");
+    let ids: Vec<_> = requested
+        .iter()
+        .map(|r| r.action_id.as_ref().unwrap().0.clone())
+        .collect();
+    for (id, sends) in ids.iter().zip([2, 1]) {
+        let recorded = review
+            .iter()
+            .filter(|usage| {
+                usage.payload["reviewer"] == json!({"purpose": "stage_1", "action_id": id})
+            })
+            .count();
+        assert_eq!(recorded, sends, "stage_1 lines for {id}");
     }
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
 }

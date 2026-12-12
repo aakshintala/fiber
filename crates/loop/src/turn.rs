@@ -108,6 +108,7 @@ impl Loop {
                         command_id: None,
                     },
                     changed_by: None,
+                    git: None,
                 }),
         );
         let person = input

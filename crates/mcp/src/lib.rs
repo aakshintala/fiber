@@ -33,6 +33,7 @@ mod tool;
 mod wait;
 
 pub use effects::Hints;
+pub use login::StepCause;
 pub use login::{CALLBACK_WAIT, LoginError, login, login_observed};
 pub use prompt::Prompts;
 pub use registry::stop_every_start;

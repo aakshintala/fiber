@@ -443,6 +443,7 @@ fn driver_message(text: &str) -> InputItem {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_driver".into())),
         },
+        git: None,
         changed_by: None,
     }
 }
@@ -462,6 +463,7 @@ fn driver_steering(text: &str) -> Event {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_steer".into())),
         },
+        git: None,
         changed_by: None,
     })
 }
@@ -477,6 +479,7 @@ fn session_steering(text: &str) -> Event {
             },
             command_id: Some(CommandId("c_peer".into())),
         },
+        git: None,
         changed_by: None,
     })
 }
@@ -2008,7 +2011,7 @@ fn stalled_start_keeps_the_exchange_deadline_whole() {
 /// The widened-scope person-input fixture, compiled in: an `ask_user`
 /// form, an elicitation-style select, a `host.ask` text input, a
 /// fiber-declined confirm, and the shell call they precede.
-const PERSON_INPUT_FIXTURE: &str = include_str!("fixtures/review_person_input/events.jsonl");
+const PERSON_INPUT_FIXTURE: &str = include_str!("fixtures/s_5975000000000001/events.jsonl");
 
 /// The fixture's session directory, staged in a temporary directory from
 /// the compiled-in file.
@@ -2016,7 +2019,7 @@ fn person_input_dir() -> (fakes::TempDir, PathBuf) {
     let home = fakes::TempDir::new("fiber-review-person-input");
     let dir = home
         .path()
-        .join(support::fixture_id("review_person_input").as_str());
+        .join(support::fixture_id("s_5975000000000001").as_str());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("events.jsonl"), PERSON_INPUT_FIXTURE).unwrap();
     (home, dir)
@@ -2126,6 +2129,38 @@ fn person_input_fixture_binary_prints_answer() {
     ] {
         assert!(!stdout.contains(banned), "{banned:?} stays out");
     }
+}
+
+/// Runs the synthetic converter on the compiled person-input bytes. Its
+/// temporary session uses a canonical ID, while the emitted row keeps the
+/// committed fixture identity.
+#[test]
+fn synthetic_person_input_converter_uses_committed_identity() {
+    let ctx = support::reviewer_eval::ScrubCtx {
+        home: String::new(),
+        owner_name: String::new(),
+        owner_email: String::new(),
+    };
+    let mut entries = Vec::new();
+    let mut dropped = Vec::new();
+    let mut legacy_skipped = 0;
+
+    support::review::fold_person_input(
+        PERSON_INPUT_FIXTURE,
+        &ctx,
+        &mut entries,
+        &mut dropped,
+        &mut legacy_skipped,
+    )
+    .unwrap();
+
+    assert_eq!(entries.len(), 1);
+    let row: serde_json::Value = serde_json::from_str(&entries[0]).unwrap();
+    assert_eq!(row["id"], "s_5975000000000001-1");
+    assert_eq!(row["source"]["session"], "s_5975000000000001");
+    assert_eq!(row["source"]["seq"], 1);
+    assert!(dropped.is_empty());
+    assert_eq!(legacy_skipped, 0);
 }
 
 /// The consent fixtures: directory, reply marker, answer marker and

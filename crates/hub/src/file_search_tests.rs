@@ -21,6 +21,7 @@ pub(crate) struct Client {
 impl Client {
     pub(crate) fn new(machine: Arc<FakeMachine>, fail: bool) -> Self {
         let home = TempDir::new("search-hub");
+        support::private_fs::normalize_private_dir(home.path()).unwrap();
         let h = hub(
             home.path(),
             Arc::new(FakeStarter::hang(home.path())),

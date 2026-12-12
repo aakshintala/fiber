@@ -101,6 +101,11 @@ fn panel_setup() -> (Setup, ProviderServer, Hold) {
     // the narrow row must still reach the `ctx` segment in 99 columns.
     let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "pl");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     let setup = Setup {
         root,
@@ -178,8 +183,8 @@ fn panel_setup() -> (Setup, ProviderServer, Hold) {
 /// reads "268.0k tokens" and lands earlier.
 fn wait_panel_state(run: &mut Run) -> Grid {
     run.ready();
-    run.write(b"go\r");
-    run.wait_screen("the panel's whole state", |grid| {
+    let start_mark = run.write(b"go\r");
+    run.wait_screen(start_mark, "the panel's whole state", |grid| {
         grid.contents.contains("review the diff")
             && grid.contents.matches("1 running").count() >= 2
             && grid.contents.contains("Changed files")
@@ -427,10 +432,12 @@ fn delegates_show_two_calls_and_the_last_subject_then_frozen_done_figures() {
     support::recv_answer(&feed, "c_feed", "the registered status feed");
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
-    run.wait_screen("the delegate's two calls and shell subject, dim", |grid| {
-        delegate_progress(grid, &subject, false)
-    });
+    let start_mark = run.write(b"go\r");
+    run.wait_screen(
+        start_mark,
+        "the delegate's two calls and shell subject, dim",
+        |grid| delegate_progress(grid, &subject, false),
+    );
     std::io::Write::write_all(hold.release(), b"done\n").unwrap();
     // The final parent summary carries the last usage that can move the panel.
     until(&feed, "the final idle parent summary", |line| {
@@ -440,18 +447,23 @@ fn delegates_show_two_calls_and_the_last_subject_then_frozen_done_figures() {
             && line["payload"]["turns"] == 2
             && line["payload"]["delegates"] == 0
     });
-    run.wait_screen("the final summary and folded row rendered", |grid| {
-        grid.contents.contains("1 finished ▸")
-            && grid.contents.contains("Waiting.")
-            && grid
-                .rows
-                .iter()
-                .any(|row| row.contains("tokens in / out") && row.trim_end().ends_with("0 / 0"))
-    });
-    run.click_where("the finished delegates fold", |grid| {
+    run.wait_screen(
+        start_mark,
+        "the final summary and folded row rendered",
+        |grid| {
+            grid.contents.contains("1 finished ▸")
+                && grid.contents.contains("Waiting.")
+                && grid
+                    .rows
+                    .iter()
+                    .any(|row| row.contains("tokens in / out") && row.trim_end().ends_with("0 / 0"))
+        },
+    );
+    let fold_mark = run.click_where("the finished delegates fold", |grid| {
         grid.text_at("1 finished ▸").filter(|&(x, _)| x >= 100)
     });
     run.wait_screen(
+        fold_mark,
         "the finished delegate's calls, elapsed, known-zero cost and done, dim",
         |grid| delegate_progress(grid, "done", true),
     );
@@ -596,9 +608,9 @@ fn narrow_status_rows_match_the_doc() {
         .collect();
     let mut run = Run::spawn(&setup, 100, 40, &[], &env);
     run.ready();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     // Both status rows: the session's segments, then the running counts.
-    let grid = run.wait_screen("the narrow status rows", |grid| {
+    let grid = run.wait_screen(start_mark, "the narrow status rows", |grid| {
         // The wait hands the parse a settled frame: the segments row
         // carries its countdown value past "cache 0% " with the
         // delimiter behind it, in minutes, seconds or expired form, and
@@ -785,8 +797,8 @@ fn narrow_width_cuts_the_working_directory_first() {
     // 68 columns: past the exact fit, short of dropping the left side.
     let mut run = Run::spawn(&setup, 68, 30, &[], &env);
     run.ready();
-    run.write(b"go\r");
-    let grid = run.wait_screen("the cut status row", |grid| {
+    let start_mark = run.write(b"go\r");
+    let grid = run.wait_screen(start_mark, "the cut status row", |grid| {
         grid.contents.contains("1 delegate running")
             && status_row_text(grid).is_some()
             && ctx_size_drawn(grid)
@@ -859,7 +871,7 @@ fn clicking_ctx_opens_the_context_breakdown() {
     let mut run = Run::spawn(&setup, 100, 40, &[], &env);
     run.ready();
     feed.send(r#"{"id":"c_feed","command":"feed"}"#);
-    run.write(b"go\r");
+    let _start_mark = run.write(b"go\r");
     // The turn reports one context figure, so the first status carrying
     // it is the last data that moves the segment.
     until(&feed, "the session_status carrying the context", |line| {
@@ -867,11 +879,11 @@ fn clicking_ctx_opens_the_context_breakdown() {
     });
     // The click finds the target in the frame it acts on: the figure is
     // drawn, and `ctx` sits on the input box's status row.
-    run.click_where("the ctx segment", |grid| {
+    let click_mark = run.click_where("the ctx segment", |grid| {
         let (status, _) = status_row_text(grid).filter(|_| ctx_size_drawn(grid))?;
         grid.text_at("ctx").filter(|&(_, y)| y == status)
     });
-    let grid = run.wait_screen("the open context breakdown", |grid| {
+    let grid = run.wait_screen(click_mark, "the open context breakdown", |grid| {
         grid.contents.contains("Context") && grid.contents.contains("/context")
     });
     let top = &grid.rows[0];

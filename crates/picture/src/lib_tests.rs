@@ -115,6 +115,15 @@ fn an_image_is_written_and_named_on_one_json_line() {
         std::fs::read(out.join("i_00112233445566ff.png")).unwrap(),
         bytes
     );
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(out.join("i_00112233445566ff.png"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
 }
 
 #[test]

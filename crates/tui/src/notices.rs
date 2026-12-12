@@ -63,6 +63,8 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::ModelsLoading, Kind::Condition),
     (ErrorCode::NoJobsRunning, Kind::Event),
     (ErrorCode::NoModel, Kind::Event),
+    (ErrorCode::PermissionsTightened, Kind::Event),
+    (ErrorCode::ProtectedPathsRestoreFailed, Kind::Event),
     (ErrorCode::ProtectedPathsRestored, Kind::Event),
     (ErrorCode::RepositoryCodeSkipped, Kind::Event),
     (ErrorCode::ReviewerPromptDropped, Kind::Event),

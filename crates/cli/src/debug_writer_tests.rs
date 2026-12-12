@@ -33,7 +33,7 @@ fn debug_config_builds_a_debugging_writer() {
     let tmp = fakes::TempDir::new("fiber-debug-writer");
     let home = tmp.path().join("home");
     let workspace = tmp.path().join("ws");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let config = config_with(&home, &workspace, "debug");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
@@ -46,7 +46,7 @@ fn info_config_builds_no_writer() {
     let tmp = fakes::TempDir::new("fiber-debug-writer");
     let home = tmp.path().join("home");
     let workspace = tmp.path().join("ws");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let config = config_with(&home, &workspace, "info");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();

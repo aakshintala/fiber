@@ -268,6 +268,132 @@ fn a_git_marker_names_a_repository_inside_subgroups() {
 }
 
 #[test]
+fn issue_5944_first_party_short_name_installs_its_own_nightly_tag() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    let fiber_version = "0.0.1-nightly.20261211";
+    let own_tag = "v0.0.1-nightly.20261211";
+    let mut extension = manifest(name);
+    extension["fiber"] = json!("0.0.0");
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        own_tag,
+        &extension,
+        &[],
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let planned = plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        fiber_version,
+        &repos.origin(),
+        &*clock,
+    );
+    assert!(
+        planned.is_ok(),
+        "first-party short-name install returned {:?}",
+        planned.as_ref().err().map(Error::code)
+    );
+    planned.unwrap().commit().unwrap();
+    assert_eq!(versions(&setup)[name], own_tag);
+}
+
+#[test]
+fn issue_5944_third_party_name_still_rejects_only_nightly_tags() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/acme/nightly";
+    repos.tag(name, "", "v1.0.0-nightly.20261211", &manifest(name), &[]);
+
+    let err = install_named(&setup, &repos, name).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::ExtensionNotFound);
+    assert!(dirs(&setup).is_empty());
+}
+
+#[test]
+fn issue_5944_first_party_short_name_falls_back_to_newest_stable_tag() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    let fiber_version = "0.1.0-nightly.20261211";
+    let mut extension = manifest(name);
+    extension["fiber"] = json!("0.0.0");
+    for tag in ["v0.1.0", "v0.2.0", "v0.1.0-nightly.20261212"] {
+        repos.tag(
+            "github.com/aakshintala/fiber",
+            "providers/muse",
+            tag,
+            &extension,
+            &[],
+        );
+    }
+
+    let origin = repos.origin();
+    let clock = fakes::clock::FakeClock::new();
+    plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        fiber_version,
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.2.0");
+}
+
+#[test]
+fn issue_5944_stable_short_name_prefers_its_own_tag_but_full_name_uses_newest() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        "v0.1.0",
+        &manifest(name),
+        &[],
+    );
+    repos.tag(
+        "github.com/aakshintala/fiber",
+        "providers/muse",
+        "v0.2.0",
+        &manifest(name),
+        &[],
+    );
+
+    let origin = repos.origin();
+    let clock = fakes::clock::FakeClock::new();
+    plan(
+        &setup.home(),
+        &Request::Install("muse".into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.1.0");
+
+    plan(
+        &setup.home(),
+        &Request::Install(name.into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    assert_eq!(versions(&setup)[name], "v0.2.0");
+}
+
+#[test]
 fn a_short_name_installs_the_first_party_extension() {
     let setup = Setup::new();
     let mut repos = Repos::new(&setup);
@@ -1933,8 +2059,8 @@ fn this_platforms_binary_is_downloaded_checked_and_made_executable() {
     let file = setup.home().join("extensions/acme/bin/acme");
     assert_eq!(fs::read(&file).unwrap(), b"#!/bin/sh\necho hi\n");
     assert_eq!(
-        fs::metadata(&file).unwrap().permissions().mode() & 0o111,
-        0o111
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o700
     );
 }
 

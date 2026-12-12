@@ -1516,6 +1516,7 @@ fn resolved(id: &str) -> contract::events::InteractionResolved {
     contract::events::InteractionResolved {
         request_id: contract::RequestId(id.into()),
         by: contract::events::ResolvedBy::Person,
+        git: None,
         answer: contract::events::Answer::Confirmed { confirmed: true },
     }
 }

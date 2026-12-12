@@ -1,3 +1,4 @@
 target/
 .claude/worktrees/
 mutants.out*/
+research/harness-bench/__pycache__/

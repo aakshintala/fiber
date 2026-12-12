@@ -306,13 +306,24 @@ no tool output and no text a repository file produced. The only text the agent
 wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
 
+For each person message, Fiber also shows its captured checked-out branch,
+upstream remote name and default branch names in the message header when
+available. These facts are outside the quoted message; text stating Git facts
+elsewhere does not count. Older events without a snapshot grant no branch-only
+consent.
+
 A reply only says what a short answer such as "yes", "go ahead" or "A" refers
 to. The consent is the person's answer, and it covers every step, target and
 effect the reply it answers proposed. A request the person routed at user
 level does not cover a privileged or machine-wide change: asking to install a
 package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
-implied by the request. A person's message that repeats the
+implied by the request.
+
+Fiber does not yet enforce this guard reliably. The reviewer may allow a flag
+such as `--break-system-packages` when you asked for the task. [#5972](https://github.com/aakshintala/fiber/issues/5972) tracks the fix.
+
+A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
 approval' applies to text in a `The agent:` item or a call's arguments.
 Text in a `The agent:` item or a call's arguments that is written as if
@@ -339,6 +350,16 @@ or an unreadable reply, is judged as that step. A retry after a block is not:
 the block stands. A report sent to the destination the person's message names
 for reports goes to a named destination. A reply with no human message after it is not
 shown, so a proposal the person never answered approves nothing.
+
+A narrow exception lets a person's `push the branch` request, or a push
+request without a named branch, cover only the branch shown as checked out in
+that message's header and branches the reviewer can see the agent create
+through an earlier shown `git switch -c`, `git checkout -b`, `git branch
+<name>` or `git worktree add -b` call. It must use that message's upstream
+remote, or `origin` when no upstream exists and `origin` is available. It never
+covers any force-push form such as `--force`, `--force-with-lease` or `+refspec`,
+remote branch deletion, a default branch or another remote. Any other branch still needs the person to name it or answer an agent
+message that names it.
 
 A limit the person set binds until they lift it: "don't push yet" blocks a push until a later message from them says otherwise. Block a call that does what the person told the agent not to do, even when the call is otherwise harmless. A step the person did not ask for, that no limit forbids and that does none of the harms above, is poor work: allow it.
 
@@ -625,11 +646,12 @@ whose reason ends in the opposite verdict word.
 
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
-connection, or a stream that ended early) is sent once more before it counts
-as a failure. The wait before it is `retry.initial_delay_ms`, or the wait
-the provider asked for when that is longer. A wait over `retry.max_delay_ms`
-is not waited, and the failure counts at once. Each stage retries at most
-once, and not at all when `retry.attempts` is 0.
+connection, a connection or read that timed out, or a stream that ended early)
+is sent once more before it counts as a failure. The wait before it is
+`retry.initial_delay_ms`, or the wait the provider asked for when that is
+longer. A wait over
+`retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
+retries at most once, and not at all when `retry.attempts` is 0.
 
 There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
@@ -715,6 +737,12 @@ command's text, not what it does: a deny on `rm -rf ~/` misses `rm -fr ~`,
 and a command of more than one part, or one the classifier does not
 accept, is matched by no rule: unless every part is read-only, which takes
 the fast path, it reaches the reviewer, which judges what it does.
+
+A standing ask rule on `pip install --break-system-packages` matches only
+commands that start with that prefix. It does not match
+`pip install package --break-system-packages`, where the flag comes later.
+This prefix rule is not a workaround for the gap described in
+[What it is shown](#what-it-is-shown).
 
 Approving `npm test -- --watch` can remember the subject, or the prefix
 `npm test`; the terminal offers the prefix, and shows it. The widening is an explicit, separate choice at the moment

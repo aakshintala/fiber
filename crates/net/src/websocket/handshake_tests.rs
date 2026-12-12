@@ -114,33 +114,75 @@ fn reply_cap_includes_the_blank_line() {
 }
 
 #[test]
-fn every_websocket_error_has_connection_failed_code() {
+fn every_net_error_has_its_code() {
     let addr = "127.0.0.1:1".parse().unwrap();
-    for error in [
-        Error::Resolve {
-            host: "box".into(),
-            reason: "missing".into(),
-        },
-        Error::Connect {
-            addr,
-            source: io::Error::other("refused"),
-        },
-        Error::ProxyScheme {
-            scheme: "socks5".into(),
-        },
-        Error::ProxyRefused {
-            status_line: "407".into(),
-        },
-        Error::Tls {
-            reason: "certificate".into(),
-        },
-        Error::Upgrade {
-            status_line: "403".into(),
-        },
-        Error::Accept,
-        Error::ReplyTooLong,
-        Error::Io(io::Error::other("reset")),
+    for (error, code) in [
+        (
+            Error::Resolve {
+                host: "box".into(),
+                reason: "missing".into(),
+            },
+            contract::ErrorCode::ConnectionFailed,
+        ),
+        (
+            Error::Connect {
+                addr,
+                source: io::Error::other("refused"),
+            },
+            contract::ErrorCode::ConnectionFailed,
+        ),
+        (
+            Error::ProxyScheme {
+                scheme: "socks5".into(),
+            },
+            contract::ErrorCode::ConnectionFailed,
+        ),
+        (
+            Error::ProxyRefused {
+                status_line: "407".into(),
+            },
+            contract::ErrorCode::HttpError,
+        ),
+        (
+            Error::Tls {
+                reason: "certificate".into(),
+            },
+            contract::ErrorCode::TlsFailed,
+        ),
+        (
+            Error::Upgrade {
+                status_line: "403".into(),
+            },
+            contract::ErrorCode::HttpError,
+        ),
+        (Error::Accept, contract::ErrorCode::ConnectionFailed),
+        (Error::ReplyTooLong, contract::ErrorCode::ConnectionFailed),
+        (
+            Error::Io(io::Error::other("reset")),
+            contract::ErrorCode::ConnectionFailed,
+        ),
+        (
+            Error::Io(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "socket deadline passed",
+            )),
+            contract::ErrorCode::Timeout,
+        ),
+        (Error::Stopped, contract::ErrorCode::ConnectionFailed),
+        (
+            Error::Stalled {
+                idle: std::time::Duration::from_millis(200),
+            },
+            contract::ErrorCode::Timeout,
+        ),
+        (
+            Error::ConnectTimedOut {
+                addr,
+                limit: std::time::Duration::from_secs(15),
+            },
+            contract::ErrorCode::Timeout,
+        ),
     ] {
-        assert_eq!(error.code(), contract::ErrorCode::ConnectionFailed);
+        assert_eq!(error.code(), code, "{error:?}");
     }
 }

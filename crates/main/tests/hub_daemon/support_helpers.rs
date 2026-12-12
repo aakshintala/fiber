@@ -31,6 +31,18 @@ use support::pty::{
 };
 use support::*;
 
+#[test]
+fn fixture_home_is_private_before_startup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // `docs/state.md`, "File permissions": Fiber-home directories are 0700.
+    let setup = Setup::without_provider();
+    assert_eq!(
+        fs::metadata(setup.home()).unwrap().permissions().mode() & 0o777,
+        0o700,
+    );
+}
+
 /// The name `--exact` selects the test `name` of this file by: its module
 /// path without the crate segment, so a bare `name` at a binary's crate root
 /// and `support_helpers::name` once the file is a module of an area binary.
@@ -683,6 +695,28 @@ fn session_logs_tail_names_each_session_in_sorted_order() {
         "session s_a:\n{\"a\":0}\nsession s_b:\n{\"b\":0}\n{\"b\":1}"
     );
     assert_eq!(session_logs_tail(&sessions.path().join("missing")), "");
+}
+
+#[test]
+fn failure_report_includes_the_wait_session_logs_and_screen() {
+    let sessions = fakes::TempDir::new("delegate-steering-report");
+    let session = sessions.path().join("s_delegate");
+    fs::create_dir_all(&session).unwrap();
+    fs::write(
+        session.join("events.jsonl"),
+        "{\"kind\":\"delegate_started\"}\n",
+    )
+    .unwrap();
+
+    let report = support::journey::delegate_request_failure_report_from_screen(
+        sessions.path(),
+        "delegate screen evidence",
+    );
+
+    assert_eq!(
+        report,
+        "the held delegate model request; session event tails:\nsession s_delegate:\n{\"kind\":\"delegate_started\"}\nscreen:\ndelegate screen evidence"
+    );
 }
 
 #[test]
@@ -1430,13 +1464,16 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     let main = fs::File::from(terminal.main);
     let mut terminal_side = terminal.terminal;
     let mut run = Run::attach(main, 80, 24, deadline);
-    // The marker goes through the run's own terminal: the reader
-    // publishes it to the output but holds the grid behind the sync
-    // block, so the grid stays stale while the output advances.
-    let from = run.output().len();
+    // Publish one frame and keep its mark. The later newline advances the
+    // grid beyond that mark; the synchronized marker then advances only
+    // output, leaving the grid stale for the marked wait's check.
+    terminal_side.write_all(b"baseline").unwrap();
+    let mark = run.wait_bytes_any(b"baseline", "the baseline marker");
+    terminal_side.write_all(b"\n").unwrap();
+    run.wait_bytes(mark, b"\n", "the next complete frame");
     terminal_side.write_all(SYNC_BEGIN).unwrap();
     terminal_side.write_all(b"marker").unwrap();
-    run.wait_bytes(from, b"marker", "the fed marker");
+    run.wait_bytes(mark, b"marker", "the fed marker");
     assert!(
         !run.screen().contents.contains("marker"),
         "the grid stays stale behind the sync block"
@@ -1467,7 +1504,7 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     );
     let shared = std::sync::Arc::clone(&run.shared);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run.wait_screen("the never-arriving needle", |grid| {
+        run.wait_screen(mark, "the never-arriving needle", |grid| {
             assert!(
                 !grid.contents.contains("marker"),
                 "the checked grid is still stale"
@@ -1525,9 +1562,14 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
 fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
     let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
     let deadline = Deadline::on(&**clock);
-    let terminal = open(80, 24);
+    let mut terminal = open(80, 24);
     let main = fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
+    terminal
+        .terminal
+        .write_all(b"screen wait baseline")
+        .unwrap();
+    let mark = run.wait_bytes_any(b"screen wait baseline", "the baseline marker");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -1542,7 +1584,7 @@ fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
             .unwrap_or_default()
     };
     let led = panic_text(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || run.wait_screen_leading("the needle", |_| false, || "the lead; ".to_owned()),
+        || run.wait_screen_leading(mark, "the needle", |_| false, || "the lead; ".to_owned()),
     )));
     assert!(
         led.starts_with("the lead; waited until the deadline for the needle (deadline had "),
@@ -1553,7 +1595,7 @@ fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
         "the deadline and the screen dump follow: {led:?}"
     );
     let plain = panic_text(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || run.wait_screen("the needle", |_| false),
+        || run.wait_screen(mark, "the needle", |_| false),
     )));
     assert!(
         plain.starts_with("waited until the deadline for the needle (deadline had "),
@@ -2835,6 +2877,7 @@ mod fiber_binary_tests {
         include_str!("../session_turns/continue_session.rs"),
         include_str!("../session_turns/from_session.rs"),
         include_str!("../session_turns/history_page_failed.rs"),
+        include_str!("../session_turns/keeper_missing.rs"),
         include_str!("../session_turns/main.rs"),
         include_str!("../session_turns/quit_after_completed.rs"),
         include_str!("../session_turns/reload.rs"),

@@ -751,6 +751,7 @@ fn pending_error(extension: &str, failure: crate::host::failure::PendingFailure)
         Boundary::Refresh { reached: false } => Error::RefreshUnreachable {
             extension,
             message: failure.message,
+            code: failure.code,
         },
     }
 }

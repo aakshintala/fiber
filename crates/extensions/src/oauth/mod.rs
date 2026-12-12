@@ -166,7 +166,8 @@ local run = pcall
 -- yield and its answer. A function that raises fails the refresh: a table
 -- passes through unchanged, anything else becomes `credential_failed`.
 -- Either is recorded with whether the last request got a reply, which an
--- uncaught one fails the callback by.
+-- uncaught one fails the callback by, and with the table's `code`, which an
+-- unreached refresh reports when it is a TLS failure.
 local function attempt(f, ...)
   local co = create(f)
   local args = pack(...)
@@ -179,7 +180,9 @@ local function attempt(f, ...)
       if type(err) == "table" then
         local text = tostring(err)
         local message = err.message
-        note_failure(text, type(message) == "string" and message or text, boundary)
+        local code = err.code
+        note_failure(text, type(message) == "string" and message or text, boundary,
+          type(code) == "string" and code or nil)
       else
         err = failure("credential_failed", tostring(err), boundary)
       end

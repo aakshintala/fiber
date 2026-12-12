@@ -9,7 +9,7 @@ fn keep_exited_is_a_nonnegative_count_defaulting_to_ten() {
     let root = fakes::TempDir::new("fiber-keep-exited-config");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let config = |value: Option<u64>| {
         let mut config = Config::load(Sources {

@@ -48,6 +48,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hr");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self {
             dir,
             held,
@@ -252,7 +253,7 @@ fn refused(result: Result<UnixStream, Refused>) -> Refused {
 #[test]
 fn a_keeper_acquiring_between_connect_and_use_gets_no_bytes() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join(SID);
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -305,7 +306,7 @@ fn await_bind_skips_a_live_keeper_but_not_unlocked_keeper_text() {
             .unwrap();
             session
         };
-        fs::create_dir_all(temp.dir.join("run")).unwrap();
+        support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
         let socket = temp.dir.join("run").join(SID);
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -355,7 +356,7 @@ fn a_trusted_resume_refuses_a_keeper_without_connecting() {
     let dir = temp.events(SID).parent().unwrap().to_path_buf();
     let _held = log::try_hold(&dir).unwrap();
     fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(SID)).unwrap();
     listener.set_nonblocking(true).unwrap();
     let starter =
@@ -376,7 +377,7 @@ fn a_pid_held_socket_still_attaches() {
     let dir = temp.events(SID).parent().unwrap().to_path_buf();
     let _guard = log::try_hold(&dir).unwrap();
     fs::write(dir.join("session.lock"), "4242\n").unwrap();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(SID)).unwrap();
     listener.set_nonblocking(true).unwrap();
     let starter = FakeStarter::exit_with(&temp.dir, failure(ErrorCode::SessionHeld, "not started"));
@@ -444,7 +445,7 @@ fn a_crashed_keeper_socket_is_replaced_by_a_resumed_session() {
     let dir = temp.events(SID).parent().unwrap().to_path_buf();
     let guard = log::try_hold(&dir).unwrap();
     fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join(SID);
     let listener = UnixListener::bind(&socket).unwrap();
     drop(listener);
@@ -483,7 +484,7 @@ fn a_running_session_is_attached_to_without_a_resume() {
     let temp = Temp::new();
     temp.recorded();
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let _running = UnixListener::bind(run.join(SID)).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
@@ -497,7 +498,7 @@ fn a_non_trusted_attempt_with_a_live_socket_looks_up_once() {
     let temp = Temp::new();
     temp.recorded();
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let _running = UnixListener::bind(run.join(SID)).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
@@ -572,7 +573,7 @@ fn a_running_session_resume_starts_nothing_and_asks_for_nothing() {
     let temp = Temp::new();
     temp.recorded();
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let _running = UnixListener::bind(run.join(SID)).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
@@ -739,7 +740,7 @@ fn a_trusted_resume_returns_an_accepting_socket_past_fiber_exited_at_once() {
     temp.recorded();
     temp.append("fiber_exited");
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let _running = UnixListener::bind(run.join(SID)).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
@@ -1546,7 +1547,7 @@ struct ExitingSocket {
 /// first. The helper owns the listener; the test owns the accepted
 /// stream and orders the teardown.
 fn exiting_socket(temp: &Temp) -> ExitingSocket {
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join(SID);
     let listener = UnixListener::bind(&socket).unwrap();
     let (accepted_tx, accepted) = mpsc::channel();
@@ -1901,7 +1902,7 @@ fn scripted_reopening(level: &str, accepted: bool, last_seq: Option<u64>, path: 
     let (writer, client_read) = UnixStream::pair().unwrap();
     client_read.set_read_timeout(Some(DEADLINE)).unwrap();
     let writer = Arc::new(Mutex::new(writer));
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = match path {
         "resume" => {
             temp.append("fiber_exited");
@@ -2054,7 +2055,7 @@ fn a_first_exit_re_routes_and_the_resumed_session_answers() {
     let (writer, client_read) = UnixStream::pair().unwrap();
     client_read.set_read_timeout(Some(DEADLINE)).unwrap();
     let writer = Arc::new(Mutex::new(writer));
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     temp.append("fiber_exited");
     let socket = temp.dir.join("run").join(SID);
     let (played_tx, played) = mpsc::channel();
@@ -3033,7 +3034,7 @@ fn a_running_delegate_is_attached_to() {
     let temp = Temp::new();
     temp.delegate_log(parent());
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let _running = UnixListener::bind(run.join(SID)).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());

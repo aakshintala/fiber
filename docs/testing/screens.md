@@ -81,9 +81,11 @@ a size mismatch.
 
 Bytes that never reach the cells, such as the window title, the OSC 9
 desktop notification, a bell and the mode-enable sequences, are waited
-for on the raw output instead. Such a wait searches from an offset the
-test took before the input that causes the bytes, never from an earlier
-match, so it does not depend on the order in which two markers arrive.
+for on the raw output instead. Such a wait searches from a `Mark` returned
+by a match or a write, never from a length taken by hand; `wait_bytes_any`
+is reserved for an intentional wait from the start of the stream. The Mark
+keeps the byte boundary paired with its last complete frame, so two markers
+can be matched from the same input boundary regardless of arrival order.
 
 A screen predicate checks every cell property its assertions read, so a
 partial redraw can't satisfy it. A needle that can be empty must `expect`,

@@ -20,6 +20,7 @@ use crate::testkit::{DEADLINE, hub, id};
 
 fn exchange(machine: Option<Arc<FakeMachine>>, commands: Vec<Value>) -> Vec<Value> {
     let temp = fakes::TempDir::new("hm");
+    support::private_fs::normalize_private_dir(temp.path()).unwrap();
     let clock: Arc<dyn Clock> = FakeClock::new();
     let h = hub(temp.path(), Arc::new(FakeStarter::hang(temp.path())), clock);
     let h = Arc::new(match machine {

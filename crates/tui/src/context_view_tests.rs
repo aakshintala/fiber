@@ -535,16 +535,42 @@ fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
         std::mem::size_of::<(String, String, Option<String>, u64)>(),
         "largest entries keep only their metadata"
     );
-    let resident_bytes = fold
+    let plain_sizes: Vec<usize> = fold
         .results_history
         .iter()
-        .try_fold(0usize, |total, result| {
-            total.checked_add(result.content.resident_bytes()?)
+        .filter_map(|result| match &result.content {
+            super::StoredContent::Plain(content) => Some(
+                serde_json::to_vec(content)
+                    .expect("plain result content serializes")
+                    .len(),
+            ),
+            super::StoredContent::Compressed(..) | super::StoredContent::Empty => None,
         })
-        .expect("nonempty result content is stored compressed");
+        .collect();
+    assert!(
+        !plain_sizes.is_empty(),
+        "the paging fixture exercises the compression floor"
+    );
+    assert!(
+        plain_sizes.iter().all(|bytes| *bytes < 1_024),
+        "plain paging content must be below the floor: {plain_sizes:?}"
+    );
+    fold.page = Page::ToolResults;
+    drop(frame(&fold, Rate::default(), None, List::default(), 160));
+
+    let resident_bytes: usize = fold
+        .results_history
+        .iter()
+        .map(|result| {
+            result
+                .content
+                .resident_bytes()
+                .expect("stored content has a resident size")
+        })
+        .sum();
     assert!(
         resident_bytes <= 3_235_447 / 3,
-        "resident content uses {resident_bytes} bytes"
+        "all resident result content uses {resident_bytes} bytes"
     );
 }
 
@@ -563,8 +589,11 @@ fn paging_residency_slot_history_keeps_content_parts_unchanged() {
     fold.fold(&completed(Some("a2"), Vec::new()));
 
     assert!(
-        fold.results_history[0].content.resident_bytes().is_some(),
-        "nonempty result content is stored compressed"
+        matches!(
+            &fold.results_history[0].content,
+            super::StoredContent::Plain(_)
+        ),
+        "sub-floor result content stays plain"
     );
     assert_eq!(
         fold.results_history[1].content.resident_bytes(),
@@ -1384,4 +1413,149 @@ fn a_result_without_a_call_has_no_action_target_or_enter_action() {
     assert!(screen.contains("orphan output"), "{screen}");
     assert!(!screen.contains("Enter open"), "{screen}");
     insta::assert_snapshot!("context_result_without_call_80x24", screen);
+}
+
+#[test]
+fn paging_tool_results_frames_show_compressed_content() {
+    let content = format!("compressed result marker {}", "x".repeat(1_400));
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("large", "read"));
+    fold.fold(&completed(Some("large"), vec![text_part(content)]));
+    assert!(matches!(
+        &fold.results_history[0].content,
+        super::StoredContent::Compressed(..)
+    ));
+    fold.page = Page::ToolResults;
+
+    let first = text(&fold, Rate::default(), None, 160);
+    let second = text(&fold, Rate::default(), None, 160);
+    assert_eq!(first, second, "redrawing keeps the same result rows");
+    assert!(first.contains("compressed result marker"), "{first}");
+}
+
+#[test]
+fn stored_content_stays_plain_below_the_one_kibibyte_floor() {
+    for (serialized_len, expected_plain) in [(1_023_usize, true), (1_024, false), (1_025, false)] {
+        let empty = vec![text_part(String::new())];
+        let fixed_len = serde_json::to_vec(&empty)
+            .expect("empty text result serializes")
+            .len();
+        let text_len = serialized_len
+            .checked_sub(fixed_len)
+            .expect("target length includes the JSON wrapper");
+        let content = vec![text_part("x".repeat(text_len))];
+        assert_eq!(
+            serde_json::to_vec(&content)
+                .expect("sized result serializes")
+                .len(),
+            serialized_len,
+            "fixture has the exact serialized boundary size"
+        );
+
+        let stored = super::StoredContent::compress(content);
+        assert_eq!(
+            matches!(&stored, super::StoredContent::Plain(_)),
+            expected_plain,
+            "serialized result length: {serialized_len}"
+        );
+    }
+}
+
+/// Each compressed result is deflated by one shared compressor: building a
+/// compressor per result costs more than compressing a small result, and
+/// every folded tool result pays it while a session opens.
+#[test]
+fn storing_results_builds_one_compressor_not_one_per_result() {
+    let mut fold = ContextFold::default();
+    super::reset_stored_content_encoder_builds();
+    for at in 0..5 {
+        let action = format!("a{at}");
+        fold.fold(&requested(&action, "read"));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part(format!("result {at} {}", "x".repeat(1_400)))],
+        ));
+    }
+    assert!(
+        fold.results_history
+            .iter()
+            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..))),
+        "every fixture result is above the compression floor"
+    );
+    assert!(
+        super::stored_content_encoder_builds() <= 1,
+        "five compressed results built {} compressors",
+        super::stored_content_encoder_builds()
+    );
+}
+
+/// Results that barely compress still round-trip, and the shared compressor
+/// carries nothing from one result into the next.
+#[test]
+fn compressed_results_round_trip_through_the_shared_compressor() {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut noise = |len: usize| -> String {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                char::from(b'!' + u8::try_from(state % 90).unwrap_or(0))
+            })
+            .collect()
+    };
+    let contents = [
+        vec![text_part(noise(8_192))],
+        vec![text_part("y".repeat(3_000)), json!({"type": "image"})],
+        vec![text_part(noise(1_500))],
+    ];
+    for content in contents {
+        let stored = super::StoredContent::compress(content.clone());
+        assert!(
+            matches!(&stored, super::StoredContent::Compressed(..)),
+            "the fixture is above the compression floor"
+        );
+        assert_eq!(stored.decode(), content);
+    }
+}
+
+/// A finished turn drops the shared compressor: an idle session holds no
+/// deflate state, and the next turn's results build it again. Two results in
+/// one turn build one compressor; the next turn's first result builds the
+/// second.
+#[test]
+fn a_completed_turn_releases_the_shared_compressor() {
+    let held = || super::ENCODER.with_borrow(Option::is_some);
+    let result = |fold: &mut ContextFold, action: &str| {
+        fold.fold(&requested(action, "read"));
+        fold.fold(&completed(
+            Some(action),
+            vec![text_part(format!("{action} {}", "x".repeat(1_400)))],
+        ));
+    };
+    let mut fold = ContextFold::default();
+    fold.fold(&envelope("turn_completed", None, json!({})));
+    assert!(!held(), "no turn is running");
+    super::reset_stored_content_encoder_builds();
+    result(&mut fold, "a1");
+    assert!(held(), "a stored result builds the shared compressor");
+    result(&mut fold, "a2");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        1,
+        "two compressed results in one turn share one compressor"
+    );
+    fold.fold(&envelope(
+        "turn_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    assert!(!held(), "a finished turn drops the compressor");
+    result(&mut fold, "a3");
+    assert!(held(), "the next turn builds it again");
+    assert_eq!(
+        super::stored_content_encoder_builds(),
+        2,
+        "the next turn's first result builds a second compressor"
+    );
 }

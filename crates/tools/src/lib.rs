@@ -58,7 +58,7 @@ pub use shell::sandbox::check_available as sandbox_check_available;
 pub use shell::sandbox::prepare;
 pub use shell::sandbox::protected::baseline::BASELINE_IDENTITY_BOUND;
 pub use shell::sandbox::protected::{
-    ProtectedPaths, ProtectedPathsOpenError, Report as ProtectedReport,
+    ProtectedPaths, ProtectedPathsOpenError, Registering, Report as ProtectedReport,
     RestoreFailure as ProtectedRestoreFailure,
 };
 pub use shell::sandbox::{Settings as SandboxSettings, Unavailable as SandboxUnavailable};

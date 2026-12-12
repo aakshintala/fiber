@@ -32,7 +32,7 @@ fn provider_on(
 ) -> (Arc<LuaProvider>, std::path::PathBuf) {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(dir.join("providers/p.lua"), script).unwrap();
     let extension = Arc::new(LuaExtension::new("ext", dir.clone(), home, clock));

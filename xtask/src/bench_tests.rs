@@ -4147,39 +4147,8 @@ fn eligible_models_gate_and_advisory_models_stay_advisory() {
 }
 
 #[test]
-fn xeon_6975p_stays_advisory_only_on_the_ruled_timing_rows() {
-    let advisory_rows = [
-        (
-            "Session start, the internal session command",
-            "session_start_ms",
-        ),
-        (
-            "Terminal to its first frame, new session",
-            "terminal_first_frame_ms",
-        ),
-    ];
-    for (budget, id) in advisory_rows {
-        let (h, b) = scalar_pair(
-            id,
-            json!(vec![2000.0; 5]),
-            json!(vec![1.0; 5]),
-            XEON_6975P_MODEL,
-        );
-        let out = judge(&h, Some(&b), Event::PullRequest);
-        assert!(out.failures.is_empty(), "{budget}: {:?}", out.failures);
-        let line = row(&out.comment, budget);
-        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
-        assert!(line.contains("#5169 and #5170"), "{budget}: {line}");
-        assert!(line.contains("#5125"), "{budget}: {line}");
-    }
-
+fn xeon_6975p_gates_all_scalar_rows() {
     for (budget, id, ..) in SCALAR_ROWS {
-        if advisory_rows
-            .iter()
-            .any(|(_, advisory_id)| *advisory_id == id)
-        {
-            continue;
-        }
         let (h, b) = scalar_pair(
             id,
             json!(vec![2000.0; 5]),
@@ -5972,6 +5941,31 @@ fn doc_gate(prefix: &str) -> (f64, f64) {
     (number(cells[5]), number(cells[8]))
 }
 
+/// The row's budget in ms, from the row whose text starts with `prefix`.
+fn doc_budget_ms(prefix: &str) -> Option<f64> {
+    let line = PERFORMANCE_DOC
+        .lines()
+        .find(|l| l.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no performance row starting with {prefix:?}"));
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    budget_ms(&cells)
+}
+
+/// The row's budget in ms: its Ceiling cell when that cell is a plain
+/// `<number> ms ...`, else `None` (a seconds or KiB budget never caps a class
+/// cell).
+fn budget_ms(cells: &[&str]) -> Option<f64> {
+    let mut words = cells[2].split_whitespace();
+    let number = words.next()?.replace(',', "").parse().ok()?;
+    (words.next() == Some("ms")).then_some(number)
+}
+
+/// The ceiling a gating class cell carries: the maximum stored sample rounded
+/// up, capped at the row's budget.
+fn capped_ceiling(max_sample: f64, budget: Option<f64>) -> f64 {
+    budget.map_or(max_sample.ceil(), |b| max_sample.ceil().min(b))
+}
+
 fn median_of(samples: &[f64]) -> f64 {
     let mut s = samples.to_vec();
     s.sort_by(f64::total_cmp);
@@ -6018,14 +6012,10 @@ fn pinned_gate(data: &str, prefix: &str, label: &str, quantum: bool) {
     let max_median = medians.iter().copied().fold(0.0, f64::max);
     let min_median = medians.iter().copied().fold(f64::MAX, f64::min);
     let (ceiling, tolerance) = doc_gate(prefix);
-    assert!(
-        ceiling >= max_sample,
-        "{label} ceiling {ceiling} ms sits below stored sample {max_sample} ms"
-    );
     assert_eq!(
         ceiling,
-        max_sample.ceil(),
-        "ceiling is the max sample rounded up"
+        capped_ceiling(max_sample, doc_budget_ms(prefix)),
+        "{label} ceiling is the max sample rounded up, capped at the row budget"
     );
     let want = (100.0 * (max_median / min_median - 1.0)).ceil();
     assert_eq!(tolerance, want, "{label} tolerance for the stored medians");
@@ -6116,16 +6106,22 @@ fn pinned_slow_listing_gate(data: &str, prefix: &str) {
             .and_then(|n| n.parse().ok())
             .unwrap_or_else(|| panic!("no number in {cell:?}"))
     };
-    let (ceiling, tolerance) = (number(cells[7]), number(cells[9]));
-    assert!(
-        ceiling >= max_sample,
-        "slow listing ceiling {ceiling} ms sits below stored sample {max_sample} ms"
-    );
-    assert_eq!(
-        ceiling,
-        max_sample.ceil(),
-        "ceiling is the max sample rounded up"
-    );
+    let tolerance = number(cells[9]);
+    let budget = budget_ms(&cells);
+    if budget.is_some_and(|b| max_median > b) {
+        // The class's own stored median is over the budget: the ceiling is
+        // not raised, the class is advisory for the row.
+        assert_eq!(
+            cells[7], "—",
+            "a slow median over the budget leaves the slow cell advisory"
+        );
+    } else {
+        assert_eq!(
+            number(cells[7]),
+            capped_ceiling(max_sample, budget),
+            "slow listing ceiling is the max sample rounded up, capped at the row budget"
+        );
+    }
     let want = (100.0 * (max_median / min_median - 1.0)).ceil();
     assert_eq!(
         tolerance, want,
@@ -6144,7 +6140,9 @@ fn listing_cells_cover_every_stored_sample_and_tolerance_the_medians() {
     pinned_slow_listing_gate(SESSIONS_LIST_SLOW_DATA, "| Listing 1,000 sessions");
 }
 
-fn pin_6975p_samples(data: &str, budget: &str, expected_slow_ceiling: f64) {
+/// `expected_slow_ceiling` is `None` when the slow class is advisory for the
+/// row, so its cell carries `—`.
+fn pin_6975p_samples(data: &str, budget: &str, expected_slow_ceiling: Option<f64>) {
     let files: Vec<Value> = serde_json::from_str(data).unwrap();
     assert_eq!(files.len(), XEON_6975P_STORED);
     let samples: Vec<f64> = files
@@ -6173,8 +6171,12 @@ fn pin_6975p_samples(data: &str, budget: &str, expected_slow_ceiling: f64) {
         .find(|line| line.starts_with(budget))
         .unwrap_or_else(|| panic!("no performance row starting with {budget:?}"));
     let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    let Some(expected) = expected_slow_ceiling else {
+        assert_eq!(cells[7], "—", "{budget}");
+        return;
+    };
     let slow_ceiling: f64 = cells[7].split_whitespace().next().unwrap().parse().unwrap();
-    assert_eq!(slow_ceiling, expected_slow_ceiling, "{budget}");
+    assert_eq!(slow_ceiling, expected, "{budget}");
     assert!(
         slow_ceiling >= max_sample,
         "6975P-C {budget} sample {max_sample} exceeds slow ceiling {slow_ceiling}"
@@ -6186,13 +6188,42 @@ fn xeon_6975p_samples_fit_existing_slow_pins() {
     pin_6975p_samples(
         SESSIONS_LIST_6975P_SESSION_DATA,
         "| `session_list`, waiting for every running",
-        72.0,
+        Some(72.0),
     );
+    // The slow class's 7763 median (57.05 ms) is over the 50 ms budget, so
+    // the shared slow cell is advisory for the row, 6975P-C included.
     pin_6975p_samples(
         SESSIONS_LIST_6975P_LISTING_DATA,
         "| Listing 1,000 sessions",
-        109.0,
+        None,
     );
+}
+
+/// No gating class cell accepts a measurement its row's budget refuses: the
+/// fast and slow cells of a row with a millisecond budget never exceed it.
+/// The middle class stays advisory and is not checked.
+#[test]
+fn gating_class_cells_never_exceed_the_row_budget() {
+    let mut checked = 0;
+    for line in PERFORMANCE_DOC.lines().filter(|l| l.starts_with("| ")) {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let Some(budget) = budget_ms(&cells) else {
+            continue;
+        };
+        for (index, class) in [(5, "fast"), (7, "slow")] {
+            let Some(cell) = cells.get(index).and_then(|c| c.strip_suffix(" ms")) else {
+                continue;
+            };
+            let ceiling: f64 = cell.replace(',', "").parse().unwrap();
+            assert!(
+                ceiling <= budget,
+                "{} {class} ceiling {ceiling} ms is over the {budget} ms budget",
+                cells[1]
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10, "the sweep saw only {checked} gating cells");
 }
 
 // --- #3503 the 1 ms quantum: one tick of runner jitter passes ---
@@ -7601,7 +7632,7 @@ fn release_lower_reduces_the_fold_ceiling_for_the_run_cpu_class() {
 }
 
 #[test]
-fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
+fn release_lower_lowers_6975p_session_start_but_keeps_attach_ceilings_unchanged() {
     let report = with_cpu(head(), XEON_6975P_MODEL);
     let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
     let session_start = lowered
@@ -7610,7 +7641,7 @@ fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
         .find(|line| line.starts_with("| Session start, the internal session command"))
         .unwrap();
     let session_cells: Vec<&str> = session_start.split('|').map(str::trim).collect();
-    assert_eq!(session_cells[7], "13 ms");
+    assert_eq!(session_cells[7], "12 ms");
 
     let fold = lowered
         .0

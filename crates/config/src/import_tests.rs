@@ -296,7 +296,7 @@ fn reads_stop_at_the_eight_mebibyte_total() {
 fn the_offer_shows_until_a_receipt_lands() {
     let fixture = Fixture::new();
     let home = fixture.home();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     assert!(import_pending(&home));
     fixture.run(ImportSource::Codex).unwrap();
     assert!(!import_pending(&home), "one receipt stills the offer");

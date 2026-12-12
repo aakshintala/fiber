@@ -31,6 +31,11 @@ fn a_live_openrouter_quota_fetch_reports_credit() {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
     std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(
+        &home,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     std::fs::create_dir_all(dir.join("providers")).unwrap();
     std::fs::write(dir.join("providers/openrouter.lua"), INIT).unwrap();
     let clock = fakes::clock::FakeClock::new();

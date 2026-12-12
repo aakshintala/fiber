@@ -16,6 +16,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let (temp, dir) = crate::testkit::home("pairing");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         let clock = FakeClock::new();
         let mut hub = crate::testkit::hub(
             &dir,
@@ -179,7 +180,7 @@ fn revoke_of_an_unpaired_device_is_not_found() {
 #[test]
 fn revoke_is_io_failed_when_the_device_directory_cannot_be_read() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/devices"), "obstacle").unwrap();
     let refused = setup
         .hub
@@ -193,7 +194,7 @@ fn revoke_is_io_failed_when_the_device_directory_cannot_be_read() {
 #[test]
 fn revoke_never_reaches_outside_hub_devices() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/x"), "protected").unwrap();
     assert_eq!(
         setup
@@ -215,7 +216,7 @@ fn revoke_never_reaches_outside_hub_devices() {
 fn a_failed_record_write_is_io_failed_and_the_code_stays_used() {
     let setup = Setup::new();
     let code = setup.mint("phone", &Who::Local);
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/devices"), "obstacle").unwrap();
     assert!(matches!(
         setup
@@ -332,7 +333,7 @@ fn a_revoked_connection_attached_late_is_shut_at_once() {
 #[test]
 fn a_hash_only_record_outside_the_name_rule_authenticates() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub/devices")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub/devices")).unwrap();
     let path = setup.hub.home.join("hub/devices/.phone");
     let text = json!({"token_sha256":devices::sha256_hex(b"token")}).to_string();
     fs::write(&path, &text).unwrap();
@@ -745,4 +746,105 @@ fn pairing_code_devices_and_revoke_reject_wrong_args() {
     ] {
         assert!(name(&args(value)).is_err());
     }
+}
+
+#[test]
+fn pair_attempt_cap_sixty_per_sixty_seconds() {
+    let under_cap = Setup::new();
+    let code = under_cap.mint("phone", &Who::Local);
+    for i in 0..59 {
+        assert!(matches!(
+            under_cap.hub.pairing.redeem(
+                &under_cap.hub,
+                1,
+                &args(json!({"code":format!("wrong-{i}")}))
+            ),
+            Err(Refused::Pairing)
+        ));
+    }
+    assert!(
+        under_cap
+            .hub
+            .pairing
+            .redeem(&under_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+
+    let at_cap = Setup::new();
+    let code = at_cap.mint("phone", &Who::Local);
+    for i in 0..60 {
+        assert!(matches!(
+            at_cap
+                .hub
+                .pairing
+                .redeem(&at_cap.hub, 1, &args(json!({"code":format!("wrong-{i}")}))),
+            Err(Refused::Pairing)
+        ));
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(60));
+    assert!(matches!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code}))),
+        Err(Refused::Pairing)
+    ));
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    at_cap.clock.advance(Duration::from_secs(1));
+    assert!(
+        at_cap
+            .hub
+            .pairing
+            .redeem(&at_cap.hub, 1, &args(json!({"code":code})))
+            .is_ok()
+    );
+}
+
+#[test]
+fn pending_cap_thirty_two() {
+    let mut setup = Setup::new();
+    let mut draw = 0u8;
+    setup.hub.pairing = Pairing::with_random(Box::new(move |bytes| {
+        draw = draw.wrapping_add(1);
+        bytes.fill(0);
+        bytes[0] = draw;
+        bytes[1] = draw / 32;
+        Ok(())
+    }));
+    for i in 0..31 {
+        setup.mint(&format!("device-{i}"), &Who::Local);
+    }
+    assert_eq!(setup.hub.pairing.pending(), 31);
+    setup.mint("device-31", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 32);
+
+    let refused = setup
+        .hub
+        .pairing
+        .mint(
+            &setup.hub,
+            &Who::Local,
+            &args(json!({"device":"device-32"})),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::InvalidArguments);
+    assert_eq!(
+        refused.message,
+        "Too many pending pairing codes: use or revoke one first."
+    );
+
+    setup.mint("device-0", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 32);
+    #[allow(clippy::disallowed_methods, reason = "mint does not wait on the clock")]
+    setup.clock.advance(CODE_LIFETIME + Duration::from_secs(1));
+    setup.mint("after-expiry", &Who::Local);
+    assert_eq!(setup.hub.pairing.pending(), 1);
 }

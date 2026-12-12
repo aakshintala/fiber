@@ -147,6 +147,11 @@ impl Setup {
         let root = fakes::TempDir::new("fa");
         let guard = Watchdog::matching(&root.path().display().to_string());
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             deadline,
@@ -416,6 +421,7 @@ fn a_remote_server_answering_401_fails_to_start_naming_the_login() {
         setup.configure(
             &json!({"remote":{"url":format!("{}/mcp", mcp.url()), "required":required}}),
         );
+        let request_mark = mcp.mark();
         let run = setup.run(&["ask", "hi"]);
         let message = if required {
             assert_eq!(run.code, Some(1), "{}", run.stderr);
@@ -432,7 +438,7 @@ fn a_remote_server_answering_401_fails_to_start_naming_the_login() {
         };
         assert!(message.contains("fiber mcp login remote"));
         assert!(!message.contains("`url`"));
-        assert_eq!(mcp.requests().len(), 1);
+        assert_eq!(mcp.requests_since(&request_mark).len(), 1);
     }
 }
 #[test]

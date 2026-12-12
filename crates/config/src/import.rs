@@ -6,9 +6,10 @@
 //! source again.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, DirBuilder};
 use std::io::ErrorKind;
 use std::io::Read as _;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -1428,13 +1429,13 @@ fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<()
     let mut written_commands = Vec::with_capacity(commands.len());
     for (index, file) in skills.into_iter().chain(commands).enumerate() {
         let destination = skills_dir.join(&file.name);
-        fs::create_dir_all(skills_dir).map_err(|source| ConfigError::Io {
+        support::private_fs::create_private_dir(skills_dir).map_err(|source| ConfigError::Io {
             file: skills_dir.to_path_buf(),
             source,
         })?;
-        match fs::create_dir(&destination) {
+        match DirBuilder::new().mode(0o700).create(&destination) {
             Ok(()) => {
-                if let Err(error) = write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o666)
+                if let Err(error) = write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o600)
                 {
                     drop(fs::remove_dir(&destination));
                     return Err(error);
@@ -1483,7 +1484,7 @@ fn write_instruction(home: &Path, instruction: &PlannedFile) -> Result<(), Confi
             source: std::io::Error::other("changed under the import"),
         });
     }
-    write_atomic(&file, &instruction.bytes, 0o666)?;
+    write_atomic(&file, &instruction.bytes, 0o600)?;
     Ok(())
 }
 
@@ -1555,7 +1556,7 @@ fn write_servers(home: &Path, servers: &mut [PlannedServer]) -> Result<(), Confi
         source: source.into(),
     })?;
     text.push('\n');
-    write_atomic(&file, text.as_bytes(), 0o666)?;
+    write_atomic(&file, text.as_bytes(), 0o600)?;
     Ok(())
 }
 
@@ -1583,7 +1584,7 @@ fn write_receipt(
         source: source.into(),
     })?;
     text.push('\n');
-    write_atomic(file, text.as_bytes(), 0o666)?;
+    write_atomic(file, text.as_bytes(), 0o600)?;
     Ok(())
 }
 
@@ -1798,6 +1799,37 @@ mod tests {
             .find(|left| left.item == item)
             .map(|left| left.reason.clone())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn claude_import_writes_private_home_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = Fixture::new();
+        claude_source(&fixture.source());
+        fixture.run(ImportSource::ClaudeCode).unwrap();
+
+        for path in [
+            fixture.home().join("CLAUDE.md"),
+            fixture.home().join("config.json"),
+            fixture.home().join("import-claude-code.json"),
+            fixture.skills_dir().join("review/SKILL.md"),
+        ] {
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600,
+                "{} must be private",
+                path.display()
+            );
+        }
+        assert_eq!(
+            fs::metadata(fixture.skills_dir().join("review"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
     }
 
     #[test]

@@ -1029,7 +1029,7 @@ impl RemoteCopy {
             hub: hub.into(),
             version,
         };
-        std::fs::write(&copy.temp, text)?;
+        support::private_fs::write_private_file(&copy.temp, text.as_bytes())?;
         Ok(copy)
     }
 }

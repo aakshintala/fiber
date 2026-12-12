@@ -153,7 +153,7 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let sessions = root.path().join("sessions");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(
         home.join("config.json"),
@@ -181,6 +181,10 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
     )
     .unwrap();
     let fiber_path = std::env::current_exe().unwrap();
+    let fiber_binary = fiber_path.clone();
+    let fiber_path = root.path().join("fiber");
+    std::fs::copy(&fiber_binary, &fiber_path).unwrap();
+    std::fs::copy(&fiber_path, fiber_path.with_file_name("fiber-keeper")).unwrap();
     let artifacts = root.path().join("artifacts");
     let images = crate::builtin::session_images(fiber_path.clone(), &artifacts, None);
     parts.pending_mcp = Some(

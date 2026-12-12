@@ -131,6 +131,7 @@ fn turn_input(text: &str, command: &CommandId) -> Vec<InputItem> {
             command_id: Some(command.clone()),
         },
         changed_by: None,
+        git: None,
     }]
 }
 

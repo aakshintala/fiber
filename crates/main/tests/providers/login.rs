@@ -85,6 +85,11 @@ impl Setup {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fl");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             deadline,
@@ -1264,6 +1269,7 @@ fn muse_login_names_invalid_models_once_and_keeps_valid_model_selectable() {
             "base_url = \"https://api.meta.ai/v1\", context_window = item.context_window, web_search = item.web_search,",
         );
     fs::write(&lua, source).unwrap();
+    let request_mark = server.mark();
     let mut run = setup.on_terminal(&["login", "muse"]);
     run.screen.wait_for("Key for muse: ");
     run.screen.type_text(&format!("{KEY}\n"));
@@ -1281,7 +1287,7 @@ fn muse_login_names_invalid_models_once_and_keeps_valid_model_selectable() {
     run.screen.type_text("muse-valid\n");
     run.screen.wait_for("fiber: reviewer muse muse-valid");
     assert_eq!(run.finish().code(), Some(0));
-    assert_eq!(server.requests().len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
 }
 
 #[test]

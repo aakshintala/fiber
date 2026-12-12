@@ -62,7 +62,7 @@ fn provider(name: &str, init: &str, prefix: &str) -> (fakes::TempDir, Arc<LuaPro
     let root = fakes::TempDir::new(name);
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     let init = init.replace("WANT_EMAIL", prefix).replace("MODE", prefix);
     fs::write(dir.join("providers/p.lua"), init).unwrap();
@@ -129,7 +129,7 @@ fn an_expired_stored_value_is_credential_failed() {
     let root = fakes::TempDir::new("fiber-provider-login-expired");
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -161,7 +161,7 @@ fn a_stored_value_expiring_this_instant_is_credential_failed() {
     let root = fakes::TempDir::new("fiber-provider-login-boundary");
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -217,7 +217,7 @@ fn a_non_string_email_is_a_bad_return_and_an_empty_one_is_no_email() {
     for (n, email_lua, expected) in [("absent", "nil", None), ("empty", "\"\"", None)] {
         let home = root.path().join(format!("home-{n}"));
         let dir = root.path().join(format!("ext-{n}"));
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         fs::create_dir_all(dir.join("providers")).unwrap();
         fs::write(
             dir.join("providers/p.lua"),
@@ -244,7 +244,7 @@ fn a_non_string_email_is_a_bad_return_and_an_empty_one_is_no_email() {
         let n = if email_lua == "5" { "number" } else { "table" };
         let home = root.path().join(format!("home-{n}"));
         let dir = root.path().join(format!("ext-{n}"));
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         fs::create_dir_all(dir.join("providers")).unwrap();
         fs::write(
             dir.join("providers/p.lua"),
@@ -342,7 +342,7 @@ fn waiting_provider(
     let root = fakes::TempDir::new(name);
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(dir.join("providers")).unwrap();
     std::fs::write(
         dir.join("providers/p.lua"),

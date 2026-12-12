@@ -331,7 +331,7 @@ fn env_of(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 fn gaps_lists_a_placeholder_with_no_setting_and_no_environment() {
     let root = fakes::TempDir::new("fiber-gaps-missing");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let providers = gap_providers(declared(&[("workspace", Some("ACME_HOST"))]));
     let config = gap_config(&home);
     let env = env_of(&[]);
@@ -363,7 +363,7 @@ fn gaps_is_empty_when_the_setting_is_set() {
 fn gaps_is_empty_when_the_environment_is_set() {
     let root = fakes::TempDir::new("fiber-gaps-env");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let providers = gap_providers(declared(&[("workspace", Some("ACME_HOST"))]));
     let config = gap_config(&home);
     let env = env_of(&[("ACME_HOST", "adb-2.example")]);
@@ -399,7 +399,7 @@ fn gaps_is_empty_for_a_present_but_invalid_environment_value() {
     // gap, and the model list still leaves the model out.
     let root = fakes::TempDir::new("fiber-gaps-invalid-env");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let providers = gap_providers(declared(&[("workspace", Some("ACME_HOST"))]));
     let config = gap_config(&home);
     let env = env_of(&[("ACME_HOST", "not a host!!")]);

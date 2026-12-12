@@ -27,6 +27,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hd");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 
@@ -38,7 +39,7 @@ impl Temp {
 /// Writes `hub/devices/name` holding `token`'s hash.
 fn write_record(home: &Path, name: &str, token: &str) {
     let dir = home.join("hub").join("devices");
-    fs::create_dir_all(&dir).unwrap();
+    support::private_fs::create_private_dir(&dir).unwrap();
     fs::write(
         dir.join(name),
         format!("{{\"token_sha256\":\"{}\"}}", sha256_hex(token.as_bytes())),
@@ -74,7 +75,7 @@ fn no_devices_directory_holds_nothing() {
 #[test]
 fn skipped_shapes_do_not_stop_a_match() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.devices()).unwrap();
+    support::private_fs::create_private_dir(&temp.devices()).unwrap();
     // Each bad shape sorts before the valid record, so a reader that
     // stopped at the first bad file would miss it.
     fs::write(temp.devices().join("aaa-non-json"), "not json").unwrap();
@@ -109,7 +110,7 @@ fn each_skipped_shape_alone_holds_nothing() {
         ),
     ] {
         let temp = Temp::new();
-        fs::create_dir_all(temp.devices()).unwrap();
+        support::private_fs::create_private_dir(&temp.devices()).unwrap();
         fs::write(temp.devices().join(name), contents).unwrap();
         assert!(holder(&temp.dir, "t0k3n").is_none(), "{name} holds nothing");
     }
@@ -118,7 +119,7 @@ fn each_skipped_shape_alone_holds_nothing() {
 #[test]
 fn a_fifo_does_not_hold_authentication_open() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.devices()).unwrap();
+    support::private_fs::create_private_dir(&temp.devices()).unwrap();
     let path = temp.devices().join("pipe");
     fakes::fifo(&path);
 
@@ -136,7 +137,7 @@ fn a_fifo_does_not_hold_authentication_open() {
 #[test]
 fn a_directory_and_a_symlink_named_like_devices_hold_nothing() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.devices()).unwrap();
+    support::private_fs::create_private_dir(&temp.devices()).unwrap();
     fs::create_dir(temp.devices().join("phone")).unwrap();
     let elsewhere = temp.dir.join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
@@ -169,6 +170,8 @@ fn a_record_swapped_for_a_symlink_before_open_is_refused() {
 fn write_leaves_only_the_record_mode_0600() {
     use std::os::unix::fs::PermissionsExt as _;
     let temp = Temp::new();
+    support::private_fs::create_private_dir(&temp.devices()).unwrap();
+    fs::set_permissions(temp.devices(), fs::Permissions::from_mode(0o755)).unwrap();
     let record = Record {
         name: "phone".to_owned(),
         paired_at: 10,
@@ -272,7 +275,7 @@ fn a_hash_only_record_outside_the_name_rule_is_returned_by_name() {
 #[test]
 fn a_temporary_that_cannot_be_removed_fails_the_write_with_that_error() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("hub/.phone.tmp")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("hub/.phone.tmp")).unwrap();
     let record = Record {
         name: "phone".to_owned(),
         paired_at: 10,
@@ -290,7 +293,7 @@ fn a_temporary_that_cannot_be_removed_fails_the_write_with_that_error() {
 #[test]
 fn a_devices_path_that_is_not_a_directory_is_an_error_not_an_absence() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("hub")).unwrap();
     fs::write(temp.devices(), "not a directory").unwrap();
     assert!(remove(&temp.dir, "phone").is_err());
     assert!(exists(&temp.dir, "phone").is_err());

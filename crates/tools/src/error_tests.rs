@@ -852,12 +852,32 @@ fn a_fetch_that_cannot_start_or_resolve_names_its_cause() {
     let error = WebFetchError::NotFetched {
         uri: "http://a/".to_owned(),
         message: "the fetch was stopped".to_owned(),
+        tls: false,
     };
     assert_eq!(error.code(), ErrorCode::ConnectionFailed);
     assert_eq!(
         error.to_string(),
         "could not fetch http://a/: the fetch was stopped."
     );
+}
+
+#[test]
+fn a_not_fetched_error_is_tls_failed_only_when_flagged() {
+    for (tls, code) in [
+        (true, ErrorCode::TlsFailed),
+        (false, ErrorCode::ConnectionFailed),
+    ] {
+        let error = WebFetchError::NotFetched {
+            uri: "http://a/".to_owned(),
+            message: "the handshake failed".to_owned(),
+            tls,
+        };
+        assert_eq!(error.code(), code);
+        assert_eq!(
+            error.to_string(),
+            "could not fetch http://a/: the handshake failed."
+        );
+    }
 }
 
 #[test]

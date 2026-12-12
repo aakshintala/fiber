@@ -873,23 +873,22 @@ fn a_hook_rewrite_shows_in_the_ledger_row() {
         &json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 200}}),
     );
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &support::TRUECOLOUR);
-    run.ready();
-    let from = run.output().len();
-    run.write(b"read it\r");
-    run.wait_screen("the reply", |screen| {
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"read it\r");
+    run.wait_screen(__pty_mark_2, "the reply", |screen| {
         screen
             .rows
             .iter()
             .any(|row| row.contains("\u{25a3} completed"))
     });
-    run.turn_finished(from);
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
 
     // Ctrl+O opens the ledger. The check mark draws once the call
     // completes, and a frame draws a whole row, so its result is drawn too.
     // The wait checks every cell the asserts below read: the rewritten
     // path, the requested path's absence and the mark ending the row.
-    run.write(b"\x0f");
-    let screen = run.wait_screen("the read's ledger row", |screen| {
+    let __pty_mark_4 = run.write(b"\x0f");
+    let screen = run.wait_screen(__pty_mark_4, "the read's ledger row", |screen| {
         screen.rows.iter().any(|row| {
             row.contains("\u{2713} read")
                 && row.contains("b.txt")
@@ -909,7 +908,7 @@ fn a_hook_rewrite_shows_in_the_ledger_row() {
         row.trim_end().ends_with("\u{b7} via fiber.test/guard"),
         "the mark, in {row:?}"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
 }
 
 /// The approval card for a rewritten call draws the arguments that will
@@ -941,9 +940,8 @@ fn an_approval_rewrite_shows_the_rewritten_arguments_with_the_mark() {
     )
     .unwrap();
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &support::TRUECOLOUR);
-    run.ready();
-    let from = run.output().len();
-    run.write(b"read it\r");
+    let __pty_mark_6 = run.ready();
+    let __pty_mark_7 = run.write(b"read it\r");
 
     // The card draws the rewritten path with the mark, never the
     // requested path. One wait with its own deadline names the card row;
@@ -956,7 +954,7 @@ fn an_approval_rewrite_shows_the_rewritten_arguments_with_the_mark() {
             && !row.contains("a.txt")
             && row.trim_end().ends_with("\u{b7} via fiber.test/guard")
     };
-    let screen = run.wait_screen("the approval card", |screen| {
+    let screen = run.wait_screen(__pty_mark_7, "the approval card", |screen| {
         screen.rows.iter().any(|row| card(row))
     });
     let row = screen
@@ -975,16 +973,20 @@ fn an_approval_rewrite_shows_the_rewritten_arguments_with_the_mark() {
     // proves the turn waits on a person before the choice goes out
     // (`docs/testing/screens.md`, "Screens"), so Enter never follows the
     // card's grid match alone.
-    run.wait_bytes(from, support::pty::WAITING_TITLE, "the waiting turn");
-    run.write(b"\r");
-    run.wait_screen("the reply", |screen| {
+    let __pty_mark_8 = run.wait_bytes(
+        __pty_mark_7,
+        support::pty::WAITING_TITLE,
+        "the waiting turn",
+    );
+    let __pty_mark_9 = run.write(b"\r");
+    run.wait_screen(__pty_mark_9, "the reply", |screen| {
         screen
             .rows
             .iter()
             .any(|row| row.contains("\u{25a3} completed"))
     });
-    run.turn_finished(from);
-    run.write(b"\x03\x03\r");
+    let __pty_mark_10 = run.turn_finished(__pty_mark_9);
+    let __pty_mark_11 = run.write(b"\x03\x03\r");
 }
 
 #[test]

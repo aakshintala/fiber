@@ -455,7 +455,7 @@ fn http_fixture(responses: Vec<fakes::Response>) -> HttpFixture {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let server = fakes::ProviderServer::start(responses).unwrap();
     install_http(&home, root.path(), &server.url());
     std::fs::create_dir_all(home.join("credentials/qp")).unwrap();

@@ -275,7 +275,7 @@ fn an_absolute_path_comes_back_byte_for_byte() {
 fn directories_over_serve_accepts_home_and_rejects_relative() {
     let held = fakes::TempDir::new("hw");
     let home = held.path().join("h");
-    fs::create_dir_all(&home).unwrap();
+    support::private_fs::create_private_dir(&home).unwrap();
     let work = held.path().join("work");
     for name in ["fiber", "fiber-worktrees"] {
         fs::create_dir_all(work.join(name)).unwrap();

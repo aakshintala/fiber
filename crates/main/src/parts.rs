@@ -360,9 +360,32 @@ fn protected_paths_notice(
     report: Option<contract::shapes::ProtectedPaths>,
 ) -> Option<contract::events::Notice> {
     let report = report.filter(|report| !report.is_empty())?;
+    let mut parts = Vec::new();
+    if !report.restored.is_empty() {
+        parts.push(format!(
+            "restored protected paths: {}",
+            report.restored.join(", ")
+        ));
+    }
+    if !report.failed.is_empty() {
+        let failed: Vec<String> = report
+            .failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.path, failure.message))
+            .collect();
+        parts.push(format!(
+            "could not restore protected paths: {}",
+            failed.join(", ")
+        ));
+    }
+    let code = if report.failed.is_empty() {
+        ErrorCode::ProtectedPathsRestored
+    } else {
+        ErrorCode::ProtectedPathsRestoreFailed
+    };
     Some(contract::events::Notice {
-        code: ErrorCode::ProtectedPathsRestored,
-        message: format!("restored protected paths: {}", report.restored.join(", ")),
+        code,
+        message: parts.join("; "),
         extension: None,
     })
 }
@@ -401,6 +424,13 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
+    let tightened = support::private_fs::normalize_startup_tree(&home)
+        .map_err(|error| failed(ErrorCode::IoFailed, error))?;
+    startup_notices.extend(tightened.into_iter().map(|directory| Notice {
+        code: ErrorCode::PermissionsTightened,
+        message: format!("Permissions were tightened for {}.", directory.display()),
+        extension: None,
+    }));
     // The protected-path module owns the home-state check and startup recovery.
     // Use wall time for Git's real child; scripted session clocks may be parked.
     let (protection, recovered_protection) = tools::ProtectedPaths::open_or_defer(

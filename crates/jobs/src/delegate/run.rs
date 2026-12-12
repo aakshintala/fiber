@@ -287,6 +287,8 @@ struct TimelineEvent {
     wall: Instant,
     fake: Instant,
     kind: TimelineEventKind,
+    /// How many consecutive identical records this one stands for.
+    repeats: u32,
 }
 
 #[allow(
@@ -347,6 +349,10 @@ impl Timeline {
         reason = "the failure timeline needs wall-clock stamps beside fake time"
     )]
     fn record(&mut self, fake: Instant, kind: TimelineEventKind) {
+        #[cfg(test)]
+        if self.fold_repeat(&kind) {
+            return;
+        }
         if self.events.len() == TIMELINE_EVENT_LIMIT {
             let runner_started_retained = self
                 .events
@@ -368,7 +374,29 @@ impl Timeline {
             wall: Instant::now(),
             fake,
             kind,
+            repeats: 1,
         });
+    }
+
+    /// Counts a zero wake with the same horizon as the last record on that
+    /// record, so a wake storm takes one slot and the events around it
+    /// survive eviction. Any other record ends the run.
+    #[cfg(test)]
+    fn fold_repeat(&mut self, kind: &TimelineEventKind) -> bool {
+        let TimelineEventKind::DriverZeroWake { horizon } = kind else {
+            return false;
+        };
+        let Some(last) = self.events.back_mut() else {
+            return false;
+        };
+        let continues_run = matches!(
+            &last.kind,
+            TimelineEventKind::DriverZeroWake { horizon: last_horizon } if last_horizon == horizon
+        );
+        if continues_run {
+            last.repeats = last.repeats.saturating_add(1);
+        }
+        continues_run
     }
 }
 
@@ -376,13 +404,17 @@ impl std::fmt::Display for Timeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for event in &self.events {
             let elapsed = event.wall.saturating_duration_since(self.started_at);
-            writeln!(
+            write!(
                 f,
                 "[wall +{}ms] [fake {:?}] {:?}",
                 elapsed.as_millis(),
                 event.fake,
                 event.kind
             )?;
+            if event.repeats > 1 {
+                write!(f, " ×{}", event.repeats)?;
+            }
+            writeln!(f)?;
         }
         Ok(())
     }
