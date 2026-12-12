@@ -25,7 +25,12 @@ crates/main/tests/support/pty.rs:1652-1652	fiber-6072	plan	2026-12-12T22:09:44Z	
 crates/main/tests/support/pty.rs:1672-1673	fiber-6072	plan	2026-12-12T22:09:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:1774-1774	fiber-6072	plan	2026-12-12T22:09:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
 crates/main/tests/support/pty.rs:1777-1777	fiber-6072	plan	2026-12-12T22:09:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-README.md	fiber-6060	grant	2026-12-12T22:11:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
-CHANGELOG.md	fiber-6060	grant	2026-12-12T22:11:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
-crates/main/Cargo.toml	fiber-6060	grant	2026-12-12T22:11:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
-Cargo.lock	fiber-6060	grant	2026-12-12T22:11:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+CHANGELOG.md:1-2	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+Cargo.lock:1766-1766	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:3-44	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:46-56	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:61-62	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:65-65	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:68-68	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+README.md:71-72	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+crates/main/Cargo.toml:3-3	fiber-6060	plan	2026-12-12T22:14:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
