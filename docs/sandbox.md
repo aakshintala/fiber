@@ -51,6 +51,13 @@ the person's `sandbox.deny_read` paths.
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
   or socket access for pushes.
+- Reach extension fetch, update or release staging. It lives in
+  `cache/extension-fetch/` in Fiber home, never in the system temp directory,
+  so a confined call cannot change a source between its fetch and its
+  install. Fiber home is never inside a root the call is granted: the
+  sandbox is unavailable for the session when a `deny_read` path, and Fiber
+  home's `credentials/` is one, lies inside a writable root ("How read denies
+  are built").
 - Open any socket: no internet, DNS, localhost TCP or Unix sockets, on
   Linux by the seccomp filter and on macOS by the Seatbelt policy's deny by
   default. This blocks the hub, session socket, `docker.sock` and
