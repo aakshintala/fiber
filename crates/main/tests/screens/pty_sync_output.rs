@@ -372,6 +372,41 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     );
 }
 
+/// The first screen wait after `ready()` accepts the complete frame already
+/// paired with the title, though no frame follows it.
+#[test]
+fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("home chip"), TITLE.to_vec()].concat())
+        .unwrap();
+
+    let ready = run.ready();
+    assert!(ready.frame() > 0, "a frame precedes the title");
+    run.wait_screen(ready, "the frame paired with the title", |grid| {
+        grid.contents.contains("home chip")
+    });
+}
+
+/// A write mark stays strict: the frame at its boundary does not satisfy a
+/// wait, so a screen that only a later frame shows is not found early.
+#[test]
+fn a_write_mark_still_needs_a_frame_after_it() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(&frame("home chip")).unwrap();
+    let mark = run.wait_bytes_any(END, "the frame's end");
+    terminal.write_all(&frame("later")).unwrap();
+
+    let grid = run.wait_screen(mark, "a frame after the mark", |grid| {
+        grid.contents.contains("home chip") || grid.contents.contains("later")
+    });
+    assert!(
+        grid.contents.contains("later"),
+        "the frame at the mark is skipped: {:?}",
+        grid.contents
+    );
+}
+
 /// A title mark inside one reader chunk pairs with the last frame completed
 /// before its bytes, not a later frame completed in that same chunk.
 #[test]
