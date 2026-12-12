@@ -356,17 +356,17 @@ enum StoredContent {
 
 #[cfg(test)]
 std::thread_local! {
-    static STORED_CONTENT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static STORED_CONTENT_ENCODER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
-fn reset_stored_content_decodes() {
-    STORED_CONTENT_DECODES.with(|count| count.set(0));
+fn reset_stored_content_encoder_builds() {
+    STORED_CONTENT_ENCODER_BUILDS.with(|count| count.set(0));
 }
 
 #[cfg(test)]
-fn stored_content_decodes() -> usize {
-    STORED_CONTENT_DECODES.with(std::cell::Cell::get)
+fn stored_content_encoder_builds() -> usize {
+    STORED_CONTENT_ENCODER_BUILDS.with(std::cell::Cell::get)
 }
 
 std::thread_local! {
@@ -385,8 +385,13 @@ fn release_encoder() {
 /// `bytes` as one zlib stream, or `None` when the compressor fails.
 fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
     ENCODER.with_borrow_mut(|encoder| {
-        let encoder =
-            encoder.get_or_insert_with(|| ZlibEncoder::new(Vec::new(), Compression::default()));
+        let encoder = encoder.get_or_insert_with(|| {
+            #[cfg(test)]
+            STORED_CONTENT_ENCODER_BUILDS.with(|count| {
+                count.set(count.get().saturating_add(1));
+            });
+            ZlibEncoder::new(Vec::new(), Compression::default())
+        });
         let written = encoder.write_all(bytes);
         // `reset` finishes the stream into the old writer, returns it, and
         // rewinds the compressor for the next result even after a failure.
@@ -416,10 +421,6 @@ impl StoredContent {
     fn decode(&self) -> Vec<serde_json::Value> {
         match self {
             Self::Compressed(bytes) => {
-                #[cfg(test)]
-                STORED_CONTENT_DECODES.with(|count| {
-                    count.set(count.get().saturating_add(1));
-                });
                 let mut decoder = ZlibDecoder::new(bytes.as_ref());
                 let mut json = Vec::new();
                 match decoder.read_to_end(&mut json) {
