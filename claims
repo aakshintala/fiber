@@ -912,6 +912,6 @@ crates/tools/src/shell/sandbox/protected/restore_tests.rs	fiber-5950	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:6672-6673	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/dependencies.md:153-153	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/sandbox.md:169-170	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
-crates/main/tests/commands/update.rs:29-30	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
-crates/main/tests/commands/update.rs:32-33	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
-crates/main/tests/commands/update.rs:37-37	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/main/tests/commands/update.rs:29-30	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/main/tests/commands/update.rs:32-33	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/main/tests/commands/update.rs:37-37	fiber-6046	plan	2026-12-12T09:25:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
