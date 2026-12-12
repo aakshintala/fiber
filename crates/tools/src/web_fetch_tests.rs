@@ -1265,10 +1265,10 @@ fn a_tls_handshake_failure_is_tls_failed() {
         fakes::text_of(&output)
     );
     assert!(
-        origin.await_alert(Deadline::after(SIGNAL)),
+        origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
         "the origin wrote its alert"
     );
-    origin.finish(Deadline::after(SIGNAL));
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 #[test]

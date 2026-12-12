@@ -256,17 +256,21 @@ fn a_stopped_hop_sends_no_request() {
 #[track_caller]
 fn failure_of(address: SocketAddr, uri: &str) -> super::Failure {
     let uri: Uri = uri.parse().unwrap();
-    fakes::within("one GET that fails", Deadline::after(SIGNAL), move || {
-        let request = super::Get {
-            uri: &uri,
-            pinned: Some(&[address]),
-            proxy: None,
-            observe: None,
-        };
-        Arc::new(Hop::default())
-            .get(&request, |_, _| Ok(()))
-            .unwrap_err()
-    })
+    fakes::within(
+        "one GET that fails",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            let request = super::Get {
+                uri: &uri,
+                pinned: Some(&[address]),
+                proxy: None,
+                observe: None,
+            };
+            Arc::new(Hop::default())
+                .get(&request, |_, _| Ok(()))
+                .unwrap_err()
+        },
+    )
 }
 
 #[test]
@@ -276,10 +280,10 @@ fn a_tls_handshake_failure_is_a_tls_failure() {
     assert!(failure.tls, "{}", failure.message);
     assert!(!failure.message.is_empty());
     assert!(
-        origin.await_alert(Deadline::after(SIGNAL)),
+        origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
         "the origin wrote its alert"
     );
-    origin.finish(Deadline::after(SIGNAL));
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 #[test]
