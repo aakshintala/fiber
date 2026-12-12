@@ -51,7 +51,7 @@ impl Repo {
     pub(super) fn bare() -> Self {
         let tmp = fakes::TempDir::new("fiber-repo");
         fs::create_dir_all(tmp.path().join("repo")).unwrap();
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         Self { tmp }
     }
 

@@ -166,7 +166,7 @@ fn rig_loaded(
             )],
         );
     } else {
-        std::fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
     }
     for label in stored {
         config::store_credential(

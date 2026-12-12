@@ -816,7 +816,7 @@ fn hub_status_exits_without_the_manager() {
     );
     let dir = fakes::TempDir::new("cli-hub-status-exit");
     let home = dir.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let user = dir.path().join("user");
     fs::create_dir_all(&user).unwrap();
     // With no hub running the status is 0, in text and in JSON.

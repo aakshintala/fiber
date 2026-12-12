@@ -1708,7 +1708,7 @@ fn run_case(case: &str) {
     // Each case's home, prepared by the parent through the private
     // functions; no variable is set in the test process itself.
     let home = setup.root.path().join(format!("home-{case}"));
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     if case != "install" && case != "install-by-name" {
         install_fixture(&home, &source);
     }

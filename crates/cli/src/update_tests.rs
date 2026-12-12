@@ -844,7 +844,7 @@ fn update_returns_zero_without_touching_the_binary_when_already_newest() {
 fn update_maps_a_failed_tag_fetch_to_exit_one() {
     let root = fakes::TempDir::new("fiber-cli-update-exit");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let server = fakes::ProviderServer::start_routed(
         [("/releases", fakes::Response::status(500, "boom"))],
         fakes::Response::status(404, "not found"),

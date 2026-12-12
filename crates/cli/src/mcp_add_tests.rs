@@ -129,7 +129,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let tmp = fakes::TempDir::new("fiber-mcp-add");
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         fs::create_dir_all(tmp.path().join("ws")).unwrap();
         Self { tmp }
     }
@@ -712,7 +712,7 @@ fn the_shape_is_exactly_one_transport_and_no_flags_with_a_url() {
 fn repository_add_refuses_fiber_home_without_changing_bytes() {
     let setup = Setup::new();
     let home = setup.workspace().join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     fs::write(&file, r#"{"model":"global/model"}"#).unwrap();
     let before = fs::read(&file).unwrap();

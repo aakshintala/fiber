@@ -153,7 +153,7 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let sessions = root.path().join("sessions");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(
         home.join("config.json"),

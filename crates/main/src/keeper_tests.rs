@@ -34,7 +34,7 @@ fn spec(id: &str) -> Spawn {
 fn session_spawns_the_keeper_beside_fiber() {
     let root = fakes::TempDir::new("fiber-keeper-sibling");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let fiber = root.path().join("fiber");
     let keeper = root.path().join("fiber-keeper");
     std::fs::write(

@@ -750,7 +750,7 @@ fn a_path_that_contains_the_credentials_touches_them() {
     // Containment is by whole components: a sibling sharing a string
     // prefix, and a directory in Fiber home beside the credentials, do not
     // contain them.
-    std::fs::create_dir_all(root.path().join("home-other")).unwrap();
+    ::support::private_fs::create_private_dir(&root.path().join("home-other")).unwrap();
     std::fs::create_dir_all(home.join("cred")).unwrap();
     std::fs::create_dir_all(home.join("data")).unwrap();
     assert!(why(&spelled(&root.path().join("home-other"))).is_none());

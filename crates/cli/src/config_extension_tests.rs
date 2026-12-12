@@ -608,7 +608,7 @@ fn get_prints_the_notice_for_an_ignored_repository_key() {
 fn get_reports_global_source_when_workspace_fiber_is_home_and_key_is_repo_allowed() {
     let setup = Setup::new();
     let home = setup.workspace().join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     install(&home, "acme", "acme");
     let file = home.join("config").join("acme.json");
     setup.write_settings(&file, &json!({"workspace_url": "global.example"}));

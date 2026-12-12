@@ -99,7 +99,7 @@ fn config_with(home: &std::path::Path, overrides: &[&str]) -> Config {
 fn list_is_sorted_with_tags_and_no_argument_hint() {
     let root = fakes::TempDir::new("fiber-commands-list");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir_b) = write_ext(root.path(), "b", &command("zeta", "Z"));
     let (_h, dir_a) = write_ext(root.path(), "a", &command("alpha", "A"));
     // Start both VMs so their commands register.
@@ -142,7 +142,7 @@ fn list_is_sorted_with_tags_and_no_argument_hint() {
 fn a_conflict_leaves_neither_with_one_notice_naming_both() {
     let root = fakes::TempDir::new("fiber-commands-conflict");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir_a) = write_ext(root.path(), "a", &command("sync", "A"));
     let (_h, dir_b) = write_ext(root.path(), "b", &command("sync", "B"));
     let all = sources(
@@ -189,7 +189,7 @@ fn a_conflict_leaves_neither_with_one_notice_naming_both() {
 fn a_rename_gives_one_the_new_name_and_clears_the_conflict() {
     let root = fakes::TempDir::new("fiber-commands-rename");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir_a) = write_ext(root.path(), "a", &command("sync", "A"));
     let (_h, dir_b) = write_ext(root.path(), "b", &command("sync", "B"));
     let all = sources(
@@ -225,7 +225,7 @@ fn a_rename_gives_one_the_new_name_and_clears_the_conflict() {
 fn a_non_plain_rename_is_ignored_with_a_notice() {
     let root = fakes::TempDir::new("fiber-commands-badrename");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir_a) = write_ext(root.path(), "a", &command("sync", "A"));
     let all = sources(
         &home,
@@ -254,7 +254,7 @@ fn a_non_plain_rename_is_ignored_with_a_notice() {
 fn a_rename_onto_the_same_extensions_other_command_is_ignored() {
     let root = fakes::TempDir::new("fiber-commands-selfrename");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let init = command("a", "A") + &command("b", "B");
     let (_h, dir) = write_ext(root.path(), "a", &init);
     let all = sources(
@@ -283,7 +283,7 @@ fn a_rollback_that_collides_again_reverts_until_names_are_unique() {
     // which a single pass would silently discard one of at admission.
     let root = fakes::TempDir::new("fiber-commands-cascade");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let init = command("a", "A") + &command("b", "B") + &command("c", "C");
     let (_h, dir) = write_ext(root.path(), "a", &init);
     let all = sources(
@@ -325,7 +325,7 @@ fn a_builtin_name_without_replaces_unloads_with_a_notice_naming_it() {
     for name in ["model", "exit"] {
         let root = fakes::TempDir::new(&format!("fiber-commands-replaces-{name}"));
         let home = root.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         let (_h, dir) = write_ext(root.path(), "a", &command(name, "M"));
         let all = sources(
             &home,
@@ -354,7 +354,7 @@ fn a_builtin_name_without_replaces_unloads_with_a_notice_naming_it() {
 fn a_builtin_name_with_replaces_is_listed() {
     let root = fakes::TempDir::new("fiber-commands-replaced");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir) = write_ext(root.path(), "a", &command("model", "M"));
     let all = sources(
         &home,
@@ -374,7 +374,7 @@ fn a_builtin_name_with_replaces_is_listed() {
 fn unknown_name_is_unknown_command() {
     let root = fakes::TempDir::new("fiber-commands-unknown");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let all: Vec<CommandSource> = Vec::new();
     let built = SessionCommands::build(&all, &config_with(&home, &[]));
     let err = match built.admit_with(&contract::CommandId("c_nope".into()), "nope", "") {
@@ -392,7 +392,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-commands-home");
-        fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir(root.path().join("workspace")).unwrap();
         Self { root }
     }
@@ -457,7 +457,7 @@ fn admission_returns_before_run_starts_and_two_run_in_order() {
     // that it has not run; two admissions run in admission order.
     let root = fakes::TempDir::new("fiber-commands-admit");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let (_h, dir) = write_ext(
         root.path(),
         "a",
@@ -553,7 +553,7 @@ fn run_return_values_are_ignored() {
     ] {
         let root = fakes::TempDir::new(&format!("fiber-commands-return-{tag}"));
         let home = root.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         let init = format!(
             "fiber.command(\"cmd\", {{ timeout = 5000, run = function() return {expr} end }})\n"
         );

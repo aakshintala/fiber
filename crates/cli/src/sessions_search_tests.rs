@@ -801,7 +801,7 @@ fn search_exits_zero_on_success_and_usage_on_a_bad_home() {
     }
     let root = fakes::TempDir::new("cli-sessions-search-child");
     let home = root.path().join("h");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let workspace = root.path().join("w");
     fs::create_dir_all(&workspace).unwrap();
     let workspace = fs::canonicalize(&workspace).unwrap();

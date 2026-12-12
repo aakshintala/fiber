@@ -78,7 +78,7 @@ fn registry(entries: &[(&str, Vec<ModelData>)]) -> Providers {
 fn configured(holders: &[&str], roles: serde_json::Value) -> (fakes::TempDir, Config) {
     let root = fakes::TempDir::new("fiber-suggest-credentials");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     for holder in holders {
         config::store_credential(&home, holder, "default", &Secret::new("key".into())).unwrap();
     }

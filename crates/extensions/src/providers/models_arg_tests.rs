@@ -13,7 +13,7 @@ fn add_lua_detailed_reuses_suppression_for_combined_and_detailed_notices() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let extension_dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     fs::create_dir_all(&extension_dir).unwrap();
     config::write_model_cache(
@@ -119,7 +119,7 @@ fn models_arg_returns_a_credential_read_failure() {
     let root = fakes::TempDir::new("fiber-models-arg-credential-error");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     // A directory reads as a file nowhere: canonicalisation
     // succeeds, the read fails, and the failure holds on every
@@ -201,7 +201,7 @@ fn clash_fixture(
     let root = fakes::TempDir::new("fiber-provider-name-clash");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     config::write_model_cache(
         &home,

@@ -646,7 +646,7 @@ fn fixture() -> (fakes::TempDir, Loader) {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     (dir, Loader::new(sources, FakeClock::new()))
 }
@@ -1062,7 +1062,7 @@ fn hanging_renderer_misses_its_deadline() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let clock = FakeClock::new();
     let loader = Loader::new(sources, clock.clone());
@@ -1163,7 +1163,7 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
     let clock = std::sync::Arc::new(WorkerDeadlineClock::new(origin));
@@ -2450,7 +2450,7 @@ fn animated_deadline_abandons_the_unresponsive_worker() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
     let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
@@ -2855,7 +2855,7 @@ fn focused_key_timeout_switches_off_the_extension() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
     let loader = Loader::new(sources, clock.clone());
@@ -2985,7 +2985,7 @@ fn click_timeout_abandons_worker() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
     let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
@@ -3634,7 +3634,7 @@ fn a_run_timeout_abandons_the_unresponsive_worker() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
     let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
@@ -4913,7 +4913,7 @@ fn command_timeout_abandons_worker_with_one_notice() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
     let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
@@ -5214,7 +5214,7 @@ fn focus_timeout_switches_off_with_one_notice() {
         project: config::ProjectKey::new("p").unwrap(),
         overrides: Vec::new(),
     };
-    std::fs::create_dir_all(&sources.home).unwrap();
+    ::support::private_fs::create_private_dir(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     // The worker-side clock jumps past the focus deadline while the
     // terminal stays at the origin, so the VM queues its timeout answer

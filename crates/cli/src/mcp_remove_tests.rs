@@ -58,7 +58,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let tmp = fakes::TempDir::new("fiber-mcp-remove");
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         fs::create_dir_all(tmp.path().join("ws")).unwrap();
         Self { tmp }
     }
@@ -239,7 +239,7 @@ fn remove_of_a_name_no_layer_declares_names_none() {
 fn repository_remove_refuses_fiber_home_without_changing_bytes() {
     let setup = Setup::new();
     let home = setup.workspace().join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     fs::write(
         &file,

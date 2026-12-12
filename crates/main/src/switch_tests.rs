@@ -79,7 +79,7 @@ pub(super) fn fixture(name: &str) -> Fixture {
     let root = fakes::TempDir::new(name);
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     let marker = root.path().join("credential-ran");
     let bad_marker = root.path().join("bad-ran");

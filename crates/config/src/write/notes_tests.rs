@@ -30,7 +30,7 @@ impl Setup {
     fn new() -> Self {
         let tmp = fakes::TempDir::new("fiber-notes");
         let home = tmp.path().join("home");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         Self { _tmp: tmp, home }
     }
 

@@ -113,7 +113,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let tmp = fakes::TempDir::new("fiber-mcp-login");
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         fs::create_dir_all(tmp.path().join("ws")).unwrap();
         Self { tmp }
     }

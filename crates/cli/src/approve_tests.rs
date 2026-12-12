@@ -34,7 +34,7 @@ impl Setup {
         let repo = tmp.path().join("repo");
         fs::create_dir_all(repo.join(".fiber/config")).unwrap();
         fs::create_dir_all(repo.join("scripts")).unwrap();
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         assert!(
             Command::new("git")
                 .args(["init", "-q"])

@@ -503,7 +503,8 @@ fn tilde_entry_opens_under_the_supplied_home() {
 fn sandbox_browser_can_move_above_home_to_the_filesystem_root() {
     let tree = fakes::TempDir::new("settings-unbounded-home");
     let home = tree.path().join("home");
-    std::fs::create_dir_all(&home).unwrap_or_else(|error| panic!("create home: {error}"));
+    ::support::private_fs::create_private_dir(&home)
+        .unwrap_or_else(|error| panic!("create home: {error}"));
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
         "Sandbox writable paths",
@@ -534,7 +535,8 @@ fn sandbox_browser_can_move_above_home_to_the_filesystem_root() {
 fn settings_folder_browser_missing_and_file_entries_start_at_nearest_directory() {
     let tree = fakes::TempDir::new("settings-nearest-folder");
     let home = tree.path().join("home");
-    std::fs::create_dir_all(&home).unwrap_or_else(|error| panic!("create home: {error}"));
+    ::support::private_fs::create_private_dir(&home)
+        .unwrap_or_else(|error| panic!("create home: {error}"));
     let home =
         std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
     let file = home.join("note.txt");

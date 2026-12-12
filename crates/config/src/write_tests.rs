@@ -17,7 +17,7 @@ fn repository_writers_refuse_when_fiber_home_is_the_workspace_fiber_directory() 
     let dir = TempDir::new("fiber-overlapping-repository-write");
     let workspace = dir.path().join("workspace");
     let home = workspace.join(".fiber");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     fs::write(&file, br#"{"mcp":{"servers":{"db":{"command":"run"}}}}"#).unwrap();
     let before = fs::read(&file).unwrap();
