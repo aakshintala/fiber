@@ -398,7 +398,7 @@ fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
 fn a_write_mark_still_needs_a_frame_after_it() {
     enum Event {
         Pending,
-        Answered(support::pty::Grid),
+        Answered(Box<support::pty::Grid>),
     }
 
     let (setup, mut run, mut terminal) = attached_run();
@@ -417,7 +417,7 @@ fn a_write_mark_still_needs_a_frame_after_it() {
                 |grid| grid.contents.contains("stale") || grid.contents.contains("fresh"),
                 || pending.send(Event::Pending).unwrap_or(()),
             );
-            events.send(Event::Answered(grid)).unwrap_or(());
+            events.send(Event::Answered(Box::new(grid))).unwrap_or(());
         });
         match setup
             .deadline
