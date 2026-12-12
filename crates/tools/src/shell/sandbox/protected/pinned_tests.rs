@@ -185,8 +185,23 @@ fn kind_at_tells_each_kind_apart_without_following_a_link() {
 }
 
 #[test]
-fn list_returns_raw_names_without_dots() {
+fn list_returns_names_without_dots() {
     let root = fakes::TempDir::new("fiber-pinned-list");
+    std::fs::write(root.path().join("plain"), b"x").expect("plain file");
+    let dir = pin(root.path());
+
+    let names = list(dir.as_fd()).expect("lists");
+    let again = list(dir.as_fd()).expect("lists again");
+
+    assert_eq!(names, vec![OsString::from("plain")]);
+    assert_eq!(again, names, "a second listing starts from the beginning");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn list_returns_non_utf8_names_raw() {
+    let root = fakes::TempDir::new("fiber-pinned-list-raw");
+    // Linux only: macOS rejects non-UTF-8 file names (EILSEQ).
     let raw = OsString::from_vec(b"raw-\xff-name".to_vec());
     std::fs::write(root.path().join(&raw), b"x").expect("raw file");
     std::fs::write(root.path().join("plain"), b"x").expect("plain file");
