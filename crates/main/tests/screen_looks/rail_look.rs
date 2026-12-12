@@ -103,12 +103,12 @@ fn rail_cards_match_the_doc() {
     // launch project's workspace: two projects on the rail.
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     assert!(
         server.await_requests(3, setup.deadline),
         "all three turns run"
     );
-    let grid = run.wait_screen("the rail with three sessions", |grid| {
+    let grid = run.wait_screen(start_mark, "the rail with three sessions", |grid| {
         // Both project headers with the styled cells the assertions
         // read: the name bold in accent, the "+" chip, and the dim
         // spend. Provider requests do not prove the terminal received
@@ -317,7 +317,7 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
     let c = start_session(&control, &elsewhere, "third");
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     fakes::wait_until("the terminal turn's completion", setup.deadline, {
         let sessions = sessions.clone();
@@ -326,6 +326,7 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
     // The durable completion fixes the terminal session's rows before the
     // screen wait checks its completed paint and the other two waiting rows.
     run.wait_screen(
+        start_mark,
         "the completed terminal turn and two waiting sessions",
         |grid| {
             grid.rows
@@ -340,8 +341,8 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
 
     // Hiding the rail moves its waiting count to the Session card's last
     // row.
-    run.write(ALT_R);
-    let grid = run.wait_screen("the session card's waiting line", |grid| {
+    let hide_mark = run.write(ALT_R);
+    let grid = run.wait_screen(hide_mark, "the session card's waiting line", |grid| {
         // The styled cells the assertions read: the bang bold in
         // attention and the rest of the line in attention. A frame
         // with the text but without its style must not satisfy the
@@ -381,8 +382,8 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
     }
 
     // A click on the line shows the rail again.
-    run.click_where("the waiting line", |grid| grid.text_at("! 2 waiting"));
-    run.wait_screen("the rail shown again", |grid| {
+    let click_mark = run.click_where("the waiting line", |grid| grid.text_at("! 2 waiting"));
+    run.wait_screen(click_mark, "the rail shown again", |grid| {
         grid.rows.iter().any(|row| row.contains("NEEDS INPUT"))
     });
 
@@ -445,7 +446,7 @@ fn session_card_rows_hold_still_while_usage_lands() {
     // test's only live session.
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request reaches the server"
@@ -464,7 +465,7 @@ fn session_card_rows_hold_still_while_usage_lands() {
     // The Tools row exists below the reserved figures while the provider
     // response is held. This remains reachable even on the unfixed card,
     // where speed and turns have not landed yet.
-    let before = run.wait_screen("the relay down row", |grid| {
+    let before = run.wait_screen(start_mark, "the relay down row", |grid| {
         grid.rows.iter().any(|row| row.contains("relay down"))
     });
     let rows_before = &before.rows;
@@ -484,7 +485,7 @@ fn session_card_rows_hold_still_while_usage_lands() {
     // The frame after the fold: the finished turn proves the terminal
     // rendered past the usage, and the figures the hello reply streams
     // prove the fold landed.
-    let after = run.wait_screen("the finished turn", |grid| {
+    let after = run.wait_screen(start_mark, "the finished turn", |grid| {
         grid.contents.contains("completed")
             && grid.contents.contains("10 / 3")
             && grid.contents.contains("40%")
@@ -495,7 +496,7 @@ fn session_card_rows_hold_still_while_usage_lands() {
     // the Tools row in the frame it acts on, and the held coordinates
     // still name the Tools row after usage lands; clicking there opens
     // the Tools view.
-    run.click_where("the Tools row", |grid| {
+    let click_mark = run.click_where("the Tools row", |grid| {
         let row = grid.rows.get(usize::from(tools_y_before))?;
         if !(row.contains("relay down") || row.contains("tools")) {
             return None;
@@ -508,7 +509,9 @@ fn session_card_rows_hold_still_while_usage_lands() {
         );
         Some(found)
     });
-    run.wait_screen("the Tools view", |grid| grid.contents.contains("Tools"));
+    run.wait_screen(click_mark, "the Tools view", |grid| {
+        grid.contents.contains("Tools")
+    });
     drop((watch, control));
     quit(run);
     let hub = hub.lock().unwrap().take().expect("the starter ran");

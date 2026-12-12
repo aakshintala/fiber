@@ -1266,6 +1266,23 @@ fn an_unreachable_refresh_at_send_time_keeps_connection_failed() {
 }
 
 #[test]
+fn a_tls_failing_token_endpoint_at_send_time_reports_tls_failed() {
+    let setup = Setup::new();
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let url = origin.url();
+    let provider = refresh_provider(&setup, url.trim_end_matches('/'));
+    let contract::signing::Error::Credential { code, message, .. } = &sign_error(&provider) else {
+        panic!("expected a credential error")
+    };
+    assert_eq!(*code, ErrorCode::TlsFailed, "{message}");
+    assert!(
+        origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the origin wrote its alert"
+    );
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
 fn an_unattended_login_at_send_time_marks_the_credential() {
     let setup = Setup::new();
     // Nobody is attached: the default browser never is, so `host.oauth.open`

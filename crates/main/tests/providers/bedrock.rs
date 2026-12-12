@@ -413,6 +413,7 @@ fn an_access_denied_reply_is_fiber_s_sentence_without_fiber_login() {
         &setup,
         Response::status(403, BAD_BEARER).header("x-amzn-ErrorType", ACCESS_DENIED),
     );
+    let requests_before = server.mark();
 
     let run = run(
         &setup,
@@ -445,5 +446,5 @@ fn an_access_denied_reply_is_fiber_s_sentence_without_fiber_login() {
         error["provider"]["message"],
         "Invalid API Key format: Delimiter ':' not found"
     );
-    assert_eq!(server.requests().len(), 1);
+    assert_eq!(server.requests_since(&requests_before).len(), 1);
 }

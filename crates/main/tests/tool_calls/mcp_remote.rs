@@ -421,6 +421,7 @@ fn a_remote_server_answering_401_fails_to_start_naming_the_login() {
         setup.configure(
             &json!({"remote":{"url":format!("{}/mcp", mcp.url()), "required":required}}),
         );
+        let request_mark = mcp.mark();
         let run = setup.run(&["ask", "hi"]);
         let message = if required {
             assert_eq!(run.code, Some(1), "{}", run.stderr);
@@ -437,7 +438,7 @@ fn a_remote_server_answering_401_fails_to_start_naming_the_login() {
         };
         assert!(message.contains("fiber mcp login remote"));
         assert!(!message.contains("`url`"));
-        assert_eq!(mcp.requests().len(), 1);
+        assert_eq!(mcp.requests_since(&request_mark).len(), 1);
     }
 }
 #[test]

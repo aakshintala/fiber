@@ -41,11 +41,11 @@ fn idle_quits(command: &str) {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     let mut run = support::with_provider(&setup, &server);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"\x03");
-    run.write(format!("{command}\r").as_bytes());
-    run.wait_screen("the restored terminal", |grid| {
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"\x03");
+    let __pty_mark_3 = run.write(format!("{command}\r").as_bytes());
+    run.wait_screen(__pty_mark_3, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     run.stop_hub();
@@ -66,20 +66,22 @@ fn working_overlay(command: &str) -> Vec<String> {
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
     let mut run = support::with_provider(&setup, &server);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.write(b"say hi\r");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_4 = run.ready();
+    let __pty_mark_5 = run.write(b"say hi\r");
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the server"
     );
-    run.wait_screen("the running turn", |grid| working_elapsed(&grid.contents));
+    run.wait_screen(__pty_mark_5, "the running turn", |grid| {
+        working_elapsed(&grid.contents)
+    });
     // The Working Ns line fires on turn_started, before the feed row's
     // State catches up: sending the command here exercises the window
     // where the row still reads idle, and the quit question still opens
     // with 1 session working.
-    run.write(format!("{command}\r").as_bytes());
-    let grid: Grid = run.wait_screen("the quit question", |grid| {
+    let __pty_mark_6 = run.write(format!("{command}\r").as_bytes());
+    let grid: Grid = run.wait_screen(__pty_mark_6, "the quit question", |grid| {
         grid.contents.contains("Quit") && grid.contents.contains("1 session working")
     });
     let overlay: Vec<String> = grid
@@ -91,10 +93,14 @@ fn working_overlay(command: &str) -> Vec<String> {
     assert!(!overlay.is_empty(), "{command}");
     // Enter leaves the working session running: the terminal is
     // restored, with one resume line per live session on it.
-    run.write(b"\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_7 = run.write(b"\r");
+    run.wait_screen(
+        __pty_mark_7,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     // The turn is still held open: release its answer, then stop the
     // detached hub after the terminal has restored its screen.
     server.release_one();

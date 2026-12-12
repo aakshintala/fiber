@@ -77,21 +77,20 @@ fn configure(setup: &Setup) {
 fn turn(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
-    let from = run.output().len();
-    run.write(b"run the tool\r");
-    run.turn_finished(from);
+    let __pty_mark_1 = run.write(b"run the tool\r");
+    let __pty_mark_2 = run.turn_finished(__pty_mark_1);
     run
 }
 
 fn quit(mut run: Run, marker: &str) {
     // The marker sits in the draft: one Ctrl+C clears it, and the usual
     // sequence quits from the empty box.
-    run.write(b"\x03");
-    run.wait_screen("cleared draft", |grid| {
+    let __pty_mark_3 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_3, "cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains(marker))
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("restored terminal", |grid| {
+    let __pty_mark_4 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_4, "restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -103,11 +102,11 @@ fn tui_command_lists_and_runs() {
     configure(&setup);
     install(&setup);
     let mut run = turn(&setup);
-    run.write(b"/ledger-");
+    let __pty_mark_5 = run.write(b"/ledger-");
     // Frame-locked on the drawn list: the panel draws bare names, so the
     // TUI row draws after the session row, never matched off the `/`
     // input echo, which holds neither full name.
-    run.wait_screen("the TUI row after the session row", |grid| {
+    run.wait_screen(__pty_mark_5, "the TUI row after the session row", |grid| {
         let session = grid
             .rows
             .iter()
@@ -121,19 +120,19 @@ fn tui_command_lists_and_runs() {
             .find(|row| row.contains("ledger-diff"))
             .is_some_and(|row| row.contains("Diffs the ledger row.") && row.contains("cmds"))
     });
-    run.write(b"diff hello");
+    let __pty_mark_6 = run.write(b"diff hello");
     // The full draft echoes first: once it draws, every earlier byte was
     // read, so the Enter below acts on the whole command, and the clear
     // wait cannot pass on a frame from before typing landed.
-    run.wait_screen("the typed command", |grid| {
+    run.wait_screen(__pty_mark_6, "the typed command", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("ledger-diff hello"))
     });
-    run.write(b"\r");
+    let __pty_mark_7 = run.write(b"\r");
     // Enter runs the command: the draft clears with no refusal and no
     // failure. Without dispatch the draft would refuse as unknown.
-    run.wait_screen("the run clears the draft", |grid| {
+    run.wait_screen(__pty_mark_7, "the run clears the draft", |grid| {
         !grid
             .rows
             .iter()
@@ -152,10 +151,10 @@ fn tui_command_wrong_shape_notice_carries_args() {
     configure(&setup);
     install(&setup);
     let mut run = turn(&setup);
-    run.write(b"/ledger-bad fast\r");
+    let __pty_mark_8 = run.write(b"/ledger-bad fast\r");
     // The args gate passes only with the received args, so the shape
     // failure proves the wire: a mismatch would error with its own text.
-    run.wait_screen("the wrong-shape hook failure", |grid| {
+    run.wait_screen(__pty_mark_8, "the wrong-shape hook failure", |grid| {
         grid.contents.contains("hook_failed")
             && grid.contents.contains("ledger-bad")
             && grid.contents.contains("cmds")

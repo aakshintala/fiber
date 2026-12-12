@@ -30,7 +30,8 @@ fn find_row(rows: &[String], needle: &str) -> Option<u16> {
 
 /// A click at cell (`x`, `y`).
 fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+    let __pty_mark_1 =
+        run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
 }
 
 /// The scripted turn: a `read` of 300 lines with a 60-item tail below
@@ -65,29 +66,29 @@ fn script(setup: &Setup) {
 /// later wheel steps cannot race the turn's own frames.
 fn started(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
-    let from = run.ready();
-    run.write(b"go\r");
+    run.ready();
+    let mut mark = run.write(b"go\r");
     loop {
-        let grid = run.wait_screen("approval or done", |grid| {
+        let grid = run.wait_screen(mark, "approval or done", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains("Done.")
         });
         if grid.contents.contains("Done.") {
             break;
         }
-        run.write(b"\r");
+        mark = run.write(b"\r");
     }
-    run.turn_finished(from);
+    let _finished = run.turn_finished(mark);
     run
 }
 
 /// The ledger opened and the `read` call clicked open: the grid with
 /// the more row.
 fn opened(run: &mut Run) -> Grid {
-    run.write(b"\x0f");
+    let __pty_mark_5 = run.write(b"\x0f");
     // The tail holds the bottom: wheel to the top so the ledger rows
     // draw on screen.
-    run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    let grid = run.wait_screen("the open ledger", |grid| {
+    let __pty_mark_6 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
+    let grid = run.wait_screen(__pty_mark_6, "the open ledger", |grid| {
         grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
     });
     let row = find_row(&grid.rows, "notes.txt").expect("the ledger row");
@@ -95,14 +96,14 @@ fn opened(run: &mut Run) -> Grid {
         .find("notes.txt")
         .expect("the ledger row");
     click(run, u16::try_from(col).unwrap(), row);
-    run.wait_screen("the opened call", |grid| {
+    run.wait_screen(__pty_mark_6, "the opened call", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains(" 280 more lines (Enter to view)"))
     });
     // Back to the bottom: the pin tests scroll up from following.
-    run.write(b"\x1b[F");
-    run.wait_screen("the followed bottom", |grid| {
+    let __pty_mark_7 = run.write(b"\x1b[F");
+    run.wait_screen(__pty_mark_7, "the followed bottom", |grid| {
         grid.rows.iter().any(|row| row.contains("T0060"))
     })
 }
@@ -240,7 +241,7 @@ fn wheel_step_wait_stays_pending_on_an_unrelated_frame() {
         terminal.borrow_mut().write_all(bytes.as_bytes()).unwrap();
     }
     hold(&terminal, &prev);
-    run.wait_screen("the held previous frame", |next| {
+    run.wait_screen_any("the held previous frame", |next| {
         next.rows.iter().take(3).cloned().collect::<Vec<_>>() == prev
     });
     // Each check short of the goal stages the next held bytes, and only
@@ -252,7 +253,7 @@ fn wheel_step_wait_stays_pending_on_an_unrelated_frame() {
     // itself must skip the unrelated frame and take the wheel-driven
     // one, with no later step to rescue an early return.
     let fed = std::cell::Cell::new(0u8);
-    let grid = run.wait_screen("the full wheel-driven frame", |next: &Grid| {
+    let grid = run.wait_screen_any("the full wheel-driven frame", |next: &Grid| {
         let top: Vec<_> = next.rows.iter().take(3).cloned().collect();
         if top == wheeled {
             return true;
@@ -322,8 +323,8 @@ fn wheel(
             return grid;
         }
         let prev = grid.rows.clone();
-        run.write(if up { UP } else { DOWN });
-        grid = run.wait_screen(step, |next| {
+        let __pty_mark_8 = run.write(if up { UP } else { DOWN });
+        grid = run.wait_screen(__pty_mark_8, step, |next| {
             wheel_step_done(&prev, &next.rows, up, pred(next))
         });
     }
@@ -391,7 +392,7 @@ fn the_pin_stays_over_the_opened_content_while_scrolling() {
     let _pin = assert_pinned(&grid, "notes.txt");
     // The input box keeps its row: the pin never overlaps it.
     assert!(grid.contents.contains("›"), "the input box draws");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_9 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -405,11 +406,13 @@ fn paging_up_pins_the_same_lead_row_with_its_tint() {
     // A different path to the same wheel assertion: one page up lands
     // near the opened output, then wheeling down settles the top
     // inside it.
-    run.write(b"\x1b[5~");
-    let up = run.wait_screen("one page up", |grid| grid.rows != opened_grid.rows);
+    let __pty_mark_10 = run.write(b"\x1b[5~");
+    let up = run.wait_screen(__pty_mark_10, "one page up", |grid| {
+        grid.rows != opened_grid.rows
+    });
     let grid = wheel(&mut run, &up, "one step down", false, 10, pinned);
     let _pin = assert_pinned(&grid, "notes.txt");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_11 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -426,7 +429,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
     let pin = assert_pinned(&grid, "notes.txt");
     let col = row_text(&grid, pin).find("notes.txt").expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
-    let grid = run.wait_screen("the closed call row", |grid| {
+    let grid = run.wait_screen_any("the closed call row", |grid| {
         !grid.contents.contains("L00")
             && grid
                 .rows
@@ -440,7 +443,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
         .find("Read 1 file")
         .expect("the summary pin");
     click(&mut run, u16::try_from(col).unwrap(), pin);
-    let grid = run.wait_screen("the closed ledger", |grid| {
+    let grid = run.wait_screen_any("the closed ledger", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("Read 1 file") && row.contains('\u{25b8}') && !row.contains("+ Thought:")
         })
@@ -450,7 +453,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
         .find("Read 1 file")
         .expect("the closed summary");
     click(&mut run, u16::try_from(col).unwrap(), shut);
-    let grid = run.wait_screen("the reopened ledger", |grid| {
+    let grid = run.wait_screen_any("the reopened ledger", |grid| {
         grid.contents.contains("+ Thought: Doing")
             && grid.contents.contains("notes.txt")
             && !grid.contents.contains("L00")
@@ -459,7 +462,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
         grid.contents.contains("notes.txt"),
         "the landed call row draws at the ledger's top"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_12 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -496,7 +499,7 @@ fn wheeling_past_the_call_clears_the_pin_and_wheeling_back_restores_it() {
     // Wheeling back up past the call pins it again.
     let grid = wheel_to_pin(&mut run, &grid);
     let _pin = assert_pinned(&grid, "notes.txt");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_13 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -568,15 +571,15 @@ fn script_two(setup: &Setup) {
 /// Ctrl+O opens the ledger, then End follows the bottom: the starting
 /// point for wheeling up into a pin.
 fn opened_ledger(run: &mut Run) -> Grid {
-    run.write(b"\x0f");
+    let __pty_mark_14 = run.write(b"\x0f");
     // The tail holds the bottom: wheel to the top so the ledger rows
     // draw on screen.
-    run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    run.wait_screen("the open ledger", |grid| {
+    let __pty_mark_15 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
+    run.wait_screen(__pty_mark_15, "the open ledger", |grid| {
         grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
     });
-    run.write(b"\x1b[F");
-    run.wait_screen("the followed bottom", |grid| {
+    let __pty_mark_16 = run.write(b"\x1b[F");
+    run.wait_screen(__pty_mark_16, "the followed bottom", |grid| {
         grid.rows.iter().any(|row| row.contains("T0060"))
     })
 }
@@ -623,7 +626,7 @@ fn the_group_line_pins_while_no_call_is_opened() {
         .find("Read 30 files")
         .expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
-    let grid = run.wait_screen("the closed ledger", |grid| {
+    let grid = run.wait_screen_any("the closed ledger", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("Read 30 files") && row.contains('▸'))
@@ -632,7 +635,7 @@ fn the_group_line_pins_while_no_call_is_opened() {
         !grid.contents.contains("f00.txt"),
         "the closed ledger hides its rows"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_17 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -655,7 +658,7 @@ fn the_call_row_wins_over_the_group_line_inside_an_open_ledger() {
     // with its summary pinning the closed call's row.
     let col = row_text(&grid, pin).find("notes.txt").expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
-    let grid = run.wait_screen("the closed call", |grid| {
+    let grid = run.wait_screen_any("the closed call", |grid| {
         !grid.contents.contains("L00")
             && grid
                 .rows
@@ -669,7 +672,7 @@ fn the_call_row_wins_over_the_group_line_inside_an_open_ledger() {
         "the summary pins with the ledger open: {:?}",
         row_text(&grid, pin)
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_18 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -680,9 +683,9 @@ fn wheeling_up_pins_each_opened_call_in_turn() {
     script_two(&setup);
     let mut run = started(&setup);
     // Open the ledger and both call rows, then follow the bottom.
-    run.write(b"\x0f");
-    run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    let mut grid = run.wait_screen("the open ledger", |grid| {
+    let __pty_mark_19 = run.write(b"\x0f");
+    let __pty_mark_20 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
+    let mut grid = run.wait_screen(__pty_mark_20, "the open ledger", |grid| {
         grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
             && grid.rows.iter().any(|row| row.contains("alpha.txt"))
             && grid.rows.iter().any(|row| row.contains("bravo.txt"))
@@ -695,12 +698,12 @@ fn wheeling_up_pins_each_opened_call_in_turn() {
             u16::try_from(row.find(name).unwrap()).unwrap(),
             at,
         );
-        grid = run.wait_screen("the opened call", |grid| {
+        grid = run.wait_screen(__pty_mark_20, "the opened call", |grid| {
             grid.contents.contains("more lines")
         });
     }
-    run.write(b"\x1b[F");
-    let bottom = run.wait_screen("the followed bottom", |grid| {
+    let __pty_mark_21 = run.write(b"\x1b[F");
+    let bottom = run.wait_screen(__pty_mark_21, "the followed bottom", |grid| {
         grid.rows.iter().any(|row| row.contains("T0060"))
     });
     // Wheeling up pins the later call first, then the earlier one: each
@@ -713,7 +716,7 @@ fn wheeling_up_pins_each_opened_call_in_turn() {
         pin_row_for(grid, "alpha.txt", covered_proves_pin).is_some()
     });
     assert_pinned(&grid, "alpha.txt");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_22 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -728,8 +731,8 @@ fn search_lands_the_current_match_on_the_row_under_the_pin() {
     let _pin = assert_pinned(&grid, "notes.txt");
     // A search for a shown output line above the top lands its match
     // under the pin, with the pin staying.
-    run.write(b"\x06L0005");
-    let grid = run.wait_screen("the current match under the pin", |grid| {
+    let __pty_mark_23 = run.write(b"\x06L0005");
+    let grid = run.wait_screen(__pty_mark_23, "the current match under the pin", |grid| {
         let Some(pin) = pin_row(grid) else {
             return false;
         };
@@ -744,7 +747,7 @@ fn search_lands_the_current_match_on_the_row_under_the_pin() {
         "the match lands under the pin: {:?}",
         row_text(&grid, pin + 1)
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_24 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

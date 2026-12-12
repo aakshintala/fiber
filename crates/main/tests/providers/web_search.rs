@@ -647,6 +647,7 @@ fn backend_search_surfaces_a_host_for_the_next_fetch_without_review() {
         "searcher",
         &echo_backend("brave", "T").replace("https://example.com/1", &url),
     );
+    let site_mark = site.mark();
     let run = ask(&setup, "search the web then read the result");
     let mut expected = search_call_kinds();
     expected.splice(
@@ -667,7 +668,7 @@ fn backend_search_surfaces_a_host_for_the_next_fetch_without_review() {
     let results = run.all("tool_call_completed");
     assert_eq!(results[0]["payload"]["hosts_surfaced"], json!([url]));
     assert_eq!(results[1]["payload"]["status"], "completed");
-    assert_eq!(site.requests().len(), 1);
+    assert_eq!(site.requests_since(&site_mark).len(), 1);
     assert_eq!(site.requests()[0].path, "/doc");
 }
 
@@ -686,6 +687,7 @@ fn hosted_search_surfaces_a_host_before_a_fetch_in_the_same_reply() {
     ])
     .unwrap();
     install_hosted_model(&setup, &server);
+    let site_mark = site.mark();
     let run = ask(&setup, "search the web then read the result");
     let mut expected = search_call_kinds();
     expected.splice(
@@ -702,6 +704,6 @@ fn hosted_search_surfaces_a_host_before_a_fetch_in_the_same_reply() {
     let results = run.all("tool_call_completed");
     assert_eq!(results[0]["payload"]["hosts_surfaced"], json!([url]));
     assert_eq!(results[1]["payload"]["status"], "completed");
-    assert_eq!(site.requests().len(), 1);
+    assert_eq!(site.requests_since(&site_mark).len(), 1);
     assert_eq!(site.requests()[0].path, "/doc");
 }

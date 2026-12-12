@@ -1440,7 +1440,8 @@ The refresh lock is native. A refresh takes a lock on the credential file,
 re-reads it, and refreshes once, so two sessions never refresh the same token
 twice. If the refresh fails, the stored credential stays in place, and the call
 fails with `authentication_failed`, or `connection_failed` when the token
-endpoint could not be reached. Logging in again is the fix for a rejected
+endpoint could not be reached, or `tls_failed` when that failure is a TLS
+handshake or certificate failure. Logging in again is the fix for a rejected
 refresh.
 
 A headless run whose credential has expired and cannot be refreshed fails with

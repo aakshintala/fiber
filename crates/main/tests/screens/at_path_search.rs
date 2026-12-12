@@ -43,7 +43,7 @@ fn setup() -> Setup {
 /// A run at home with its first frame drawn, ready for keys.
 fn run(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
-    run.ready();
+    let __pty_mark_1 = run.ready();
     run
 }
 
@@ -51,9 +51,9 @@ fn run(setup: &Setup) -> Run {
 /// Ctrl+C clears the `@` draft and closes its panel, then `/quit`
 /// leaves, which needs no session and asks nothing.
 fn quit(mut run: Run) {
-    run.write(b"\x03");
-    run.write(b"/quit\r");
-    run.wait_screen("the restored terminal", |screen| {
+    let __pty_mark_2 = run.write(b"\x03");
+    let __pty_mark_3 = run.write(b"/quit\r");
+    run.wait_screen(__pty_mark_3, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();
@@ -70,18 +70,20 @@ fn an_at_path_lists_matching_entries_and_a_chosen_directory_reopens_the_panel() 
     fs::write(proj.join("sub").join("inner.txt"), "x").unwrap();
     let mut run = run(&setup);
     // `@~/proj/rea` lists the matching file under the temporary home.
-    run.write(b"@~/proj/rea");
-    run.wait_screen("the path match", |screen| shows(screen, "~/proj/README.md"));
+    let __pty_mark_4 = run.write(b"@~/proj/rea");
+    run.wait_screen(__pty_mark_4, "the path match", |screen| {
+        shows(screen, "~/proj/README.md")
+    });
     // Back to the base, then into `su`: the subdirectory row shows.
-    run.write(b"\x7f\x7f\x7f");
-    run.write(b"su");
-    run.wait_screen("the subdirectory row", |screen| {
+    let __pty_mark_5 = run.write(b"\x7f\x7f\x7f");
+    let __pty_mark_6 = run.write(b"su");
+    run.wait_screen(__pty_mark_6, "the subdirectory row", |screen| {
         shows(screen, "~/proj/sub/")
     });
     // Choosing the directory keeps the panel open on the new base: the
     // input reads the base and lists what it holds.
-    run.write(b"\r");
-    run.wait_screen("the reopened panel", |screen| {
+    let __pty_mark_7 = run.write(b"\r");
+    run.wait_screen(__pty_mark_7, "the reopened panel", |screen| {
         shows(screen, "@~/proj/sub/") && shows(screen, "inner.txt")
     });
     quit(run);
@@ -109,8 +111,8 @@ fn an_at_foo_search_in_a_repository_lists_tracked_files_only() {
     assert!(status.success(), "git add: {status}");
     fs::write(workspace.join("foo_untracked.txt"), "x").unwrap();
     let mut run = run(&setup);
-    run.write(b"@foo");
-    let screen = run.wait_screen("the tracked match", |screen| {
+    let __pty_mark_8 = run.write(b"@foo");
+    let screen = run.wait_screen(__pty_mark_8, "the tracked match", |screen| {
         shows(screen, "foo_tracked.txt")
     });
     assert!(

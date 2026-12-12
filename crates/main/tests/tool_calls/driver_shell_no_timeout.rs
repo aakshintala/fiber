@@ -304,7 +304,7 @@ fn script(setup: &Setup, agent_command: &str) {
 /// runs before any prompt goes out, so no later output gates what the test
 /// types. Returns the run and the offset the turn finished title is waited
 /// from.
-fn attached(setup: &Setup) -> (Run, usize) {
+fn attached(setup: &Setup) -> Run {
     write_json(
         &setup.home().join("config.json"),
         &json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 200}}),
@@ -321,8 +321,8 @@ fn attached(setup: &Setup) -> (Run, usize) {
     )
     .unwrap();
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
-    let from = run.ready();
-    (run, from)
+    let _ready_mark = run.ready();
+    run
 }
 
 /// Quits the binary, successfully.
@@ -340,30 +340,28 @@ fn bang_sleep_five_draws_the_sent_row() {
     let agent_fifo = setup.workspace().join("agent-block");
     fakes::fifo(&agent_fifo);
     script(&setup, &format!("cat {}", fakes::shell_quote(&agent_fifo)));
-    let (mut run, from) = attached(&setup);
+    let mut run = attached(&setup);
     // The first prompt idles the fresh session fast: its text step ends
     // the turn at once. `ready` in `attached` covers `go`, and the turn
     // finished title gates the person's command, never a grid match alone
     // (`docs/testing/screens.md`, "Screens").
-    run.write(b"go\r");
-    run.turn_finished(from);
+    let first_turn_mark = run.write(b"go\r");
+    run.turn_finished(first_turn_mark);
     // The person's command runs while the prompt stays free, its output
     // going with the next prompt (`docs/tui.md`, "The input box").
     run.write(b"!sleep 5\r");
     // The next prompt starts the scripted turn while the person's command
-    // runs. The offset follows the first turn's title, so the wait below
-    // gates this turn's end, never the earlier one (`support/pty.rs`,
-    // `Run::turn_finished`).
-    let from = run.output().len();
-    run.write(b"go\r");
+    // runs. The second `go` write's Mark bounds this turn's finished title,
+    // so the wait cannot match the earlier turn.
+    let turn_mark = run.write(b"go\r");
     // The 1 s agent timeout ends the turn while the person's command runs
     // on past it.
-    run.turn_finished(from);
+    let finished_mark = run.turn_finished(turn_mark);
     // The sent row: the command, the sent note and the exit status, as a
     // set. `docs/tui.md` "The input box" promises no order for these
     // rows, so none is asserted (`docs/testing.md`, "Event streams").
     // `sleep` prints nothing, so no output row joins the set.
-    run.wait_screen("the sent shell row", |grid| {
+    run.wait_screen(finished_mark, "the sent shell row", |grid| {
         let rows = grid.rows.clone();
         let command = rows.iter().any(|row| row.contains("! sleep 5"));
         let note = rows

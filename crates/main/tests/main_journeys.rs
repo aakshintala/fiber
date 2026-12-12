@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use support::Deadline;
 use support::Setup;
 use support::journey::shows;
-use support::pty::{Grid, Run, focus_notice, reversed_cells};
+use support::pty::{Grid, Mark, Run, focus_notice, reversed_cells};
 use support::{TRUECOLOUR, write_json};
 
 /// The release binary under test: the path in `FIBER_JOURNEY_BIN`. Fails
@@ -362,31 +362,34 @@ fn setup_from_installed_home_with_provider_pick_then_first_turn() {
                 &["setup", "--no-hub", "--no-completions"],
                 &[],
             );
-            let at = run.wait_bytes(
-                0,
+            run.wait_bytes_any(
                 b"Sign in to providers by number or name, separated by commas (blank skips): ",
                 "the provider-selection prompt",
             );
-            run.wait_screen("the provider question", |grid| {
+            run.wait_screen_any("the provider question", |grid| {
                 shows(grid, "Providers:") && shows(grid, "Sign in to providers")
             });
-            run.write(b"1\n");
-            let at = run.wait_bytes(at, b"Key for fake: ", "the fake credential prompt");
-            run.wait_screen("the fake credential prompt", |grid| {
+            let mark = run.write(b"1\n");
+            run.wait_bytes(mark, b"Key for fake: ", "the fake credential prompt");
+            run.wait_screen(mark, "the fake credential prompt", |grid| {
                 shows(grid, "Key for fake:")
             });
-            run.write(b"sk-journey\n");
-            let at = run.wait_bytes(at, b"Reviewer, by number or name: ", "the reviewer prompt");
-            run.wait_screen("the reviewer question", |grid| {
+            let mark = run.write(b"sk-journey\n");
+            run.wait_bytes(
+                mark,
+                b"Reviewer, by number or name: ",
+                "the reviewer prompt",
+            );
+            run.wait_screen(mark, "the reviewer question", |grid| {
                 shows(grid, "Reviewer for fake:") && shows(grid, "Reviewer, by number")
             });
-            run.write(b"1\n");
+            let mark = run.write(b"1\n");
             run.wait_bytes(
-                at,
+                mark,
                 b"Pick the default model by number or name (blank keeps current): ",
                 "the default-model prompt",
             );
-            run.wait_screen("the default-model question", |grid| {
+            run.wait_screen(mark, "the default-model question", |grid| {
                 shows(grid, "Default model:") && shows(grid, "fake/m")
             });
             run.write(b"1\n");
@@ -406,7 +409,7 @@ fn setup_from_installed_home_with_provider_pick_then_first_turn() {
                 "sk-journey"
             );
             let mut ask = Run::spawn_journey(&setup, 120, 32, &bin, &["ask", "hi"], &[]);
-            ask.wait_screen("the first answer", |grid| shows(grid, "Hello."));
+            ask.wait_screen_any("the first answer", |grid| shows(grid, "Hello."));
             let exited = ask.wait();
             assert!(exited.status.success(), "the first turn exits 0");
         }),
@@ -701,15 +704,18 @@ fn update_to_nightly_from_local_stub_feed() {
                     ("GIT_CONFIG_VALUE_0", "https://github.com/"),
                 ],
             );
-            let at = run.wait_bytes(
-                0,
+            run.wait_bytes_any(
                 b"Go ahead? [y/N/s to show the full source] ",
                 "the update approval prompt",
             );
-            run.wait_screen("the update approval", |grid| shows(grid, "Go ahead?"));
-            run.write(b"y\n");
-            run.wait_bytes(at, b"fiber: updated ", "the nightly update announcement");
-            run.wait_screen("the nightly update announcement", |grid| {
+            run.wait_screen_any("the update approval", |grid| shows(grid, "Go ahead?"));
+            let update_mark = run.write(b"y\n");
+            run.wait_bytes(
+                update_mark,
+                b"fiber: updated ",
+                "the nightly update announcement",
+            );
+            run.wait_screen(update_mark, "the nightly update announcement", |grid| {
                 shows(grid, "fiber: updated")
             });
             let exited = run.wait();
@@ -804,15 +810,18 @@ fn update_nightly_floored_extension_to_newest_nightly() {
                     ("GIT_CONFIG_VALUE_0", "https://github.com/"),
                 ],
             );
-            let at = run.wait_bytes(
-                0,
+            run.wait_bytes_any(
                 b"Go ahead? [y/N/s to show the full source] ",
                 "the update approval prompt",
             );
-            run.wait_screen("the update approval", |grid| shows(grid, "Go ahead?"));
-            run.write(b"y\n");
-            run.wait_bytes(at, b"fiber: updated ", "the nightly update announcement");
-            run.wait_screen("the nightly update announcement", |grid| {
+            run.wait_screen_any("the update approval", |grid| shows(grid, "Go ahead?"));
+            let update_mark = run.write(b"y\n");
+            run.wait_bytes(
+                update_mark,
+                b"fiber: updated ",
+                "the nightly update announcement",
+            );
+            run.wait_screen(update_mark, "the nightly update announcement", |grid| {
                 shows(grid, "fiber: updated")
             });
             let exited = run.wait();
@@ -834,14 +843,15 @@ fn update_nightly_floored_extension_to_newest_nightly() {
 /// Says not now to the unseeded home's first-run import offer: every TUI
 /// journey starts from a plain home, since the suite never seeds import
 /// receipts.
-fn dismiss_first_run_offer(run: &mut Run) {
-    run.wait_screen("the first-run import offer", |grid| {
+fn dismiss_first_run_offer(run: &mut Run) -> Mark {
+    run.wait_screen_any("the first-run import offer", |grid| {
         shows(grid, "Import settings")
     });
-    run.write(b"\x1b[27u");
-    run.wait_screen("the dismissed offer", |grid| {
+    let after = run.write(b"\x1b[27u");
+    run.wait_screen(after, "the dismissed offer", |grid| {
         !shows(grid, "Import settings")
     });
+    after
 }
 
 /// Quits a TUI journey's terminal and waits for it, as the quota screen
@@ -959,6 +969,7 @@ fn anchor_moved(prev: &[String], next: &[String], down: bool) -> bool {
 fn scroll_up_then_wait(
     run: &mut Run,
     mut grid: Grid,
+    mut after: Mark,
     bound: usize,
     what: &str,
     pred: impl Fn(&Grid) -> bool,
@@ -969,8 +980,8 @@ fn scroll_up_then_wait(
             break;
         }
         let prev = grid.rows.clone();
-        run.write(&wheel_up(CONVERSATION_WHEEL));
-        grid = run.wait_screen("one wheel step toward the waited rows", |next| {
+        after = run.write(&wheel_up(CONVERSATION_WHEEL));
+        grid = run.wait_screen(after, "one wheel step toward the waited rows", |next| {
             pred(next) || anchor_moved(&prev, &next.rows, true)
         });
         if anchor_moved(&prev, &grid.rows, true) {
@@ -980,7 +991,7 @@ fn scroll_up_then_wait(
             break;
         }
     }
-    (run.wait_screen(what, pred), steps)
+    (run.wait_screen(after, what, pred), steps)
 }
 
 /// A quota notice in the middle of a conversation, then the next prompt
@@ -1008,9 +1019,8 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             let mut run = Run::spawn_journey(&setup, 160, 48, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
-            let from = run.output().len();
-            run.write(b"first\r");
-            run.wait_screen("the first answered turn", |grid| {
+            let first_mark = run.write(b"first\r");
+            run.wait_screen(first_mark, "the first answered turn", |grid| {
                 grid.contents.contains("Hello.")
             });
             // The fake signals when the first turn's fetch reaches it, so
@@ -1023,9 +1033,7 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
                 &quota_rx,
                 "the fake receiving the first turn's quota request",
             );
-            // The turn must end before typing: sent earlier, `/quota`
-            // would steer the first turn instead of opening the view.
-            run.turn_finished(from);
+            run.turn_finished(first_mark);
             // The view's `fetch: true` query either joins that flight or
             // starts its own, and answers only once a fetch ends
             // (`switch/quota.rs`, `answer_fetch` over `force_start_quota`
@@ -1041,17 +1049,19 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             // the view's title and footer (`/quota` and `Esc close`), so
             // only the open view's fetched value passes. No wall-clock
             // read or sleep of its own.
-            run.write(b"/quota\r");
-            run.wait_screen("the fetched quota value", |grid| {
+            let quota_mark = run.write(b"/quota\r");
+            run.wait_screen(quota_mark, "the fetched quota value", |grid| {
                 grid.contents.contains("/quota")
                     && grid.contents.contains("Esc close")
                     && grid.contents.contains("10%")
                     && !grid.contents.contains("fetching")
             });
-            run.write(b"\x1b[27u");
-            run.wait_screen("the conversation after the quota view", |grid| {
-                grid.contents.contains("Hello.")
-            });
+            let close_quota_mark = run.write(b"\x1b[27u");
+            run.wait_screen(
+                close_quota_mark,
+                "the conversation after the quota view",
+                |grid| grid.contents.contains("Hello."),
+            );
             // The cache is fresh from the view's fetch, so the one
             // focus-in below sends a fetch-less query that starts no new
             // `/lua-quota` request (`docs/testing.md`, "Waits and
@@ -1059,15 +1069,14 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             // naming the wait when the share never draws. One 4-byte
             // focus-in cannot fill the PTY input buffer by construction.
             run.write(b"\x1b[I");
-            run.wait_screen("the fetched quota share", |grid| {
+            run.wait_screen(close_quota_mark, "the fetched quota share", |grid| {
                 grid.contents.contains("10%")
             });
             // The second prompt waits for the first turn's completed card:
             // sent earlier, it would steer the first turn instead of
             // starting the second.
-            let from = run.output().len();
-            run.write(b"second\r");
-            let shown = run.wait_screen("the second turn's quota notice", |grid| {
+            let second_mark = run.write(b"second\r");
+            let shown = run.wait_screen(second_mark, "the second turn's quota notice", |grid| {
                 grid.contents.contains("Fiber")
                     && grid.contents.matches("used 90%").count() == 1
                     && grid.contents.contains("second")
@@ -1098,6 +1107,7 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             let (with_rows, steps) = scroll_up_then_wait(
                 &mut run,
                 shown,
+                second_mark,
                 SCROLL_BOUND,
                 "the two you-rows are visible",
                 |grid| you_rows(&grid.contents) == 2,
@@ -1108,21 +1118,20 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
                 "one you row per turn: {}",
                 with_rows.contents
             );
-            // A wheel up pauses following. The steps that moved the rows
-            // wheel back down, which follows again at the bottom
-            // (`docs/tui.md`, "Turns"), so the second answer draws.
-            let mut grid = with_rows;
+            let mut bottom_grid = with_rows;
             for _ in 0..steps {
-                let prev = grid.rows.clone();
-                run.write(&wheel_down(CONVERSATION_WHEEL));
-                grid = run.wait_screen("the conversation following again", |next| {
-                    anchor_moved(&prev, &next.rows, false)
-                });
+                let previous = bottom_grid.rows.clone();
+                let bottom_mark = run.write(&wheel_down(CONVERSATION_WHEEL));
+                bottom_grid = run.wait_screen(
+                    bottom_mark,
+                    "one wheel step back toward the followed bottom",
+                    |grid| anchor_moved(&previous, &grid.rows, false),
+                );
             }
-            run.turn_finished(from);
+            run.turn_finished(second_mark);
             // The second answer drew beside the first: two turns, two
             // answers on the grid.
-            let done = run.wait_screen("the second answer", |grid| {
+            let done = run.wait_screen(second_mark, "the second answer", |grid| {
                 grid.contents.matches("Hello.").count() == 2
             });
             assert_eq!(
@@ -1268,10 +1277,10 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 &[("FIBER_TEST_FAKE_KEY", "sk-test")],
             );
             run.ready();
-            dismiss_first_run_offer(&mut run);
+            let after = dismiss_first_run_offer(&mut run);
             // The two rejected models share one counted discovery notice;
             // the wider picker keeps both ids visible in its single row.
-            let screen = run.wait_screen("the model_unconfigured notice", |grid| {
+            let screen = run.wait_screen(after, "the model_unconfigured notice", |grid| {
                 shows(grid, "model_unconfigured") && shows(grid, "fake/m-host")
             });
             let flagged: Vec<&String> = screen
@@ -1303,7 +1312,7 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 "no model_invalid row carries it: {:?}",
                 screen.rows
             );
-            let screen = run.wait_screen("the model_invalid notice", |grid| {
+            let screen = run.wait_screen(after, "the model_invalid notice", |grid| {
                 shows(grid, "model_invalid") && shows(grid, "fake/m-nocontext")
             });
             let flagged: Vec<&String> = screen
@@ -1333,9 +1342,11 @@ fn each_model_picker_notice_code_shown_as_itself() {
             );
             // Ctrl+L opens the picker: each open asks `Stale`, so the open
             // runs the Lua refresh, which fails and names the extension.
-            run.write(b"\x0c");
-            run.wait_screen("the open picker", |grid| shows(grid, "Type to search"));
-            let screen = run.wait_screen("the extension_failed notice", |grid| {
+            let picker_mark = run.write(b"\x0c");
+            run.wait_screen(picker_mark, "the open picker", |grid| {
+                shows(grid, "Type to search")
+            });
+            let screen = run.wait_screen(picker_mark, "the extension_failed notice", |grid| {
                 shows(grid, "extension_failed") && shows(grid, "bad")
             });
             let flagged: Vec<&String> = screen
@@ -1382,8 +1393,10 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 screen.rows
             );
             // Esc closes the picker with no query typed.
-            run.write(b"\x1b[27u");
-            run.wait_screen("home again", |grid| !shows(grid, "Type to search"));
+            let close_mark = run.write(b"\x1b[27u");
+            run.wait_screen(close_mark, "home again", |grid| {
+                !shows(grid, "Type to search")
+            });
             quit_journey(run);
         }),
     );
@@ -1520,19 +1533,18 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            let from = run.output().len();
-            run.write(b"wheelmarker\r");
-            run.wait_screen("the answered turn", |grid| {
+            let turn_mark = run.write(b"wheelmarker\r");
+            run.wait_screen(turn_mark, "the answered turn", |grid| {
                 grid.rows.iter().any(|row| row.contains("Hello."))
             });
-            run.turn_finished(from);
+            run.turn_finished(turn_mark);
             // The tall turn scrolled the prompt off the top: the marker
             // is the transcript's bottom-anchored answer row. The turn is
             // over and no input falls between, so the frame the wait below
             // matches is settled; the predicate captures the row itself,
             // and no bare screen read follows any wait.
             let mut mark: Option<(u16, String)> = None;
-            run.wait_screen("the settled answer row", |grid| {
+            run.wait_screen(turn_mark, "the settled answer row", |grid| {
                 find_grid_row(&grid.rows, "Hello.")
                     .map(|row| {
                         mark = Some((row, grid.rows[usize::from(row)].clone()));
@@ -1546,10 +1558,9 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // fixture-derived row arithmetic; SGR coordinates add one.
             let at = (21, 9);
             let picker_at = (at.0, PICKER_WHEEL_ROW);
-            let picker_frame = run.output().len();
-            run.write(b"/model\r");
-            run.wait_bytes(picker_frame, FRAME_END, "the open picker frame");
-            let pre = run.wait_screen("the open picker", |grid| {
+            let picker_mark = run.write(b"/model\r");
+            run.wait_bytes(picker_mark, FRAME_END, "the open picker frame");
+            let pre = run.wait_screen(picker_mark, "the open picker", |grid| {
                 shows(grid, "Type to search") && shows(grid, "m-00") && !shows(grid, "refreshing")
             });
             let first = find_grid_row(&pre.rows, "m-00 ●").expect("the first model row");
@@ -1558,8 +1569,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the section row heads the list: {:?}",
                 pre.rows
             );
-            run.write(&wheel_down(picker_at));
-            let post = run.wait_screen("the wheeled picker", |grid| {
+            let picker_wheel_mark = run.write(&wheel_down(picker_at));
+            let post = run.wait_screen(picker_wheel_mark, "the wheeled picker", |grid| {
                 grid.rows
                     .iter()
                     .any(|line| line.contains("› m-") && !line.contains("m-00"))
@@ -1579,8 +1590,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the first model scrolled out: {:?}",
                 post.rows
             );
-            run.write(b"\x1b[27u");
-            let grid = run.wait_screen("the closed picker", |grid| {
+            let picker_close_mark = run.write(b"\x1b[27u");
+            let grid = run.wait_screen(picker_close_mark, "the closed picker", |grid| {
                 grid.rows.iter().all(|row| !row.contains("Type to search"))
             });
             assert_eq!(
@@ -1591,10 +1602,9 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // The settings view: the tabbed rows. The wheel moves the
             // focused row, as for the picker, and leaves the conversation
             // where it was.
-            let settings_frame = run.output().len();
-            run.write(b"/settings\r");
-            run.wait_bytes(settings_frame, FRAME_END, "the open settings frame");
-            let pre = run.wait_screen("the open settings", |grid| {
+            let settings_mark = run.write(b"/settings\r");
+            run.wait_bytes(settings_mark, FRAME_END, "the open settings frame");
+            let pre = run.wait_screen(settings_mark, "the open settings", |grid| {
                 shows(grid, "Settings") && shows(grid, "Appearance") && shows(grid, "Hover")
             });
             let focused = |grid: &Grid| {
@@ -1603,8 +1613,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                     .find_map(|row| row.trim_start().strip_prefix("› ").map(str::to_owned))
             };
             let first = focused(&pre).expect("a focused settings row");
-            run.write(&wheel_down(at));
-            let post = run.wait_screen("the wheeled settings", |grid| {
+            let settings_wheel_mark = run.write(&wheel_down(at));
+            let post = run.wait_screen(settings_wheel_mark, "the wheeled settings", |grid| {
                 focused(grid).is_some_and(|row| row != first)
             });
             assert!(
@@ -1612,8 +1622,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the tab bar stays: {:?}",
                 post.rows
             );
-            run.write(b"\x1b[27u");
-            let grid = run.wait_screen("the closed settings", |grid| {
+            let settings_close_mark = run.write(b"\x1b[27u");
+            let grid = run.wait_screen(settings_close_mark, "the closed settings", |grid| {
                 grid.rows.iter().all(|row| !row.contains("Settings"))
             });
             assert_eq!(
@@ -1622,9 +1632,9 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the settings wheel left the conversation's scroll"
             );
             // The keys screen: one row per binding.
-            run.write(b"/keys\r");
+            let keys_mark = run.write(b"/keys\r");
             let mut probe: Option<(u16, usize, String)> = None;
-            let pre = run.wait_screen("the open keys", |grid| {
+            let pre = run.wait_screen(keys_mark, "the open keys", |grid| {
                 let Some(first) = find_grid_row(&grid.rows, "Send a prompt") else {
                     return false;
                 };
@@ -1655,8 +1665,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // Rebind::wheel adds 3 to the display-line top, so an action
             // fewer than three rows below the first leaves the list.
             let post = if at_row < usize::from(first) + 3 {
-                run.write(&wheel_down(at));
-                run.wait_screen("the wheeled keys", |grid| {
+                let wheel_mark = run.write(&wheel_down(at));
+                run.wait_screen(wheel_mark, "the wheeled keys", |grid| {
                     grid.rows.iter().all(|row| !row.contains(&action))
                 })
             } else {
@@ -1668,8 +1678,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                     "the wait would pass before the wheel moved: {:?}",
                     pre.rows
                 );
-                run.write(&wheel_down(at));
-                run.wait_screen("the wheeled keys", |grid| {
+                let wheel_mark = run.write(&wheel_down(at));
+                run.wait_screen(wheel_mark, "the wheeled keys", |grid| {
                     grid.rows[lands].contains(&action)
                 })
             };
@@ -1678,8 +1688,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the first binding scrolled out: {:?}",
                 post.rows
             );
-            run.write(b"\x1b[27u");
-            let grid = run.wait_screen("the closed keys", |grid| {
+            let keys_close_mark = run.write(b"\x1b[27u");
+            let grid = run.wait_screen(keys_close_mark, "the closed keys", |grid| {
                 grid.rows.iter().all(|row| !row.contains("/keys"))
             });
             assert_eq!(
@@ -1691,15 +1701,14 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // categories, then the largest tool results. At fourteen rows,
             // the latter heading is below the initial viewport; one wheel
             // step moves it into view while moving the sizes row out.
-            let context_frame = run.output().len();
-            run.write(b"/context\r");
-            run.wait_bytes(context_frame, FRAME_END, "the open context frame");
-            let pre = run.wait_screen("the open context", |grid| {
+            let context_mark = run.write(b"/context\r");
+            run.wait_bytes(context_mark, FRAME_END, "the open context frame");
+            let pre = run.wait_screen(context_mark, "the open context", |grid| {
                 shows(grid, "Context") && shows(grid, "system prompt")
             });
             let first = find_grid_row(&pre.rows, "tokens ·").expect("the sizes row");
-            run.write(&wheel_down(at));
-            let post = run.wait_screen("the wheeled context", |grid| {
+            let context_wheel_mark = run.write(&wheel_down(at));
+            let post = run.wait_screen(context_wheel_mark, "the wheeled context", |grid| {
                 grid.rows[usize::from(first)].contains("system prompt")
                     && shows(grid, "Largest tool results")
             });
@@ -1708,8 +1717,8 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the sizes row scrolled out: {:?}",
                 post.rows
             );
-            run.write(b"\x1b[27u");
-            let grid = run.wait_screen("the closed context", |grid| {
+            let context_close_mark = run.write(b"\x1b[27u");
+            let grid = run.wait_screen(context_close_mark, "the closed context", |grid| {
                 grid.rows.iter().all(|row| !row.contains("/context"))
             });
             assert_eq!(
@@ -1718,21 +1727,26 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the context wheel left the conversation's scroll"
             );
             // Reopen the view to exercise Enter on its largest-result row.
-            let context_frame = run.output().len();
-            run.write(b"/context\r");
-            run.wait_bytes(context_frame, FRAME_END, "the reopened context frame");
-            run.wait_screen("the reopened context", |grid| {
+            let reopen_mark = run.write(b"/context\r");
+            run.wait_bytes(reopen_mark, FRAME_END, "the reopened context frame");
+            run.wait_screen(reopen_mark, "the reopened context", |grid| {
                 shows(grid, "Context") && shows(grid, "system prompt")
             });
             // The first focus stop is system prompt, then definitions, results,
             // and the largest result. Enter must reveal the originating call.
-            for _ in 0..3 {
-                run.write(b"\x1b[B");
+            let mut selected_mark = run.write(b"\x1b[B");
+            for _ in 1..3 {
+                selected_mark = run.write(b"\x1b[B");
             }
-            let selected = run.wait_screen("the largest context result selected", |grid| {
-                grid.text_at("read c5.txt")
-                    .is_some_and(|(_, row)| (0..120).any(|column| grid.cell(column, row).inverse))
-            });
+            let selected = run.wait_screen(
+                selected_mark,
+                "the largest context result selected",
+                |grid| {
+                    grid.text_at("read c5.txt").is_some_and(|(_, row)| {
+                        (0..120).any(|column| grid.cell(column, row).inverse)
+                    })
+                },
+            );
             assert!(
                 selected.text_at("read c5.txt").is_some_and(|(_, row)| {
                     (0..120).any(|column| selected.cell(column, row).inverse)
@@ -1740,13 +1754,17 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
                 "the largest result is selected: {:?}",
                 selected.rows
             );
-            run.write(b"\r");
-            let grid = run.wait_screen("the originating call after context closes", |grid| {
-                grid.rows
-                    .iter()
-                    .any(|row| row.contains("read") && row.contains("c5.txt"))
-                    && grid.rows.iter().all(|row| !row.contains("/context"))
-            });
+            let enter_mark = run.write(b"\r");
+            let grid = run.wait_screen(
+                enter_mark,
+                "the originating call after context closes",
+                |grid| {
+                    grid.rows
+                        .iter()
+                        .any(|row| row.contains("read") && row.contains("c5.txt"))
+                        && grid.rows.iter().all(|row| !row.contains("/context"))
+                },
+            );
             assert!(
                 grid.rows
                     .iter()
@@ -1835,24 +1853,26 @@ fn viewer_shim(setup: &Setup, marker: &Path) -> String {
     .unwrap()
 }
 
-/// The started turn finished: approval allowed, the turn done. The
-/// done signal is the turn's completed row, which the follow keeps in
-/// view no matter how long the turn's tail grows.
-fn started(run: &mut Run) {
-    let mut from = run.ready();
-    run.write(b"go\r");
+/// The started turn finished: approval allowed, the turn done. It returns
+/// the Mark from the write that started the turn, so callers can wait for
+/// its completed frame without requiring a later repaint.
+fn started(run: &mut Run) -> Mark {
+    run.ready();
+    let mut mark = run.write(b"go\r");
     loop {
-        let grid = run.wait_screen("approval or done", |grid| {
+        let grid = run.wait_screen(mark, "approval or done", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains("▣ completed")
         });
         if grid.contents.contains("▣ completed") {
             break;
         }
-        let approval = run.wait_bytes(from, b"Allow once", "the approval prompt");
-        from = run.wait_bytes(approval, FRAME_END, "the approval frame");
-        run.write(b"\r");
+        let approval = run.wait_bytes(mark, b"Allow once", "the approval prompt");
+        let _approval_frame = run.wait_bytes(approval, FRAME_END, "the approval frame");
+        mark = run.write(b"\r");
     }
-    run.turn_finished(from);
+    let turn_mark = mark;
+    run.turn_finished(turn_mark);
+    turn_mark
 }
 
 /// The session directories under the workspace, oldest first.
@@ -2030,7 +2050,7 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
             let mut run = Run::spawn_journey(&setup, 100, 30, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
-            started(&mut run);
+            let started_mark = started(&mut run);
             let sessions = sessions(&setup);
             // The past-range image is `pic-254.png`: the first 254 reads fill
             // the kitty placeholder colours. It is selected by its requested
@@ -2051,18 +2071,18 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
             // group row together with the completed paint has nothing left to
             // render: the group row's position in that grid is final
             // (`docs/testing/screens.md`, "Screens").
-            run.wait_screen("the settled reads group", |grid| {
+            run.wait_screen(started_mark, "the settled reads group", |grid| {
                 grid.contents.contains("completed")
                     && grid.rows.iter().any(|row| row.contains("Read 255 files"))
             });
-            let from = run.output().len();
-            run.click_where("the reads group row", |grid| grid.text_at("Read 255 files"));
-            run.wait_bytes(from, FRAME_END, "the opened group frame");
+            let group_mark =
+                run.click_where("the reads group row", |grid| grid.text_at("Read 255 files"));
+            let opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
             // The opened group settles the same way: the past-range caption
             // together with the completed paint proves every call row drew and
             // the caption row's position is final. The helper finds the
             // caption in the frame it clicks, never on a grid read earlier.
-            let grid = run.wait_screen("the settled past-range caption", |grid| {
+            let grid = run.wait_screen(opened_mark, "the settled past-range caption", |grid| {
                 grid.contents.contains("completed")
                     && grid.rows.iter().any(|row| row.contains(&caption))
             });
@@ -2112,12 +2132,16 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
                 "no placeholder grid above the past-range caption"
             );
 
-            run.write(b"\x03\x03\r");
-            run.wait_screen("the primary screen with the resume line", |grid| {
-                !grid.alternate_screen
-                    && !grid.hide_cursor
-                    && grid.contents.contains("fiber resume")
-            });
+            let quit_mark = run.write(b"\x03\x03\r");
+            run.wait_screen(
+                quit_mark,
+                "the primary screen with the resume line",
+                |grid| {
+                    !grid.alternate_screen
+                        && !grid.hide_cursor
+                        && grid.contents.contains("fiber resume")
+                },
+            );
             let output = run.wait();
             assert_eq!(output.status.code(), Some(0));
         }),
@@ -2254,7 +2278,7 @@ fn start_byte_journey(setup: &Setup, bin: &Path) -> Run {
     let env = spawn_env_with_fake_key();
     let mut run = Run::spawn_journey(setup, 160, 48, bin, &[], &env);
     run.ready();
-    run.wait_bytes(0, support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_bytes_any(support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
     dismiss_first_run_offer(&mut run);
     run
 }
@@ -2263,14 +2287,16 @@ fn start_byte_journey(setup: &Setup, bin: &Path) -> Run {
 /// asked, the first question's option toggled, then Right and Tab across
 /// to the Docs words row, exactly like the `journeys.rs` form journey.
 fn open_words_row(run: &mut Run) {
-    run.write(b"run it\r");
-    run.wait_screen("the question form", byte_form_drawn);
-    run.write(b"2");
-    run.wait_screen("the toggled option", |grid| shows(grid, "2 [x] tui"));
-    run.write(b"\x1b[C");
-    run.wait_screen("the Tests tab", |grid| shows(grid, "Which tests cover it?"));
-    run.write(b"\t");
-    run.wait_screen("the Docs words row", |grid| {
+    let mark = run.write(b"run it\r");
+    run.wait_screen(mark, "the question form", byte_form_drawn);
+    let mark = run.write(b"2");
+    run.wait_screen(mark, "the toggled option", |grid| shows(grid, "2 [x] tui"));
+    let mark = run.write(b"\x1b[C");
+    run.wait_screen(mark, "the Tests tab", |grid| {
+        shows(grid, "Which tests cover it?")
+    });
+    let mark = run.write(b"\t");
+    run.wait_screen(mark, "the Docs words row", |grid| {
         shows(grid, "Which docs change?") && shows(grid, "Type an answer")
     });
 }
@@ -2278,8 +2304,8 @@ fn open_words_row(run: &mut Run) {
 /// The declined form, then the person-visible exit: Esc declines the
 /// open form, and the usual sequence quits from the declined turn.
 fn decline_and_quit(mut run: Run) {
-    run.write(b"\x1b[27u");
-    run.wait_screen("the declined form", |grid| {
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the declined form", |grid| {
         shows(grid, "declined") && !shows(grid, "Question from")
     });
     quit_journey(run);
@@ -2303,30 +2329,30 @@ fn line_start_end_bytes_journey(entry: &TerminalBytes) {
     let bin = journey_bin();
     let mut run = start_byte_journey(&setup, &bin);
     // A two-line draft with the cursor at its end.
-    run.write(b"qx\x0ajz");
-    run.wait_screen("the two-line draft", |grid| {
+    let mark = run.write(b"qx\x0ajz");
+    run.wait_screen(mark, "the two-line draft", |grid| {
         shows(grid, "qx") && shows(grid, "jz")
     });
     // The entry's bytes move to the start of the cursor's line: typing
     // lands before it, not at the draft's start.
     let mut start = entry.line_start.to_vec();
     start.push(b'X');
-    run.write(&start);
-    run.wait_screen("the line-start edit", |grid| {
+    let mark = run.write(&start);
+    run.wait_screen(mark, "the line-start edit", |grid| {
         shows(grid, "Xjz") && !shows(grid, "Xqx")
     });
     // The entry's bytes move to the end of the cursor's line.
     let mut end = entry.line_end.to_vec();
     end.push(b'Y');
-    run.write(&end);
-    run.wait_screen("the line-end edit", |grid| shows(grid, "XjzY"));
+    let mark = run.write(&end);
+    run.wait_screen(mark, "the line-end edit", |grid| shows(grid, "XjzY"));
     // From the first line, the end bytes stay on it instead of jumping
     // to the draft's end.
     let mut first = b"\x1b[A".to_vec();
     first.extend_from_slice(entry.line_end);
     first.push(b'Q');
-    run.write(&first);
-    run.wait_screen("the first line's end", |grid| {
+    let mark = run.write(&first);
+    run.wait_screen(mark, "the first line's end", |grid| {
         shows(grid, "qxQ")
             && !grid
                 .rows
@@ -2336,10 +2362,10 @@ fn line_start_end_bytes_journey(entry: &TerminalBytes) {
     });
     // One Ctrl+C clears the draft, and the usual sequence quits from
     // the empty box.
-    run.write(b"\x03");
-    run.wait_screen("the cleared draft", |grid| !shows(grid, "XjzY"));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let mark = run.write(b"\x03");
+    run.wait_screen(mark, "the cleared draft", |grid| !shows(grid, "XjzY"));
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -2361,10 +2387,12 @@ fn delete_to_line_start_bytes_journey(entry: &TerminalBytes) {
     let bin = journey_bin();
     let mut run = start_byte_journey(&setup, &bin);
     open_words_row(&mut run);
-    run.write(b"one two three");
-    run.wait_screen("the typed words row", |grid| shows(grid, "✎ one two three"));
-    run.write(entry.delete_to_line_start);
-    run.wait_screen("the emptied words row", |grid| {
+    let mark = run.write(b"one two three");
+    run.wait_screen(mark, "the typed words row", |grid| {
+        shows(grid, "✎ one two three")
+    });
+    let mark = run.write(entry.delete_to_line_start);
+    run.wait_screen(mark, "the emptied words row", |grid| {
         shows(grid, "Type an answer") && !shows(grid, "one two three")
     });
     decline_and_quit(run);
@@ -2387,13 +2415,13 @@ fn delete_word_bytes_journey(entry: &TerminalBytes) {
     let bin = journey_bin();
     let mut run = start_byte_journey(&setup, &bin);
     open_words_row(&mut run);
-    run.write(b"one two");
-    run.wait_screen("the typed words row", |grid| shows(grid, "✎ one two"));
+    let mark = run.write(b"one two");
+    run.wait_screen(mark, "the typed words row", |grid| shows(grid, "✎ one two"));
     let delete_word = entry
         .delete_word
         .expect("tabled terminal has a word-delete byte");
-    run.write(delete_word);
-    run.wait_screen("the cut words row", |grid| {
+    let mark = run.write(delete_word);
+    run.wait_screen(mark, "the cut words row", |grid| {
         shows(grid, "✎ one") && !shows(grid, "one two")
     });
     decline_and_quit(run);
@@ -2710,10 +2738,9 @@ fn replay_turn_seq(lines: &[Value], text: &str) -> u64 {
 /// allowing every approval prompt on the way: a tool turn's approval
 /// arrives before its reply, so the wait names either.
 fn replay_ask(run: &mut Run, text: &str, wait_for: &str) {
-    let from = run.output().len();
-    run.write(format!("{text}\r").as_bytes());
+    let mut from = run.write(format!("{text}\r").as_bytes());
     loop {
-        let grid = run.wait_screen("approval or the reply", |grid| {
+        let grid = run.wait_screen(from, "approval or the reply", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains(wait_for)
         });
         // settled: the approval-or-reply wait returned this grid, with no input since.
@@ -2721,8 +2748,8 @@ fn replay_ask(run: &mut Run, text: &str, wait_for: &str) {
             break;
         }
         let approval = run.wait_bytes(from, b"Allow once", "the approval prompt");
-        run.wait_bytes(approval, FRAME_END, "the approval frame");
-        run.write(b"\r");
+        let _frame = run.wait_bytes(approval, FRAME_END, "the approval frame");
+        from = run.write(b"\r");
     }
     run.turn_finished(from);
 }
@@ -2983,9 +3010,8 @@ fn replay_bedrock_converse_text_turn() {
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            let from = run.output().len();
-            run.write(b"hi\r");
-            run.wait_screen("the answered turn", |grid| shows(grid, "goin"));
+            let from = run.write(b"hi\r");
+            run.wait_screen(from, "the answered turn", |grid| shows(grid, "goin"));
             run.turn_finished(from);
             let requests = server.requests();
             assert_eq!(requests.len(), 1, "{requests:?}");
@@ -3077,13 +3103,12 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            let from = run.output().len();
-            run.write(b"hang\r");
+            let mut from = run.write(b"hang\r");
             // The turn's end paint, whatever its outcome: the failed turn
             // paints its failed card, so waiting for the completed paint
             // alone would stall past the failure the replay exists to show.
             loop {
-                let grid = run.wait_screen("approval or the turn's end", |grid| {
+                let grid = run.wait_screen(from, "approval or the turn's end", |grid| {
                     grid.contents.contains("Allow once")
                         || grid.contents.contains("▣ completed")
                         || grid.contents.contains("▣ failed")
@@ -3093,12 +3118,13 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                     break;
                 }
                 let approval = run.wait_bytes(from, b"Allow once", "the approval prompt");
-                run.wait_bytes(approval, FRAME_END, "the approval frame");
-                run.write(b"\r");
+                let _frame = run.wait_bytes(approval, FRAME_END, "the approval frame");
+                from = run.write(b"\r");
             }
             // The hub announces the turn's end by its title on every
             // outcome; the grid paint above already told which one.
-            run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+            let finished_mark =
+                run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
             let results: Vec<Value> = server
                 .requests()
                 .iter()
@@ -3127,7 +3153,9 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 content.contains("did not answer"),
                 "the timed-out result carries the timeout message, got: {content}"
             );
-            run.wait_screen("the answered turn", |grid| shows(grid, "lovely human"));
+            run.wait_screen(finished_mark, "the answered turn", |grid| {
+                shows(grid, "lovely human")
+            });
             quit_journey(run);
         }),
     );
@@ -3292,12 +3320,11 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             dismiss_first_run_offer(&mut run);
             // Home starts no session: the first prompt opens the run's
             // first session, whose opening stacks the grouped row.
-            let from = run.output().len();
-            run.write(b"say hi\r");
+            let first_write_mark = run.write(b"say hi\r");
             // One grouped row for the run's first session: the count
             // pins the neither-zero-nor-25 edges, since a repeat or an
             // ungrouped pass never shows exactly one grouped row.
-            run.wait_screen("the grouped shadow notice", |grid| {
+            run.wait_screen(first_write_mark, "the grouped shadow notice", |grid| {
                 grid.rows
                     .iter()
                     .filter(|row| row.contains("25 skills are shadowed"))
@@ -3312,16 +3339,13 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             // returns only on the box, and Enter there opens (see its
             // doc); Enter on the cross would dismiss instead.
             focus_notice(&mut run, "skills are shadowed");
-            run.write(b"\r");
-            run.wait_screen("the overlay lists all 25", |grid| {
+            let overlay_mark = run.write(b"\r");
+            run.wait_screen(overlay_mark, "the overlay lists all 25", |grid| {
                 (0..25).all(|index| shows(grid, &format!("dup{index:02}")))
             });
-            // The open overlay pauses the 10 s expiry, so the slow reply
-            // cannot expire the notice before dismissal; Esc closes the
-            // overlay once the turn finished behind it.
-            run.turn_finished(from);
-            run.write(b"\x1b[27u");
-            run.wait_screen("the closed overlay", |grid| {
+            run.turn_finished(first_write_mark);
+            let close_overlay_mark = run.write(b"\x1b[27u");
+            run.wait_screen(close_overlay_mark, "the closed overlay", |grid| {
                 shows(grid, "25 skills are shadowed") && !shows(grid, "dup01")
             });
             // Dismiss the row through keyboard focus on its dismiss
@@ -3329,13 +3353,13 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             // the overlay close, removes the stacked notice, so the
             // second session's absence is observable without waiting for
             // the fade.
-            focus_notice(&mut run, "skills are shadowed");
-            run.wait_screen("the notice focused", |grid| {
+            let notice_mark = focus_notice(&mut run, "skills are shadowed");
+            run.wait_screen(notice_mark, "the notice focused", |grid| {
                 grid.rows
                     .iter()
                     .any(|row| row.contains("25 skills are shadowed"))
             });
-            run.write(b"\x1b[B");
+            let mut cross_mark = run.write(b"\x1b[B");
             // The cross's own look, or the row already gone: the ✕ cell
             // alone reversed (the box look reverses the whole row, so a
             // full row never counts). Any other whole-grid move — an
@@ -3344,35 +3368,38 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             // A fading row clears on its own, so only Enter on a focused
             // cross.
             let mut cross = false;
-            run.wait_screen("the dismiss cross focused or the row gone", |grid| {
-                if !grid.contents.contains("skills are shadowed") {
-                    return true;
-                }
-                cross = grid
-                    .text_at("25 skills are shadowed")
-                    .is_some_and(|(_, y)| {
-                        let (cols, _) = grid.size();
-                        let mut found = false;
-                        for x in 0..cols {
-                            if grid.cell(x, y).inverse {
-                                if x <= 1 || found {
-                                    return false;
+            run.wait_screen(
+                cross_mark,
+                "the dismiss cross focused or the row gone",
+                |grid| {
+                    if !grid.contents.contains("skills are shadowed") {
+                        return true;
+                    }
+                    cross = grid
+                        .text_at("25 skills are shadowed")
+                        .is_some_and(|(_, y)| {
+                            let (cols, _) = grid.size();
+                            let mut found = false;
+                            for x in 0..cols {
+                                if grid.cell(x, y).inverse {
+                                    if x <= 1 || found {
+                                        return false;
+                                    }
+                                    found = true;
                                 }
-                                found = true;
                             }
-                        }
-                        found
-                    });
-                cross
-            });
+                            found
+                        });
+                    cross
+                },
+            );
             if cross {
-                run.write(b"\r");
+                cross_mark = run.write(b"\r");
             }
-            run.wait_screen("the dismissed row clears", |grid| {
+            run.wait_screen(cross_mark, "the dismissed row clears", |grid| {
                 !grid.contents.contains("skills are shadowed")
             });
-            run.write(b"\x1b[27u");
-            run.wait_screen("the input box back", |grid| {
+            run.wait_screen(cross_mark, "the input box back", |grid| {
                 let mut inverse = reversed_cells(grid).into_iter();
                 let Some((x, y)) = inverse.next() else {
                     return false;
@@ -3387,25 +3414,26 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run
             // already showed it (`docs/tui.md`, "Notices").
-            run.write(b"/new\r");
-            run.wait_screen("home for the second session", |grid| {
+            let home_mark = run.write(b"/new\r");
+            run.wait_screen(home_mark, "home for the second session", |grid| {
                 grid.contents.contains("Enter starts a session")
             });
-            run.write(b"say hi\r");
-            run.wait_screen("the second session's reply", |grid| {
-                grid.contents.contains("Hello.")
-            });
+            let second_write_mark = run.write(b"say hi\r");
+            let second_reply =
+                run.wait_screen(second_write_mark, "the second session's reply", |grid| {
+                    grid.contents.contains("Hello.")
+                });
             let dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
             fakes::wait_until("the second session", setup.deadline, move || {
                 opened_sessions(&dir) == 2
             });
-            // settled: the reply painted and the session count beside it
-            // proves the second session ran, so the frame below is final.
-            let grid = run.wait_screen("a settled frame", |grid| grid.contents.contains("›"));
-            // The reply and the count above prove the session ran, so this
-            // settled: absence needs no wait of its own.
-            let repeat = grid.contents.contains("skills are shadowed");
-            assert!(!repeat, "no repeat in a second session");
+            // settled: the positive reply grid is newer than the second
+            // session's write, and the session count below proves that
+            // session ran to completion.
+            assert!(
+                !second_reply.contents.contains("skills are shadowed"),
+                "no repeat in a second session"
+            );
             quit_journey(run);
         }),
     );
@@ -3458,7 +3486,7 @@ fn lived_home_import_leaves_already_read_skills() {
             // A logical line longer than 120 columns wraps across grid
             // rows on long canonical temp paths, so the check joins the
             // rows instead of matching one row only.
-            run.wait_screen("the import lines", |grid| {
+            run.wait_screen_any("the import lines", |grid| {
                 let joined = grid.rows.join("");
                 joined.contains("imported skill lint")
                     && joined.contains(mine.as_str())
@@ -3499,21 +3527,20 @@ fn lived_home_import_leaves_already_read_skills() {
                 &[("FIBER_TEST_FAKE_KEY", "sk-test")],
             );
             run.ready();
-            run.write(b"say hi\r");
-            run.wait_screen("the follow-up reply", |grid| {
+            let followup_mark = run.write(b"say hi\r");
+            let followup_reply = run.wait_screen(followup_mark, "the follow-up reply", |grid| {
                 grid.contents.contains("Hello.")
             });
             let dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
             fakes::wait_until("the first session", setup.deadline, move || {
                 opened_sessions(&dir) == 1
             });
-            // settled: the reply painted and the session count beside it
-            // proves the session ran, so the frame below is final.
-            let grid = run.wait_screen("a settled frame", |grid| grid.contents.contains("›"));
-            // The reply and the count above prove the session ran, so this
-            // settled: absence needs no wait of its own.
-            let shadowed = grid.contents.contains("skill_shadowed");
-            assert!(!shadowed, "no skill_shadowed row after import");
+            // settled: the positive reply grid is newer than the follow-up
+            // write, and the session count below proves that session ran.
+            assert!(
+                !followup_reply.contents.contains("skill_shadowed"),
+                "no skill_shadowed row after import"
+            );
             quit_journey(run);
         }),
     );

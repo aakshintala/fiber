@@ -22,7 +22,7 @@ use std::fs;
 
 use serde_json::json;
 use support::hold::Hold;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Mark, Run};
 use support::{Setup, TRUECOLOUR, write_json};
 
 /// The dark theme's attention, info, success, added and removed colours
@@ -111,12 +111,12 @@ fn content(grid: &Grid, y: u16, left: u16, right: u16) -> String {
 
 /// Answers the approval on screen and waits for the held tool to run
 /// with the approval panel gone.
-fn run_held_tool(run: &mut Run) {
-    run.wait_screen("the approval", |grid| {
+fn run_held_tool(run: &mut Run, from: Mark) {
+    let _approval = run.wait_screen(from, "the approval", |grid| {
         grid.rows.iter().any(|row| row.contains("Allow once"))
     });
-    run.write(b"\r");
-    run.wait_screen("the tool running", |grid| {
+    let choose_mark = run.write(b"\r");
+    run.wait_screen(choose_mark, "the tool running", |grid| {
         !grid.rows.iter().any(|row| row.contains("Allow once"))
     });
 }
@@ -182,8 +182,8 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
-    run_held_tool(&mut run);
+    let start_mark = run.write(b"go\r");
+    run_held_tool(&mut run, start_mark);
 
     // The collapsed group while the shell runs: one row matching the
     // doc's summary mock in text and order, cut with "…" before the
@@ -191,7 +191,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     // reaches the fold after the panel closes, and only then does the
     // asking call stop drawing the ledger, so the wait needs the ledger
     // closed, with ▸ keeping the last column.
-    let grid = run.wait_screen("the running group", |grid| {
+    let grid = run.wait_screen(start_mark, "the running group", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("Read 2 files") && row.contains("thought 4 times") && row.contains('…')
         }) && !grid.rows.iter().any(|row| row.contains("+ Thought:"))
@@ -242,8 +242,8 @@ fn the_group_line_and_the_ledger_match_the_doc() {
 
     // Ctrl+O opens the ledger: each step's first row is its thinking
     // row, with the step's digit in the gutter's fifth column.
-    run.write(b"\x0f");
-    let grid = run.wait_screen("the open ledger", |grid| {
+    let open_ledger_mark = run.write(b"\x0f");
+    let grid = run.wait_screen(open_ledger_mark, "the open ledger", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("+ Thought: Reading"))
@@ -342,28 +342,29 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     // Writing the release line lets the shell finish; the click target
     // below is located on a screen taken after the turn completes, so
     // the row cannot be stale.
-    let from = run.output().len();
     std::io::Write::write_all(hold.release(), b"\n").unwrap();
-    run.wait_screen("the done reply", |grid| grid.contents.contains("Done."));
-    run.turn_finished(from);
+    let turn_mark = run.turn_finished(start_mark);
+    let _done = run.wait_screen(start_mark, "the done reply", |grid| {
+        grid.contents.contains("Done.")
+    });
     hold.stand_down(setup.deadline.cleanup_phase());
 
     // A click on the a.txt read row shows its output indented eight
     // columns with the line-number gutter: 20 lines, then
     // "… 5 more lines (Enter to view)" dim. The grid is fresh
     // from after the completion, and the card edges move with it.
-    run.wait_screen("the open ledger", |grid| {
+    run.wait_screen(turn_mark, "the open ledger", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("+ Thought: Reading"))
     });
-    run.click_where("the ledger row", |grid| {
+    let click_mark = run.click_where("the ledger row", |grid| {
         let y = find_row(&grid.rows, "thought 4 times")?;
         let (left, _right) = card_edges(grid, y, 2);
         let gutter = left + 1;
         Some((gutter + 10, ledger_row(grid, gutter, "read", "a.txt")))
     });
-    let grid = run.wait_screen("the opened read", |grid| {
+    let grid = run.wait_screen(click_mark, "the opened read", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("… 5 more lines (Enter to view)"))
@@ -393,8 +394,8 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     // Ctrl+O closes the ledger: the finished row reads as the running
     // one did, with its duration and ▸ at the same columns, every
     // non-blank cell dim.
-    run.write(b"\x0f");
-    let grid = run.wait_screen("the closed ledger", |grid| {
+    let close_ledger_mark = run.write(b"\x0f");
+    let grid = run.wait_screen(close_ledger_mark, "the closed ledger", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("thought 4 times") && !row.contains("+ Thought:"))

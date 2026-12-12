@@ -37,7 +37,7 @@ const IDLE_TITLE: &str = "\u{2713} say hi \u{b7} fiber\x07";
 /// measured window below.
 #[track_caller]
 fn wait_turn_title(run: &mut Run) {
-    run.wait_bytes(0, FINISHED_TITLE, "the turn's finished title");
+    let __pty_mark_1 = run.wait_bytes_any(FINISHED_TITLE, "the turn's finished title");
 }
 
 /// The read's output: 300 unique lines.
@@ -118,13 +118,15 @@ fn thirty_wheel_ups_scroll_the_opened_read_ninety_rows() {
     let mut run = Run::spawn(&setup, 160, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     // The end of the first frame proves the input reader runs before
     // the prompt goes out.
-    run.ready();
-    run.write(b"say hi\r");
-    run.wait_screen("the turn's reply", |grid| grid.contents.contains("Done."));
+    let __pty_mark_2 = run.ready();
+    let __pty_mark_3 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_3, "the turn's reply", |grid| {
+        grid.contents.contains("Done.")
+    });
     wait_turn_title(&mut run);
     // Open the ledger, then the read's call, then its output.
-    run.write(b"\x0f");
-    let ledger = run.wait_screen("the read's ledger row", |grid| {
+    let __pty_mark_4 = run.write(b"\x0f");
+    let ledger = run.wait_screen(__pty_mark_4, "the read's ledger row", |grid| {
         grid.contents.contains("notes.txt")
     });
     let row = ledger
@@ -146,7 +148,7 @@ fn thirty_wheel_ups_scroll_the_opened_read_ninety_rows() {
         .as_bytes(),
     );
     // The opened call draws its first 20 lines, then the more row.
-    let opened = run.wait_screen("the read's more row", |grid| {
+    let opened = run.wait_screen(__pty_mark_4, "the read's more row", |grid| {
         grid.contents
             .contains("\u{2026} 280 more lines (Enter to view)")
             && grid.rows.iter().any(|row| row.contains("L0020"))
@@ -186,12 +188,12 @@ fn thirty_wheel_ups_scroll_the_opened_read_ninety_rows() {
     assert!(first >= 90, "top row holds T{first:04}, too few rows above");
     let target = format!("T{:04}", first - 90);
     let offset = run.output().len();
-    run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    run.wait_screen("the scrolled rows", |grid| {
+    let __pty_mark_5 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
+    run.wait_screen(__pty_mark_5, "the scrolled rows", |grid| {
         grid.rows.first().is_some_and(|row| row.contains(&target))
     });
     assert_synced(&run.output(), offset);
-    run.write(b"\x03\x03\r");
+    let __pty_mark_6 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

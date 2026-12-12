@@ -2500,7 +2500,7 @@ fn a_summary_after_an_idle_switch_uses_the_new_model_and_preamble() {
 #[test]
 fn a_default_rewind_closes_the_session_and_names_the_new_one() {
     let mut session = run_a();
-    let calls = session.provider.requests().len();
+    let calls = session.request_mark();
     let lines = log::read(&session.dir).unwrap();
     let at = point(&lines);
     let (rw, answered) = rewind(args(None, None, false, false));
@@ -2531,7 +2531,7 @@ fn a_default_rewind_closes_the_session_and_names_the_new_one() {
     let last = lines.last().unwrap();
     assert_eq!(last.payload["new_session_id"], json!(new.as_str()));
     assert_eq!(last.payload["seq"], json!(at));
-    assert_eq!(session.provider.requests().len(), calls);
+    assert!(session.requests_since(calls).is_empty());
     assert!(last.payload.get("summary").is_none());
     assert!(last.payload.get("jobs").is_none());
     assert!(
