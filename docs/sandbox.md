@@ -132,6 +132,13 @@ call starting under the active lock.
 
 The supervisor restores paths after collecting the call's final output,
 outside the call's confinement. Restoration is not a sandbox write grant.
+Fiber records and restores each protected path through open directory
+descriptors: it resolves the entry's parent once, opens it without following
+a link, and reaches every name below it through that descriptor, never
+following a link in the entry's own name or any name below it. It restores a
+file by writing a new file and putting it in place of the old name, so a path
+a call swaps while the supervisor works cannot redirect its read or its write.
+The ancestors above the parent are resolved once, not pinned.
 Protection against signals from the call depends on the kernel. From
 Landlock ABI 6, signal scoping covers every process outside
 the sandbox and no seccomp signal rule is added. Below ABI 6, signals aimed
