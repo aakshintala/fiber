@@ -217,6 +217,7 @@ fn detail_is_the_first_line_of_the_extension_s_own_text() {
             Error::RefreshUnreachable {
                 extension: "ext".to_owned(),
                 message: "a\r\nb".to_owned(),
+                code: contract::ErrorCode::ConnectionFailed,
             },
             "a",
         ),

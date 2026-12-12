@@ -304,7 +304,7 @@ fn a_noted_failure_matches_its_text_and_reports_its_message() {
         ),
     ] {
         lib.note_failure
-            .call::<()>(("table: 0x1", "offline", context))
+            .call::<()>(("table: 0x1", "offline", context, None::<String>))
             .unwrap();
         let error =
             mlua::Error::RuntimeError("table: 0x1\nstack traceback:\n\t[C]: in ?".to_owned());
@@ -314,9 +314,51 @@ fn a_noted_failure_matches_its_text_and_reports_its_message() {
     }
     assert!(
         lib.note_failure
-            .call::<()>(("t", "m", "elsewhere"))
+            .call::<()>(("t", "m", "elsewhere", None::<String>))
             .is_err()
     );
+}
+
+#[test]
+fn a_noted_failure_keeps_the_code_it_was_raised_with() {
+    let lua = lua();
+    let lib = lib(&lua);
+    // Each row: the `code` the Lua side passes, and what the record keeps.
+    // An absent or unknown name reads as `Other`, never as a known code.
+    for (name, expected) in [
+        (Some("tls_failed"), ErrorCode::TlsFailed),
+        (Some("connection_failed"), ErrorCode::ConnectionFailed),
+        (Some("timeout"), ErrorCode::Timeout),
+        (
+            Some("vendor_tls_failed"),
+            ErrorCode::Other("vendor_tls_failed".into()),
+        ),
+        (None, ErrorCode::Other(String::new())),
+    ] {
+        lib.note_failure
+            .call::<()>(("t", "m", "refresh:unreached", name))
+            .unwrap();
+        let pending = lib
+            .state
+            .take_matching(&mlua::Error::RuntimeError("t".to_owned()))
+            .unwrap();
+        assert_eq!(pending.code, expected, "{name:?}");
+    }
+}
+
+#[test]
+fn a_failure_recorded_with_a_boundary_keeps_its_own_code() {
+    let lua = lua();
+    let lib = lib(&lua);
+    let _: mlua::Table = lib
+        .failure
+        .call(("tls_failed", "host.http: tls", "refresh:unreached"))
+        .unwrap();
+    let pending = lib
+        .state
+        .take_matching(&mlua::Error::RuntimeError("host.http: tls".to_owned()))
+        .unwrap();
+    assert_eq!(pending.code, ErrorCode::TlsFailed);
 }
 
 #[test]
