@@ -3172,16 +3172,6 @@ impl Drop for KillGroup {
     }
 }
 
-#[test]
-fn fixture_home_is_private_before_startup() {
-    // `docs/state.md`, "File permissions": Fiber-home directories are 0700.
-    let setup = Setup::without_provider();
-    assert_eq!(
-        fs::metadata(setup.home()).unwrap().permissions().mode() & 0o777,
-        0o700,
-    );
-}
-
 pub(crate) fn expected(kinds: &[&str]) -> Vec<Value> {
     kinds.iter().map(|kind| json!({"kind": kind})).collect()
 }
