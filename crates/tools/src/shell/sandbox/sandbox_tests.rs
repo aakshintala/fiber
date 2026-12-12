@@ -5053,3 +5053,103 @@ mod protected_mutant_regressions {
         );
     }
 }
+
+// A registration made during a confined call is rolled back at its end
+// (`docs/sandbox.md`, "Protected paths"). These tests build every `begin`
+// with a fake clock and a day-long identity bound, so no test reads or waits
+// on the real clock.
+
+/// The identity bound of the registry tests: a day, far beyond the fake
+/// clock's advance while one git child runs.
+const REGISTRY_IDENTITY_BOUND: std::time::Duration = std::time::Duration::from_secs(86_400);
+
+/// Begins a confined call in `workspace` under a fake clock.
+fn begin_on_fake_clock(handle: &ProtectedPaths, workspace: &Path) -> super::protected::Begin {
+    let clock = fakes::clock::FakeClock::new();
+    handle
+        .begin(workspace, "git", REGISTRY_IDENTITY_BOUND, clock.as_ref())
+        .expect("begin snapshots")
+}
+
+/// What a confined command that registers a second worktree and keeps state
+/// in it leaves behind.
+fn register_worktree_with_fiber_state(repo: &Path, name: &str) -> PathBuf {
+    fakes::git::git(repo, &["worktree", "add", "--detach", name, "HEAD"]);
+    let root = repo.join(name);
+    std::fs::create_dir_all(root.join(".fiber")).expect("state directory is created");
+    std::fs::write(root.join(".fiber/state"), b"x").expect("state is written");
+    root
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worktree_registered_mid_call_has_its_fiber_state_removed_at_finish() {
+    let repo = fakes::git::repo("fiber-registry-red-worktree");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
+
+    let report = begin.guard.finish();
+
+    assert!(
+        !root.join(".fiber/state").exists(),
+        "the state a call kept in a new worktree is removed, got {report:?}"
+    );
+    assert!(
+        report
+            .restored
+            .contains(&"new-wt/.fiber (removed; the files in new-wt remain)".to_owned()),
+        "the removal is reported, got {report:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_submodule_registered_mid_call_is_rolled_back_at_finish() {
+    let repo = fakes::git::repo("fiber-registry-red-submodule");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let source = fakes::git::repo("fiber-registry-red-source");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            "--name",
+            "acme",
+            source.path().to_str().expect("source path is UTF-8"),
+            "sub",
+        ],
+    );
+    let module = repo.path().join(".git/modules/acme");
+    std::fs::write(module.join("hooks/post-commit"), b"#!/bin/sh\n").expect("a hook is written");
+    std::fs::create_dir_all(repo.path().join("sub/.fiber")).expect("state directory is created");
+    std::fs::write(repo.path().join("sub/.fiber/state"), b"x").expect("state is written");
+
+    let report = begin.guard.finish();
+
+    assert!(!module.exists(), "the module directory is removed");
+    assert!(
+        !repo.path().join("sub/.git").exists(),
+        "the submodule pointer is removed"
+    );
+    assert!(
+        repo.path().join("sub").is_dir(),
+        "the submodule's files remain"
+    );
+    for label in [
+        ".git/modules/acme (removed; the files in sub remain)",
+        "sub/.git (removed; the files in sub remain)",
+        "sub/.fiber (removed; the files in sub remain)",
+    ] {
+        assert!(
+            report.restored.contains(&label.to_owned()),
+            "{label} is reported, got {report:?}"
+        );
+    }
+}
