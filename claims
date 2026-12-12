@@ -112,3 +112,7 @@ docs/user/README.md	fiber-6057	grant	2026-12-12T17:19:29Z	roundhouse-7010-plus-1
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-12T17:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/main/tests/support/first_frame.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/support/mod.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/screen_looks/working_line_look.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/providers/model_picker_keys.rs	fiber-6048	grant	2026-12-12T17:21:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
