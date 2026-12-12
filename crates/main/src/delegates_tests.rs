@@ -900,10 +900,14 @@ fn worktree_creator_holds_the_baseline_lock_across_git_add() {
         || {
             let home = fakes::TempDir::new("delegate-lock-home");
             let workspace = fakes::git::repo("delegate-lock-workspace");
-            // The creation runs a real git child and a hook under its bound:
-            // a fake clock moves 10 ms per poll of the child, so the bound
-            // would expire in a few thousand polls. The process clock bounds it.
-            let clock: Arc<dyn contract::clock::Clock> = Arc::new(fakes::clock::SystemClock);
+            // The creation runs a real git child and a hook under its bound.
+            // A plain fake clock moves 10 ms per poll of the child, so the
+            // bound would expire in a few thousand polls. This clock stays
+            // fixed and its sleep only yields, so the bound never expires and
+            // the test's own deadline ends a hung creation.
+            let fixed = fakes::Overridden::wrap(&fakes::clock::FakeClock::new());
+            *support::lock(&fixed.on_sleep) = Some(Box::new(|_, _| std::thread::yield_now()));
+            let clock: Arc<dyn contract::clock::Clock> = Arc::new(fixed);
             let common = workspace
                 .path()
                 .join(".git")
