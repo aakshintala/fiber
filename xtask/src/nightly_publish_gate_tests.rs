@@ -36,24 +36,36 @@ fn the_real_workflow_stops_the_publish_on_a_journey_failure() {
 }
 
 #[test]
-fn a_tolerated_journey_failure_is_named() {
+fn a_tolerated_journey_failure_lets_the_publish_run() {
     let workflow = edited(
         JOURNEY_ID,
         &format!("{JOURNEY_ID}        continue-on-error: true\n"),
     );
     let found = failures(&workflow);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("journey-suite"), "{found:?}");
-    assert!(found[0].contains("continue-on-error: true"), "{found:?}");
+    assert!(found[0].contains(PUBLISH_STEP), "{found:?}");
+    assert!(
+        found[0].contains("runs when the journey fails"),
+        "{found:?}"
+    );
 }
 
 #[test]
-fn a_tolerance_set_to_false_is_still_named() {
+fn a_tolerance_set_to_false_changes_nothing() {
     let workflow = edited(
         JOURNEY_ID,
         &format!("{JOURNEY_ID}        continue-on-error: false\n"),
     );
-    assert_eq!(failures(&workflow).len(), 1);
+    assert_eq!(failures(&workflow), Vec::<String>::new());
+}
+
+#[test]
+fn an_unsupported_tolerance_is_an_error() {
+    let workflow = edited(
+        JOURNEY_ID,
+        &format!("{JOURNEY_ID}        continue-on-error: ${{{{ inputs.x }}}}\n"),
+    );
+    assert!(check(&workflow, &good_doc()).is_err());
 }
 
 #[test]
@@ -66,6 +78,7 @@ fn a_report_step_without_always_is_named() {
         let found = failures(&edited(block, &without));
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains(name), "{found:?}");
+        assert!(found[0].contains("when the journey fails"), "{found:?}");
     }
 }
 
@@ -74,6 +87,27 @@ fn a_report_step_with_no_guard_is_named() {
     let bare = "      - name: Upload the journey report files\n";
     let found = failures(&edited(UPLOAD_IF, bare));
     assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_report_step_that_runs_only_on_failure_is_named() {
+    let guarded = UPLOAD_IF.replace("always() && ", "failure() && ");
+    let found = failures(&edited(UPLOAD_IF, &guarded));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("when the journey passes"), "{found:?}");
+}
+
+#[test]
+fn a_report_guard_that_is_not_the_supported_one_is_an_error() {
+    for tail in [
+        " && false",
+        " || true",
+        " && steps.other.outcome != 'skipped'",
+    ] {
+        let guarded = UPLOAD_IF.replace("!= 'skipped'\n", &format!("!= 'skipped'{tail}\n"));
+        let workflow = edited(UPLOAD_IF, &guarded);
+        assert!(check(&workflow, &good_doc()).is_err(), "{tail}");
+    }
 }
 
 #[test]
@@ -86,9 +120,46 @@ fn a_publish_step_guarded_by_always_or_failure_is_named() {
         );
         let workflow = edited(PUBLISH_HEAD, &guarded);
         let found = failures(&workflow);
-        assert_eq!(found.len(), 1, "{guard}: {found:?}");
-        assert!(found[0].contains(&format!("if: {guard}")), "{found:?}");
+        assert!(!found.is_empty(), "{guard}");
+        assert!(
+            found
+                .iter()
+                .any(|f| f.contains("runs when the journey fails")),
+            "{guard}: {found:?}"
+        );
     }
+}
+
+#[test]
+fn a_publish_step_moved_before_the_journey_is_named() {
+    let workflow = real_workflow();
+    let job = workflow.find("  nightly-publish:\n").unwrap();
+    let start = job
+        + workflow[job..]
+            .find("      - name: Create the draft")
+            .unwrap();
+    let end = start
+        + workflow[start..]
+            .find("      - name: Delete the draft")
+            .unwrap();
+    let journey = job
+        + workflow[job..]
+            .find("      - name: journey-suite\n")
+            .unwrap();
+    assert!(journey < start);
+    let moved = format!(
+        "{}{}{}{}",
+        &workflow[..journey],
+        &workflow[start..end],
+        &workflow[journey..start],
+        &workflow[end..]
+    );
+    let found = failures(&moved);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("runs when the journey fails"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -127,16 +198,29 @@ fn a_tab_is_an_error() {
     assert!(check(&workflow, &good_doc()).is_err());
 }
 
+fn ran(workflow: &str, outcome: JourneyOutcome, name: &str) -> bool {
+    let steps = run(workflow, outcome).unwrap();
+    let hits: Vec<_> = steps.iter().filter(|(step, _)| step == name).collect();
+    assert_eq!(hits.len(), 1, "{name}: {steps:?}");
+    hits[0].1
+}
+
 #[test]
 fn a_failing_journey_skips_the_publish_and_still_reports() {
-    assert!(!publish_runs(JourneyOutcome::Fail));
-    assert!(report_runs(JourneyOutcome::Fail));
+    let workflow = real_workflow();
+    assert!(!ran(&workflow, JourneyOutcome::Fail, PUBLISH_STEP));
+    for name in REPORT_STEPS {
+        assert!(ran(&workflow, JourneyOutcome::Fail, name), "{name}");
+    }
 }
 
 #[test]
 fn a_passing_journey_publishes_and_reports() {
-    assert!(publish_runs(JourneyOutcome::Pass));
-    assert!(report_runs(JourneyOutcome::Pass));
+    let workflow = real_workflow();
+    assert!(ran(&workflow, JourneyOutcome::Pass, PUBLISH_STEP));
+    for name in REPORT_STEPS {
+        assert!(ran(&workflow, JourneyOutcome::Pass, name), "{name}");
+    }
 }
 
 #[test]

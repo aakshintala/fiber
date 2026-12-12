@@ -22,50 +22,140 @@ pub(crate) const DOC_SENTENCE: &str = "In the nightly, a failure stops the publi
 pub(crate) const OLD_DOC_SENTENCE: &str =
     "In the nightly, a failure reports and does not stop the publish.";
 
-/// A journey run's result as the `nightly-publish` job sees it.
+/// A journey run's result as the `nightly-publish` job sees it: the test
+/// double for the journey step.
 #[derive(Clone, Copy)]
 pub(crate) enum JourneyOutcome {
     Pass,
     Fail,
 }
 
-/// Whether the publish step runs: a failed step fails the job, so every
-/// later step without `always()` or `failure()` is skipped.
-pub(crate) fn publish_runs(outcome: JourneyOutcome) -> bool {
-    matches!(outcome, JourneyOutcome::Pass)
+/// Every step of the job in order, with whether it runs when the journey step
+/// ends as `outcome`. The workflow decides: step order, `if:` guards and
+/// `continue-on-error:` are evaluated as GitHub Actions does. Err when a
+/// guard or tolerance is outside the subset this reads.
+pub(crate) fn run(workflow: &str, outcome: JourneyOutcome) -> Result<Vec<(String, bool)>, String> {
+    let job = job_lines(workflow)?;
+    let steps = steps(&job)?;
+    let mut failed = false;
+    let mut outcomes: Vec<(String, &str)> = Vec::new();
+    let mut ran = Vec::new();
+    for s in &steps {
+        let guard = property(s, "if:").map_or("success()", |g| g["if:".len()..].trim());
+        let runs = guard_holds(guard, failed, &outcomes)?;
+        let name = property(s, "name:").map_or_else(
+            || s[0].text.to_owned(),
+            |n| n["name:".len()..].trim().to_owned(),
+        );
+        let result = if !runs {
+            "skipped"
+        } else if name == JOURNEY_STEP && matches!(outcome, JourneyOutcome::Fail) {
+            "failure"
+        } else {
+            "success"
+        };
+        if result == "failure" && !tolerated(s)? {
+            failed = true;
+        }
+        if let Some(id) = property(s, "id:") {
+            outcomes.push((id["id:".len()..].trim().to_owned(), result));
+        }
+        ran.push((name, runs));
+    }
+    Ok(ran)
 }
 
-/// Whether the report steps run: they carry `always()`.
-pub(crate) fn report_runs(_outcome: JourneyOutcome) -> bool {
-    true
+/// Whether the step's failure is tolerated: `continue-on-error: true`.
+fn tolerated(step: &Step<'_>) -> Result<bool, String> {
+    match property(step, "continue-on-error:").map(|v| v["continue-on-error:".len()..].trim()) {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(other) => Err(format!(
+            "{WORKFLOW}: `continue-on-error: {other}` in {JOB} is outside the supported subset"
+        )),
+    }
 }
 
-/// Failures, sorted, one line each; empty when the journey step fails the
-/// job, the report steps run on every outcome, the publish step runs only on
-/// success, the permissions are the two the job holds, and `ci_doc` states it.
-/// Err when the workflow is outside the structural subset it reads.
+/// Whether an `if:` guard holds: `&&` of `always()`, `success()`,
+/// `failure()` and `steps.<id>.outcome ==|!= '<outcome>'`. A guard with no
+/// status function gets the implicit `success() &&`. Any other term is Err.
+fn guard_holds(guard: &str, failed: bool, outcomes: &[(String, &str)]) -> Result<bool, String> {
+    let mut status_function = false;
+    let mut holds = true;
+    for term in guard.split(" && ").map(str::trim) {
+        holds &= match term {
+            "always()" => {
+                status_function = true;
+                true
+            }
+            "success()" => {
+                status_function = true;
+                !failed
+            }
+            "failure()" => {
+                status_function = true;
+                failed
+            }
+            _ => outcome_term(term, outcomes)?,
+        };
+    }
+    Ok(holds && (status_function || !failed))
+}
+
+/// `steps.<id>.outcome == '<outcome>'` or `!=`.
+fn outcome_term(term: &str, outcomes: &[(String, &str)]) -> Result<bool, String> {
+    let unsupported =
+        || format!("{WORKFLOW}: condition `{term}` in {JOB} is outside the supported subset");
+    let rest = term.strip_prefix("steps.").ok_or_else(unsupported)?;
+    let (id, rest) = rest.split_once(".outcome ").ok_or_else(unsupported)?;
+    let (equal, literal) = match (rest.strip_prefix("== "), rest.strip_prefix("!= ")) {
+        (Some(literal), _) => (true, literal),
+        (_, Some(literal)) => (false, literal),
+        _ => return Err(unsupported()),
+    };
+    let literal = literal
+        .strip_prefix('\'')
+        .and_then(|l| l.strip_suffix('\''))
+        .ok_or_else(unsupported)?;
+    let outcome = outcomes
+        .iter()
+        .find(|(known, _)| known == id)
+        .map(|(_, outcome)| *outcome)
+        .ok_or_else(unsupported)?;
+    Ok(equal == (outcome == literal))
+}
+
+/// Failures, sorted, one line each; empty when, run over the workflow with a
+/// failing and a passing journey, the report steps run on both, the publish
+/// step runs only on the pass, the permissions are the two the job holds, and
+/// `ci_doc` states it. Err when the workflow is outside the structural subset
+/// it reads.
 pub(crate) fn check(workflow: &str, ci_doc: &str) -> Result<Vec<String>, String> {
     let job = job_lines(workflow)?;
     let mut failures = Vec::new();
     let steps = steps(&job)?;
-    let journey = step(&steps, JOURNEY_STEP)?;
-    if let Some(line) = property(journey, "continue-on-error:") {
-        failures.push(format!(
-            "{WORKFLOW}: step {JOURNEY_STEP} in {JOB} carries `{line}`, so a failing journey no longer stops the publish; delete it"
-        ));
+    for name in [JOURNEY_STEP, PUBLISH_STEP].into_iter().chain(REPORT_STEPS) {
+        step(&steps, name)?;
     }
-    for name in REPORT_STEPS {
-        let guard = property(step(&steps, name)?, "if:").unwrap_or_default();
-        if !guard.starts_with("if: always()") {
+    for (outcome, label, publishes) in [
+        (JourneyOutcome::Fail, "fails", false),
+        (JourneyOutcome::Pass, "passes", true),
+    ] {
+        let ran = run(workflow, outcome)?;
+        let runs = |name: &str| ran.iter().any(|(step, runs)| step == name && *runs);
+        for name in REPORT_STEPS {
+            if !runs(name) {
+                failures.push(format!(
+                    "{WORKFLOW}: report step \"{name}\" in {JOB} does not run when the journey {label}, so its report is lost"
+                ));
+            }
+        }
+        if runs(PUBLISH_STEP) != publishes {
+            let verdict = if publishes { "does not run" } else { "runs" };
             failures.push(format!(
-                "{WORKFLOW}: report step \"{name}\" in {JOB} has no `if: always()`, so a failing journey skips its report"
+                "{WORKFLOW}: publish step \"{PUBLISH_STEP}\" in {JOB} {verdict} when the journey {label}; only a passing journey publishes"
             ));
         }
-    }
-    if let Some(guard) = property(step(&steps, PUBLISH_STEP)?, "if:") {
-        failures.push(format!(
-            "{WORKFLOW}: publish step \"{PUBLISH_STEP}\" in {JOB} carries `{guard}`, so it can run after a failing journey; delete it"
-        ));
     }
     if permissions(&job)? != PERMISSIONS {
         failures.push(format!(
