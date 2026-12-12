@@ -246,76 +246,21 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Replaces `name` in `dir` with a new regular file holding `bytes` and the
 /// permission bits `mode & 0o7777` (the umask never applies). The file is
-/// built unseen and put in place without following whatever the name holds
-/// then; a name or directory planted after the clear makes the replacement
-/// fail, never write through it, and leaves no temporary file behind. On
-/// Linux the new file is unnamed until it is linked, so no predictable name
-/// exists for a process to swap; elsewhere it is a temporary name in `dir`
-/// renamed over the final name.
+/// built under a temporary name and renamed over `name` in one `renameat`,
+/// which replaces a file or a link without following it and leaves no moment
+/// when `name` is absent. A directory holding `name` cannot be renamed over,
+/// so it is cleared first. A name or directory planted after that makes the
+/// replacement fail, never write through it, and leaves no temporary file
+/// behind. A process that can write `dir` may swap the temporary name between
+/// the fill and the rename; the rename then installs its object, so the name is
+/// checked afterwards to hold the file built here, and the replacement fails
+/// when it does not.
 pub(crate) fn replace_file_at(
     dir: BorrowedFd<'_>,
     name: &OsStr,
     bytes: &[u8],
     mode: u32,
 ) -> io::Result<()> {
-    #[cfg(target_os = "linux")]
-    if let Some(done) = replace_unnamed(dir, name, bytes, mode) {
-        return done;
-    }
-    replace_named(dir, name, bytes, mode)
-}
-
-/// Writes `bytes` to `fd` and gives the file its mode.
-fn fill(fd: OwnedFd, bytes: &[u8], mode: u32) -> io::Result<File> {
-    let mut file = File::from(fd);
-    file.write_all(bytes)?;
-    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
-    Ok(file)
-}
-
-/// The Linux replacement through an unnamed file and `linkat`. `None` when
-/// the directory cannot hold an unnamed file or `/proc` is not mounted, so
-/// the caller takes the named route.
-#[cfg(target_os = "linux")]
-fn replace_unnamed(
-    dir: BorrowedFd<'_>,
-    name: &OsStr,
-    bytes: &[u8],
-    mode: u32,
-) -> Option<io::Result<()>> {
-    use std::os::fd::AsRawFd as _;
-
-    if std::fs::metadata("/proc/self/fd").is_err() {
-        return None;
-    }
-    let fd = match rustix::fs::openat(
-        dir,
-        ".",
-        OFlags::TMPFILE.union(OFlags::WRONLY).union(OFlags::CLOEXEC),
-        Mode::RUSR | Mode::WUSR,
-    ) {
-        Ok(fd) => fd,
-        Err(Errno::OPNOTSUPP | Errno::ISDIR | Errno::INVAL) => return None,
-        Err(error) => return Some(Err(error.into())),
-    };
-    Some((|| {
-        let file = fill(fd, bytes, mode)?;
-        remove_at(dir, name)?;
-        gap::reach(Site::RestoreReplace, Path::new(name));
-        let source = format!("/proc/self/fd/{}", file.as_raw_fd());
-        Ok(rustix::fs::linkat(
-            rustix::fs::CWD,
-            source,
-            dir,
-            name,
-            AtFlags::SYMLINK_FOLLOW,
-        )?)
-    })())
-}
-
-/// The replacement through a temporary name and `renameat`, which replaces
-/// a file or a link without following it.
-fn replace_named(dir: BorrowedFd<'_>, name: &OsStr, bytes: &[u8], mode: u32) -> io::Result<()> {
     let temp = OsString::from(format!(
         ".fiber-restore-{}-{}",
         std::process::id(),
@@ -332,18 +277,34 @@ fn replace_named(dir: BorrowedFd<'_>, name: &OsStr, bytes: &[u8], mode: u32) -> 
         Mode::RUSR | Mode::WUSR,
     )?;
     let placed = (|| {
-        let _file = fill(fd, bytes, mode)?;
+        let file = fill(fd, bytes, mode)?;
         if kind_at(dir, name).is_ok_and(|kind| kind == NameKind::Dir) {
             remove_at(dir, name)?;
         }
         gap::reach(Site::RestoreReplace, Path::new(name));
-        Ok(rustix::fs::renameat(dir, &temp, dir, name)?)
+        rustix::fs::renameat(dir, &temp, dir, name)?;
+        let built = rustix::fs::fstat(&file)?;
+        let found = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if (built.st_dev, built.st_ino) != (found.st_dev, found.st_ino) {
+            return Err(io::Error::other(
+                "the temporary file was swapped before it was put in place",
+            ));
+        }
+        Ok(())
     })();
     if placed.is_err() {
         // The temporary name is ours: a failed replacement leaves none.
         rustix::fs::unlinkat(dir, &temp, AtFlags::empty()).unwrap_or_default();
     }
     placed
+}
+
+/// Writes `bytes` to `fd` and gives the file its mode.
+fn fill(fd: OwnedFd, bytes: &[u8], mode: u32) -> io::Result<File> {
+    let mut file = File::from(fd);
+    file.write_all(bytes)?;
+    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
+    Ok(file)
 }
 
 /// Applies `mode & 0o7777` to the open file or directory.

@@ -58,7 +58,8 @@ fn a_restore_write_never_follows_a_name_swapped_for_a_symlink() {
     let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
     let (target, name) = (victim.clone(), note.clone());
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
-        // The restore cleared the name just before this point.
+        // A racing call replaces the name just before the restore renames.
+        std::fs::remove_file(&name).expect("file removed");
         std::os::unix::fs::symlink(&target, &name).expect("name linked to the victim");
     });
 
@@ -194,6 +195,9 @@ fn a_missing_parent_of_a_protected_file_is_recreated_without_following_a_link() 
 
     let report = compare_restore_entries(&[entry]);
 
+    // One failed entry lands in the report's `failed` list with its cause
+    // (`docs/sandbox.md`, "Protected paths": "A restore that fails is not
+    // retried and not hidden").
     assert_eq!(report.failed.len(), 1, "{report:?}");
     assert!(!nowhere.exists(), "the link's target is never created");
 }
@@ -213,6 +217,9 @@ fn a_fifo_swapped_in_at_compare_is_a_failed_entry_not_a_hang() {
     let report = compare_restore_entries(&[entry]);
 
     assert!(report.restored.is_empty(), "{report:?}");
+    // One failed entry lands in the report's `failed` list with its cause
+    // (`docs/sandbox.md`, "Protected paths": "A restore that fails is not
+    // retried and not hidden").
     assert_eq!(report.failed.len(), 1, "{report:?}");
     let failure = report.failed.first().expect("one failure");
     assert_eq!(failure.path, "note");
@@ -232,12 +239,16 @@ fn a_failed_replacement_leaves_no_temp_file() {
     let entry = file_entry(&note, ".fiber/note", 0o600, b"baseline");
     let name = note.clone();
     let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        std::fs::remove_file(&name).expect("file removed");
         std::fs::create_dir(&name).expect("directory planted");
         std::fs::write(name.join("inside"), b"x").expect("directory filled");
     });
 
     let report = compare_restore_entries(&[entry]);
 
+    // One failed entry lands in the report's `failed` list with its cause
+    // (`docs/sandbox.md`, "Protected paths": "A restore that fails is not
+    // retried and not hidden").
     assert_eq!(report.failed.len(), 1, "{report:?}");
     assert!(report.restored.is_empty(), "{report:?}");
     assert_eq!(
