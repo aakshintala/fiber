@@ -871,7 +871,6 @@ crates/main/tests/support/pty.rs:1556-1556	fiber-5875	plan	2026-12-12T08:47:17Z	
 crates/main/tests/support/pty.rs:1578-1593	fiber-5875	plan	2026-12-12T08:47:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/support/pty.rs:1595-1599	fiber-5875	plan	2026-12-12T08:47:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 docs/testing/screens.md:84-86	fiber-5875	plan	2026-12-12T08:47:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
-crates/main/tests/commands/update.rs	fiber-6046	grant	2026-12-12T08:55:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
 crates/tools/src/shell/sandbox/protected.rs:32-33	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 crates/tools/src/shell/sandbox/protected/baseline.rs:6-6	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 crates/tools/src/shell/sandbox/protected/baseline.rs:8-8	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
@@ -913,3 +912,6 @@ crates/tools/src/shell/sandbox/protected/restore_tests.rs	fiber-5950	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:6672-6673	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/dependencies.md:153-153	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/sandbox.md:169-170	fiber-5950	plan	2026-12-12T09:09:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
+crates/main/tests/commands/update.rs:29-30	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/main/tests/commands/update.rs:32-33	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
+crates/main/tests/commands/update.rs:37-37	fiber-6046	plan	2026-12-12T09:25:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6046-update-fixture-versions	
