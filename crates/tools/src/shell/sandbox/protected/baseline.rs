@@ -1150,6 +1150,7 @@ mod sandbox_tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn raw_names_wire_shapes_are_pinned() {
         let root = fakes::TempDir::new("fiber-raw-names-wire");
