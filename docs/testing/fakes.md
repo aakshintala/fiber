@@ -70,6 +70,7 @@ is a real child session process, because it is Fiber. The fakes are:
 - a local OAuth token endpoint
 - a refused address, loopback port 1: a connect is reset, and a bind of port 0
   never draws it, so no concurrent listener can take it
+- a local origin that fails every TLS handshake with a fatal alert, for a client's TLS-failure path
 - a second client on a session's socket
 - test helpers for what many test files share: `fakes::fifo` makes a FIFO
   by one function, `fakes::shell_quote` single-quotes a path for a shell command,

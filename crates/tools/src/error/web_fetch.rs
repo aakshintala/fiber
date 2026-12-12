@@ -95,13 +95,15 @@ pub(crate) enum WebFetchError {
     },
     /// The request failed before a response. The text is made in `http.rs`,
     /// by `Hop::get`.
-    // debt: Hop::get returns its failure as text, until http.rs's get returns a typed error
     #[error("could not fetch {uri}: {message}.")]
     NotFetched {
         /// The URL as its `Uri` displays.
         uri: String,
         /// What `Hop::get` reports, as text.
         message: String,
+        /// Whether the failure was a TLS handshake or certificate failure,
+        /// which reports `tls_failed` instead of `connection_failed`.
+        tls: bool,
     },
     /// The page is past the limit, and nothing was kept.
     #[error(
@@ -176,9 +178,10 @@ impl WebFetchError {
             }
             Self::NoWatcher { .. } | Self::Unsaved { .. } => ErrorCode::ToolError,
             Self::Blocked { .. } => ErrorCode::BlockedHost,
-            Self::Unresolved { .. } | Self::NoAddress { .. } | Self::NotFetched { .. } => {
-                ErrorCode::ConnectionFailed
-            }
+            Self::NotFetched { tls: true, .. } => ErrorCode::TlsFailed,
+            Self::Unresolved { .. }
+            | Self::NoAddress { .. }
+            | Self::NotFetched { tls: false, .. } => ErrorCode::ConnectionFailed,
             Self::TooLarge { .. } => ErrorCode::TooLarge,
             Self::UnsupportedType { .. } | Self::NoContentType { .. } => ErrorCode::UnsupportedFile,
             Self::RequestTimeout { .. } | Self::FetchTimeout { .. } => ErrorCode::Timeout,

@@ -300,9 +300,10 @@ impl WebFetch {
         };
         let stopped = || hop.stopped().is_some();
         hop.get(&request, |head, body| self.read_reply(head, body, &stopped))
-            .map_err(|message| WebFetchError::NotFetched {
+            .map_err(|failure| WebFetchError::NotFetched {
                 uri: uri.to_string(),
-                message,
+                message: failure.message,
+                tls: failure.tls,
             })
     }
 
