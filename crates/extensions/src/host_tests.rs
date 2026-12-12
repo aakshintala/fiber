@@ -544,6 +544,25 @@ fn a_refused_connection_is_connection_failed() {
     assert!(message.starts_with("host.http: "), "{message}");
 }
 
+#[test]
+fn a_tls_handshake_failure_is_tls_failed() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let url = origin.url();
+    let (code, message) = fakes::within(
+        "host.http against the TLS-alert origin",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || get(&url, None),
+    )
+    .unwrap_err();
+    assert_eq!(code, contract::ErrorCode::TlsFailed, "{message}");
+    assert!(message.starts_with("host.http: "), "{message}");
+    assert!(
+        origin.await_alert(Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the origin wrote its alert"
+    );
+    origin.finish(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// The bound of `await_requests` on the silent server's recorded request.
 const ACCEPT_WITHIN: Duration = Duration::from_secs(10);
 /// How long the test waits for the blocking `get` before failing it.

@@ -5,6 +5,7 @@ use contract::events::EventKind;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 
@@ -142,6 +143,7 @@ impl ContextFold {
                 self.names.clear();
                 self.summaries.clear();
             }
+            EventKind::TurnCompleted => release_encoder(),
             EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
@@ -149,7 +151,6 @@ impl ContextFold {
             | EventKind::Moved
             | EventKind::TurnStarted
             | EventKind::StepStarted
-            | EventKind::TurnCompleted
             | EventKind::SteeringApplied
             | EventKind::SteeringQueue
             | EventKind::ShellCommand
@@ -355,17 +356,48 @@ enum StoredContent {
 
 #[cfg(test)]
 std::thread_local! {
-    static STORED_CONTENT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static STORED_CONTENT_ENCODER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
-fn reset_stored_content_decodes() {
-    STORED_CONTENT_DECODES.with(|count| count.set(0));
+fn reset_stored_content_encoder_builds() {
+    STORED_CONTENT_ENCODER_BUILDS.with(|count| count.set(0));
 }
 
 #[cfg(test)]
-fn stored_content_decodes() -> usize {
-    STORED_CONTENT_DECODES.with(std::cell::Cell::get)
+fn stored_content_encoder_builds() -> usize {
+    STORED_CONTENT_ENCODER_BUILDS.with(std::cell::Cell::get)
+}
+
+std::thread_local! {
+    /// The deflate state the results of one turn share. A fresh state costs
+    /// more than deflating a small result, and a session's open folds every
+    /// tool result it ever ran; a finished turn drops it, so an idle
+    /// session holds none.
+    static ENCODER: RefCell<Option<ZlibEncoder<Vec<u8>>>> = const { RefCell::new(None) };
+}
+
+/// Drops the shared deflate state.
+fn release_encoder() {
+    ENCODER.with_borrow_mut(|encoder| *encoder = None);
+}
+
+/// `bytes` as one zlib stream, or `None` when the compressor fails.
+fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
+    ENCODER.with_borrow_mut(|encoder| {
+        let encoder = encoder.get_or_insert_with(|| {
+            #[cfg(test)]
+            STORED_CONTENT_ENCODER_BUILDS.with(|count| {
+                count.set(count.get().saturating_add(1));
+            });
+            ZlibEncoder::new(Vec::new(), Compression::default())
+        });
+        let written = encoder.write_all(bytes);
+        // `reset` finishes the stream into the old writer, returns it, and
+        // rewinds the compressor for the next result even after a failure.
+        let stream = encoder.reset(Vec::new());
+        written.ok().and(stream.ok())
+    })
 }
 
 impl StoredContent {
@@ -380,23 +412,15 @@ impl StoredContent {
         if bytes.len() < 1_024 {
             return Self::Plain(content);
         }
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-        if encoder.write_all(&bytes).is_err() {
-            return Self::Plain(content);
-        }
-        match encoder.finish() {
-            Ok(compressed) => Self::Compressed(compressed.into_boxed_slice()),
-            Err(_) => Self::Plain(content),
+        match deflate(&bytes) {
+            Some(compressed) => Self::Compressed(compressed.into_boxed_slice()),
+            None => Self::Plain(content),
         }
     }
 
     fn decode(&self) -> Vec<serde_json::Value> {
         match self {
             Self::Compressed(bytes) => {
-                #[cfg(test)]
-                STORED_CONTENT_DECODES.with(|count| {
-                    count.set(count.get().saturating_add(1));
-                });
                 let mut decoder = ZlibDecoder::new(bytes.as_ref());
                 let mut json = Vec::new();
                 match decoder.read_to_end(&mut json) {

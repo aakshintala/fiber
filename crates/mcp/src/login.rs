@@ -127,6 +127,40 @@ pub(crate) fn form_body(form: &[(&str, &str)]) -> String {
 /// documents the same way.
 pub(crate) const MAX_BODY: usize = 1024 * 1024;
 
+/// Why a discovery, registration or exchange step failed: the request never
+/// got an answer, or the server answered with something the step cannot use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepCause {
+    /// The request failed on the transport. The step reports `tls_failed`
+    /// when the failure was a TLS handshake or certificate failure, else
+    /// `connection_failed`.
+    Transport {
+        /// Whether it was a TLS handshake or certificate failure.
+        tls: bool,
+    },
+    /// The server answered and refused, or sent something unusable. The
+    /// step reports `authentication_failed`.
+    Answered,
+}
+
+impl StepCause {
+    /// The cause of a request that failed with `error` before any answer.
+    fn of(error: &ureq::Error) -> Self {
+        Self::Transport {
+            tls: net::tls_failed(error),
+        }
+    }
+
+    /// The stable code for a step that failed for this cause.
+    fn code(self) -> ErrorCode {
+        match self {
+            Self::Transport { tls: true } => ErrorCode::TlsFailed,
+            Self::Transport { tls: false } => ErrorCode::ConnectionFailed,
+            Self::Answered => ErrorCode::AuthenticationFailed,
+        }
+    }
+}
+
 /// A login could not be acquired. The string-bearing variants hold a step
 /// name only, never a token, code, verifier, state, response body or
 /// description; `Debug` prints the name only, never the string
@@ -137,15 +171,38 @@ pub enum LoginError {
     /// The URL carries a user name or password.
     Userinfo,
     /// The server or its authorization server could not be reached.
-    Unreachable(String),
+    Unreachable {
+        /// The URL probed, or the callback listener that could not bind.
+        step: String,
+        /// Whether the first request failed its TLS handshake or
+        /// certificate verification. False for a listener that could not
+        /// bind.
+        tls: bool,
+    },
     /// The platform gave no random bytes for the PKCE verifier and state.
     Random,
     /// Discovery failed at the named step.
-    Discovery(String),
+    Discovery {
+        /// The step's name.
+        step: String,
+        /// Whether the request never got an answer or the server answered
+        /// with something unusable.
+        cause: StepCause,
+    },
     /// Client registration failed at the named step.
-    Registration(String),
+    Registration {
+        /// The step's name.
+        step: String,
+        /// As for `Discovery`.
+        cause: StepCause,
+    },
     /// The token exchange failed at the named step.
-    Exchange(String),
+    Exchange {
+        /// The step's name.
+        step: String,
+        /// As for `Discovery`.
+        cause: StepCause,
+    },
     /// The browser callback failed at the named step.
     Callback(String),
     /// The authorization server answered the callback with an error. The
@@ -165,14 +222,14 @@ impl LoginError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Url | Self::Userinfo | Self::PkceUnsupported => ErrorCode::ConfigInvalid,
-            Self::Unreachable(_) => ErrorCode::ConnectionFailed,
-            Self::Random
-            | Self::Discovery(_)
-            | Self::Registration(_)
-            | Self::Exchange(_)
-            | Self::Callback(_)
-            | Self::Denied(_)
-            | Self::Timeout => ErrorCode::AuthenticationFailed,
+            Self::Unreachable { tls: true, .. } => ErrorCode::TlsFailed,
+            Self::Unreachable { tls: false, .. } => ErrorCode::ConnectionFailed,
+            Self::Discovery { cause, .. }
+            | Self::Registration { cause, .. }
+            | Self::Exchange { cause, .. } => cause.code(),
+            Self::Random | Self::Callback(_) | Self::Denied(_) | Self::Timeout => {
+                ErrorCode::AuthenticationFailed
+            }
             Self::Store(error) => error.code(),
         }
     }
@@ -183,11 +240,11 @@ impl std::fmt::Debug for LoginError {
         match self {
             Self::Url => f.write_str("Url"),
             Self::Userinfo => f.write_str("Userinfo"),
-            Self::Unreachable(_) => f.write_str("Unreachable"),
+            Self::Unreachable { .. } => f.write_str("Unreachable"),
             Self::Random => f.write_str("Random"),
-            Self::Discovery(_) => f.write_str("Discovery"),
-            Self::Registration(_) => f.write_str("Registration"),
-            Self::Exchange(_) => f.write_str("Exchange"),
+            Self::Discovery { .. } => f.write_str("Discovery"),
+            Self::Registration { .. } => f.write_str("Registration"),
+            Self::Exchange { .. } => f.write_str("Exchange"),
             Self::Callback(_) => f.write_str("Callback"),
             Self::Denied(_) => f.write_str("Denied"),
             Self::PkceUnsupported => f.write_str("PkceUnsupported"),
@@ -204,19 +261,19 @@ impl std::fmt::Display for LoginError {
             Self::Userinfo => {
                 f.write_str("The server's URL carries a user name or password; remove it.")
             }
-            Self::Unreachable(_) => {
+            Self::Unreachable { .. } => {
                 f.write_str("Fiber could not reach the server or its authorization server.")
             }
             Self::Random => f.write_str("Fiber could not generate the login's PKCE secrets."),
-            Self::Discovery(step) => write!(
+            Self::Discovery { step, .. } => write!(
                 f,
                 "Fiber could not discover the server's authorization flow at {step}."
             ),
-            Self::Registration(step) => write!(
+            Self::Registration { step, .. } => write!(
                 f,
                 "Fiber could not register with the authorization server at {step}."
             ),
-            Self::Exchange(step) => {
+            Self::Exchange { step, .. } => {
                 write!(
                     f,
                     "Fiber could not exchange the authorization code at {step}."
@@ -400,16 +457,26 @@ fn register(
         "client_name": "Fiber",
     })
     .to_string();
-    let (status, bytes) = post_json(registration_endpoint, &body, observe)
-        .map_err(|_| LoginError::Registration(STEP.to_owned()))?;
+    let (status, bytes) = post_json(registration_endpoint, &body, observe).map_err(|error| {
+        LoginError::Registration {
+            step: STEP.to_owned(),
+            cause: StepCause::of(&error),
+        }
+    })?;
     if !(200..300).contains(&status) || bytes.len() > MAX_BODY {
-        return Err(LoginError::Registration(STEP.to_owned()));
+        return Err(LoginError::Registration {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     serde_json::from_slice::<Value>(&bytes)
         .ok()
         .and_then(|reply| reply.get("client_id")?.as_str().map(str::to_owned))
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| LoginError::Registration(STEP.to_owned()))
+        .ok_or_else(|| LoginError::Registration {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        })
 }
 
 /// 32 random bytes as base64url without padding, 43 characters (RFC 7636,
@@ -503,27 +570,44 @@ fn exchange(
         ("code_verifier", verifier),
         ("resource", canonical),
     ];
-    let (status, bytes) = post_form(token_endpoint, &form, observe)
-        .map_err(|_| LoginError::Exchange(STEP.to_owned()))?;
+    let (status, bytes) =
+        post_form(token_endpoint, &form, observe).map_err(|error| LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::of(&error),
+        })?;
     if !(200..300).contains(&status) || bytes.len() > MAX_BODY {
-        return Err(LoginError::Exchange(STEP.to_owned()));
+        return Err(LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
-    let reply: Value =
-        serde_json::from_slice(&bytes).map_err(|_| LoginError::Exchange(STEP.to_owned()))?;
+    let reply: Value = serde_json::from_slice(&bytes).map_err(|_| LoginError::Exchange {
+        step: STEP.to_owned(),
+        cause: StepCause::Answered,
+    })?;
     let access = reply
         .get("access_token")
         .and_then(Value::as_str)
         .filter(|access| !access.is_empty())
-        .ok_or_else(|| LoginError::Exchange(STEP.to_owned()))?;
+        .ok_or_else(|| LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        })?;
     if ureq::http::HeaderValue::from_str(&format!("Bearer {access}")).is_err() {
-        return Err(LoginError::Exchange(STEP.to_owned()));
+        return Err(LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     let bearer = reply
         .get("token_type")
         .and_then(Value::as_str)
         .is_some_and(|kind| kind.eq_ignore_ascii_case("bearer"));
     if !bearer {
-        return Err(LoginError::Exchange(STEP.to_owned()));
+        return Err(LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     let refresh = reply
         .get("refresh_token")
@@ -535,7 +619,10 @@ fn exchange(
         .and_then(Value::as_u64)
         .map(|lifetime| now_secs.saturating_add(lifetime));
     if reply.get("expires_in").is_some() && expires_at.is_none() {
-        return Err(LoginError::Exchange(STEP.to_owned()));
+        return Err(LoginError::Exchange {
+            step: STEP.to_owned(),
+            cause: StepCause::Answered,
+        });
     }
     let token = Token {
         access_token: Secret::new(access.to_owned()),
@@ -598,21 +685,34 @@ fn login_with_random(
     let state = random_43(fill)?;
     // Bound before discovery, so `present` runs after the bind and the
     // listener is closed on every exit path.
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .map_err(|_| LoginError::Unreachable("callback listener".to_owned()))?;
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| LoginError::Unreachable {
+            step: "callback listener".to_owned(),
+            tls: false,
+        })?;
     listener
         .set_nonblocking(true)
-        .map_err(|_| LoginError::Unreachable("callback listener".to_owned()))?;
-    let port = listener
-        .local_addr()
-        .map(|addr| addr.port())
-        .map_err(|_| LoginError::Unreachable("callback listener".to_owned()))?;
+        .map_err(|_| LoginError::Unreachable {
+            step: "callback listener".to_owned(),
+            tls: false,
+        })?;
+    let port =
+        listener
+            .local_addr()
+            .map(|addr| addr.port())
+            .map_err(|_| LoginError::Unreachable {
+                step: "callback listener".to_owned(),
+                tls: false,
+            })?;
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
     let observe = Observe { debug, clock };
     // The unauthenticated probe is read for its `WWW-Authenticate` header
     // on any status.
     let (_, authenticate, _) =
-        get(&canonical, &observe).map_err(|_| LoginError::Unreachable(canonical.clone()))?;
+        get(&canonical, &observe).map_err(|error| LoginError::Unreachable {
+            step: canonical.clone(),
+            tls: net::tls_failed(&error),
+        })?;
     let found = discover(authenticate.as_deref(), &canonical, &origin, &observe)?;
     let client_id = register(&found.registration_endpoint, &redirect_uri, &observe)?;
     let url = authorization_url(
