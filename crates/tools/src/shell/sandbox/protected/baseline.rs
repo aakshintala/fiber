@@ -17,7 +17,11 @@ use serde::{Deserialize, Serialize};
 
 /// The baseline file's format version. The format is private Fiber state,
 /// never a wire format.
-const BASELINE_VERSION: u32 = 1;
+const BASELINE_VERSION: u32 = 2;
+
+/// The version an older Fiber wrote, which names and targets as lossy text.
+/// A file left behind by one is still read; the next call writes version 2.
+const LEGACY_BASELINE_VERSION: u32 = 1;
 
 /// The maximum time to resolve a project's Git identity.
 pub const BASELINE_IDENTITY_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
@@ -66,9 +70,11 @@ fn git_identity_command(workspace: &Path, program: &str) -> Command {
 fn identity_from_output(workspace: &Path, common: io::Result<Output>) -> Result<Identity, String> {
     match common {
         Ok(out) if out.status.success() => {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let raw = text.trim_end_matches('\n');
-            let path = PathBuf::from(raw);
+            let mut raw = out.stdout.as_slice();
+            while let [rest @ .., b'\n'] = raw {
+                raw = rest;
+            }
+            let path = PathBuf::from(OsString::from_vec(raw.to_vec()));
             Ok(Identity {
                 path: path.canonicalize().unwrap_or(path),
                 in_repository: true,
@@ -267,9 +273,9 @@ pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) fn parse_worktrees(workspace: &Path, stdout: &[u8]) -> Result<Vec<Worktree>, String> {
     let mut worktrees = Vec::new();
-    for line in String::from_utf8_lossy(stdout).lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            let root = PathBuf::from(path);
+    for line in stdout.split(|byte| *byte == b'\n') {
+        if let Some(path) = line.strip_prefix(b"worktree ") {
+            let root = PathBuf::from(OsString::from_vec(path.to_vec()));
             #[cfg(any(target_os = "linux", test))]
             let main = worktrees.is_empty();
             worktrees.push(Worktree {
@@ -573,8 +579,9 @@ fn discover_registered_modules(
 /// the project's main checkout, and what the baseline recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Entry {
-    /// The absolute path.
-    pub(crate) path: String,
+    /// The absolute path, as the raw bytes the filesystem holds.
+    #[serde(with = "super::raw_names::path")]
+    pub(crate) path: PathBuf,
     /// The report name, relative to the owning worktree.
     pub(crate) display: String,
     /// What the baseline recorded.
@@ -597,13 +604,15 @@ pub(crate) enum EntryKind {
     Dir {
         /// The Unix permission bits.
         mode: u32,
-        /// The entries by file name.
-        children: BTreeMap<String, EntryKind>,
+        /// The entries by raw file name.
+        #[serde(with = "super::raw_names::children")]
+        children: BTreeMap<OsString, EntryKind>,
     },
     /// A symlink: its target, exactly as `read_link` read it.
     Symlink {
-        /// The link's target.
-        target: String,
+        /// The link's target, as the raw bytes `read_link` returned.
+        #[serde(with = "super::raw_names::path")]
+        target: PathBuf,
     },
     /// The path held nothing when the baseline was taken.
     Missing,
@@ -830,7 +839,7 @@ fn absolute(path: &Path) -> PathBuf {
 /// missing path that cannot be read fails closed.
 pub(crate) fn snapshot_entry(path: &Path, shown: &str) -> Result<Entry, String> {
     Ok(Entry {
-        path: path.to_string_lossy().into_owned(),
+        path: path.to_path_buf(),
         display: shown.to_owned(),
         kind: snapshot_kind(path)?,
     })
@@ -849,9 +858,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
     if meta.file_type().is_symlink() {
         let target = std::fs::read_link(path)
             .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-        return Ok(EntryKind::Symlink {
-            target: target.to_string_lossy().into_owned(),
-        });
+        return Ok(EntryKind::Symlink { target });
     }
     if meta.file_type().is_dir() {
         let mut children = BTreeMap::new();
@@ -860,8 +867,7 @@ pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
         for entry in entries {
             let entry = entry
                 .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            children.insert(name, snapshot_kind(&entry.path())?);
+            children.insert(entry.file_name(), snapshot_kind(&entry.path())?);
         }
         return Ok(EntryKind::Dir {
             mode: unix_mode(&meta),
@@ -943,7 +949,7 @@ pub(crate) fn read_baseline(path: &Path) -> Result<Baseline, io::Error> {
     let bytes = std::fs::read(path)?;
     let baseline: Baseline = serde_json::from_slice(&bytes)
         .map_err(|source| io::Error::new(io::ErrorKind::InvalidData, source))?;
-    if baseline.version != BASELINE_VERSION {
+    if !matches!(baseline.version, LEGACY_BASELINE_VERSION | BASELINE_VERSION) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
@@ -1116,5 +1122,149 @@ mod sandbox_tests {
             .expect("a workspace without a Git marker keeps its fallback");
         assert_eq!(fallback.path, plain.canonicalize().unwrap());
         assert!(!fallback.in_repository);
+    }
+
+    /// A literal baseline file with `entries` as its raw JSON array text.
+    fn baseline_text(version: u32, entries: &str) -> String {
+        format!("{{\"version\":{version},\"entries\":{entries}}}")
+    }
+
+    fn read_text(dir: &Path, text: &str) -> Result<Baseline, io::Error> {
+        let file = dir.join("baseline.json");
+        std::fs::write(&file, text).expect("baseline text written");
+        read_baseline(&file)
+    }
+
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::symlink_metadata(path)
+            .expect("metadata reads")
+            .permissions()
+            .mode()
+    }
+
+    #[test]
+    fn raw_names_identity_keeps_non_utf8_common_dir() {
+        use std::os::unix::ffi::OsStrExt as _;
+        use std::os::unix::process::ExitStatusExt as _;
+
+        let output = Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: b"/x/rp\xff/.git\n".to_vec(),
+            stderr: Vec::new(),
+        };
+        let found = identity_from_output(Path::new("/x/rp"), Ok(output))
+            .expect("a successful lookup names the identity");
+        assert_eq!(found.path.as_os_str().as_bytes(), b"/x/rp\xff/.git");
+    }
+
+    #[test]
+    fn raw_names_baseline_version_gate() {
+        let root = fakes::TempDir::new("fiber-raw-names-version");
+        for (version, readable) in [(0, false), (1, true), (2, true), (3, false)] {
+            let result = read_text(root.path(), &baseline_text(version, "[]"));
+            match (readable, result) {
+                (true, Ok(read)) => assert!(read.entries.is_empty(), "version {version}"),
+                (false, Err(error)) => {
+                    assert_eq!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData,
+                        "version {version}"
+                    );
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("unsupported protected-path baseline version"),
+                        "version {version}: {error}"
+                    );
+                }
+                (true, Err(error)) => panic!("version {version} must read: {error}"),
+                (false, Ok(_)) => panic!("version {version} must be refused"),
+            }
+        }
+
+        let dir = root.path().join("dir");
+        std::fs::create_dir(&dir).expect("dir created");
+        std::fs::write(dir.join("keep.txt"), b"orig").expect("file written");
+        std::os::unix::fs::symlink("keep.txt", dir.join("link")).expect("link created");
+        let v1 = serde_json::json!([{
+            "path": dir.to_str().expect("path is UTF-8"),
+            "display": "shown",
+            "kind": {"Dir": {
+                "mode": mode_of(&dir),
+                "children": {
+                    "keep.txt": {"File": {
+                        "mode": mode_of(&dir.join("keep.txt")),
+                        "bytes": [111, 114, 105, 103],
+                    }},
+                    "link": {"Symlink": {"target": "keep.txt"}},
+                },
+            }},
+        }]);
+        let read =
+            read_text(root.path(), &baseline_text(1, &v1.to_string())).expect("a v1 file reads");
+        assert_eq!(
+            read.entries,
+            vec![snapshot_entry(&dir, "shown").expect("snapshot")],
+            "a v1 file reads as the v2 snapshot of the same data"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn raw_names_wire_shapes_are_pinned() {
+        let root = fakes::TempDir::new("fiber-raw-names-wire");
+        let dir = root.path().join("dir");
+        std::fs::create_dir(&dir).expect("dir created");
+        std::fs::write(dir.join("keep.txt"), b"k").expect("file written");
+        std::fs::write(dir.join(OsString::from_vec(b"a\xff".to_vec())), b"x")
+            .expect("raw child written");
+        std::os::unix::fs::symlink(OsString::from_vec(b"t\xfex".to_vec()), dir.join("l"))
+            .expect("link created");
+
+        let entry = snapshot_entry(&dir, "shown").expect("snapshot");
+        let wire = serde_json::to_value(&entry).expect("entry serializes");
+
+        assert_eq!(
+            wire["path"],
+            serde_json::json!(dir.to_str().expect("UTF-8"))
+        );
+        assert_eq!(
+            wire.pointer("/kind/Dir/children")
+                .expect("children present"),
+            &serde_json::json!([
+                [[97, 255], {"File": {"mode": mode_of(&dir.join(OsString::from_vec(b"a\xff".to_vec()))), "bytes": [120]}}],
+                ["keep.txt", {"File": {"mode": mode_of(&dir.join("keep.txt")), "bytes": [107]}}],
+                ["l", {"Symlink": {"target": [116, 254, 120]}}],
+            ])
+        );
+    }
+
+    #[test]
+    fn raw_names_a_byte_outside_u8_is_invalid_data() {
+        let root = fakes::TempDir::new("fiber-raw-names-bytes");
+        let ok = read_text(
+            root.path(),
+            &baseline_text(
+                2,
+                r#"[{"path":[47,112,255],"display":"x","kind":"Missing"}]"#,
+            ),
+        )
+        .expect("a raw path reads");
+        assert_eq!(
+            Path::new(&ok.entries[0].path)
+                .as_os_str()
+                .as_encoded_bytes(),
+            b"/p\xff"
+        );
+        for bad in [
+            r#"[{"path":[256],"display":"x","kind":"Missing"}]"#,
+            r#"[{"path":"/p","display":"x","kind":{"Symlink":{"target":[-1]}}}]"#,
+            r#"[{"path":"/p","display":"x","kind":{"Dir":{"mode":16877,"children":[["a","Missing"],["a","Missing"]]}}}]"#,
+        ] {
+            let error = read_text(root.path(), &baseline_text(2, bad))
+                .expect_err("a corrupt baseline fails closed");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{bad}");
+        }
     }
 }

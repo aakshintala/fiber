@@ -25,6 +25,7 @@
 //! symlink-safe comparison.
 
 pub(crate) mod baseline;
+mod raw_names;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod registry;
 mod restore;
@@ -52,6 +53,9 @@ mod registry {
         restore::compare_restore_report(dir)
     }
 }
+
+#[cfg(test)]
+mod raw_names_tests;
 
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]

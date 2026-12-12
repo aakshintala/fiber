@@ -101,7 +101,11 @@ metadata protected.
 
 Each confined call starts by checking the project's baseline. The baseline
 is one JSON file per project under Fiber home, recording the protected
-paths and their contents. The baseline and its two locks live at `projects/<key>/protected-paths/`,
+paths and their contents. The baseline records names, symlink targets and
+paths as raw bytes, so a name that is not UTF-8 is compared and restored
+exactly; a report shows such a path with U+FFFD in place of the bytes that
+are not text, so two such paths that differ only in those bytes share one
+report line. The baseline and its two locks live at `projects/<key>/protected-paths/`,
 under the project's own key. When no confined call is running, the call
 compares the live paths against the baseline, restores each difference,
 folds the result into its own report, and takes a fresh snapshot. When
