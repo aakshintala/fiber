@@ -44,6 +44,41 @@ pub(crate) fn restore_report(dir: &StatePaths, workspace: &Path) -> Result<Repor
     Ok(report)
 }
 
+/// The protected paths of a worktree Fiber itself just made at `root`: the
+/// ones a snapshot would record for it, so the baseline holds the worktree and
+/// the end of an active call keeps it. The worktree is proved a real
+/// registration in both directions first. Outside a repository there is none.
+pub(crate) fn approved_entries(
+    workspace: &Path,
+    found: &Identity,
+    root: &Path,
+) -> Result<Vec<Entry>, String> {
+    if !found.in_repository {
+        return Ok(Vec::new());
+    }
+    let discovered = baseline::discover_present(workspace, found)?;
+    let wanted = baseline::canonical(root)
+        .ok_or_else(|| format!("{} could not be resolved", root.display()))?;
+    let listed = discovered
+        .worktrees
+        .iter()
+        .find(|tree| !tree.main && baseline::canonical(&tree.root).as_deref() == Some(&wanted))
+        .ok_or_else(|| format!("git does not list {} as a worktree", root.display()))?;
+    let pointer = listed.root.join(".git");
+    let text = regular_pointer(&pointer)?
+        .ok_or_else(|| format!("{} does not exist", pointer.display()))?;
+    let admin = verify_worktree(&pointer, &text, &found.path)?;
+    [
+        pointer,
+        admin.join("commondir"),
+        admin.join("config.worktree"),
+        listed.root.join(".fiber"),
+    ]
+    .iter()
+    .map(|path| baseline::snapshot_entry(path, &baseline::display(&discovered.main_root, path)))
+    .collect()
+}
+
 /// Adds `step` to `into`, naming a path once.
 fn merge(into: &mut Report, step: Report) {
     for label in step.restored {

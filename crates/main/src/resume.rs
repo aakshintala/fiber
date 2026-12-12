@@ -790,18 +790,45 @@ fn enter_worktree(
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => match worktree.repository {
             Some(repository) => {
                 crate::shutdown::arm(signals, reads);
-                match doors::recreate(
-                    Path::new(&repository),
-                    path,
-                    &worktree.branch,
-                    home,
-                    id,
-                    Arc::clone(clock),
-                    &|command| reads.command(command, crate::switch::COMMAND_BOUND, &**clock),
+                // No handle exists yet. A confined call of another session of
+                // this project may end while the worktree registers, so a made
+                // registration is recorded as Fiber's own under the baseline
+                // lock.
+                let repository = Path::new(&repository);
+                let protection = tools::ProtectedPaths::deferred(home, repository).ok();
+                match crate::delegates::registering(
+                    protection.as_deref(),
+                    repository,
+                    || {
+                        doors::recreate(
+                            repository,
+                            path,
+                            &worktree.branch,
+                            home,
+                            id,
+                            Arc::clone(clock),
+                            &|command| {
+                                reads.command(command, crate::switch::COMMAND_BOUND, &**clock)
+                            },
+                        )
+                    },
+                    |recreated| match recreated {
+                        doors::Recreated::Made(isolation) => Some(isolation.path().to_path_buf()),
+                        doors::Recreated::Present(_) => None,
+                    },
                 ) {
                     Ok(doors::Recreated::Made(isolation)) => Ok(Held::Made(isolation)),
                     Ok(doors::Recreated::Present(shared)) => enter(path, shared, enter_present),
-                    Err(error) => Err(error),
+                    Err(tools::Registering::Create(error)) => Err(error),
+                    Err(tools::Registering::Protect(cause)) => Err(doors::RecreateError {
+                        failure: doors::SessionError::Forwarded(failed(
+                            ErrorCode::IoFailed,
+                            format!(
+                                "The session's worktree was created but could not be recorded as protected: {cause}."
+                            ),
+                        )),
+                        isolation: None,
+                    }),
                 }
             }
             None => Ok(Held::Nothing),

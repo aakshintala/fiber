@@ -116,6 +116,16 @@ pub(crate) struct Guard {
 /// changed path for the model and the person.
 pub use contract::shapes::{ProtectedPathFailure as RestoreFailure, ProtectedPaths as Report};
 
+/// Why [`ProtectedPaths::registering`] failed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Registering<E> {
+    /// The creation itself failed with its own error.
+    Create(E),
+    /// The protection could not be held, or the creation could not be
+    /// recorded as approved: the cause. A created worktree stays in place.
+    Protect(String),
+}
+
 /// Why a confined command never started: the baseline could not be read or
 /// recorded. The caller fails the call closed with this cause before spawn.
 #[cfg(any(target_os = "linux", test))]
@@ -461,23 +471,8 @@ impl ProtectedPaths {
         let baseline_file =
             baseline::open_lock(&dir.baseline_lock).map_err(|source| source.to_string())?;
         baseline_file.lock().map_err(|source| source.to_string())?;
-        let mut entries = match pending_entries(&self.pending, dir) {
-            Some(entries) => entries,
-            None => match baseline::read_baseline(&dir.baseline) {
-                Ok(baseline)
-                    if baseline::belongs_to_project(&baseline.entries, &dir.identity_marker) =>
-                {
-                    baseline.entries
-                }
-                Ok(_) => {
-                    return Err(
-                        "the protected-path baseline belongs to another project identity"
-                            .to_owned(),
-                    );
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(error.to_string()),
-            },
+        let Some(mut entries) = self.recorded_entries(dir)? else {
+            return Ok(());
         };
         let path = baseline::canonical(path).unwrap_or_else(|| path.to_path_buf());
         let mut changed = false;
@@ -496,22 +491,134 @@ impl ProtectedPaths {
             }
         }
         if changed {
-            // Publish the new entry to in-process guards before trying disk.
-            // If persistence fails, they must not read and restore the old
-            // baseline over the approved landing.
-            set_pending(&self.pending, &dir.dir, entries.clone());
-            if let Err(source) = baseline::write_baseline(&dir.baseline, &entries) {
-                let message = match baseline::invalidate_baseline(&dir.baseline) {
-                    Ok(()) => source.to_string(),
-                    Err(invalidation) => {
-                        format!("{source}; stale baseline could not be invalidated: {invalidation}")
-                    }
-                };
-                return Err(message);
-            }
-            clear_pending(&self.pending, &dir.dir);
+            self.persist(dir, entries)?;
         }
         Ok(())
+    }
+
+    /// The entries an approved change advances, under the baseline lock: the
+    /// in-memory entries of an unpersisted approval first, then the file.
+    /// `None` when the project has no baseline yet.
+    fn recorded_entries(
+        &self,
+        dir: &baseline::StatePaths,
+    ) -> Result<Option<Vec<baseline::Entry>>, String> {
+        if let Some(entries) = pending_entries(&self.pending, dir) {
+            return Ok(Some(entries));
+        }
+        match baseline::read_baseline(&dir.baseline) {
+            Ok(baseline)
+                if baseline::belongs_to_project(&baseline.entries, &dir.identity_marker) =>
+            {
+                Ok(Some(baseline.entries))
+            }
+            Ok(_) => {
+                Err("the protected-path baseline belongs to another project identity".to_owned())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Records `entries` as the baseline after an approved change, under the
+    /// baseline lock. They reach in-process guards before disk is tried, so
+    /// a failed write never lets a guard restore the old baseline over the
+    /// approved landing; the failed write invalidates the file.
+    fn persist(
+        &self,
+        dir: &baseline::StatePaths,
+        entries: Vec<baseline::Entry>,
+    ) -> Result<(), String> {
+        set_pending(&self.pending, &dir.dir, entries.clone());
+        if let Err(source) = baseline::write_baseline(&dir.baseline, &entries) {
+            let message = match baseline::invalidate_baseline(&dir.baseline) {
+                Ok(()) => source.to_string(),
+                Err(invalidation) => {
+                    format!("{source}; stale baseline could not be invalidated: {invalidation}")
+                }
+            };
+            return Err(message);
+        }
+        clear_pending(&self.pending, &dir.dir);
+        Ok(())
+    }
+
+    /// Runs `create`, a Fiber-made worktree creation, so that no confined
+    /// call's end rolls the registration back (`docs/sandbox.md`, "Protected
+    /// paths"). The baseline lock is held from before `create` registers the
+    /// worktree until the baseline records it: a call that ends in between,
+    /// in any session of the project, waits for the lock rather than
+    /// seeing a registration with no approval. `root` names the created
+    /// worktree's root, or `None` when `create` made none. A project with no
+    /// state yet, or whose identity cannot be resolved, runs `create` alone:
+    /// no confined call can hold a baseline there. A failed `create` writes
+    /// no approval, so the next call's end rolls back any registration it
+    /// left. Off Linux no call is confined, so it only runs `create`.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn registering<T, E>(
+        &self,
+        workspace: &Path,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+        create: impl FnOnce() -> Result<T, E>,
+        root: impl FnOnce(&T) -> Option<PathBuf>,
+    ) -> Result<T, Registering<E>> {
+        let Ok(dir) = baseline::state_paths(&self.home, workspace, "git", bound, clock) else {
+            return create().map_err(Registering::Create);
+        };
+        if !dir.dir.exists() {
+            return create().map_err(Registering::Create);
+        }
+        let baseline_file = baseline::open_lock(&dir.baseline_lock)
+            .map_err(|source| Registering::Protect(source.to_string()))?;
+        baseline_file
+            .lock()
+            .map_err(|source| Registering::Protect(source.to_string()))?;
+        let created = create().map_err(Registering::Create)?;
+        if let Some(root) = root(&created) {
+            self.approve_registration(&dir, workspace, &root)
+                .map_err(Registering::Protect)?;
+        }
+        drop(baseline_file);
+        Ok(created)
+    }
+
+    /// Off Linux: nothing confines a call, so there is nothing to approve.
+    #[cfg(not(any(target_os = "linux", test)))]
+    pub fn registering<T, E>(
+        &self,
+        _workspace: &Path,
+        _bound: std::time::Duration,
+        _clock: &dyn Clock,
+        create: impl FnOnce() -> Result<T, E>,
+        _root: impl FnOnce(&T) -> Option<PathBuf>,
+    ) -> Result<T, Registering<E>> {
+        create().map_err(Registering::Create)
+    }
+
+    /// Adds the protected paths of the worktree at `root` to the baseline,
+    /// under the baseline lock, so the end of an active call keeps it. No
+    /// baseline is a no-op.
+    #[cfg(any(target_os = "linux", test))]
+    fn approve_registration(
+        &self,
+        dir: &baseline::StatePaths,
+        workspace: &Path,
+        root: &Path,
+    ) -> Result<(), String> {
+        let Some(mut entries) = self.recorded_entries(dir)? else {
+            return Ok(());
+        };
+        let recorded = entries.len();
+        for entry in registry::approved_entries(workspace, &dir.identity, root)? {
+            if !entries.iter().any(|held| held.path == entry.path) {
+                entries.push(entry);
+            }
+        }
+        if entries.len() == recorded {
+            return Ok(());
+        }
+        self.persist(dir, entries)
     }
 }
 

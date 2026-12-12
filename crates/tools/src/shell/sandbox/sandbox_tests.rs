@@ -5086,7 +5086,7 @@ fn register_worktree_with_fiber_state(repo: &Path, name: &str) -> PathBuf {
 fn a_worktree_registered_mid_call_has_its_fiber_state_removed_at_finish() {
     let repo = fakes::git::repo("fiber-registry-red-worktree");
     let home = protected_home(&repo);
-    let handle = open_handle(&home, repo.path());
+    let handle = open_on_fake_clock(&home, repo.path());
     let begin = begin_on_fake_clock(&handle, repo.path());
     let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
 
@@ -5109,7 +5109,7 @@ fn a_worktree_registered_mid_call_has_its_fiber_state_removed_at_finish() {
 fn a_submodule_registered_mid_call_is_rolled_back_at_finish() {
     let repo = fakes::git::repo("fiber-registry-red-submodule");
     let home = protected_home(&repo);
-    let handle = open_handle(&home, repo.path());
+    let handle = open_on_fake_clock(&home, repo.path());
     let begin = begin_on_fake_clock(&handle, repo.path());
     let source = fakes::git::repo("fiber-registry-red-source");
     fakes::git::git(
@@ -5923,4 +5923,536 @@ fn registry_report_rolls_back_from_the_baseline_file() {
     let report = registry::restore_report(&dir, repo.path()).expect("restore reports");
     assert!(report.is_empty(), "got {report:?}");
     assert!(repo.path().join("later-wt/.git").is_file());
+}
+
+/// Opens the handle for `workspace` on a fake clock, failing the test on a
+/// setup error or a startup report.
+fn open_on_fake_clock(home: &Path, workspace: &Path) -> std::sync::Arc<ProtectedPaths> {
+    let clock = fakes::clock::FakeClock::new();
+    let (handle, startup) = ProtectedPaths::open(
+        home,
+        workspace,
+        "git",
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+    )
+    .expect("open recovers");
+    assert!(
+        startup.is_none(),
+        "a fresh project recovers nothing, got {startup:?}"
+    );
+    handle
+}
+
+/// The labels the rollback of the worktree `name` reports.
+fn rollback_labels(name: &str) -> std::collections::BTreeSet<String> {
+    [
+        format!(".git/worktrees/{name} (removed; the files in {name} remain)"),
+        format!("{name}/.git (removed; the files in {name} remain)"),
+        format!("{name}/.fiber (removed; the files in {name} remain)"),
+    ]
+    .into_iter()
+    .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn finish_registry_reports_one_warning_line_per_removed_path() {
+    let repo = fakes::git::repo("fiber-finish-registry-warnings");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+
+    let report = begin.guard.finish();
+
+    let lines: std::collections::BTreeSet<String> = report.warning_lines().into_iter().collect();
+    let expected: std::collections::BTreeSet<String> = rollback_labels("new-wt")
+        .into_iter()
+        .map(|label| {
+            format!("Protected path {label} changed while a confined call ran; Fiber restored it.")
+        })
+        .collect();
+    assert_eq!(report.warning_lines().len(), 3, "one line per path");
+    assert_eq!(lines, expected);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn finish_registry_leaves_the_baseline_file_bytes_identical() {
+    let repo = fakes::git::repo("fiber-finish-registry-bytes");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    let before = std::fs::read(baseline_file(&home)).expect("baseline reads");
+
+    let report = begin.guard.finish();
+
+    assert_eq!(report.restored.len(), 3, "the registration is rolled back");
+    assert_eq!(
+        std::fs::read(baseline_file(&home)).expect("baseline reads"),
+        before,
+        "the baseline stays fixed while any call is active"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn finish_registry_second_call_ending_after_the_first_finds_nothing_left() {
+    let repo = fakes::git::repo("fiber-finish-registry-second");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let first = begin_on_fake_clock(&handle, repo.path());
+    let second = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+
+    let first_report = first.guard.finish();
+    let second_report = second.guard.finish();
+
+    assert_eq!(restored_labels(&first_report), rollback_labels("new-wt"));
+    assert!(
+        second_report.is_empty(),
+        "the first call's end rolled it back, got {second_report:?}"
+    );
+}
+
+#[cfg(all(target_os = "linux", unix))]
+#[test]
+fn finish_registry_runs_on_the_pending_baseline_arm() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let repo = fakes::git::repo("fiber-finish-registry-pending");
+    let home = protected_home(&repo);
+    std::fs::create_dir_all(repo.path().join(".fiber")).expect("fiber dir created");
+    let kept = repo.path().join(".fiber/keep.txt");
+    std::fs::write(&kept, b"original").expect("file written");
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    std::fs::write(&kept, b"approved").expect("approved write lands");
+    let state_dir = baseline_file(&home)
+        .parent()
+        .expect("the baseline has a parent")
+        .to_path_buf();
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("state directory becomes read-only");
+    handle
+        .note_approved_write(repo.path(), &kept)
+        .expect_err("the baseline cannot be persisted, so the entries stay pending");
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
+        .expect("state directory becomes writable again");
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+
+    let report = begin.guard.finish();
+
+    assert_eq!(
+        std::fs::read(&kept).expect("file reads"),
+        b"approved",
+        "the pending entries keep the approved write"
+    );
+    assert!(
+        rollback_labels("new-wt")
+            .iter()
+            .all(|label| report.restored.contains(label)),
+        "the pending arm rolls the registration back, got {report:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn begin_registry_rolls_back_what_a_dead_call_registered() {
+    let repo = fakes::git::repo("fiber-begin-registry-dead");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead);
+
+    let next = begin_on_fake_clock(&handle, repo.path());
+
+    assert_eq!(
+        restored_labels(&next.guard.recovered),
+        rollback_labels("new-wt")
+    );
+    assert!(
+        next.guard.recovered.failed.is_empty(),
+        "got {:?}",
+        next.guard.recovered
+    );
+    let raw = std::fs::read_to_string(baseline_file(&home)).expect("baseline reads");
+    assert!(
+        !raw.contains("new-wt"),
+        "the fresh snapshot no longer lists the registration"
+    );
+    let report = next.guard.finish();
+    assert_eq!(
+        restored_labels(&report),
+        rollback_labels("new-wt"),
+        "the recovered paths are reported with the call's own end"
+    );
+}
+
+#[cfg(all(target_os = "linux", unix))]
+#[test]
+fn begin_registry_runs_on_the_pending_baseline_arm() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let repo = fakes::git::repo("fiber-begin-registry-pending");
+    let home = protected_home(&repo);
+    std::fs::create_dir_all(repo.path().join(".fiber")).expect("fiber dir created");
+    let kept = repo.path().join(".fiber/keep.txt");
+    std::fs::write(&kept, b"original").expect("file written");
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    std::fs::write(&kept, b"approved").expect("approved write lands");
+    let state_dir = baseline_file(&home)
+        .parent()
+        .expect("the baseline has a parent")
+        .to_path_buf();
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("state directory becomes read-only");
+    handle
+        .note_approved_write(repo.path(), &kept)
+        .expect_err("the baseline cannot be persisted, so the entries stay pending");
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
+        .expect("state directory becomes writable again");
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead);
+
+    let next = begin_on_fake_clock(&handle, repo.path());
+
+    assert_eq!(
+        restored_labels(&next.guard.recovered),
+        rollback_labels("new-wt")
+    );
+    assert_eq!(std::fs::read(&kept).expect("file reads"), b"approved");
+    next.guard.finish();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn startup_registry_rolls_back_what_a_dead_session_registered() {
+    let repo = fakes::git::repo("fiber-startup-registry-dead");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead);
+
+    let clock = fakes::clock::FakeClock::new();
+    let (_second, startup) = ProtectedPaths::open(
+        &home,
+        repo.path(),
+        "git",
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+    )
+    .expect("open recovers");
+
+    let report = startup.expect("the dead session left a change");
+    assert_eq!(restored_labels(&report), rollback_labels("new-wt"));
+    assert!(!repo.path().join("new-wt/.git").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registering_keeps_a_registration_fiber_made_while_a_call_is_active() {
+    let repo = fakes::git::repo("fiber-registering-keeps");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let clock = fakes::clock::FakeClock::new();
+    let made = handle
+        .registering(
+            repo.path(),
+            REGISTRY_IDENTITY_BOUND,
+            clock.as_ref(),
+            || -> Result<PathBuf, String> {
+                // The window also holds a registration nothing approved.
+                register_worktree(repo.path(), "other-wt");
+                Ok(register_worktree(repo.path(), "new-wt"))
+            },
+            |root| Some(root.clone()),
+        )
+        .expect("the creation is approved");
+    std::fs::create_dir_all(made.join(".fiber")).expect("state directory");
+    std::fs::write(made.join(".fiber/state"), b"x").expect("state");
+
+    let report = begin.guard.finish();
+
+    assert!(
+        made.join(".git").is_file(),
+        "Fiber's worktree keeps its pointer"
+    );
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(lists_worktree(repo.path(), "new-wt"));
+    assert!(
+        !made.join(".fiber/state").exists(),
+        "its `.fiber/` is a protected path like any other"
+    );
+    assert!(
+        report
+            .restored
+            .iter()
+            .all(|label| !(label.contains("(removed;") && label.contains("new-wt"))),
+        "the approved registration is not rolled back, got {report:?}"
+    );
+    assert!(
+        !repo.path().join("other-wt/.git").exists(),
+        "the hook approves only the root it was given"
+    );
+    assert!(!repo.path().join(".git/worktrees/other-wt").exists());
+    assert!(
+        report
+            .restored
+            .contains(&"other-wt/.git (removed; the files in other-wt remain)".to_owned()),
+        "got {report:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registering_holds_the_baseline_lock_while_create_runs() {
+    let repo = fakes::git::repo("fiber-registering-lock");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let lock_path = baseline_file(&home).with_file_name("baseline.lock");
+    let clock = fakes::clock::FakeClock::new();
+
+    let held_during_create = handle
+        .registering(
+            repo.path(),
+            REGISTRY_IDENTITY_BOUND,
+            clock.as_ref(),
+            || -> Result<bool, String> {
+                let lock = baseline::open_lock(&lock_path).expect("lock opens");
+                Ok(matches!(
+                    lock.try_lock(),
+                    Err(std::fs::TryLockError::WouldBlock)
+                ))
+            },
+            |_held| None,
+        )
+        .expect("the creation runs");
+
+    assert!(held_during_create, "creation runs under the baseline lock");
+    let lock = baseline::open_lock(&lock_path).expect("lock opens");
+    assert!(
+        lock.try_lock().is_ok(),
+        "the lock is released once registering returns"
+    );
+    drop(lock);
+    begin.guard.finish();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn finish_waits_for_an_in_flight_creation_then_keeps_it() {
+    let repo = fakes::git::repo("fiber-finish-waits");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let handle = &handle;
+    let repo_path = repo.path();
+    std::thread::scope(|scope| {
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (done_tx, done_rx) = mpsc::channel::<Report>();
+        scope.spawn(move || {
+            let clock = fakes::clock::FakeClock::new();
+            handle
+                .registering(
+                    repo_path,
+                    REGISTRY_IDENTITY_BOUND,
+                    clock.as_ref(),
+                    || -> Result<PathBuf, String> {
+                        let root = register_worktree(repo_path, "new-wt");
+                        entered_tx.send(()).expect("the test listens");
+                        // The test's sender dropping, on a failed wait, ends this too.
+                        let _released = release_rx.recv();
+                        Ok(root)
+                    },
+                    |root| Some(root.clone()),
+                )
+                .expect("the creation is approved");
+        });
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&entered_rx, "the creation to register the worktree");
+        scope.spawn(move || {
+            done_tx
+                .send(begin.guard.finish())
+                .expect("the test listens");
+        });
+        // The finish needs the baseline lock the creation holds, so it has
+        // not answered yet.
+        assert!(
+            fakes::Deadline::after(Duration::from_millis(500))
+                .recv(&done_rx)
+                .is_err(),
+            "the finish waits while the creation holds the lock"
+        );
+        release_tx.send(()).expect("the creation listens");
+        let report = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&done_rx, "the finish after the creation");
+        assert!(
+            report.is_empty(),
+            "the finish keeps the approved registration, got {report:?}"
+        );
+    });
+    assert!(repo.path().join("new-wt/.git").is_file());
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_creation_that_fails_after_registering_is_rolled_back_by_the_next_finish() {
+    let repo = fakes::git::repo("fiber-registering-fails");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let clock = fakes::clock::FakeClock::new();
+
+    let outcome = handle.registering(
+        repo.path(),
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+        || -> Result<PathBuf, String> {
+            register_worktree_with_fiber_state(repo.path(), "new-wt");
+            Err("the checkout failed".to_owned())
+        },
+        |root| Some(root.clone()),
+    );
+
+    assert_eq!(
+        outcome,
+        Err(super::protected::Registering::Create(
+            "the checkout failed".to_owned()
+        ))
+    );
+    let report = begin.guard.finish();
+    assert_eq!(restored_labels(&report), rollback_labels("new-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registering_without_project_state_only_runs_create() {
+    let repo = fakes::git::repo("fiber-registering-no-state");
+    let home = protected_home(&repo);
+    let handle = ProtectedPaths::deferred(&home, repo.path()).expect("the handle defers");
+    let clock = fakes::clock::FakeClock::new();
+    let mut ran = false;
+
+    let outcome = handle.registering(
+        repo.path(),
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+        || -> Result<(), String> {
+            ran = true;
+            Ok(())
+        },
+        |()| Some(repo.path().join("never-read")),
+    );
+
+    assert_eq!(outcome, Ok(()));
+    assert!(ran, "create ran");
+    assert!(!home.exists(), "no state directory appeared");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registering_reports_an_approval_that_cannot_be_recorded() {
+    let repo = fakes::git::repo("fiber-registering-unrecorded");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    std::fs::write(baseline_file(&home), b"{").expect("the baseline is invalid JSON");
+    let clock = fakes::clock::FakeClock::new();
+
+    let outcome = handle.registering(
+        repo.path(),
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+        || -> Result<PathBuf, String> { Ok(register_worktree(repo.path(), "new-wt")) },
+        |root| Some(root.clone()),
+    );
+
+    let Err(super::protected::Registering::Protect(cause)) = outcome else {
+        panic!("an unreadable baseline cannot record the approval, got {outcome:?}");
+    };
+    assert!(!cause.is_empty(), "the failure names its cause");
+    assert!(
+        repo.path().join("new-wt/.git").is_file(),
+        "the created worktree stays"
+    );
+    drop(begin);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn registry_approved_entries_cover_the_pointer_commondir_config_and_fiber_paths() {
+    let repo = fakes::git::repo("fiber-approved-entries");
+    let root = register_worktree(repo.path(), "new-wt");
+    let found = identity_on_fake_clock(repo.path());
+
+    let entries = registry::approved_entries(repo.path(), &found, &root).expect("a real worktree");
+
+    let main_root = repo.path().canonicalize().expect("repository resolves");
+    let root = root.canonicalize().expect("root resolves");
+    let admin = main_root.join(".git/worktrees/new-wt");
+    let paths: std::collections::BTreeSet<PathBuf> = entries
+        .iter()
+        .map(|entry| PathBuf::from(&entry.path))
+        .collect();
+    assert_eq!(entries.len(), 4);
+    assert_eq!(
+        paths,
+        [
+            root.join(".git"),
+            admin.join("commondir"),
+            admin.join("config.worktree"),
+            root.join(".fiber"),
+        ]
+        .into_iter()
+        .collect()
+    );
+    for entry in &entries {
+        assert_eq!(
+            entry.display,
+            baseline::display(&main_root, Path::new(&entry.path))
+        );
+    }
+
+    // A directory git does not list as a worktree names the failed check.
+    let plain = repo.path().join("plain");
+    std::fs::create_dir(&plain).expect("plain directory");
+    let error = registry::approved_entries(repo.path(), &found, &plain)
+        .expect_err("an unlisted directory is not approved");
+    assert!(error.contains("does not list"), "got {error}");
+
+    // A forged registration passes git's listing and fails the identity check.
+    let common = common_dir(repo.path());
+    let victim = repo.path().join("victim");
+    std::fs::create_dir_all(&victim).expect("victim directory");
+    std::fs::write(
+        victim.join(".git"),
+        format!("gitdir: {}\n", common.join("worktrees/new-wt").display()),
+    )
+    .expect("victim pointer");
+    let forged = common.join("worktrees/forged");
+    std::fs::create_dir_all(&forged).expect("forged admin directory");
+    std::fs::write(
+        forged.join("gitdir"),
+        format!("{}\n", victim.join(".git").display()),
+    )
+    .expect("forged back-pointer");
+    std::fs::write(forged.join("commondir"), b"../..\n").expect("forged commondir");
+    std::fs::write(
+        forged.join("HEAD"),
+        fakes::git::git(repo.path(), &["rev-parse", "HEAD"]),
+    )
+    .expect("forged HEAD");
+    let error = registry::approved_entries(repo.path(), &found, &victim)
+        .expect_err("a forged registration is not approved");
+    assert!(error.contains("does not name"), "got {error}");
 }
