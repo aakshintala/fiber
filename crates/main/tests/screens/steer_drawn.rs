@@ -276,16 +276,16 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
         tui_steering_diagnostics(&setup.home())
     });
     server.release();
-    // The release lets the turn land: the step boundary applies the steer
-    // and the second request answers.
-    let from = run.turn_finished(from);
+    // The release lets the turn land. Its card can only follow the
+    // steer write, and the finished title is written after the screen
+    // draw, so anchoring at that title can skip the card's frame.
     // debt: this wait predicate repeats the row lookup and the `"steer"` / `"use x"` cell searches that the asserts below and `col_at` also do, because a helper's grid reads sit outside the wait span and the screen ratchet bills them as bare reads (steer_drawn.rs would rise from 11 to 18 with no ruling to raise it).
     // Upgrade trigger: the ratchet counts reads inside a registered wait helper's body (WAIT_HELPERS in xtask/src/screen_ratchet.rs gains a helper that takes the predicate), after which this predicate becomes one `fn rule_drawn(grid: &Grid) -> bool` on `Option`-returning `row_with`/`col_at`.
     // The card rule where the steer landed: the label bold in attention,
     // the dim separator, the dashes in rule to the edge, and the steered
     // text bold directly under it. The time is never read: only the
     // separator's dim span between the label and the dashes.
-    let grid = run.wait_screen(from, "the steer card rule", |grid| {
+    let grid = run.wait_screen(steered, "the steer card rule", |grid| {
         let (cols, _) = grid.size();
         let Some(pos) = grid.rows.iter().position(|row| row.contains("steer")) else {
             return false;
