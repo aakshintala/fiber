@@ -114,17 +114,29 @@ fn copies_use_private_modes_instead_of_source_modes() {
 
 #[test]
 fn startup_normalization_propagates_metadata_errors_other_than_not_found() {
+    // Root can traverse mode-000 directories, so this fixture cannot deny it access.
+    if rustix::process::geteuid().as_raw() == 0 {
+        return;
+    }
     let root = TempDir::new("private-fs-startup-error");
     let home = root.path().join("home");
-    fs::write(&home, b"not a directory").unwrap();
+    create_private_dir(&home).unwrap();
+    struct RestoreMode<'a>(&'a Path);
+    impl Drop for RestoreMode<'_> {
+        fn drop(&mut self) {
+            fs::set_permissions(self.0, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    let _restore = RestoreMode(&home);
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o000)).unwrap();
 
     let error = normalize_startup_tree(&home).unwrap_err();
 
-    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 #[test]
-fn startup_normalization_skips_regular_files_unchanged() {
+fn startup_normalization_rejects_regular_files_unchanged() {
     let root = TempDir::new("private-fs-startup-file");
     let home = root.path().join("home");
     create_private_dir(&home).unwrap();
@@ -132,11 +144,36 @@ fn startup_normalization_skips_regular_files_unchanged() {
     fs::write(&run, b"leave this file alone").unwrap();
     fs::set_permissions(&run, fs::Permissions::from_mode(0o644)).unwrap();
 
-    let changed = normalize_startup_tree(&home).unwrap();
+    let error = normalize_startup_tree(&home).unwrap_err();
 
-    assert!(changed.is_empty());
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        format!("{} is not a directory", run.display())
+    );
     assert_eq!(fs::read(&run).unwrap(), b"leave this file alone");
     assert_eq!(mode(&run), 0o644);
+}
+
+#[test]
+fn startup_normalization_rejects_symlinks_unchanged() {
+    let root = TempDir::new("private-fs-startup-link");
+    let home = root.path().join("home");
+    create_private_dir(&home).unwrap();
+    let target = root.path().join("target");
+    create_private_dir(&target).unwrap();
+    let run = home.join("run");
+    std::os::unix::fs::symlink(&target, &run).unwrap();
+
+    let error = normalize_startup_tree(&home).unwrap_err();
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        format!("{} is not a directory", run.display())
+    );
+    assert_eq!(fs::read_link(&run).unwrap(), target);
+    assert_eq!(mode(&target), 0o700);
 }
 
 #[test]

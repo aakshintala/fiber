@@ -77,8 +77,6 @@ Fiber creates directories with mode `0700` and files with mode `0600`.
 Files that must run use mode `0700`. At startup, Fiber removes group and
 other permissions from existing state directories and shows one notice for
 each changed directory. Fiber refuses a directory owned by another user.
-The startup check skips missing paths and non-directories, leaving files
-untouched, and propagates other filesystem errors.
 
 ## Projects
 

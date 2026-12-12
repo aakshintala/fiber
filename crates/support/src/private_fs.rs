@@ -91,13 +91,12 @@ pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
     let mut changed = Vec::new();
     for directory in directories {
         match fs::symlink_metadata(&directory) {
-            Ok(metadata) if metadata.is_dir() => {
+            Ok(_) => {
                 ensure_owned_by_me(&directory)?;
                 if normalize_private_dir(&directory)? {
                     changed.push(directory);
                 }
             }
-            Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
