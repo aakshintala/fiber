@@ -187,10 +187,14 @@ pub(crate) fn kind_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<NameKind>
     })
 }
 
-/// The raw names in `dir`, without `.` and `..`.
+/// The raw names in `dir`, without `.` and `..`, read from the start each
+/// time. The listing reads a copy of the descriptor, never reopens `.`: a
+/// directory its owner can read but not search still lists.
 pub(crate) fn list(dir: BorrowedFd<'_>) -> io::Result<Vec<OsString>> {
+    let mut reader = Dir::new(dir.try_clone_to_owned()?)?;
+    reader.rewind();
     let mut names = Vec::new();
-    for entry in Dir::read_from(dir)? {
+    for entry in reader {
         let entry = entry?;
         let name = entry.file_name().to_bytes();
         if name != b"." && name != b".." {

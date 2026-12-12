@@ -3,16 +3,19 @@
 //! capture is incomplete, so a confined call never runs unprotected.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::OpenOptions;
-use std::io;
+use std::io::{self, Read as _};
+use std::os::fd::{AsFd as _, BorrowedFd};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use super::pinned::{Site, gap};
+use super::pinned::{
+    NameKind, Site, gap, kind_at, list, open_dir_at, open_file_at, open_parent, read_link_at,
+};
 use contract::clock::Clock;
 use serde::{Deserialize, Serialize};
 
@@ -787,45 +790,59 @@ pub(crate) fn snapshot_entry(path: &Path, shown: &str) -> Result<Entry, String> 
 }
 
 /// Records what `path` holds now. A path nothing holds is `Missing`; any
-/// other read failure names the path and its cause.
+/// other read failure names the path and its cause. The path's parent is
+/// opened once and every name below it is read through that descriptor
+/// without following a link, so a name a call swaps while the snapshot runs
+/// fails the record instead of redirecting it.
 pub(crate) fn snapshot_kind(path: &Path) -> Result<EntryKind, String> {
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(meta) => meta,
+    let (parent, name) = match open_parent(path, false) {
+        Ok(opened) => opened,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(EntryKind::Missing),
         Err(error) => {
             return Err(format!("{} could not be recorded: {error}", path.display()));
         }
     };
-    if meta.file_type().is_symlink() {
-        let target = std::fs::read_link(path)
-            .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-        return Ok(EntryKind::Symlink { target });
-    }
-    if meta.file_type().is_dir() {
-        let mut children = BTreeMap::new();
-        gap::reach(Site::SnapshotList, path);
-        let entries = std::fs::read_dir(path)
-            .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-        for entry in entries {
-            let entry = entry
-                .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-            children.insert(entry.file_name(), snapshot_kind(&entry.path())?);
+    snapshot_at(parent.as_fd(), &name, path)
+}
+
+/// Records the name in the open directory `parent`; `path` is only for
+/// messages and the pause points.
+fn snapshot_at(parent: BorrowedFd<'_>, name: &OsStr, path: &Path) -> Result<EntryKind, String> {
+    let recorded =
+        |source: io::Error| format!("{} could not be recorded: {source}", path.display());
+    let found = match kind_at(parent, name) {
+        Ok(found) => found,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(EntryKind::Missing),
+        Err(error) => return Err(recorded(error)),
+    };
+    match found {
+        NameKind::Symlink => {
+            let target = read_link_at(parent, name).map_err(recorded)?;
+            Ok(EntryKind::Symlink {
+                target: PathBuf::from(target),
+            })
         }
-        return Ok(EntryKind::Dir {
-            mode: unix_mode(&meta),
-            children,
-        });
+        NameKind::Dir => {
+            gap::reach(Site::SnapshotList, path);
+            let dir = open_dir_at(parent, name, None).map_err(recorded)?;
+            let mode = held_mode(dir.as_fd()).map_err(recorded)?;
+            let mut children = BTreeMap::new();
+            for child in list(dir.as_fd()).map_err(recorded)? {
+                let kind = snapshot_at(dir.as_fd(), &child, &path.join(&child))?;
+                children.insert(child, kind);
+            }
+            Ok(EntryKind::Dir { mode, children })
+        }
+        NameKind::File => {
+            gap::reach(Site::SnapshotRead, path);
+            let mut file = open_file_at(parent, name).map_err(recorded)?;
+            let mode = held_mode(file.as_fd()).map_err(recorded)?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(recorded)?;
+            Ok(EntryKind::File { mode, bytes })
+        }
+        NameKind::Other => Ok(EntryKind::Missing),
     }
-    if meta.file_type().is_file() {
-        gap::reach(Site::SnapshotRead, path);
-        let bytes = std::fs::read(path)
-            .map_err(|source| format!("{} could not be recorded: {source}", path.display()))?;
-        return Ok(EntryKind::File {
-            mode: unix_mode(&meta),
-            bytes,
-        });
-    }
-    Ok(EntryKind::Missing)
 }
 
 /// The canonical path, when it resolves.
@@ -846,6 +863,12 @@ fn unix_mode(meta: &std::fs::Metadata) -> u32 {
 #[cfg(not(unix))]
 fn unix_mode(_meta: &std::fs::Metadata) -> u32 {
     0
+}
+
+/// The mode of the open file or directory, as the baseline records it.
+fn held_mode(fd: BorrowedFd<'_>) -> io::Result<u32> {
+    let held = std::fs::File::from(fd.try_clone_to_owned()?);
+    Ok(unix_mode(&held.metadata()?))
 }
 
 /// Creates the state directory and its parents.

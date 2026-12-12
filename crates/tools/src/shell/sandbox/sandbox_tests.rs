@@ -4540,6 +4540,97 @@ mod protected_mutant_regressions {
 
     #[cfg(unix)]
     #[test]
+    fn a_fifo_swapped_in_at_snapshot_is_an_error_not_a_hang() {
+        use super::super::protected::pinned::{Site, gap};
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-swap-fifo");
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"recorded").expect("file");
+        let name = path.clone();
+        let _armed = gap::arm(Site::SnapshotRead, move |_| {
+            std::fs::remove_file(&name).expect("file removed");
+            fakes::fifo(&name);
+        });
+
+        let error = baseline::snapshot_kind(&path).expect_err("a FIFO is not recorded as a file");
+
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_of_a_path_whose_parent_is_missing_is_missing() {
+        use super::super::protected::baseline::EntryKind;
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-no-parent");
+
+        let kind = baseline::snapshot_kind(&dir.path().join("absent/inner/file"))
+            .expect("a missing parent is not an error");
+
+        assert_eq!(kind, EntryKind::Missing);
+        assert!(
+            !dir.path().join("absent").exists(),
+            "a snapshot creates nothing"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_records_a_nested_tree_through_descriptors() {
+        use super::super::protected::baseline::EntryKind;
+        use std::collections::BTreeMap;
+        use std::ffi::OsString;
+
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-tree");
+        let tree = dir.path().join("tree");
+        std::fs::create_dir_all(tree.join("sub")).expect("tree");
+        fakes::set_mode(&tree, 0o750);
+        fakes::set_mode(&tree.join("sub"), 0o700);
+        std::fs::write(tree.join("file"), b"bytes").expect("file");
+        fakes::set_mode(&tree.join("file"), 0o640);
+        std::os::unix::fs::symlink("file", tree.join("link")).expect("link");
+        std::fs::write(tree.join("sub/inner"), b"in").expect("inner");
+        fakes::set_mode(&tree.join("sub/inner"), 0o600);
+
+        let kind = baseline::snapshot_kind(&tree).expect("snapshot");
+
+        // The baseline records the whole mode word, file-type bits included.
+        let expected = EntryKind::Dir {
+            mode: 0o040_750,
+            children: BTreeMap::from([
+                (
+                    OsString::from("file"),
+                    EntryKind::File {
+                        mode: 0o100_640,
+                        bytes: b"bytes".to_vec(),
+                    },
+                ),
+                (
+                    OsString::from("link"),
+                    EntryKind::Symlink {
+                        target: "file".into(),
+                    },
+                ),
+                (
+                    OsString::from("sub"),
+                    EntryKind::Dir {
+                        mode: 0o040_700,
+                        children: BTreeMap::from([(
+                            OsString::from("inner"),
+                            EntryKind::File {
+                                mode: 0o100_600,
+                                bytes: b"in".to_vec(),
+                            },
+                        )]),
+                    },
+                ),
+            ]),
+        };
+        assert_eq!(kind, expected);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_unchanged_link_to_the_same_target_is_not_reported() {
         let workspace = fakes::TempDir::new("fiber-protected-unchanged-link");
         let fiber = workspace.path().join(".fiber");

@@ -194,8 +194,11 @@ fn list_returns_raw_names_without_dots() {
 
     let mut names = list(dir.as_fd()).expect("lists");
     names.sort();
+    let mut again = list(dir.as_fd()).expect("lists again");
+    again.sort();
 
     assert_eq!(names, vec![OsString::from("plain"), raw]);
+    assert_eq!(again, names, "a second listing starts from the beginning");
 }
 
 #[test]
