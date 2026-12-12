@@ -825,6 +825,23 @@ fn a_bare_wait_never_starts() {
 }
 
 #[test]
+fn an_empty_command_never_starts() {
+    let dir = fakes::TempDir::new("fiber-empty-command");
+    let shell = Shell::new(dir.path().to_path_buf(), FakeClock::new());
+    for command in ["", "   ", "\t\n "] {
+        let output = shell.run(&args(command), &CancelToken::new(), &Recorder::default());
+        assert_eq!(
+            code(&output),
+            Some(ErrorCode::InvalidArguments),
+            "{command:?}"
+        );
+        let refused = text(&output);
+        assert!(refused.contains("empty"), "{command:?}: {refused}");
+        assert!(output.process.is_none(), "{command:?} started a process");
+    }
+}
+
+#[test]
 fn a_bare_wait_short_sleep_still_runs() {
     assert!(
         !bare_wait("sleep 5; echo hi"),

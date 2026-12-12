@@ -1,6 +1,6 @@
 //! A stalled model call through the provider crate's public API: a server
 //! that never answers, and a stream that stops after one event, both end
-//! the call as `connection_failed` under a short socket limit.
+//! the call as `timeout` under a short socket limit.
 
 #![allow(
     clippy::unwrap_used,
@@ -35,18 +35,18 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
 }
 
 #[test]
-fn a_server_that_never_answers_fails_the_call_as_connection_failed() {
+fn a_server_that_never_answers_fails_the_call_as_timeout() {
     let server = ProviderServer::start([Response::status(200, "{}")]).unwrap();
     server.hold();
     let endpoint = endpoint(&server);
     let call = Box::new(Messages::new(endpoint).request(&request()));
     let (failure, should_retry) = failed(call);
-    assert_eq!(failure.code, ErrorCode::ConnectionFailed);
+    assert_eq!(failure.code, ErrorCode::Timeout);
     assert_eq!(should_retry, None);
 }
 
 #[test]
-fn a_stream_that_stops_after_one_event_fails_the_call_and_closes_the_socket() {
+fn a_stream_that_stops_after_one_event_fails_the_call_as_timeout_and_closes_the_socket() {
     let server = ProviderServer::start([Response::stall(
         200,
         "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\"}}\n\n",
@@ -57,7 +57,7 @@ fn a_stream_that_stops_after_one_event_fails_the_call_and_closes_the_socket() {
     let endpoint = endpoint(&server);
     let call = Box::new(Messages::new(endpoint).request(&request()));
     let (failure, should_retry) = failed(call);
-    assert_eq!(failure.code, ErrorCode::ConnectionFailed);
+    assert_eq!(failure.code, ErrorCode::Timeout);
     assert_eq!(should_retry, None);
     assert!(
         server.await_closed(1, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),

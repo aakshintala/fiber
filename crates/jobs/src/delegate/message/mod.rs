@@ -594,6 +594,7 @@ impl DelegateMessage {
             | ErrorCode::PairingFailed
             | ErrorCode::PathChanged
             | ErrorCode::PausedTooLong
+            | ErrorCode::ProtectedPathsRestoreFailed
             | ErrorCode::ProtectedPathsRestored
             | ErrorCode::PermissionsTightened
             | ErrorCode::ProviderUnavailable
@@ -618,6 +619,7 @@ impl DelegateMessage {
             | ErrorCode::StateTooLarge
             | ErrorCode::StreamClosed
             | ErrorCode::StreamIncomplete
+            | ErrorCode::TlsFailed
             | ErrorCode::SummaryFailed
             | ErrorCode::SwitchPending
             | ErrorCode::Timeout

@@ -87,7 +87,37 @@ fn protected_path_notice_distinguishes_empty_and_restored_reports() {
     };
     let notice = super::protected_paths_notice(Some(restored)).expect("restoration is announced");
     assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
-    assert!(notice.message.contains(".fiber"));
+    assert_eq!(notice.message, "restored protected paths: .fiber");
+}
+
+#[test]
+fn protected_path_notice_names_a_failed_restore() {
+    let failure = || contract::shapes::ProtectedPathFailure {
+        path: ".git/config".to_owned(),
+        message: "Permission denied (os error 13)".to_owned(),
+    };
+    let failed_only = contract::shapes::ProtectedPaths {
+        restored: Vec::new(),
+        failed: vec![failure()],
+    };
+    let notice =
+        super::protected_paths_notice(Some(failed_only)).expect("a failed restore is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestoreFailed);
+    assert_eq!(
+        notice.message,
+        "could not restore protected paths: .git/config: Permission denied (os error 13)"
+    );
+
+    let mixed = contract::shapes::ProtectedPaths {
+        restored: vec![".fiber".to_owned()],
+        failed: vec![failure()],
+    };
+    let notice = super::protected_paths_notice(Some(mixed)).expect("a mixed report is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestoreFailed);
+    assert_eq!(
+        notice.message,
+        "restored protected paths: .fiber; could not restore protected paths: .git/config: Permission denied (os error 13)"
+    );
 }
 
 #[test]

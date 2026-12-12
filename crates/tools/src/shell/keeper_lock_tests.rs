@@ -572,7 +572,7 @@ fn begin_recovery_waits_for_the_live_writer() {
         );
     };
     let keep = children
-        .get("keep.txt")
+        .get(std::ffi::OsStr::new("keep.txt"))
         .expect("the snapshot records the protected file");
     assert!(
         matches!(keep, baseline::EntryKind::File { bytes, .. } if bytes == b"original"),

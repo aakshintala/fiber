@@ -81,6 +81,8 @@ impl Retry {
                     | ErrorCode::ProviderUnavailable
                     | ErrorCode::ConnectionFailed
                     | ErrorCode::StreamIncomplete
+                    | ErrorCode::Timeout
+                    | ErrorCode::TlsFailed
             ),
         };
         if !retryable {

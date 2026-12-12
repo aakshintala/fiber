@@ -360,9 +360,32 @@ fn protected_paths_notice(
     report: Option<contract::shapes::ProtectedPaths>,
 ) -> Option<contract::events::Notice> {
     let report = report.filter(|report| !report.is_empty())?;
+    let mut parts = Vec::new();
+    if !report.restored.is_empty() {
+        parts.push(format!(
+            "restored protected paths: {}",
+            report.restored.join(", ")
+        ));
+    }
+    if !report.failed.is_empty() {
+        let failed: Vec<String> = report
+            .failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.path, failure.message))
+            .collect();
+        parts.push(format!(
+            "could not restore protected paths: {}",
+            failed.join(", ")
+        ));
+    }
+    let code = if report.failed.is_empty() {
+        ErrorCode::ProtectedPathsRestored
+    } else {
+        ErrorCode::ProtectedPathsRestoreFailed
+    };
     Some(contract::events::Notice {
-        code: ErrorCode::ProtectedPathsRestored,
-        message: format!("restored protected paths: {}", report.restored.join(", ")),
+        code,
+        message: parts.join("; "),
         extension: None,
     })
 }
