@@ -5955,18 +5955,109 @@ fn finish_registry_runs_on_the_pending_baseline_arm() {
     );
 }
 
-/// Only a call's own end rolls a registration back: a leftover baseline
-/// cannot tell a dead call from a finished one, so a registration made
-/// between calls, or by a call that died, survives the next begin and open.
+#[cfg(target_os = "linux")]
+/// A clock whose wall time is `ms` milliseconds after the epoch, so the
+/// quarantine's stamp is fixed.
+fn clock_at(ms: u64) -> fakes::Overridden {
+    let clock = fakes::Overridden::wrap(&fakes::clock::FakeClock::new());
+    *support::lock(&clock.on_wall) = Some(Box::new(move |_| {
+        std::time::UNIX_EPOCH + Duration::from_millis(ms)
+    }));
+    clock
+}
+
+#[cfg(target_os = "linux")]
+/// Begins a confined call in `workspace` on `clock`.
+fn begin_on_clock(
+    handle: &ProtectedPaths,
+    workspace: &Path,
+    clock: &dyn support::clock::Clock,
+) -> super::protected::Begin {
+    handle
+        .begin(workspace, "git", REGISTRY_IDENTITY_BOUND, clock)
+        .expect("begin snapshots")
+}
+
+#[cfg(target_os = "linux")]
+/// Opens the handle for `workspace` on `clock` and returns the startup report.
+fn open_on_clock(
+    home: &Path,
+    workspace: &Path,
+    clock: &dyn support::clock::Clock,
+) -> (std::sync::Arc<ProtectedPaths>, Option<Report>) {
+    ProtectedPaths::open(home, workspace, "git", REGISTRY_IDENTITY_BOUND, clock)
+        .expect("open recovers")
+}
+
+#[cfg(target_os = "linux")]
+/// The quarantine directory a recovery stamped `ms` makes.
+fn quarantine_root(repo: &Path, ms: u64) -> PathBuf {
+    common_dir(repo)
+        .join("fiber-quarantine")
+        .join(ms.to_string())
+}
+
+#[cfg(target_os = "linux")]
+/// The two labels a moved registration reports, admin directory first.
+/// `admin_rel` is `worktrees/<name>` or `modules/<name>`; `root_rel` is the
+/// checkout's root relative to the repository.
+fn moved_labels(repo: &Path, admin_rel: &str, root_rel: &str, ms: u64) -> [String; 2] {
+    let canonical = repo.canonicalize().expect("repo resolves");
+    [
+        format!(
+            ".git/{admin_rel} (moved to quarantine {}/{admin_rel}; the files in {root_rel} remain)",
+            quarantine_root(repo, ms).display()
+        ),
+        format!(
+            "{root_rel}/.git (moved to quarantine {}/{root_rel}/.git.fiber-quarantined-{ms}; the files in {root_rel} remain)",
+            canonical.display()
+        ),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+/// The sentence for a move, at startup and at `begin`.
+fn moved_line(labels: &[String; 2]) -> String {
+    format!(
+        "moved registrations to quarantine: {}, {}; to put one back, rename each destination back to the path named before it (a relative path is relative to the repository root)",
+        labels[0], labels[1]
+    )
+}
+
+#[cfg(target_os = "linux")]
+/// The `.git.fiber-quarantined-*` files in a checkout's root.
+fn quarantined_pointers(root: &Path) -> Vec<String> {
+    std::fs::read_dir(root)
+        .expect("checkout lists")
+        .map(|entry| {
+            entry
+                .expect("entry reads")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.starts_with(".git.fiber-quarantined-"))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+/// The mark a call leaves beside the baseline.
+fn call_open_mark(home: &Path) -> PathBuf {
+    baseline_file(home).with_file_name("call-open")
+}
+
+/// Only a call's own end rolls a registration back: a registration made
+/// after a call ended normally is kept by the next begin and open, which find
+/// no mark.
 #[cfg(target_os = "linux")]
 #[test]
-fn begin_and_open_leave_a_registration_a_dead_call_made() {
-    let repo = fakes::git::repo("fiber-begin-registry-dead");
+fn begin_and_open_leave_a_registration_made_after_a_finished_call() {
+    let repo = fakes::git::repo("fiber-begin-registry-finished");
     let home = protected_home(&repo);
     let handle = open_on_fake_clock(&home, repo.path());
-    let dead = begin_on_fake_clock(&handle, repo.path());
+    let first = begin_on_fake_clock(&handle, repo.path());
+    let _ended = first.guard.finish();
     let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
-    drop(dead);
 
     let next = begin_on_fake_clock(&handle, repo.path());
     assert!(
@@ -5974,31 +6065,999 @@ fn begin_and_open_leave_a_registration_a_dead_call_made() {
             .recovered
             .restored
             .iter()
-            .all(|label| !label.contains("(removed;")),
-        "begin removes no registration, got {:?}",
+            .all(|label| !label.contains("(removed;") && !label.contains("(moved to quarantine")),
+        "begin removes and moves no registration, got {:?}",
         next.guard.recovered
     );
     assert!(root.join(".git").is_file());
-    drop(next);
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+    assert!(quarantined_pointers(&root).is_empty());
+    let _ended = next.guard.finish();
 
+    let clock = clock_at(1_700_000_000_999);
+    let (_second, startup) = open_on_clock(&home, repo.path(), &clock);
+    assert!(
+        startup
+            .is_none_or(|report| report.restored.iter().all(
+                |label| !label.contains("(removed;") && !label.contains("(moved to quarantine")
+            )),
+        "open removes and moves no registration"
+    );
+    assert!(root.join(".git").is_file());
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_calls_worktree_is_moved_to_quarantine_at_the_next_begin() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-begin-quarantine-worktree");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
+    let pointer = std::fs::read(root.join(".git")).expect("pointer reads");
+    drop(dead.guard);
+
+    let clock = clock_at(ms);
+    let next = begin_on_clock(&handle, repo.path(), &clock);
+
+    assert_eq!(
+        restored_labels(&next.guard.recovered),
+        moved_labels(repo.path(), "worktrees/new-wt", "new-wt", ms)
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    );
+    assert!(next.guard.recovered.failed.is_empty());
+    assert!(
+        quarantine_root(repo.path(), ms)
+            .join("worktrees/new-wt")
+            .is_dir()
+    );
+    assert_eq!(
+        std::fs::read(root.join(format!(".git.fiber-quarantined-{ms}"))).expect("pointer moved"),
+        pointer
+    );
+    assert!(!root.join(".git").exists());
+    assert!(!repo.path().join(".git/worktrees/new-wt").exists());
+    assert!(
+        root.join(".fiber/state").is_file(),
+        "the checkout's files stay"
+    );
+    assert!(!lists_worktree(repo.path(), "new-wt"));
+    let state_dir = baseline_file(&home)
+        .parent()
+        .expect("the baseline has a parent")
+        .to_path_buf();
+    for entry in std::fs::read_dir(state_dir).expect("state lists") {
+        let name = entry.expect("entry reads").file_name();
+        assert!(
+            !name.to_string_lossy().contains("quarantine"),
+            "nothing goes under Fiber home, got {name:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_calls_submodule_is_moved_to_quarantine_at_the_next_begin() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-begin-quarantine-submodule");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_submodule(repo.path(), "acme", "sub");
+    std::fs::create_dir_all(repo.path().join("sub/.fiber")).expect("state directory is created");
+    std::fs::write(repo.path().join("sub/.fiber/state"), b"x").expect("state is written");
+    drop(dead.guard);
+
+    let clock = clock_at(ms);
+    let next = begin_on_clock(&handle, repo.path(), &clock);
+
+    let moved = moved_labels(repo.path(), "modules/acme", "sub", ms);
+    let restored = restored_labels(&next.guard.recovered);
+    assert!(
+        moved.iter().all(|label| restored.contains(label)),
+        "the move is reported, got {restored:?}"
+    );
+    assert!(next.guard.recovered.failed.is_empty());
+    assert!(
+        quarantine_root(repo.path(), ms)
+            .join("modules/acme")
+            .is_dir()
+    );
+    assert!(
+        repo.path()
+            .join(format!("sub/.git.fiber-quarantined-{ms}"))
+            .is_file()
+    );
+    assert!(!repo.path().join("sub/.git").exists());
+    assert!(!repo.path().join(".git/modules/acme").exists());
+    assert!(repo.path().join("sub/.fiber/state").is_file());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_calls_worktree_is_moved_to_quarantine_at_startup() {
+    let ms = 1_700_000_000_456;
+    let repo = fakes::git::repo("fiber-open-quarantine-worktree");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead.guard);
+    let state_dir = baseline_file(&home)
+        .parent()
+        .expect("the baseline has a parent")
+        .to_path_buf();
+
+    let clock = clock_at(ms);
+    let (_second, startup) = open_on_clock(&home, repo.path(), &clock);
+
+    let report = startup.unwrap_or(Report {
+        restored: Vec::new(),
+        failed: Vec::new(),
+    });
+    assert_eq!(
+        restored_labels(&report),
+        moved_labels(repo.path(), "worktrees/new-wt", "new-wt", ms)
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    );
+    assert!(report.failed.is_empty(), "got {report:?}");
+    assert!(!state_dir.join("baseline.json").exists());
+    assert!(!state_dir.join("call-open").exists());
+    assert!(
+        quarantine_root(repo.path(), ms)
+            .join("worktrees/new-wt")
+            .is_dir()
+    );
+    assert!(root.join(format!(".git.fiber-quarantined-{ms}")).is_file());
+    assert!(!root.join(".git").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_begin_that_moves_a_registration_reports_the_startup_wording() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-begin-quarantine-wording");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead.guard);
+
+    let clock = clock_at(ms);
+    let next = begin_on_clock(&handle, repo.path(), &clock);
+
+    let lines = next.guard.recovered.warning_lines();
+    assert_eq!(
+        lines,
+        vec![moved_line(&moved_labels(
+            repo.path(),
+            "worktrees/new-wt",
+            "new-wt",
+            ms
+        ))]
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("restored")),
+        "a move is never said to be restored, got {lines:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_call_that_ends_before_its_peer_leaves_the_open_mark_for_the_last_to_clear() {
+    let repo = fakes::git::repo("fiber-call-open-peers");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let first = begin_on_fake_clock(&handle, repo.path());
+    let second = begin_on_fake_clock(&handle, repo.path());
+    let mark = call_open_mark(&home);
+
+    let _first = first.guard.finish();
+    assert!(mark.exists(), "a peer is still running");
+    let _second = second.guard.finish();
+    assert!(!mark.exists(), "the last call to end clears the mark");
+}
+
+#[cfg(target_os = "linux")]
+/// The registry step's quarantine arm for a call that began in `workspace`
+/// against `entries`, on the stamp `ms`.
+fn quarantine_end_of_call(
+    home: &Path,
+    workspace: &Path,
+    entries: &[baseline::Entry],
+    ms: u64,
+) -> Report {
     let clock = fakes::clock::FakeClock::new();
-    let (_second, startup) = ProtectedPaths::open(
-        &home,
-        repo.path(),
+    let dir = baseline::state_paths(
+        home,
+        workspace,
         "git",
         REGISTRY_IDENTITY_BOUND,
         clock.as_ref(),
     )
-    .expect("open recovers");
+    .expect("state paths resolve");
+    registry::quarantine_entries(entries, &dir, workspace, ms)
+}
+
+#[cfg(target_os = "linux")]
+/// The sorted names in `dir`.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .expect("directory lists")
+        .map(|entry| {
+            entry
+                .expect("entry reads")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[cfg(all(target_os = "linux", unix))]
+/// Makes `dir` read-only. Returns `false`, restoring it, on a privileged
+/// runner that can still create files there and so cannot exercise a
+/// permission failure.
+fn made_unwritable(dir: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).expect("dir locks");
+    let probe = dir.join("probe");
+    if std::fs::write(&probe, b"x").is_ok() {
+        std::fs::remove_file(&probe).expect("probe removed");
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).expect("dir unlocks");
+        return false;
+    }
+    true
+}
+
+#[cfg(all(target_os = "linux", unix))]
+fn made_writable(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).expect("dir unlocks");
+}
+
+#[cfg(target_os = "linux")]
+/// The failure `report` names for `path`; fails the test when it names none.
+fn failure_for<'a>(report: &'a Report, path: &str) -> &'a super::protected::RestoreFailure {
+    report
+        .failed
+        .iter()
+        .find(|failure| failure.path == path)
+        .unwrap_or_else(|| panic!("no failure for {path}, got {report:?}"))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_moves_an_outside_worktree_in_place() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-outside");
+    let outside = fakes::TempDir::new("fiber-quarantine-outside-root");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let root = outside
+        .path()
+        .canonicalize()
+        .expect("outside resolves")
+        .join("out-wt");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            root.to_str().expect("UTF-8"),
+            "HEAD",
+        ],
+    );
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+
+    assert!(report.failed.is_empty(), "got {report:?}");
+    let main_root = repo.path().canonicalize().expect("repo resolves");
+    let shown = baseline::display(&main_root, &root);
+    let pointer = baseline::display(&main_root, &root.join(".git"));
+    assert_eq!(
+        restored_labels(&report),
+        [
+            format!(
+                ".git/worktrees/out-wt (moved to quarantine {}/worktrees/out-wt; the files in {shown} remain)",
+                quarantine_root(repo.path(), ms).display()
+            ),
+            format!(
+                "{pointer} (moved to quarantine {}/.git.fiber-quarantined-{ms}; the files in {shown} remain)",
+                root.display()
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+    assert!(root.join(format!(".git.fiber-quarantined-{ms}")).is_file());
+    assert!(!root.join(".git").exists());
+    assert_eq!(names_in(&quarantine_root(repo.path(), ms)), ["worktrees"]);
+    assert!(!home.exists(), "nothing goes under Fiber home");
+    assert_eq!(
+        names_in(outside.path()),
+        ["out-wt"],
+        "nothing else is made beside the checkout"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_creates_no_directory_when_nothing_is_registered() {
+    let repo = fakes::git::repo("fiber-quarantine-nothing");
+    let home = protected_home(&repo);
+    register_worktree(repo.path(), "recorded-wt");
+    let entries = recorded_entries(repo.path());
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
+
+    assert!(report.is_empty(), "got {report:?}");
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+    assert!(lists_worktree(repo.path(), "recorded-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_names_a_path_with_a_comma_exactly() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-comma");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let outside = fakes::TempDir::new("fiber-quarantine-comma-root");
+    let root = outside
+        .path()
+        .canonicalize()
+        .expect("outside resolves")
+        .join("out,wt");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            root.to_str().expect("UTF-8"),
+            "HEAD",
+        ],
+    );
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+
+    assert!(report.failed.is_empty(), "got {report:?}");
+    let main_root = repo.path().canonicalize().expect("repo resolves");
+    let shown = baseline::display(&main_root, &root);
+    let moved = root.join(format!(".git.fiber-quarantined-{ms}"));
+    assert!(moved.is_file());
+    assert_eq!(
+        restored_labels(&report),
+        [
+            format!(
+                ".git/worktrees/out,wt (moved to quarantine {}/worktrees/out,wt; the files in {shown} remain)",
+                quarantine_root(repo.path(), ms).display()
+            ),
+            format!(
+                "{shown}/.git (moved to quarantine {}; the files in {shown} remain)",
+                moved.display()
+            ),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_never_reuses_a_directory_a_recovery_already_made() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-reuse");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    register_worktree(repo.path(), "first-wt");
+    let first = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+    assert!(first.failed.is_empty(), "got {first:?}");
+    register_worktree(repo.path(), "second-wt");
+
+    let second = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+
+    let failure = failure_for(&second, ".git/worktrees/second-wt");
+    assert!(failure.message.contains("not moved"), "got {second:?}");
+    assert!(second.restored.is_empty(), "got {second:?}");
+    assert_eq!(
+        names_in(&quarantine_root(repo.path(), ms).join("worktrees")),
+        ["first-wt"],
+        "the first recovery's entries are untouched"
+    );
+    assert!(lists_worktree(repo.path(), "second-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_later_quarantine_adds_a_new_directory_and_keeps_the_old() {
+    let repo = fakes::git::repo("fiber-quarantine-later");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    register_worktree(repo.path(), "first-wt");
+    let first = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
+    assert!(first.failed.is_empty(), "got {first:?}");
+    register_worktree(repo.path(), "second-wt");
+
+    let second = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_124);
+
+    assert!(second.failed.is_empty(), "got {second:?}");
+    assert_eq!(
+        names_in(&quarantine_root(repo.path(), 1_700_000_000_123).join("worktrees")),
+        ["first-wt"]
+    );
+    assert_eq!(
+        names_in(&quarantine_root(repo.path(), 1_700_000_000_124).join("worktrees")),
+        ["second-wt"]
+    );
+}
+
+#[cfg(all(target_os = "linux", unix))]
+#[test]
+fn quarantine_puts_the_first_entry_back_when_the_second_cannot_move() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-undo");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    if !made_unwritable(&root) {
+        return;
+    }
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+    made_writable(&root);
+
+    let failure = failure_for(&report, "new-wt/.git");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
+    assert!(report.restored.is_empty(), "got {report:?}");
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(root.join(".git").is_file());
+    assert!(lists_worktree(repo.path(), "new-wt"));
     assert!(
-        startup.is_none_or(|report| report
+        !quarantine_root(repo.path(), ms)
+            .join("worktrees/new-wt")
+            .exists(),
+        "the admin directory was moved back"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_quarantine_destination_keeps_only_worktrees_and_modules() {
+    let common = Path::new("/repo/.git");
+    let stamp = Path::new("/repo/.git/fiber-quarantine/1");
+    for (admin, kept) in [
+        ("/repo/.git/worktrees/a", Some("worktrees/a")),
+        ("/repo/.git/modules/a/b", Some("modules/a/b")),
+        ("/repo/.git/hooks/a", None),
+        ("/repo/.git/objects", None),
+        ("/repo/.git/worktrees/../objects", None),
+        ("/repo/.git", None),
+        ("/elsewhere/worktrees/a", None),
+    ] {
+        let got = registry::admin_destination(common, stamp, Path::new(admin));
+        match kept {
+            Some(relative) => assert_eq!(got, Ok(stamp.join(relative)), "{admin}"),
+            None => {
+                let message = got.expect_err(admin);
+                assert!(message.contains("is not inside"), "{admin}: {message}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_never_overwrites_a_pointer_destination() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-overwrite");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    let taken = root.join(format!(".git.fiber-quarantined-{ms}"));
+    std::fs::write(&taken, b"a person's file").expect("destination is taken");
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, ms);
+
+    let failure = failure_for(&report, "new-wt/.git");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(root.join(".git").is_file());
+    assert_eq!(
+        std::fs::read(&taken).expect("file reads"),
+        b"a person's file"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_fails_when_the_quarantine_directory_cannot_be_made() {
+    let repo = fakes::git::repo("fiber-quarantine-blocked");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    std::fs::write(
+        common_dir(repo.path()).join("fiber-quarantine"),
+        b"in the way",
+    )
+    .expect("a file blocks the directory");
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
+
+    let failure = failure_for(&report, ".git/worktrees/new-wt");
+    assert!(failure.message.starts_with("not moved: "), "got {report:?}");
+    assert!(
+        failure.message.contains("os error"),
+        "the OS cause is named, got {report:?}"
+    );
+    assert!(report.restored.is_empty());
+    assert!(root.join(".git").is_file());
+    assert!(lists_worktree(repo.path(), "new-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_leaves_a_recorded_registration_and_the_checkout_it_runs_in() {
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-quarantine-skips");
+    let home = protected_home(&repo);
+    register_worktree(repo.path(), "recorded-wt");
+    let entries = recorded_entries(repo.path());
+    let running = register_worktree(repo.path(), "running-wt");
+    register_worktree(repo.path(), "moved-wt");
+
+    let report = quarantine_end_of_call(&home, &running, &entries, ms);
+
+    assert!(report.failed.is_empty(), "got {report:?}");
+    assert_eq!(
+        restored_labels(&report),
+        moved_labels(repo.path(), "worktrees/moved-wt", "moved-wt", ms)
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    );
+    assert!(lists_worktree(repo.path(), "recorded-wt"));
+    assert!(
+        running.join(".git").is_file(),
+        "the call's own checkout stays"
+    );
+    assert!(repo.path().join(".git/worktrees/running-wt").is_dir());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn quarantine_refuses_a_registration_that_does_not_verify() {
+    let repo = fakes::git::repo("fiber-quarantine-unverified");
+    let home = protected_home(&repo);
+    let entries = recorded_entries(repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    std::fs::remove_file(root.join(".git")).expect("pointer removed");
+    std::fs::create_dir(root.join(".git")).expect("a directory in its place");
+
+    let report = quarantine_end_of_call(&home, repo.path(), &entries, 1_700_000_000_123);
+
+    let message = &failure_for(&report, "new-wt").message;
+    assert!(message.starts_with("not moved: "), "got {message}");
+    assert!(
+        message.ends_with("is not a regular Git pointer file"),
+        "got {message}"
+    );
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+    assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+}
+
+#[cfg(target_os = "linux")]
+/// Whether `label` says a registration of `name` was removed or moved.
+fn names_a_change_of(label: &str, name: &str) -> bool {
+    label.contains(name) && (label.contains("(removed;") || label.contains("(moved to quarantine"))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_call_among_live_peers_is_rolled_back_directly_by_the_last_to_finish() {
+    let repo = fakes::git::repo("fiber-call-open-dead-peer");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let live = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree_with_fiber_state(repo.path(), "new-wt");
+    drop(dead.guard);
+
+    let report = live.guard.finish();
+
+    assert_eq!(restored_labels(&report), rollback_labels("new-wt"));
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+    assert!(quarantined_pointers(&root).is_empty());
+    assert!(
+        !call_open_mark(&home).exists(),
+        "the last call to end cleared the mark"
+    );
+
+    register_worktree(repo.path(), "later-wt");
+    let next = begin_on_fake_clock(&handle, repo.path());
+    assert!(
+        next.guard
+            .recovered
             .restored
             .iter()
-            .all(|label| !label.contains("(removed;"))),
-        "open removes no registration"
+            .all(|label| !names_a_change_of(label, "later-wt")),
+        "got {:?}",
+        next.guard.recovered
+    );
+    assert!(lists_worktree(repo.path(), "later-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_registration_fiber_approved_during_a_dead_call_survives_the_next_begin() {
+    let repo = fakes::git::repo("fiber-call-open-approved");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let clock = fakes::clock::FakeClock::new();
+    let made = handle
+        .registering(
+            repo.path(),
+            REGISTRY_IDENTITY_BOUND,
+            clock.as_ref(),
+            || -> Result<PathBuf, String> { Ok(register_worktree(repo.path(), "new-wt")) },
+            |root| Some(root.clone()),
+        )
+        .expect("the creation is approved");
+    drop(dead.guard);
+
+    let next = begin_on_clock(&handle, repo.path(), &clock_at(1_700_000_000_123));
+
+    assert!(
+        next.guard
+            .recovered
+            .restored
+            .iter()
+            .all(|label| !names_a_change_of(label, "new-wt")),
+        "got {:?}",
+        next.guard.recovered
+    );
+    assert!(made.join(".git").is_file());
+    assert!(lists_worktree(repo.path(), "new-wt"));
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+}
+
+#[cfg(all(target_os = "linux", unix))]
+#[test]
+fn a_dead_call_is_quarantined_on_the_pending_baseline_arm() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let ms = 1_700_000_000_123;
+    let repo = fakes::git::repo("fiber-call-open-pending");
+    let home = protected_home(&repo);
+    std::fs::create_dir_all(repo.path().join(".fiber")).expect("fiber dir created");
+    let kept = repo.path().join(".fiber/keep.txt");
+    std::fs::write(&kept, b"original").expect("file written");
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    std::fs::write(&kept, b"approved").expect("approved write lands");
+    let state_dir = baseline_file(&home)
+        .parent()
+        .expect("the baseline has a parent")
+        .to_path_buf();
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
+        .expect("state directory becomes read-only");
+    let noted = handle.note_approved_write(repo.path(), &kept);
+    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
+        .expect("state directory becomes writable again");
+    noted.expect_err("the baseline cannot be persisted, so the entries stay pending");
+    register_worktree(repo.path(), "new-wt");
+    drop(dead.guard);
+
+    let next = begin_on_clock(&handle, repo.path(), &clock_at(ms));
+
+    assert_eq!(std::fs::read(&kept).expect("file reads"), b"approved");
+    let moved = moved_labels(repo.path(), "worktrees/new-wt", "new-wt", ms);
+    let restored = restored_labels(&next.guard.recovered);
+    assert!(
+        moved.iter().all(|label| restored.contains(label)),
+        "got {restored:?}"
+    );
+    assert!(!lists_worktree(repo.path(), "new-wt"));
+}
+
+#[cfg(all(target_os = "linux", unix))]
+#[test]
+fn a_failed_finish_keeps_the_open_mark() {
+    let repo = fakes::git::repo("fiber-call-open-failed-finish");
+    let home = protected_home(&repo);
+    let fiber = repo.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("fiber dir");
+    // Recorded read-only, so the restore cannot clear what a call adds.
+    if !made_unwritable(&fiber) {
+        return;
+    }
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    made_writable(&fiber);
+    std::fs::write(fiber.join("extra"), b"unexpected").expect("extra child");
+    assert!(made_unwritable(&fiber));
+
+    let report = begin.guard.finish();
+    made_writable(&fiber);
+
+    assert!(
+        !report.failed.is_empty(),
+        "the restore fails, got {report:?}"
+    );
+    assert!(
+        call_open_mark(&home).exists(),
+        "a failed end keeps the mark"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_mark_that_cannot_be_removed_is_a_failed_entry() {
+    let repo = fakes::git::repo("fiber-call-open-stuck");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let mark = call_open_mark(&home);
+    std::fs::remove_file(&mark).expect("mark removed");
+    std::fs::create_dir(&mark).expect("a directory in its place");
+    std::fs::write(mark.join("inside"), b"x").expect("directory is not empty");
+
+    let report = begin.guard.finish();
+
+    let failure = report
+        .failed
+        .iter()
+        .find(|failure| failure.path == "call-open")
+        .unwrap_or_else(|| panic!("the mark is a failed entry, got {report:?}"));
+    assert!(!failure.message.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_finish_that_cannot_open_the_baseline_lock_keeps_the_mark() {
+    let repo = fakes::git::repo("fiber-call-open-no-lock");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let lock = baseline_file(&home).with_file_name("baseline.lock");
+    std::fs::remove_file(&lock).expect("lock removed");
+    std::fs::create_dir(&lock).expect("a directory in its place");
+
+    let report = begin.guard.finish();
+
+    assert!(
+        report
+            .failed
+            .iter()
+            .any(|failure| failure.path == "baseline.json"),
+        "got {report:?}"
+    );
+    assert!(call_open_mark(&home).exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_baseline_deleted_after_a_dead_call_accepts_its_registration() {
+    let repo = fakes::git::repo("fiber-call-open-deleted-baseline");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_worktree(repo.path(), "new-wt");
+    drop(dead.guard);
+    std::fs::remove_file(baseline_file(&home)).expect("the owner deletes the baseline");
+
+    let next = begin_on_clock(&handle, repo.path(), &clock_at(1_700_000_000_123));
+
+    assert!(
+        next.guard.recovered.is_empty(),
+        "got {:?}",
+        next.guard.recovered
+    );
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+    assert!(lists_worktree(repo.path(), "new-wt"));
+    let adopted = std::fs::read_to_string(baseline_file(&home)).expect("baseline reads");
+    assert!(adopted.contains("new-wt"), "the new baseline records it");
+    assert!(call_open_mark(&home).exists(), "the new call owns a mark");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_begin_that_cannot_move_a_dead_calls_registration_refuses_and_keeps_the_mark() {
+    let repo = fakes::git::repo("fiber-call-open-refused");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    drop(dead.guard);
+    std::fs::write(
+        common_dir(repo.path()).join("fiber-quarantine"),
+        b"in the way",
+    )
+    .expect("a file blocks the directory");
+    let before = std::fs::read(baseline_file(&home)).expect("baseline reads");
+
+    let refused = handle
+        .begin(
+            repo.path(),
+            "git",
+            REGISTRY_IDENTITY_BOUND,
+            &clock_at(1_700_000_000_123),
+        )
+        .expect_err("a move that fails refuses the call");
+
+    let message = refused.to_string();
+    assert!(message.contains(".git/worktrees/new-wt"), "got {message}");
+    assert!(message.contains("not moved"), "got {message}");
+    assert!(
+        message.contains("The protected-path baseline is kept"),
+        "got {message}"
+    );
+    assert_eq!(
+        std::fs::read(baseline_file(&home)).expect("baseline reads"),
+        before
+    );
+    assert!(call_open_mark(&home).exists());
+    assert!(
+        baseline_file(&home)
+            .with_file_name("restore-failed")
+            .exists()
+    );
+    assert!(root.join(".git").is_file());
+    assert!(lists_worktree(repo.path(), "new-wt"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn startup_keeps_the_baseline_and_the_mark_when_the_move_fails() {
+    let repo = fakes::git::repo("fiber-call-open-startup-refused");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    register_worktree(repo.path(), "new-wt");
+    drop(dead.guard);
+    std::fs::write(
+        common_dir(repo.path()).join("fiber-quarantine"),
+        b"in the way",
+    )
+    .expect("a file blocks the directory");
+
+    let (_second, startup) = open_on_clock(&home, repo.path(), &clock_at(1_700_000_000_456));
+
+    let report = startup.expect("the failure is reported");
+    assert!(!report.failed.is_empty(), "got {report:?}");
+    assert!(baseline_file(&home).exists());
+    assert!(call_open_mark(&home).exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_calls_worktree_is_kept_when_the_next_session_runs_in_it() {
+    let repo = fakes::git::repo("fiber-call-open-runs-in");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    let root = register_worktree(repo.path(), "new-wt");
+    drop(dead.guard);
+
+    let (_second, startup) = open_on_clock(&home, &root, &clock_at(1_700_000_000_456));
+
+    assert!(
+        startup.is_none(),
+        "nothing is moved or failed, got {startup:?}"
     );
     assert!(root.join(".git").is_file());
     assert!(repo.path().join(".git/worktrees/new-wt").is_dir());
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dead_call_that_registered_nothing_leaves_no_quarantine_directory() {
+    let repo = fakes::git::repo("fiber-call-open-nothing");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let dead = begin_on_fake_clock(&handle, repo.path());
+    drop(dead.guard);
+
+    let next = begin_on_clock(&handle, repo.path(), &clock_at(1_700_000_000_123));
+
+    assert!(
+        next.guard.recovered.is_empty(),
+        "got {:?}",
+        next.guard.recovered
+    );
+    assert!(call_open_mark(&home).exists());
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+}
+
+#[test]
+fn the_probe_is_released_before_the_baseline_lock() {
+    // `docs/sandbox.md`, "Protected paths": a recovery releases the active-lock
+    // probe before the baseline lock.
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Spy(&'static str, Rc<RefCell<Vec<&'static str>>>);
+    impl Drop for Spy {
+        fn drop(&mut self) {
+            self.1.borrow_mut().push(self.0);
+        }
+    }
+
+    let order = Rc::new(RefCell::new(Vec::new()));
+
+    super::protected::release_in_order(
+        Spy("probe", Rc::clone(&order)),
+        Spy("baseline lock", Rc::clone(&order)),
+    );
+
+    assert_eq!(*order.borrow(), ["probe", "baseline lock"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_call_released_before_it_spawned_leaves_no_open_mark() {
+    let repo = fakes::git::repo("fiber-call-open-released");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+
+    begin.guard.release();
+
+    assert!(!call_open_mark(&home).exists());
+    register_worktree(repo.path(), "new-wt");
+    let next = begin_on_clock(&handle, repo.path(), &clock_at(1_700_000_000_123));
+    assert!(
+        next.guard.recovered.is_empty(),
+        "got {:?}",
+        next.guard.recovered
+    );
+    assert!(lists_worktree(repo.path(), "new-wt"));
+    assert!(!common_dir(repo.path()).join("fiber-quarantine").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_released_call_among_live_peers_leaves_the_mark() {
+    let repo = fakes::git::repo("fiber-call-open-released-peer");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let first = begin_on_fake_clock(&handle, repo.path());
+    let second = begin_on_fake_clock(&handle, repo.path());
+
+    first.guard.release();
+    assert!(call_open_mark(&home).exists(), "a peer is still running");
+    let _ended = second.guard.finish();
+
+    assert!(!call_open_mark(&home).exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_release_that_cannot_open_the_baseline_lock_leaves_the_mark() {
+    let repo = fakes::git::repo("fiber-call-open-release-no-lock");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, repo.path());
+    let begin = begin_on_fake_clock(&handle, repo.path());
+    let lock = baseline_file(&home).with_file_name("baseline.lock");
+    std::fs::remove_file(&lock).expect("lock removed");
+    std::fs::create_dir(&lock).expect("a directory in its place");
+
+    begin.guard.release();
+
+    assert!(call_open_mark(&home).exists());
 }
 
 #[cfg(target_os = "linux")]
