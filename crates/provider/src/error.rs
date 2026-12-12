@@ -41,6 +41,12 @@ pub enum Error {
     /// The connection could not be made, or dropped.
     #[error("could not be reached: {0}.")]
     Connection(String),
+    /// A connect or response timeout passed before headers arrived.
+    #[error("timed out: {0}.")]
+    Timeout(String),
+    /// The TLS handshake or verification failed.
+    #[error("TLS failed: {0}.")]
+    Tls(String),
     /// An error body went silent after its headers arrived.
     #[error("could not be reached: {message}.")]
     Stalled {
@@ -105,7 +111,9 @@ impl Error {
     /// The stable code a consumer switches on.
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::Connection(_) | Self::Stalled { .. } => ErrorCode::ConnectionFailed,
+            Self::Connection(_) => ErrorCode::ConnectionFailed,
+            Self::Timeout(_) | Self::Stalled { .. } => ErrorCode::Timeout,
+            Self::Tls(_) => ErrorCode::TlsFailed,
             Self::Status {
                 status,
                 body,
@@ -138,6 +146,8 @@ impl Error {
             // A failed signature is not retried.
             Self::Sign(_) => Some(false),
             Self::Connection(_)
+            | Self::Timeout(_)
+            | Self::Tls(_)
             | Self::StreamIncomplete(_)
             | Self::ReplyFailed { .. }
             | Self::UnknownStopReason(_)
@@ -173,6 +183,8 @@ impl Error {
                 | contract::signing::Error::LoginTimedOut { message: text },
             ) => (None, Some((None, secrets.redact(text)))),
             Self::Connection(_)
+            | Self::Timeout(_)
+            | Self::Tls(_)
             | Self::Stalled { .. }
             | Self::StreamIncomplete(_)
             | Self::UnknownStopReason(_)
@@ -268,7 +280,11 @@ fn sign_sentence(
         Sign::Credential { code, .. } if *code == ErrorCode::AuthenticationFailed => format!(
             "{provider}'s credential() failed: the token endpoint rejected the refresh.{advice}"
         ),
-        Sign::Credential { code, .. } if *code == ErrorCode::ConnectionFailed => {
+        Sign::Credential { code, .. }
+            if *code == ErrorCode::ConnectionFailed
+                || *code == ErrorCode::Timeout
+                || *code == ErrorCode::TlsFailed =>
+        {
             format!("{provider}'s credential() failed: the token endpoint could not be reached.")
         }
         Sign::Credential { .. } => format!("{provider}'s credential() failed.{advice}"),

@@ -24,7 +24,7 @@ Sessions:
   reviewer evidence --json                                                                                        Print the evidence behind the reviewer's notes as JSON
 
 Fiber itself:
-  setup [--provider <name>]... [--model <model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
+  setup [--provider <name>]... [--model <model>] [--reviewer-model <provider/model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
   update                                    Update the Fiber binary and every installed extension together; `upgrade` runs the same command, with `--channel stable|nightly`
   approve [--yes]                           Show what this repository ships and approve it
   login [<name>] [--as <label>] [--device]   Store a provider's key or an extension's secret
@@ -574,15 +574,26 @@ Ask the questions a new install needs, applying each answer
 Usage: fiber setup [OPTIONS]
 
 Options:
-      --provider <name>               Sign in to this provider, as `fiber login <name>` does. May repeat
-      --model <model>                 The default model, written to the global `config.json`
-      --thinking <level>              The default thinking level for the model, written beside it
-      --import <claude-code | codex>  Import this source's configuration, as `fiber import` does. May repeat [possible values: claude-code, codex]
-      --completions <shell>           Install completions for this shell in its startup file [possible values: bash, zsh, fish]
-      --no-completions                Leave the shell's startup file alone
-      --hub                           Register the hub as a login service, as `fiber hub install` does
-      --no-hub                        Leave the hub's login service alone
-  -h, --help                          Print help
+      --provider <name>
+          Sign in to this provider, as `fiber login <name>` does. May repeat
+      --model <model>
+          The default model, written to the global `config.json`
+      --reviewer-model <provider/model>
+          The model that reviews calls, written to the global `reviewer.model`
+      --thinking <level>
+          The default thinking level for the model, written beside it
+      --import <claude-code | codex>
+          Import this source's configuration, as `fiber import` does. May repeat [possible values: claude-code, codex]
+      --completions <shell>
+          Install completions for this shell in its startup file [possible values: bash, zsh, fish]
+      --no-completions
+          Leave the shell's startup file alone
+      --hub
+          Register the hub as a login service, as `fiber hub install` does
+      --no-hub
+          Leave the hub's login service alone
+  -h, --help
+          Print help
 ```
 
 ## fiber logout

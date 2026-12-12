@@ -59,6 +59,9 @@ pub(crate) enum ShellError {
         /// The refused command, quoted verbatim in the refusal.
         command: String,
     },
+    /// The command is empty or only whitespace, so there is nothing to run.
+    #[error("The command was empty: give `command` a command to run.")]
+    EmptyCommand,
     /// The command could not be spawned.
     #[error("The command could not be started: {source}.")]
     NotStarted {
@@ -347,6 +350,7 @@ impl ShellError {
             | Self::DetachConfined
             | Self::NoJobs
             | Self::NoDetach
+            | Self::EmptyCommand
             | Self::BareWait { .. } => ErrorCode::InvalidArguments,
             Self::NotStarted { .. } | Self::NotReaped | Self::SandboxApply { .. } => {
                 ErrorCode::ToolError

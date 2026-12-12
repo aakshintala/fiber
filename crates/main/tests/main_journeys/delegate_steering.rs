@@ -192,10 +192,12 @@ fn queued_delegate_steering_journey() {
             run.write(b"go\r");
             // The delegate's model request is recorded and unanswered:
             // its turn is open for as long as the test holds it.
-            assert!(
-                delegate_provider.await_requests(1, setup.deadline.start_wait()),
-                "the held delegate model request"
-            );
+            let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+            if !delegate_provider.await_requests(1, setup.deadline.start_wait()) {
+                let report =
+                    super::support::journey::delegate_request_failure_report(&run, &sessions);
+                panic!("{report}");
+            }
             let requests = delegate_provider.requests();
             assert_eq!(requests.len(), 1);
             assert_eq!(requests[0].method, "POST");

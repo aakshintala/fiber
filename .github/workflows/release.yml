@@ -24,7 +24,10 @@ name: Release
 # skips the nightly path.
 # After the release is published, the site jobs build the user docs site
 # from the newest stable and nightly tags and deploy it to Pages
-# (docs/ci.md, "The user docs site").
+# (docs/ci.md, "The user docs site"). A nightly is also installed headless
+# in a clean container once it is published; a failure there fails the run
+# and leaves the published nightly in place (docs/ci.md, "The nightly
+# install smoke").
 on:
   push:
     branches: [main]
@@ -1358,10 +1361,108 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file body.md
           fi
 
+  nightly-install-smoke:
+    name: Nightly install smoke
+    needs: [nightly-preflight, nightly-publish]
+    if: always() && needs.nightly-preflight.outputs.nightly-needed == 'publish' && needs.nightly-preflight.result == 'success' && needs.nightly-publish.result == 'success'
+    runs-on: ubuntu-24.04
+    # A clean image: no Fiber home, no terminal, and none of the runner's tools.
+    container: ubuntu:24.04
+    # A new job gets a generous bound: five minutes of apt, the installer's
+    # download, and `fiber extension install hooks` at its own 15-second
+    # connect and 300-second silence limits (docs/ci.md, "Job time limits").
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.nightly-preflight.outputs.nightly-version }}
+    steps:
+      - name: Install what the installer and the checks need
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          apt-get $APT_OPTS install -y --no-install-recommends ca-certificates curl git jq
+      # The checkout is this nightly's own commit: the checks read the
+      # first-party extension set from its tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the published nightly
+        # The one credential: a provider signed in by its environment variable
+        # is the only headless sign-in, and that provider ships no reviewer
+        # model, so the doctor check can find the finding the flag removes.
+        env:
+          DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
+        run: |
+          set -euo pipefail
+          if [ -e "$HOME/.fiber" ]; then
+            echo "nightly-install-smoke: $HOME/.fiber exists: the container is not clean." >&2
+            exit 1
+          fi
+          if ( : </dev/tty ) 2>/dev/null; then
+            echo "nightly-install-smoke: /dev/tty opens: the container has a terminal." >&2
+            exit 1
+          fi
+          curl -fsSL "https://github.com/aakshintala/fiber/releases/download/v$VERSION/install.sh" | sh -s -- --channel nightly --no-path -- --model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --reviewer-model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --no-hub
+      - name: Check both binaries and the extensions
+        run: bash scripts/nightly-install-smoke install "$VERSION"
+      - name: Check a first-party extension installs
+        run: bash scripts/nightly-install-smoke extension "$VERSION"
+      - name: Check the doctor
+        env:
+          DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
+        run: bash scripts/nightly-install-smoke doctor "$VERSION"
+      - name: Check a tool call runs
+        run: bash scripts/nightly-install-smoke shell "$VERSION"
+
+  nightly-install-smoke-report:
+    name: Nightly install smoke issue
+    needs: [nightly-preflight, nightly-install-smoke]
+    if: always() && github.event_name == 'schedule' && needs.nightly-install-smoke.result != 'skipped'
+    runs-on: ubuntu-24.04
+    # New, so a generous bound for two or three GitHub API calls (docs/ci.md, "Job time limits").
+    timeout-minutes: 5
+    # Only this job writes issues. It checks nothing out and runs no Fiber
+    # code, so nothing under test can reach the token.
+    permissions:
+      issues: write
+    steps:
+      - name: Open, comment on or close the smoke issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Nightly headless install smoke failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.nightly-install-smoke.result }}
+          VERSION: ${{ needs.nightly-preflight.outputs.nightly-version }}
+        run: |
+          case "$RESULT" in
+            failure | cancelled | success) ;;
+            *) exit 0 ;;
+          esac
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number,title \
+            -q "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [ "$RESULT" = success ]; then
+            if [ -n "$number" ]; then
+              gh issue close --repo "$GITHUB_REPOSITORY" "$number" --comment "The nightly $VERSION passed the install smoke: $RUN_URL"
+            fi
+            exit 0
+          fi
+          # shellcheck disable=SC2016 # the backticks are literal markdown in the issue body; printf expands the %s.
+          printf 'The install smoke of the nightly `%s` did not pass (%s): %s\n\nThe run page names the failing check. The nightly stays published: CI never deletes or rolls back a release. The next nightly that passes the smoke closes this issue.\n\nRed main goes first (`docs/workflow.md`, "Merging").\n' \
+            "$VERSION" "$RESULT" "$RUN_URL" > body.md
+          if [ -n "$number" ]; then
+            gh issue comment --repo "$GITHUB_REPOSITORY" "$number" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label bug --body-file body.md
+          fi
+
   nightly-failure:
     name: Nightly failure issue
-    # Every scheduled nightly job but the update check, which files its own
-    # issue (docs/ci.md, "Nightly failures").
+    # Every scheduled nightly job but the update check and the install
+    # smoke, which each file their own issue (docs/ci.md, "Nightly failures").
     needs:
       - nightly-preflight
       - nightly-build

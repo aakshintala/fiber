@@ -561,6 +561,7 @@ impl DelegateMessage {
             | ErrorCode::InvalidArguments
             | ErrorCode::InvalidRequest
             | ErrorCode::IoFailed
+            | ErrorCode::KeeperMissing
             | ErrorCode::KeeperTimeout
             | ErrorCode::LogCorrupt
             | ErrorCode::LoginUrl
@@ -616,6 +617,7 @@ impl DelegateMessage {
             | ErrorCode::StateTooLarge
             | ErrorCode::StreamClosed
             | ErrorCode::StreamIncomplete
+            | ErrorCode::TlsFailed
             | ErrorCode::SummaryFailed
             | ErrorCode::SwitchPending
             | ErrorCode::Timeout

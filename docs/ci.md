@@ -736,7 +736,9 @@ journey, the comment appends `Streak: <n> consecutive failures since
 <first-sha>.`, counting this run and using the full SHA of the first failing
 commit; incomplete history keeps the plain sighting. It never blocks a merge,
 and it is not part of the gate. In the nightly, a failure reports and does
-not stop the publish.
+not stop the publish. The nightly's report also runs when the run failed, such
+as on a failed install smoke after the publish (`docs/ci.md`, "The nightly
+install smoke"), so that failure does not hide the night's journey issues.
 
 ## Toolchain
 
@@ -802,7 +804,10 @@ anything builds. Before the release workflow publishes anything, it:
 
 The Release is created as a draft and published last, with the version's
 `CHANGELOG.md` section as its notes; publishing is what creates
-`v<version>`, so a failure leaves no tag and no Release.
+`v<version>`, so a failure before publishing leaves no tag and no Release. A
+nightly's install smoke (`docs/ci.md`, "The nightly install smoke") runs after
+the publish, so its failure fails the run and leaves the published nightly in
+place.
 
 After a stable release, the release workflow writes a patch that lowers every
 ceiling in `docs/performance.md` that the release measured at less than half
@@ -846,10 +851,81 @@ owner runs the workflow once from `main`
 (`gh workflow run release.yml -R aakshintala/fiber --ref main`); a branch
 cannot dispatch it.
 
+### The nightly install smoke
+
+The `nightly-install-smoke` job in `.github/workflows/release.yml` proves that
+what a nightly published installs and works for a person with nothing set up.
+It runs only after a nightly publishes, under the same publish gate as the
+update check, on Linux x86_64; macOS can follow. The job runs in a clean
+`ubuntu:24.04` container, and its install step fails when `$HOME/.fiber`
+exists or `/dev/tty` opens, so "no Fiber home and no terminal" is checked, not
+assumed. It checks out the nightly's own commit, with no credential, and
+installs with that nightly's published `install.sh`:
+
+```
+curl -fsSL <this nightly's install.sh> | sh -s -- --channel nightly --no-path -- --model scripted/<fixture> --reviewer-model scripted/<fixture> --no-hub
+```
+
+The fixture is `scripts/nightly-install-smoke.json`, a scripted provider
+(`docs/model-routing.md`, "The scripted provider") whose one call is a shell
+command. The install and doctor steps set `DATABRICKS_TOKEN` to a dummy and
+no step passes `--provider`: a provider login reads its key from the
+installer's input, which under `curl | sh` is the exhausted script pipe, so
+the environment variable is the only headless sign-in. Databricks ships no
+reviewer model, which lets the doctor step find the reviewer finding if the
+flag stops writing the setting. The dummy reaches no other step, so a stray
+provider call has no token.
+
+Each check is one step that runs `scripts/nightly-install-smoke <check>
+<version>`; every `fiber` call in it runs in an empty directory with its input
+from `/dev/null`:
+
+- `install`: `fiber` and `fiber-keeper` are installed, `fiber --version` is
+  exactly the nightly's version, and `fiber extension list` holds a row for
+  every directory under `providers/` and `extensions/` of the checkout, each
+  at the nightly's version, with one leading `v` tolerated on a row because a
+  git install records the tag.
+- `extension`: `fiber extension install hooks` reinstalls a first-party
+  extension, and `hooks` stays at the nightly's version (`docs/extensions.md`,
+  "Installing").
+- `doctor`: `fiber doctor` exits 0, shows the dummy-token provider as found,
+  prints no `reviewer model is not set`, and `fiber config get
+  reviewer.model` is the fixture.
+- `shell`: one `fiber ask` turn runs the fixture's shell call and its output
+  reaches the event stream, which proves `fiber-keeper` is in place. The
+  session runs in `auto`, where the reviewer would judge a shell call
+  (`docs/permissions.md`, "Headless"), and the reviewer here is the same
+  script; the check writes a standing rule that allows exactly the fixture's
+  command first (`docs/configuration.md`, "Standing rules"), so the call never
+  reaches it.
+
+The installer reads the unauthenticated release list, held to 60 requests an
+hour for each address. A rate-limited list, a list that omits the new nightly,
+a failed image pull and a cancelled smoke each fail the job with no retry and
+no wait, and the failure names the versions it compared.
+
+A smoke failure leaves that nightly published, fails the run and, on a
+scheduled run, opens or updates one `Nightly headless install smoke failed`
+issue labelled `bug` through the `nightly-install-smoke-report` job, which holds
+only `issues: write`, checks nothing out and runs no Fiber code. CI never
+deletes or rolls back a release. The next scheduled nightly that runs the smoke
+and passes closes the issue, as does a same-commit rerun of the failed jobs.
+A manually dispatched run fails red and reports nothing, like any other manual
+nightly failure: manual runs are for experiments. A failed smoke is a red
+nightly, so merges pause (`docs/workflow.md`, "Merging"). The stable release is
+protected apart from CI: its go/no-go requires a passing smoke on the nightly
+it is cut from (`docs/releasing.md`, "Cutting a release").
+
+The checks are a shell script with its own self-test,
+`scripts/test-nightly-install-smoke`, which `scripts/check` runs
+(`docs/testing.md`, "Levels"). The job is proven by its first scheduled run
+after the merge.
+
 ### Nightly failures
 
 When a scheduled nightly has a failed or cancelled job, other than the update
-check, which files its own issue, the `nightly-failure` job in
+check and the install smoke, which each file their own issue, the
+`nightly-failure` job in
 `.github/workflows/release.yml` opens a `Nightly release failed` issue
 labelled `bug`, naming the run, the commit and the jobs that were not green,
 or comments on the open one. It holds only `issues: write`, checks nothing out

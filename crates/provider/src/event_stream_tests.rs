@@ -122,6 +122,33 @@ fn the_checksum_is_crc32_iso_hdlc() {
 }
 
 #[test]
+fn a_timed_out_partial_message_reports_timeout() {
+    struct TimesOutAfterPrefix(bool);
+
+    impl Read for TimesOutAfterPrefix {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "idle bound elapsed",
+                ));
+            }
+            self.0 = true;
+            let prefix = [0, 0, 0, 1];
+            buf[..prefix.len()].copy_from_slice(&prefix);
+            Ok(prefix.len())
+        }
+    }
+
+    let error = read(TimesOutAfterPrefix(false), |_| Ok(false)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Timeout(_)),
+        "a timed-out partial frame is a timeout: {error:?}"
+    );
+    assert_eq!(error.code(), ErrorCode::Timeout);
+}
+
+#[test]
 fn the_empty_message_vector_reads_as_one_message_with_nothing_in_it() {
     // AWS's event-stream test suite, `encoded/positive/empty_message`.
     let bytes = [

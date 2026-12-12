@@ -66,7 +66,7 @@ struct Sink {
 impl Web {
     /// Writes one text message as a single frame. Fails once the sink is
     /// closed, so nothing is written past a close.
-    fn text(&self, bytes: &[u8]) -> io::Result<()> {
+    pub(crate) fn text(&self, bytes: &[u8]) -> io::Result<()> {
         self.write_frame(frame::text_frame(bytes))
     }
 
@@ -78,7 +78,7 @@ impl Web {
     /// Writes one close frame and marks the sink closed: one close per
     /// connection, waited for rather than written beside. A write that
     /// fails still closes the sink: the connection is gone either way.
-    fn close(&self, code: u16, reason: &str) {
+    pub(crate) fn close(&self, code: u16, reason: &str) {
         send_close(self, &frame::close_frame(code, reason));
     }
 

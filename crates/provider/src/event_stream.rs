@@ -140,6 +140,9 @@ fn fill(stream: &mut impl Read, buf: &mut [u8]) -> Result<bool, Error> {
             Ok(0) => return Ok(false),
             Ok(n) => filled += n,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::TimedOut => {
+                return Err(Error::Timeout(e.to_string()));
+            }
             Err(e) => return Err(Error::Connection(e.to_string())),
         }
     }

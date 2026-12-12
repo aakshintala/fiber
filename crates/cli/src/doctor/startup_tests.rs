@@ -252,6 +252,42 @@ fn doctor_composition_parity() {
 }
 
 #[test]
+fn doctor_marks_a_missing_reviewer_without_blocking_startup() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({"model": "fake/m"}));
+
+    let checked = setup.check(&[], &env_of(&[]));
+    assert!(
+        checked.blocker.is_none(),
+        "{:#?}",
+        checked.blocker.map(|b| b.line)
+    );
+    assert!(checked.blockers.is_empty());
+    assert!(checked.model.reviewer_model_missing);
+}
+
+#[test]
+fn doctor_silences_the_reviewer_finding_when_the_global_reviewer_is_set() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "reviewer": {"model": "chosen/provider-model"}
+    }));
+
+    let checked = setup.check(&[], &env_of(&[]));
+    assert!(
+        checked.blocker.is_none(),
+        "{:#?}",
+        checked.blocker.map(|b| b.line)
+    );
+    assert!(!checked.model.reviewer_model_missing);
+}
+
+#[test]
 fn doctor_reports_a_composition_failure_as_a_blocker() {
     let setup = Setup::new();
     let mut data = provider(
@@ -847,6 +883,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
             model: contract::feedback::DoctorModel {
                 name: None,
                 provider: None,
+                reviewer_model_missing: false,
                 credential: None,
             },
             providers: Vec::new(),
