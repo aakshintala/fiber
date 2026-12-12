@@ -13,12 +13,30 @@
 )]
 
 use std::fs;
+use std::path::Path;
 
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
 use super::pty::{Grid, Mark, Run};
 use super::{Setup, write_json};
+
+/// The report for a missing delegate model request: its wait name, recent
+/// session event tails and the current terminal screen. The screen is read
+/// here so a journey only asks for this report on the failure path.
+pub(crate) fn delegate_request_failure_report(run: &Run, sessions: &Path) -> String {
+    let screen = run.screen();
+    delegate_request_failure_report_from_screen(sessions, &screen.contents)
+}
+
+/// Composes the delegate-request failure report from captured diagnostics.
+pub(crate) fn delegate_request_failure_report_from_screen(sessions: &Path, screen: &str) -> String {
+    format!(
+        "the held delegate model request; session event tails:\n{}\nscreen:\n{}",
+        super::session_logs_tail(sessions),
+        screen
+    )
+}
 
 /// The spinner glyphs of the working line: braille frames, or `●` under
 /// reduced motion.

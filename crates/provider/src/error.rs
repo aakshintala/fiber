@@ -41,6 +41,12 @@ pub enum Error {
     /// The connection could not be made, or dropped.
     #[error("could not be reached: {0}.")]
     Connection(String),
+    /// A connect or response timeout passed before headers arrived.
+    #[error("timed out: {0}.")]
+    Timeout(String),
+    /// The TLS handshake or verification failed.
+    #[error("TLS failed: {0}.")]
+    Tls(String),
     /// An error body went silent after its headers arrived.
     #[error("could not be reached: {message}.")]
     Stalled {
@@ -61,7 +67,7 @@ pub enum Error {
         retry_after: Option<f64>,
         /// The `x-should-retry` header, when the response carried one.
         should_retry: Option<bool>,
-        /// The host and path the request went to, from [`target`].
+        /// The sanitized host and path the request went to.
         url: String,
         /// The exception AWS named in `X-Amzn-ErrorType`, the part before
         /// its first `:`, such as `ValidationException`: AWS names it
@@ -105,7 +111,9 @@ impl Error {
     /// The stable code a consumer switches on.
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::Connection(_) | Self::Stalled { .. } => ErrorCode::ConnectionFailed,
+            Self::Connection(_) => ErrorCode::ConnectionFailed,
+            Self::Timeout(_) | Self::Stalled { .. } => ErrorCode::Timeout,
+            Self::Tls(_) => ErrorCode::TlsFailed,
             Self::Status {
                 status,
                 body,
@@ -138,6 +146,8 @@ impl Error {
             // A failed signature is not retried.
             Self::Sign(_) => Some(false),
             Self::Connection(_)
+            | Self::Timeout(_)
+            | Self::Tls(_)
             | Self::StreamIncomplete(_)
             | Self::ReplyFailed { .. }
             | Self::UnknownStopReason(_)
@@ -173,6 +183,8 @@ impl Error {
                 | contract::signing::Error::LoginTimedOut { message: text },
             ) => (None, Some((None, secrets.redact(text)))),
             Self::Connection(_)
+            | Self::Timeout(_)
+            | Self::Tls(_)
             | Self::Stalled { .. }
             | Self::StreamIncomplete(_)
             | Self::UnknownStopReason(_)
@@ -209,8 +221,12 @@ impl Error {
                 },
                 ErrorCode::InvalidRequest,
             ) => {
-                format!("{provider} answered HTTP 404 for {url}. Check the base URL.")
+                format!(
+                    "{provider} answered HTTP 404 for {}. Check the base URL.",
+                    secrets.redact(url)
+                )
             }
+            (Self::Connection(_), _) => secrets.redact(&format!("{provider} {self}")),
             _ => format!("{provider} {self}"),
         };
         Failure {
@@ -264,7 +280,11 @@ fn sign_sentence(
         Sign::Credential { code, .. } if *code == ErrorCode::AuthenticationFailed => format!(
             "{provider}'s credential() failed: the token endpoint rejected the refresh.{advice}"
         ),
-        Sign::Credential { code, .. } if *code == ErrorCode::ConnectionFailed => {
+        Sign::Credential { code, .. }
+            if *code == ErrorCode::ConnectionFailed
+                || *code == ErrorCode::Timeout
+                || *code == ErrorCode::TlsFailed =>
+        {
             format!("{provider}'s credential() failed: the token endpoint could not be reached.")
         }
         Sign::Credential { .. } => format!("{provider}'s credential() failed.{advice}"),
@@ -454,17 +474,6 @@ pub(crate) fn stream_failure(error: &Value, code: Option<String>) -> Error {
         return Error::QuotaExceeded(message);
     }
     Error::ReplyFailed { code, message }
-}
-
-/// The host and path of `url`: no scheme, credentials, query or fragment, so
-/// a failure can name where a request went without leaking a key in the
-/// query string.
-pub(crate) fn target(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
-    let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
-    let host = authority.rsplit('@').next().unwrap_or(authority);
-    format!("{host}{path}")
 }
 
 /// Whether an error body says the provider does not know the model: the

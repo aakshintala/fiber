@@ -490,10 +490,14 @@ fn run(args: &[String]) -> Result<bool, String> {
             let sources = rust_files(&members)?;
             let test_files = select::test_files(rest, &members, &sources)?;
             let index = test_index::TestIndex::build(Path::new("."), &test_files, &members, None)?;
-            let (filter, packages) = select::test_filter(rest, &members, &sources, &index)?;
+            let (filter, packages, dropped) =
+                select::test_filter(rest, &members, &sources, &index)?;
             println!("filter\t{filter}");
             for package in packages {
                 println!("package\t{package}");
+            }
+            for path in dropped {
+                println!("dropped\t{path}");
             }
             for path in select::unrun_test_files(rest, &members) {
                 println!("unrun\t{path}");

@@ -515,11 +515,35 @@ pub(crate) fn new_session(
     // Its own reads: the worktree's `git worktree add` runs through them,
     // so a signal kills git and its hook together.
     shutdown::arm(signals, &reads);
-    let isolation = match doors::isolate(&launch, &home, &id, Arc::clone(&clock), &|command| {
-        reads.command(command, crate::switch::COMMAND_BOUND, &*clock)
-    }) {
+    // No handle exists yet. A confined call of another session of this
+    // project may end while the worktree registers, so the registration is
+    // recorded as Fiber's own under the baseline lock.
+    let protection = tools::ProtectedPaths::deferred(&home, &launch).ok();
+    let isolation = match crate::delegates::registering(
+        protection.as_deref(),
+        &launch,
+        || {
+            doors::isolate(&launch, &home, &id, Arc::clone(&clock), &|command| {
+                reads.command(command, crate::switch::COMMAND_BOUND, &*clock)
+            })
+        },
+        |isolation| Some(isolation.path().to_path_buf()),
+    ) {
         Ok(isolation) => isolation,
-        Err(failure) => return report(signals, Failure::from(failure)),
+        Err(tools::Registering::Create(failure)) => {
+            return report(signals, Failure::from(failure));
+        }
+        Err(tools::Registering::Protect(cause)) => {
+            return report(
+                signals,
+                failed(
+                    ErrorCode::IoFailed,
+                    format!(
+                        "The session's worktree was created but could not be recorded as protected: {cause}."
+                    ),
+                ),
+            );
+        }
     };
     if let Err(e) = std::env::set_current_dir(isolation.path()) {
         let failure = failed(
@@ -1098,6 +1122,7 @@ pub(crate) fn assemble_session(
         model: model_quota,
         notice,
     } = switching.quota_readers();
+    crate::keeper::check_keeper_once(&fiber_path)?;
     let delegates = crate::delegates::Delegates::new(
         fiber_path.clone(),
         home.clone(),
@@ -1109,7 +1134,8 @@ pub(crate) fn assemble_session(
         resolve,
         Arc::clone(&sandbox),
     )
-    .with_quota(model_quota);
+    .with_quota(model_quota)
+    .with_protection(Arc::clone(&protection));
     // Before the log exists: a failure here, such as not finding the running
     // binary, leaves no session line; every server starts with the session too.
     // The `skill` tool answers from the loop's set: the reader shares it,

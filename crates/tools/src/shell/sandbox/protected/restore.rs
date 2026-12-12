@@ -4,6 +4,7 @@
 //! report. File comparison never follows symlinks.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::Path;
 
 use super::baseline::{Entry, EntryKind, StatePaths, read_baseline};
@@ -60,7 +61,7 @@ pub(crate) fn compare_restore_entries(entries: &[Entry]) -> Report {
 /// recursive helper below owns every kind. Returns the cause when the
 /// compare or the restore fails.
 pub(crate) fn reconcile(entry: &Entry, report: &mut Report) -> Result<(), String> {
-    let path = Path::new(&entry.path);
+    let path = entry.path.as_path();
     if matches!(entry.kind, EntryKind::File { .. })
         && let Some(parent) = path.parent()
     {
@@ -117,8 +118,10 @@ fn reconcile_kind(path: &Path, kind: &EntryKind) -> Result<bool, String> {
             Ok(changed)
         }
         EntryKind::Symlink { target } => {
+            // Bytes, not `Path` equality: that compares components, so `a/`
+            // and `./a` would pass for `a`.
             let same = std::fs::read_link(path)
-                .map(|current| current.to_string_lossy() == *target)
+                .map(|current| current.as_os_str() == target.as_os_str())
                 .unwrap_or(false);
             if same {
                 return Ok(false);
@@ -180,7 +183,7 @@ fn apply_mode(path: &Path, mode: u32) -> Result<(), String> {
 /// a rename, a new file or a new directory entry cannot escape detection.
 fn reconcile_children(
     dir: &Path,
-    children: &BTreeMap<String, EntryKind>,
+    children: &BTreeMap<OsString, EntryKind>,
     changed: &mut bool,
 ) -> Result<(), String> {
     for (name, kind) in children {
@@ -192,7 +195,7 @@ fn reconcile_children(
     let mut current = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|source| source.to_string())? {
         let entry = entry.map_err(|source| source.to_string())?;
-        current.push(entry.file_name().to_string_lossy().into_owned());
+        current.push(entry.file_name());
     }
     for name in current {
         if !children.contains_key(&name) {
@@ -205,7 +208,7 @@ fn reconcile_children(
 
 /// Removes whatever `path` holds: a file or symlink, or a directory tree.
 /// Absent is already removed.
-fn remove_any(path: &Path) -> Result<(), String> {
+pub(super) fn remove_any(path: &Path) -> Result<(), String> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

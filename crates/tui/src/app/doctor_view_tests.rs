@@ -30,6 +30,7 @@ fn report() -> DoctorReport {
         model: DoctorModel {
             name: Some("vendor/model".to_owned()),
             provider: Some("zeta".to_owned()),
+            reviewer_model_missing: false,
             credential: Some(credential("API_KEY", DoctorReadiness::Found)),
         },
         providers: vec![
@@ -111,6 +112,18 @@ fn line(screen: &[String], contains: &str) -> usize {
         .iter()
         .position(|row| row.contains(contains))
         .unwrap_or_else(|| panic!("missing {contains:?} in {screen:#?}"))
+}
+
+#[test]
+fn missing_reviewer_model_is_reported_in_the_model_section() {
+    let mut report = report();
+    report.model.reviewer_model_missing = true;
+    let lines = screen(&Doctor::open(report), 100, 40);
+    let row = line(&lines, "reviewer model is not set");
+    assert!(
+        lines[row].contains("fiber setup --reviewer-model <provider/model>"),
+        "{lines:?}"
+    );
 }
 
 #[test]

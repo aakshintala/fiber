@@ -32,19 +32,28 @@ impl App {
     }
 
     /// Rebuilds the pre-install candidate from fresh pages and replaces
-    /// the prior candidate. A rebuild never starts from the prior
-    /// candidate; only the newest candidate is installed. It runs only
-    /// while the tail is reading; the post-frame count phase never
-    /// rebuilds the displayed preview.
+    /// the prior candidate. The empty seed's pages are reused until a
+    /// tail line is folded; later candidates rebuild from fresh pages.
+    /// A rebuild never starts from a non-empty prior candidate; only the
+    /// newest candidate is installed. It runs only while the tail is
+    /// reading; the post-frame count phase never rebuilds the displayed
+    /// preview.
     fn fold_preview(&mut self) {
         let lines = if let Overlay::Reading(tail) = &self.overlay {
             tail.turn_lines()
         } else {
             return;
         };
-        let mut fresh = self.attached_screen().pages().fresh();
-        fresh.set_image_ids(self.images.id_allocator.clone());
+        let mut fresh = match self.preview.take() {
+            Some(preview) if !preview.has_folded_lines => preview.pages,
+            _ => {
+                let mut fresh = self.attached_screen().pages().fresh();
+                fresh.set_image_ids(self.images.id_allocator.clone());
+                fresh
+            }
+        };
         let mut busy = None;
+        let has_folded_lines = lines.as_ref().is_some_and(|lines| !lines.is_empty());
         if let Some(lines) = lines {
             // The candidate is not drawn until installation, so its
             // open-page recount waits for the batch's end and counts once.
@@ -57,7 +66,11 @@ impl App {
             }
             fresh.flush();
         }
-        self.preview = Some(overlay::Preview { pages: fresh, busy });
+        self.preview = Some(overlay::Preview {
+            pages: fresh,
+            busy,
+            has_folded_lines,
+        });
     }
 
     /// The args of the open's next tail read: none when the walk
@@ -98,8 +111,9 @@ impl App {
 
     /// Folds one tail answer into the open's read: an answer that
     /// leaves a gap, or a line carrying no seq, ends the tail as failed
-    /// with the out-of-order notice. A valid answer rebuilds the
-    /// pre-install candidate from fresh pages, replacing the old one.
+    /// with the out-of-order notice. A valid answer updates the
+    /// pre-install candidate, reusing its untouched empty pages and
+    /// rebuilding from fresh pages after any tail lines were folded.
     pub(crate) fn tail_lines(&mut self, lines: Vec<Envelope>) {
         {
             let Overlay::Reading(tail) = &mut self.overlay else {

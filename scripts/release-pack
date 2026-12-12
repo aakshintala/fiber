@@ -255,9 +255,9 @@ tree_version() {
   ' "$1/crates/main/Cargo.toml" 2> /dev/null || true
 }
 
-# Prints `<bumped>-nightly.<date>`: the patch +1 of the `fiber` crate's
-# version in the tree at $1, for the YYYYMMDD date $2. A bad tree,
-# version or date fails naming the fault.
+# Prints the nightly pre-release version for the fiber crate in the tree at
+# $1, for the YYYYMMDD date $2. A bad tree, version or date fails naming
+# the fault.
 nightly_version() {
   version=$(tree_version "$1")
   [ -n "${version:-}" ] || fail "$1 holds no fiber version such as 0.0.0." 2
@@ -272,7 +272,13 @@ nightly_version() {
     *[!0-9/]* | *//* | /* | */) fail "$version is not a version such as 0.0.0." 2 ;;
   esac
   [ "$major.$minor.$patch" = "$version" ] || fail "$version is not a version such as 0.0.0." 2
-  printf '%s.%s.%s-nightly.%s\n' "$major" "$minor" "$((patch + 1))" "$2"
+  if [ "$version" = 0.0.0 ]; then
+    printf '1.0.0-nightly.%s\n' "$2"
+  elif [ "$major" -ge 1 ]; then
+    printf '%s.%s.0-nightly.%s\n' "$major" "$((10#$minor + 1))" "$2"
+  else
+    printf '%s.%s.%s-nightly.%s\n' "$major" "$minor" "$((10#$patch + 1))" "$2"
+  fi
 }
 
 # Prints `publish`, or `skip: main unchanged since <tag>` naming the

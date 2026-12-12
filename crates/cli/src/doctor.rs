@@ -231,6 +231,9 @@ fn report_lines(report: &DoctorReport) -> Vec<String> {
         (Some(model), None) => lines.push(format!("model: {model}")),
         (None, _) => lines.push("model: none".to_owned()),
     }
+    if let Some(line) = contract::feedback::doctor_reviewer_line(&report.model) {
+        lines.push(line.to_owned());
+    }
     if let Some(credential) = &report.model.credential {
         lines.push(format!(
             "credential {}: {} ({})",

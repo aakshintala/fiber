@@ -29,7 +29,7 @@ Sessions:
   reviewer evidence --json                                                                                        Print the evidence behind the reviewer's notes as JSON
 
 Fiber itself:
-  setup [--provider <name>]... [--model <model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
+  setup [--provider <name>]... [--model <model>] [--reviewer-model <provider/model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]  Ask the questions a new install needs, applying each answer
   update                                    Update the Fiber binary and every installed extension together; `upgrade` runs the same command, with `--channel stable|nightly`
   approve [--yes]                           Show what this repository ships and approve it
   login [<name>] [--as <label>] [--device]   Store a provider's key or an extension's secret
@@ -776,6 +776,9 @@ pub(crate) struct SetupArgs {
     /// The default model, written to the global `config.json`.
     #[arg(long, value_name = "model")]
     pub(crate) model: Option<String>,
+    /// The model that reviews calls, written to the global `reviewer.model`.
+    #[arg(long = "reviewer-model", value_name = "provider/model")]
+    pub(crate) reviewer_model: Option<String>,
     /// The default thinking level for the model, written beside it.
     #[arg(long, value_name = "level")]
     pub(crate) thinking: Option<String>,

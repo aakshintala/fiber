@@ -158,6 +158,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `extensions."<name>".startup_timeout_ms` | 5000 | yes | A process extension's startup deadline. |
 | `extensions."<name>".commands."<command>"` | none | yes | A new name for one of the extension's commands, when two extensions clash. |
 | `extensions."<name>".tools.enabled`, `extensions."<name>".tools.disabled` | none | yes | Lists of the extension's tool names to declare or leave out, as an MCP server's `tools.enabled` and `tools.disabled` do ("MCP servers"); the terminal's `/tools` switch writes them (`docs/tui.md`, "Swapped views"). |
+| `extensions."<name>".providers.disabled` | none | yes | The extension's provider names to leave out. |
 | `extensions."<name>".hook_timeout_ms` | the callback's own | no | Overrides the timeout of every hook and watcher the extension registers, including the entries the `hooks` extension registers from configuration. |
 | `hooks.order."<hook point>"` | none | no | Extension names in the order their hooks run at that point (`docs/extensions.md`, "When several hooks share a point"). |
 | `providers."<name>".credential` | `default`; `fiber login` writes the first label it stores | no | The credential label a new session uses (`docs/model-routing.md`, "Which credential a session uses"). |

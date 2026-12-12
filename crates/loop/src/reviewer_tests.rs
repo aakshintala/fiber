@@ -1068,6 +1068,8 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::ProviderUnavailable,
         contract::ErrorCode::ConnectionFailed,
         contract::ErrorCode::StreamIncomplete,
+        contract::ErrorCode::Timeout,
+        contract::ErrorCode::TlsFailed,
     ] {
         match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
             crate::Decision::Retry(delay) => {
@@ -1083,7 +1085,7 @@ fn a_transient_reviewer_failure_retries_once() {
     }
     // Codes the error doc never retries fail unchanged.
     for code in [
-        contract::ErrorCode::Timeout,
+        contract::ErrorCode::HttpError,
         contract::ErrorCode::InvalidRequest,
     ] {
         match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {

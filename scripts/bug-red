@@ -242,6 +242,21 @@ fi
 # shellcheck disable=SC2046
 plan=$(cd "$tree" && CARGO_TARGET_DIR="$target_dir" cargo run --quiet --manifest-path "$top/Cargo.toml" --package xtask -- bug-filter $(git diff --name-only --diff-filter=AM "$red^" "$red"))
 filter=$(sed -n 's/^filter\t//p' <<<"$plan")
+# A touched test file the compiler index maps to no tests on this platform
+# is compiled out here: name it. An empty remainder is the no-match result,
+# which fails the check only when the other leg has no failing test either.
+dropped=$(sed -n 's/^dropped\t//p' <<<"$plan")
+if [ -n "$dropped" ]; then
+  while IFS= read -r path; do
+    echo "bug-red: dropping $path (dropped for this platform: it compiles no test)"
+  done <<<"$dropped"
+  if [ -z "$filter" ]; then
+    echo "bug-red: none of the red commit's tests runs at the red commit"
+    report_status 4
+    [ "$report" = true ] || exit 1
+    exit 0
+  fi
+fi
 if [ -z "$filter" ] && [ -n "$(sed -n 's/^unrun\t//p' <<<"$plan")" ]; then
   echo "bug-red: ok, $journey_only"
   report_status journey

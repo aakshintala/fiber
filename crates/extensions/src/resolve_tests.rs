@@ -262,6 +262,34 @@ fn meets_orders_stable_and_nightly_forms() {
 }
 
 #[test]
+fn version_key_orders_1_0_0_nightly() {
+    // `docs/releasing.md`, "Versions": versions follow SemVer and the
+    // pre-release before 1.0.0 is the first release's nightly.
+    use super::version_key;
+
+    let first_release_nightly = "1.0.0-nightly.20260101";
+    assert!(
+        version_key(first_release_nightly).unwrap()
+            > version_key("0.0.1-nightly.20240101").unwrap(),
+        "the first release nightly sorts above the old nightly line"
+    );
+    assert!(
+        version_key(first_release_nightly).unwrap() > version_key("0.0.1").unwrap(),
+        "the first release nightly sorts above the old stable line"
+    );
+    assert!(
+        version_key(first_release_nightly).unwrap()
+            > version_key("0.0.1-nightly.20270101").unwrap(),
+        "the base version outranks a newer nightly date"
+    );
+    assert!(
+        version_key("1.10.0-nightly.20260101").unwrap()
+            > version_key("1.9.0-nightly.20260101").unwrap(),
+        "version components compare numerically"
+    );
+}
+
+#[test]
 fn newest_within_accepts_a_nightly_minimum_where_its_base_passes() {
     // Contract: `docs/extensions.md`, "Versions". A nightly minimum
     // orders with its base triple, below the same-base stable release.

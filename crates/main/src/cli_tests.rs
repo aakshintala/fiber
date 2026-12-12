@@ -1374,6 +1374,7 @@ fn parses_argv_into_its_invocation() {
                 Some(Commands::Setup(SetupArgs {
                     provider: Vec::new(),
                     model: None,
+                    reviewer_model: None,
                     thinking: None,
                     import: Vec::new(),
                     completions: None,
@@ -1406,6 +1407,7 @@ fn parses_argv_into_its_invocation() {
                 Some(Commands::Setup(SetupArgs {
                     provider: vec!["openrouter".to_owned(), "codex".to_owned()],
                     model: Some("fake/m".to_owned()),
+                    reviewer_model: None,
                     thinking: Some("high".to_owned()),
                     import: vec![ImportSource::ClaudeCode],
                     completions: Some(Shell::Zsh),
@@ -1422,6 +1424,7 @@ fn parses_argv_into_its_invocation() {
                 Some(Commands::Setup(SetupArgs {
                     provider: Vec::new(),
                     model: None,
+                    reviewer_model: None,
                     thinking: None,
                     import: vec![ImportSource::Codex],
                     completions: None,
@@ -1438,6 +1441,7 @@ fn parses_argv_into_its_invocation() {
                 Some(Commands::Setup(SetupArgs {
                     provider: Vec::new(),
                     model: None,
+                    reviewer_model: None,
                     thinking: None,
                     import: Vec::new(),
                     completions: None,
@@ -1733,6 +1737,7 @@ fn setup_help_names_every_flag() {
     for flag in [
         "--provider",
         "--model",
+        "--reviewer-model",
         "--thinking",
         "--import",
         "--completions",
@@ -1743,6 +1748,16 @@ fn setup_help_names_every_flag() {
         assert!(help.contains(flag), "{flag}: {help}");
     }
     assert!(help.contains("Usage: fiber setup"), "{help}");
+}
+
+#[test]
+fn setup_parses_the_reviewer_model_flag_verbatim() {
+    let Invocation::Run(Some(Commands::Setup(args)), _) =
+        parse_from(["fiber", "setup", "--reviewer-model", "local/not-in-catalog"])
+    else {
+        panic!("setup with a reviewer model");
+    };
+    assert_eq!(args.reviewer_model.as_deref(), Some("local/not-in-catalog"));
 }
 
 #[test]
@@ -1761,7 +1776,7 @@ fn the_menu_names_setup_with_its_synopsis() {
     // more spaces, past the two-space indent.
     assert_eq!(
         row[2..].split("  ").next().unwrap_or(""),
-        "setup [--provider <name>]... [--model <model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]",
+        "setup [--provider <name>]... [--model <model>] [--reviewer-model <provider/model>] [--thinking <level>] [--import <claude-code | codex>]... [--completions <shell> | --no-completions] [--hub | --no-hub]",
         "{row}"
     );
 }

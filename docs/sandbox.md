@@ -101,21 +101,60 @@ metadata protected.
 
 Each confined call starts by checking the project's baseline. The baseline
 is one JSON file per project under Fiber home, recording the protected
-paths and their contents. The baseline and its two locks live at `projects/<key>/protected-paths/`,
+paths and their contents. The baseline records names, symlink targets and
+paths as raw bytes, so a name that is not UTF-8 is compared and restored
+exactly; a report shows such a path with U+FFFD in place of the bytes that
+are not text, so two such paths that differ only in those bytes share one
+report line. The baseline and its two locks live at `projects/<key>/protected-paths/`,
 under the project's own key. When no confined call is running, the call
 compares the live paths against the baseline, restores each difference,
-folds the result into its own report, and takes a fresh snapshot. When
-other calls are running, the call reuses their baseline unchanged. An approved
+folds the result into its own report, and takes a fresh snapshot, but only
+when every restore succeeded. A restore that fails keeps the baseline and
+fails the call before it spawns, as an unapplied sandbox does: the failure
+lines come first, then "The protected-path baseline is kept; confined calls
+fail until every protected path restores. Fix the cause above, or delete
+`<path to baseline.json>` to accept the current state." The path is the
+project's real `baseline.json`. Each later call restores again from the same
+baseline, so fixing the cause lets the next call proceed, and deleting the
+baseline accepts the live paths as the new reference. When
+other calls are running, the call reuses their baseline unchanged. A path
+a running call has changed is that call's to restore at its end, but once a
+call's restore has failed, Fiber leaves a `restore-failed` file beside the
+baseline and the calls that would reuse it refuse to start in the same way,
+until a call restores every path and removes it. If that file cannot be
+written, Fiber renames the baseline to `baseline.json.failed` in the same
+directory, keeping every byte, so the calls that would reuse it, in any
+session, find no baseline and refuse. The next call with no other call running
+renames it back, writes the `restore-failed` file and restores from it; if the
+file still cannot be written, the call refuses as above, naming
+`baseline.json.failed`, and leaves it in place. If the rename fails too, the
+session remembers the failure and refuses its own reusing calls. If Fiber
+can't write its state directory, a failed restore can't be carried over to
+other sessions: a call from another session still reuses the baseline.
+Deleting the baseline, and `baseline.json.failed` if it exists, accepts the
+live paths: once no confined call is running, the next call takes a fresh
+snapshot and removes the file. While calls are still
+active, a call that finds the baseline missing fails as a missing baseline
+(it cannot reuse one), until they end. An approved
 Fiber `write` or `edit` to a protected path advances the baseline. If that
 update cannot be written, the tool returns an error, but Fiber keeps the new
 entries in session memory so active calls in that session cannot restore stale
 bytes. Fiber refuses to start another confined call in that session until it
 can persist those entries.
 
+A registration made during a confined call by anything but Fiber itself, such
+as a worktree or submodule, is removed when the call ends, and its files are
+left in place.
+
+A session that dies mid-call keeps a worktree registered during that call.
+
 A session that died mid-call leaves a stale baseline behind. At startup,
 before its first call, the next session finds no active holder, restores what
 the dead session changed and reports it in a notice. It then takes a fresh
-snapshot before any confined call runs.
+snapshot before any confined call runs. When a restore fails, the notice
+names each failed path and its cause, and the baseline stays: the first
+confined call fails as above until the restore succeeds or the baseline is
+deleted.
 A live baseline is never touched while a call holds it.
 
 Two locks guard the baseline. The baseline lock is exclusive and short: a
@@ -134,7 +173,7 @@ the sandbox and no seccomp signal rule is added. Below ABI 6, signals aimed
 at the session or its hub fail with `EPERM`: `kill`, `tkill` and `tgkill`
 toward either process, either process group or every process, and
 `pidfd_open` of either pid. Signals to the call's own children keep working
-on every kernel. A restore that fails is not retried and not hidden: it
+on every kernel. A restore that fails is not retried within that call and not hidden: it
 lands in the report's `failed` list with its cause, and the call's result,
 completion event and warning line carry it the same way. Each changed path
 gives the person one warning line, "Protected path `<path>` changed while a

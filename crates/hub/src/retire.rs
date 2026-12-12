@@ -41,7 +41,7 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-use contract::{CommandId, ErrorCode, SessionId};
+use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
 use serde_json::{Map, Value};
 
 use crate::connection::{Hub, lock};
@@ -431,6 +431,25 @@ pub(crate) fn forward(
     let mut out = lock(writer);
     let written = out.write_all(buf).and_then(|()| out.flush());
     drop(out);
+    if written.is_ok()
+        && let Some(ack) = ack
+    {
+        let accepted = match &ack.verdict {
+            crate::relay::Verdict::Accepted => true,
+            crate::relay::Verdict::Rejected | crate::relay::Verdict::Closing => false,
+        };
+        let payload =
+            serde_json::Map::from_iter([("command_id".to_owned(), Value::String(ack.id.clone()))]);
+        hub.response_written(
+            writer,
+            if accepted {
+                HubEventKind::CommandAccepted
+            } else {
+                HubEventKind::CommandRejected
+            },
+            &payload,
+        );
+    }
     if let Some((session, id)) = &ordered {
         // The forwarded acknowledgement is the command's one answer: the
         // line is already written.

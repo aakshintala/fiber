@@ -12,12 +12,9 @@ What a release measures is `docs/performance.md`.
 ## Versions
 
 Fiber's version follows SemVer and lives in the `main` package's
-`Cargo.toml` (`crates/main/Cargo.toml`). The first release is `0.0.1`. Its
-git tag is `v0.0.1`.
+`Cargo.toml` (`crates/main/Cargo.toml`). The first release is `1.0.0`. Its
+git tag is `v1.0.0`.
 
-Before 1.0, a change that breaks something a person or a supervisor relies on
-bumps the minor number: the event stream's `schema_version`, a configuration
-key, a command, a flag or an exit code. Anything else bumps the patch number.
 From 1.0, a breaking change bumps the major number.
 
 `fiber --version` prints the version and the commit, such as
@@ -25,15 +22,17 @@ From 1.0, a breaking change bumps the major number.
 released version and its own commit. A build with no git history, such as a
 source tarball or a mutation-testing copy, prints `fiber <version>`.
 
-Stable releases are versioned by PR: 0.0.N until the public launch, which is
-0.1.0.
+Stable releases are versioned by PR, starting at `1.0.0`, and follow SemVer.
 
 A nightly pre-release is built from main once a day, only when main changed
-since the last nightly, for example `0.0.N-nightly.YYYYMMDD`. A nightly is a
-pre-release of the next stable version: with `Cargo.toml` at `0.0.0`, the
-first nightly is `0.0.1-nightly.YYYYMMDD`, and SemVer sorts it below `0.0.1`.
-On one base version, two nightly tags sort by their `YYYYMMDD` identifier, so
-the later date sorts higher under SemVer.
+since the last nightly. Before the first release, a tree at `0.0.0` produces
+`1.0.0-nightly.YYYYMMDD`. After a stable release, nightlies use the next
+minor version as a pre-release: a tree at `1.0.0` produces
+`1.1.0-nightly.YYYYMMDD`, and a tree at `1.3.0` produces
+`1.4.0-nightly.YYYYMMDD`. Historical `0.x.y` trees other than `0.0.0` keep
+their patch-plus-one nightly version. On one base version, two nightly tags
+sort by their `YYYYMMDD` identifier, so the later date sorts higher under
+SemVer.
 
 A stable release is cut when there is something worth installing, never on a
 schedule.
@@ -42,6 +41,11 @@ schedule.
 
 A release is one pull request that changes the version in `Cargo.toml` and
 adds that version's section to `CHANGELOG.md`. Merging it releases it.
+
+The go/no-go for a stable release requires a passing install smoke on the
+nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
+enforces it: the person merging the release pull request checks the smoke's
+result on that nightly's run first.
 
 When a push to `main` changes the version, the release workflow:
 
@@ -78,7 +82,9 @@ one, skips. A nightly is published as a
 GitHub pre-release, so `releases/latest` and the stable channel never see
 it. The draft is created with `--prerelease` and published last, with the
 same rule as a stable release: publishing is what creates the tag, so a
-failed run leaves no tag and no Release. A nightly ships the same three
+run that fails before it leaves no tag and no Release. The install smoke runs
+after the publish and never undoes it (`docs/ci.md`, "The nightly install
+smoke"). A nightly ships the same three
 target archives plus the docs, extensions and installer assets, through the
 same gate and the same signing. A job downstream of `macos-sign` states its
 needs' results explicitly, because the stable jobs are skipped on a nightly.
@@ -91,7 +97,7 @@ because they key off `CHANGELOG.md` sections and version bumps that nightlies
 never write. A pull request applies the patch outside the workflow. There is
 no fallback that publishes from the last green commit.
 
-A red nightly pauses merges until a rerun passes (`docs/workflow.md`, "Merging"). A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes never trigger the pause. The pause ends at the first passing nightly run that re-executes the failed scope: a same-commit rerun of the failed jobs from the Actions tab, or the next scheduled nightly on a main containing the fix. A green that skipped the failed scope does not end the pause: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
+A red nightly pauses merges until a rerun passes (`docs/workflow.md`, "Merging"). A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes never trigger the pause. The pause ends at the first passing nightly run that re-executes the failed scope: a same-commit rerun of the failed jobs from the Actions tab, or the next scheduled nightly on a main containing the fix. A green that skipped the failed scope does not end the pause: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. A failed install smoke is a red nightly of this kind: the nightly it checked stays published, and a same-commit rerun of the failed jobs ends the pause when the smoke passes. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
 
 ### Rehearsing the publish path
 

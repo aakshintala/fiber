@@ -1515,3 +1515,42 @@ fn overflow_on_a_websocket_bridge_shuts_the_unix_pair_and_the_tcp_stream() {
     crate::testkit::stop_within(&hub.feed);
     assert_eq!(Arc::strong_count(&owned), 1, "the writer ended and joined");
 }
+
+#[test]
+fn port_ceiling_refuses_the_thirty_third_remote_connection_before_authentication() {
+    let temp = Temp::new();
+    let (port, hub, _got, _done) = serve_with_port(&temp, Vec::new(), FakeClock::new());
+    let mut counted = Vec::new();
+    for _ in 0..32 {
+        counted.push(helloed(port, None));
+    }
+    assert_eq!(hub.clients(), 32);
+
+    let over = Ws::connect(port, None);
+    assert_eq!(
+        over.next("the over-ceiling websocket handshake"),
+        Item::Response(101)
+    );
+    let hello = text_of(&over, "hub_hello before the ceiling refusal");
+    assert_eq!(hello["kind"], "hub_hello");
+    let refusal = text_of(&over, "the connection-ceiling refusal");
+    assert_eq!(refusal["kind"], "command_rejected");
+    assert_eq!(refusal["payload"]["code"], "busy");
+    assert_eq!(
+        refusal["payload"]["message"],
+        "The hub is at its connection limit."
+    );
+    assert!(refusal["payload"].get("command_id").is_none());
+    assert_eq!(
+        over.next("the connection-ceiling close"),
+        Item::Close(1008, "busy".to_owned())
+    );
+    assert_eq!(over.next("the connection-ceiling end"), Item::Eof);
+
+    counted[0].ping(b"still-open");
+    assert_eq!(
+        counted[0].next("the existing client stays up"),
+        Item::Pong(b"still-open".to_vec())
+    );
+    assert_eq!(hub.clients(), 32);
+}

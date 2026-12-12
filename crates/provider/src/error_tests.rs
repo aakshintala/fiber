@@ -1648,7 +1648,10 @@ fn recorded(path: &str) -> Error {
             .and_then(Value::as_str)
             .and_then(|wait| wait.parse::<f64>().ok()),
         should_retry: None,
-        url: crate::error::target(value["url"].as_str().unwrap_or_default()),
+        url: joined_target(
+            value["url"].as_str().unwrap_or_default(),
+            &Secrets::default(),
+        ),
         error_type: value["headers"].as_object().and_then(|headers| {
             headers
                 .iter()
@@ -1657,6 +1660,15 @@ fn recorded(path: &str) -> Error {
                 .map(str::to_owned)
         }),
     }
+}
+
+fn joined_target(url: &str, secrets: &Secrets) -> String {
+    let (host, path) = crate::http::sanitized_target(url, secrets);
+    format!(
+        "{}{}",
+        host.as_deref().unwrap_or_default(),
+        path.as_deref().unwrap_or_default()
+    )
 }
 
 /// The body a `documented/` status fixture holds.
@@ -1757,7 +1769,10 @@ fn a_wrong_path_failure_names_the_host_and_path_not_the_query() {
         body: String::new(),
         retry_after: None,
         should_retry: None,
-        url: crate::error::target("https://user:pw@host.test:8080/v1beta/m:gen?key=SECRET#frag"),
+        url: joined_target(
+            "https://user:pw@host.test:8080/v1beta/m:gen?key=SECRET#frag",
+            &Secrets::default(),
+        ),
         error_type: None,
     };
     let message = wrong_key
@@ -1767,8 +1782,90 @@ fn a_wrong_path_failure_names_the_host_and_path_not_the_query() {
         message,
         "p answered HTTP 404 for host.test:8080/v1beta/m:gen. Check the base URL."
     );
-    assert_eq!(crate::error::target("host.test"), "host.test");
-    assert_eq!(crate::error::target("http://host.test?q=1"), "host.test");
+    assert_eq!(
+        joined_target("host.test", &Secrets::default()),
+        "host.test/"
+    );
+    assert_eq!(
+        joined_target("http://host.test?q=1", &Secrets::default()),
+        "host.test/"
+    );
+}
+
+#[test]
+fn fixed_header_values_are_redacted_from_failure_body() {
+    let secret = "custom-header-secret";
+    let endpoint = crate::Endpoint {
+        headers: vec![("x-custom-auth".to_owned(), secret.to_owned())],
+        ..crate::Endpoint::default()
+    };
+    let error = Error::Status {
+        status: 400,
+        body: format!("provider echoed {secret}"),
+        retry_after: None,
+        should_retry: None,
+        url: "host.test/v1".to_owned(),
+        error_type: None,
+    };
+
+    let failure = error.failure("provider", crate::LoginAdvice::Advised, &endpoint.secrets());
+    let provider = failure.provider.expect("a status carries provider details");
+    let message = &provider.message;
+    assert!(
+        message.contains("[redacted]"),
+        "provider message is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "provider message omits the fixed header: {message}"
+    );
+}
+
+#[test]
+fn url_path_secret_is_redacted_from_404_target() {
+    let secret = "path-secret";
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new(secret.to_owned()));
+    let error = Error::Status {
+        status: 404,
+        body: String::new(),
+        retry_after: None,
+        should_retry: None,
+        url: format!("api.test/v1/{secret}/chat"),
+        error_type: None,
+    };
+
+    let message = error
+        .failure("provider", crate::LoginAdvice::Advised, &secrets)
+        .message;
+    assert!(
+        message.contains("[redacted]"),
+        "404 target is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "404 target omits the path secret: {message}"
+    );
+}
+
+#[test]
+fn connection_error_message_is_redacted_with_secrets() {
+    let secret = "connection-secret";
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new(secret.to_owned()));
+    let error = Error::Connection(format!("dial failed at https://api.test/v1/{secret}"));
+
+    let message = error
+        .failure("provider", crate::LoginAdvice::Advised, &secrets)
+        .message;
+    assert!(
+        message.contains("[redacted]"),
+        "connection message is redacted: {message}"
+    );
+    assert!(
+        !message.contains(secret),
+        "connection message omits the URL secret: {message}"
+    );
 }
 
 #[test]
@@ -2523,5 +2620,63 @@ fn an_aws_exception_inside_the_stream_maps_to_its_code() {
         let said = failure.provider.unwrap();
         assert_eq!(said.status, Some(200), "{name}");
         assert_eq!(said.message, message, "{name}");
+    }
+}
+
+#[test]
+fn connection_timeout_tls_and_stalled_errors_keep_their_failure_shape() {
+    for (error, code, should_retry) in [
+        (
+            Error::Connection("refused".to_owned()),
+            ErrorCode::ConnectionFailed,
+            None,
+        ),
+        (
+            Error::Timeout("deadline passed".to_owned()),
+            ErrorCode::Timeout,
+            None,
+        ),
+        (
+            Error::Tls("certificate rejected".to_owned()),
+            ErrorCode::TlsFailed,
+            None,
+        ),
+        (
+            Error::Stalled {
+                message: "idle bound elapsed".to_owned(),
+                should_retry: Some(false),
+            },
+            ErrorCode::Timeout,
+            Some(false),
+        ),
+    ] {
+        assert_eq!(error.code(), code, "{error:?}");
+        assert_eq!(error.should_retry(), should_retry, "{error:?}");
+        let failure = error.failure("acme", crate::LoginAdvice::Advised, &Secrets::default());
+        assert_eq!(failure.code, code, "{error:?}");
+        assert_eq!(failure.retry_after_ms, None, "{error:?}");
+        assert!(failure.provider.is_none(), "{error:?}");
+        if matches!(&error, Error::Stalled { .. }) {
+            assert_eq!(
+                error.to_string(),
+                "could not be reached: idle bound elapsed."
+            );
+        }
+    }
+}
+
+#[test]
+fn timeout_and_tls_sign_credentials_keep_the_unreachable_message() {
+    for code in [ErrorCode::Timeout, ErrorCode::TlsFailed] {
+        let error = Error::Sign(contract::signing::Error::Credential {
+            code: code.clone(),
+            message: "endpoint handshake failed".to_owned(),
+        });
+        let failure = error.failure("acme", crate::LoginAdvice::Advised, &Secrets::default());
+        assert_eq!(failure.code, code);
+        assert_eq!(
+            failure.message,
+            "acme's credential() failed: the token endpoint could not be reached."
+        );
     }
 }
