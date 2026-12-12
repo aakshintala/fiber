@@ -422,7 +422,7 @@ fn a_running_session_appends_live_lines_below_the_last_rows() {
         FINISHED_TITLE,
         "the live turn's finished title",
     );
-    let screen = run.wait_screen(__pty_mark_4, "the live reply below the last rows", |grid| {
+    let screen = run.wait_screen(__pty_mark_3, "the live reply below the last rows", |grid| {
         let contents = &grid.contents;
         match (contents.find(LAST), contents.find(REPLY)) {
             (Some(last), Some(reply)) => last < reply,
