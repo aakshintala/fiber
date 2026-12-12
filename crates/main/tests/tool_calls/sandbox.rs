@@ -2764,18 +2764,19 @@ fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
     let home = setup.home();
     // The provider's script is fixed before the fetch exists, and the fetch
     // holds the extensions lock the provider's install needs; the commands
-    // read the staged path from a file the test writes once the fetch is held.
-    let pointer = setup.workspace().join("staged-path");
+    // read their targets from files the test writes once the fetch is held.
+    let read_pointer = setup.workspace().join("staging-path");
+    let write_pointer = setup.workspace().join("staged-path");
     let server = ProviderServer::start([
         stream(&[function_call(
             "read_1",
             "shell",
-            &json!({"command": format!("cat \"$(cat {})\"", pointer.display())}),
+            &json!({"command": format!("cat \"$(cat {})\"", read_pointer.display())}),
         )]),
         stream(&[function_call(
             "write_1",
             "shell",
-            &json!({"command": format!("cat /dev/null > \"$(cat {})\"", pointer.display())}),
+            &json!({"command": format!("cat /dev/null > \"$(cat {})\"", write_pointer.display())}),
         )]),
         hello(),
     ])
@@ -2821,16 +2822,26 @@ fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
     )
     .unwrap();
     let staging = config::fetch_scratch_dir(&home);
-    // The fetch's source is the file in the staging directory that holds the
-    // staged bytes. The test needs one such file to aim the calls at, not a
-    // count of them.
-    let mut staged_files = Vec::new();
-    holding(&staging, STAGED.as_bytes(), &mut staged_files);
-    let staged = staged_files
+    // The write aims at the source the supervisor installs: the plan's staged
+    // item, which sits beside its install target, outside the staging
+    // directory and not writable to a confined call.
+    let staged = fetch
+        .items()
+        .next()
+        .expect("the fetch plans one extension")
+        .staged()
+        .join("source.txt");
+    assert_eq!(fs::read_to_string(&staged).unwrap(), STAGED);
+    // The read aims at the fetch's clone in the staging directory, which a
+    // confined call cannot read (`docs/sandbox.md`, "What a confined call can
+    // do"); any file there holds the denied bytes, so the test needs one.
+    let mut clones = Vec::new();
+    holding(&staging, STAGED.as_bytes(), &mut clones);
+    let clone = clones
         .first()
-        .unwrap_or_else(|| panic!("the fetch holds its source in {staging:?}"))
-        .clone();
-    fs::write(&pointer, staged.display().to_string()).unwrap();
+        .unwrap_or_else(|| panic!("the fetch holds its clone in {staging:?}"));
+    fs::write(&read_pointer, clone.display().to_string()).unwrap();
+    fs::write(&write_pointer, staged.display().to_string()).unwrap();
 
     let run = setup.fiber_run(&["ask", "poke the staged fetch"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -2839,22 +2850,35 @@ fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
-    let calls: Vec<&Value> = lines
-        .iter()
-        .filter(|line| line["kind"] == "tool_call_started")
-        .collect();
-    // `docs/sandbox.md` promises no count of starts, only that a confined call
-    // cannot reach the staging directory: each call that did start was
-    // confined and refused.
-    assert!(!calls.is_empty(), "the run made a shell call: {lines:?}");
-    for started in calls {
-        assert_eq!(started["payload"]["confined"], true, "{started}");
-        let completed = lines
+    // `docs/sandbox.md` promises that a confined call can neither reach the
+    // staging directory nor change a source before its install. The read of
+    // the clone and the write over the staged source must each have started,
+    // confined, and been refused.
+    let call = |write: bool| -> (&Value, &Value) {
+        let requested = lines
             .iter()
             .find(|line| {
-                line["kind"] == "tool_call_completed" && line["action_id"] == started["action_id"]
+                line["kind"] == "tool_call_requested"
+                    && line["payload"]["arguments"]["command"]
+                        .as_str()
+                        .is_some_and(|command| command.contains("/dev/null") == write)
             })
-            .expect("a completion for the call");
+            .unwrap_or_else(|| panic!("the model requested the call (write: {write}): {lines:?}"));
+        let find = |kind: &str| {
+            lines
+                .iter()
+                .find(|line| line["kind"] == kind && line["action_id"] == requested["action_id"])
+        };
+        (
+            find("tool_call_started")
+                .unwrap_or_else(|| panic!("the call started (write: {write}): {lines:?}")),
+            find("tool_call_completed")
+                .unwrap_or_else(|| panic!("the call completed (write: {write}): {lines:?}")),
+        )
+    };
+    for write in [false, true] {
+        let (started, completed) = call(write);
+        assert_eq!(started["payload"]["confined"], true, "{started}");
         let text = completed.to_string();
         assert!(text.contains("Permission denied"), "refused: {text}");
         assert!(!text.contains("staged-source"), "no staged bytes: {text}");
