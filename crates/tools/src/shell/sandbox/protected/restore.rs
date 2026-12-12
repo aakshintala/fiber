@@ -194,6 +194,7 @@ fn reconcile_children(
 
 /// Removes whatever `path` holds: a file or symlink, or a directory tree.
 /// Absent is already removed.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn remove_any(path: &Path) -> Result<(), String> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,

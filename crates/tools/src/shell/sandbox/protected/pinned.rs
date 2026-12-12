@@ -92,7 +92,11 @@ pub(crate) fn open_parent(path: &Path, create: bool) -> io::Result<(OwnedFd, OsS
     };
     let mut dir = rustix::fs::open(&canonical, DIR_FLAGS, Mode::empty())?;
     for component in missing.iter().rev() {
-        match rustix::fs::mkdirat(&dir, component, Mode::RWXU | Mode::RWXG | Mode::RWXO) {
+        match rustix::fs::mkdirat(
+            &dir,
+            component,
+            Mode::RWXU.union(Mode::RWXG).union(Mode::RWXO),
+        ) {
             Ok(()) | Err(Errno::EXIST) => {}
             Err(error) => return Err(error.into()),
         }
@@ -310,13 +314,16 @@ fn open_unnamed(dir: BorrowedFd<'_>) -> Option<File> {
         dir,
         ".",
         OFlags::TMPFILE.union(OFlags::RDWR).union(OFlags::CLOEXEC),
-        Mode::RUSR | Mode::WUSR,
+        Mode::RUSR.union(Mode::WUSR),
     )
     .ok()
     .map(File::from)
 }
 
+// Mutants run on Linux, where this stub is not compiled; the macOS test job
+// runs it (`docs/testing/mutants.md`).
 #[cfg(not(target_os = "linux"))]
+#[cfg_attr(false, mutants::skip)]
 fn open_unnamed(_dir: BorrowedFd<'_>) -> Option<File> {
     None
 }
@@ -331,7 +338,7 @@ fn open_named(dir: BorrowedFd<'_>, temp: &OsStr) -> io::Result<File> {
             .union(OFlags::EXCL)
             .union(OFlags::NOFOLLOW)
             .union(OFlags::CLOEXEC),
-        Mode::RUSR | Mode::WUSR,
+        Mode::RUSR.union(Mode::WUSR),
     )?;
     Ok(File::from(fd))
 }

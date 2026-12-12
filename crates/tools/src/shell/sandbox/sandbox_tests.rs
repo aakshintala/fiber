@@ -6753,6 +6753,19 @@ mod protected_mutant_regressions {
 
     #[cfg(unix)]
     #[test]
+    fn a_snapshot_whose_name_cannot_be_looked_up_fails_instead_of_recording_missing() {
+        let dir = fakes::TempDir::new("fiber-protected-snapshot-long-name");
+        // Longer than NAME_MAX: the lookup fails with ENAMETOOLONG, not ENOENT.
+        let path = dir.path().join("n".repeat(300));
+
+        let error = baseline::snapshot_kind(&path)
+            .expect_err("a name that cannot be looked up is not a missing path");
+
+        assert!(error.contains("could not be recorded"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_snapshot_records_a_nested_tree_through_descriptors() {
         use super::super::protected::baseline::EntryKind;
         use std::collections::BTreeMap;

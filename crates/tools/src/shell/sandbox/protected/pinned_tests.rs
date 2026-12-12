@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use super::{
-    NameKind, Site, gap, kind_at, list, make_dir_at, make_symlink_at, mode_of, open_dir_at,
+    NameKind, Site, fill, gap, kind_at, list, make_dir_at, make_symlink_at, mode_of, open_dir_at,
     open_file_at, open_parent, read_link_at, remove_at, replace_file_at, set_mode,
 };
 
@@ -482,6 +482,46 @@ fn bytes_changed_in_the_temporary_file_before_the_rename_are_put_right() {
         std::fs::read(root.path().join("name")).expect("reads"),
         b"new"
     );
+}
+
+#[test]
+fn bytes_appended_to_the_temporary_file_before_the_rename_are_cut_off() {
+    let root = fakes::TempDir::new("fiber-pinned-replace-tamper-append");
+    let dir_path = root.path().to_path_buf();
+    let _armed = gap::arm(Site::RestoreReplace, move |_| {
+        let temp = temporary(&dir_path);
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&temp)
+            .expect("temporary opens");
+        std::io::Write::write_all(&mut file, b"-extra").expect("temporary extended");
+    });
+    let dir = pin(root.path());
+
+    replace_file_at(dir.as_fd(), OsStr::new("name"), b"new", 0o600).expect("replaced");
+
+    assert_eq!(
+        std::fs::read(root.path().join("name")).expect("reads"),
+        b"new"
+    );
+}
+
+#[test]
+fn fill_writes_the_bytes_and_masks_the_mode_to_its_permission_bits() {
+    let root = fakes::TempDir::new("fiber-pinned-fill");
+    let path = root.path().join("file");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .expect("file created");
+
+    // 0o100640 carries file-type bits that must not reach the mode.
+    fill(&file, b"bytes", 0o100_640).expect("filled");
+
+    assert_eq!(std::fs::read(&path).expect("reads"), b"bytes");
+    assert_eq!(mode(&path), 0o640);
 }
 
 #[test]

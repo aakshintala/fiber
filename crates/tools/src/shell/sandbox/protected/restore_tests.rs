@@ -357,3 +357,40 @@ fn an_unreadable_protected_directory_gets_its_mode_back() {
         0o755
     );
 }
+
+/// A missing entry the baseline recorded.
+fn missing_entry(path: &Path, display: &str) -> Entry {
+    Entry {
+        path: path.to_path_buf(),
+        display: display.to_owned(),
+        kind: EntryKind::Missing,
+    }
+}
+
+#[test]
+fn a_missing_entry_under_a_missing_parent_is_neither_restored_nor_failed() {
+    let root = fakes::TempDir::new("fiber-restore-missing-parent");
+    let entry = missing_entry(&root.path().join("absent/inner/file"), "absent/inner/file");
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert!(report.restored.is_empty(), "{report:?}");
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert!(
+        !root.path().join("absent").exists(),
+        "a missing entry creates nothing"
+    );
+}
+
+#[test]
+fn a_missing_entry_whose_parent_cannot_be_opened_for_another_reason_fails() {
+    let root = fakes::TempDir::new("fiber-restore-missing-notdir");
+    std::fs::write(root.path().join("file"), b"x").expect("file written");
+    let entry = missing_entry(&root.path().join("file/inner"), "file/inner");
+
+    let report = compare_restore_entries(&[entry]);
+
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert_eq!(report.failed[0].path, "file/inner");
+    assert!(report.restored.is_empty(), "{report:?}");
+}
