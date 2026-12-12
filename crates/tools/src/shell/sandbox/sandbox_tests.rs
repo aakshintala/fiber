@@ -2411,7 +2411,10 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
     let unregistered = add_unregistered_git_metadata(repo.path(), &common);
 
     let entries = baseline::snapshot(repo.path()).expect("repository snapshot");
-    let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let paths: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry.path.to_str().expect("entry path is UTF-8"))
+        .collect();
     let registered = [
         module.join("config"),
         module.join("hooks"),
@@ -2472,7 +2475,10 @@ fn baseline_discovers_registered_nested_metadata_by_worktree_backpointer() {
         .expect("write nested module backpointer");
 
     let entries = baseline::snapshot(repo.path()).expect("registered metadata is discovered");
-    let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let paths: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry.path.to_str().expect("entry path is UTF-8"))
+        .collect();
     for path in [
         pointer,
         nested.join("config"),
@@ -2501,7 +2507,10 @@ fn registered_git_metadata_denies_missing_named_paths() {
     std::fs::remove_dir_all(&module).expect("remove optional module metadata");
 
     let entries = baseline::snapshot(repo.path()).expect("missing metadata is still named");
-    let snapshot_paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let snapshot_paths: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry.path.to_str().expect("entry path is UTF-8"))
+        .collect();
     let expected = [
         module.join("config"),
         module.join("hooks"),
