@@ -409,6 +409,56 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
     assert_eq!(scratch_left(), Vec::<String>::new());
 }
 
+/// A home whose `cache/extension-fetch` is a regular file, so no scratch
+/// directory can be made in Fiber home.
+fn home_refusing_a_fetch_scratch(held: &fakes::TempDir) -> std::path::PathBuf {
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    home
+}
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_install_release() {
+    let held = fakes::TempDir::new("fiber-release-scratch-refused");
+    let home = home_refusing_a_fetch_scratch(&held);
+    let clock = fakes::clock::FakeClock::new();
+    let rename = |from: &Path, to: &Path| fs::rename(from, to);
+    let err = install_release_with(
+        &home,
+        &release(&serve("one"), "aaa"),
+        &*clock,
+        &rename,
+        &silent(clock.as_ref()),
+    )
+    .unwrap_err();
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &config::fetch_scratch_dir(&home));
+    assert!(!home.join("extensions").exists());
+    assert!(!home.join("docs").exists());
+}
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_install_docs_if_missing() {
+    let held = fakes::TempDir::new("fiber-docs-scratch-refused");
+    let home = home_refusing_a_fetch_scratch(&held);
+    let clock = fakes::clock::FakeClock::new();
+    let err = super::install_docs_if_missing_observed(
+        &home,
+        &release(&serve("one"), "aaa"),
+        &silent(clock.as_ref()),
+    )
+    .unwrap_err();
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &config::fetch_scratch_dir(&home));
+    assert!(!home.join("docs").exists());
+}
+
 /// A release `fiber-update-fixture` serving a binary archive holding
 /// `marker`, the docs and extensions archives, and a release list holding
 /// `nightlies`.

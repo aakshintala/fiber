@@ -34,6 +34,29 @@ const TRIPLE: &str = "x86_64-unknown-linux-musl";
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
 
 #[test]
+fn fetch_scratch_refused_in_home_fails_stage_update() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let fetch = config::fetch_scratch_dir(&setup.home());
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let err = setup.stage_err(&server);
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &fetch);
+}
+
+#[test]
 fn published_archives_match_the_releasing_table() {
     let table = include_str!("../../../docs/releasing.md")
         .split("## What a release publishes\n")
