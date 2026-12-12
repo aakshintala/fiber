@@ -1,5 +1,365 @@
 //! Descriptor-relative file operations for the protected-path snapshot and
-//! restore (`docs/sandbox.md`, "Protected paths").
+//! restore (`docs/sandbox.md`, "Protected paths"). A protected entry's parent
+//! is opened once; every name below it is then read, written, listed and
+//! removed through that descriptor with no-follow opens, so a name a call
+//! swaps for a link while the supervisor works is refused, never followed.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the restore and the snapshot take these over in the commits that follow"
+    )
+)]
+
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write as _};
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, statat};
+use rustix::io::Errno;
+
+#[cfg(test)]
+#[path = "pinned_tests.rs"]
+mod tests;
+
+/// The flags of every directory open: never follows a link, never leaks into
+/// a child the supervisor spawns later.
+const DIR_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+/// What a name in an open directory holds, without following a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Dir,
+    /// A symlink.
+    Symlink,
+    /// Anything else: a FIFO, a socket or a device.
+    Other,
+}
+
+/// Makes the error a caller formats with `to_string()`.
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+/// Opens the directory that holds `path`'s final component, and returns the
+/// descriptor with that component's name. The parent is canonicalized once
+/// (an entry's path can run through an alias such as a workspace symlink)
+/// and then opened without following a link. With `create`, ancestors that
+/// do not exist are made one component at a time below the deepest existing
+/// ancestor, each opened without following a link. A parent that is missing
+/// without `create` is `NotFound`; a path with no final component is
+/// `InvalidInput`.
+///
+/// debt: an ancestor swapped for a link between the canonicalize and the open
+/// is followed; everything below the parent is walked by descriptor. Pin the
+/// ancestors as well (a no-follow walk from the root, with the aliases an
+/// entry may carry resolved first) once confinement lets a call write an
+/// ancestor of a protected entry.
+pub(crate) fn open_parent(path: &Path, create: bool) -> io::Result<(OwnedFd, OsString)> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("the path has no final component"))?
+        .to_os_string();
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("the path has no parent"))?;
+    let mut existing = if parent.as_os_str().is_empty() {
+        Path::new(".").to_path_buf()
+    } else {
+        parent.to_path_buf()
+    };
+    let mut missing: Vec<OsString> = Vec::new();
+    let canonical = loop {
+        match std::fs::canonicalize(&existing) {
+            Ok(found) => break found,
+            Err(error) if create && error.kind() == io::ErrorKind::NotFound => {
+                let Some(last) = existing.file_name() else {
+                    return Err(error);
+                };
+                missing.push(last.to_os_string());
+                existing.pop();
+                if existing.as_os_str().is_empty() {
+                    existing.push(".");
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    let mut dir = rustix::fs::open(&canonical, DIR_FLAGS, Mode::empty())?;
+    for component in missing.iter().rev() {
+        match rustix::fs::mkdirat(&dir, component, Mode::RWXU | Mode::RWXG | Mode::RWXO) {
+            Ok(()) | Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let next = open_dir_at(dir.as_fd(), component, None)?;
+        dir = next;
+    }
+    Ok((dir, name))
+}
+
+/// Opens the directory `name` in `dir`. A link or a non-directory is refused
+/// (`ELOOP`, `ENOTDIR`), never followed. `repair` is the recorded mode on the
+/// restore path: a directory the owner cannot open for reading (its mode was
+/// cleared) gets that mode back and is opened again, so a restore does not
+/// give up on a directory it can fix. Elsewhere, and without `/proc`, the
+/// refusal is the error.
+pub(crate) fn open_dir_at(
+    dir: BorrowedFd<'_>,
+    name: &OsStr,
+    repair: Option<u32>,
+) -> io::Result<OwnedFd> {
+    let error = match rustix::fs::openat(dir, name, DIR_FLAGS, Mode::empty()) {
+        Ok(fd) => return Ok(fd),
+        Err(error) => error,
+    };
+    #[cfg(target_os = "linux")]
+    if error == Errno::ACCESS
+        && let Some(mode) = repair
+        && let Ok(fd) = repair_dir(dir, name, mode)
+    {
+        return Ok(fd);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = repair;
+    Err(error.into())
+}
+
+/// Gives the directory `name` its recorded mode through the inode a
+/// no-follow `O_PATH` open names (`/proc/self/fd/<n>`), which never follows
+/// the name again, then opens it for reading.
+#[cfg(target_os = "linux")]
+fn repair_dir(dir: BorrowedFd<'_>, name: &OsStr, mode: u32) -> io::Result<OwnedFd> {
+    use std::os::fd::AsRawFd as _;
+
+    let anchor = rustix::fs::openat(
+        dir,
+        name,
+        OFlags::PATH
+            .union(OFlags::DIRECTORY)
+            .union(OFlags::NOFOLLOW)
+            .union(OFlags::CLOEXEC),
+        Mode::empty(),
+    )?;
+    let inode = format!("/proc/self/fd/{}", anchor.as_raw_fd());
+    std::fs::set_permissions(inode, std::fs::Permissions::from_mode(mode & 0o7777))?;
+    Ok(rustix::fs::openat(dir, name, DIR_FLAGS, Mode::empty())?)
+}
+
+/// Opens the regular file `name` in `dir` for reading, never following a
+/// link and never blocking on a FIFO. Anything but a regular file is
+/// `InvalidData`.
+pub(crate) fn open_file_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<File> {
+    let fd = rustix::fs::openat(
+        dir,
+        name,
+        OFlags::RDONLY
+            .union(OFlags::NOFOLLOW)
+            .union(OFlags::NONBLOCK)
+            .union(OFlags::CLOEXEC),
+        Mode::empty(),
+    )?;
+    let file = File::from(fd);
+    if !file.metadata()?.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+/// What `name` holds in `dir`, without following a link. An absent name is
+/// `NotFound`.
+pub(crate) fn kind_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<NameKind> {
+    let kind = FileType::from_raw_mode(statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode);
+    Ok(if kind == FileType::RegularFile {
+        NameKind::File
+    } else if kind == FileType::Directory {
+        NameKind::Dir
+    } else if kind == FileType::Symlink {
+        NameKind::Symlink
+    } else {
+        NameKind::Other
+    })
+}
+
+/// The raw names in `dir`, without `.` and `..`.
+pub(crate) fn list(dir: BorrowedFd<'_>) -> io::Result<Vec<OsString>> {
+    let mut names = Vec::new();
+    for entry in Dir::read_from(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_bytes();
+        if name != b"." && name != b".." {
+            names.push(OsStr::from_bytes(name).to_os_string());
+        }
+    }
+    Ok(names)
+}
+
+/// The target of the symlink `name`, as the raw bytes the link holds.
+pub(crate) fn read_link_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<OsString> {
+    let target = rustix::fs::readlinkat(dir, name, Vec::new())?;
+    Ok(OsString::from_vec(target.into_bytes()))
+}
+
+/// Makes the directory `name` in `dir`, for its owner alone until a mode is
+/// applied.
+pub(crate) fn make_dir_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<()> {
+    Ok(rustix::fs::mkdirat(dir, name, Mode::RWXU)?)
+}
+
+/// Makes the symlink `name` in `dir` pointing at `target`.
+pub(crate) fn make_symlink_at(dir: BorrowedFd<'_>, name: &OsStr, target: &OsStr) -> io::Result<()> {
+    Ok(rustix::fs::symlinkat(target, dir, name)?)
+}
+
+/// Removes whatever `name` holds in `dir`: a file or link is unlinked, a
+/// directory is emptied through its own descriptor and removed. A link inside
+/// a tree is unlinked, never entered. An absent name is already removed.
+pub(crate) fn remove_at(dir: BorrowedFd<'_>, name: &OsStr) -> io::Result<()> {
+    match kind_at(dir, name) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(NameKind::Dir) => {
+            let inner = open_dir_at(dir, name, None)?;
+            for child in list(inner.as_fd())? {
+                remove_at(inner.as_fd(), &child)?;
+            }
+            Ok(rustix::fs::unlinkat(dir, name, AtFlags::REMOVEDIR)?)
+        }
+        Ok(NameKind::File | NameKind::Symlink | NameKind::Other) => {
+            Ok(rustix::fs::unlinkat(dir, name, AtFlags::empty())?)
+        }
+    }
+}
+
+/// The counter that keeps one process's temporary names apart.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Replaces `name` in `dir` with a new regular file holding `bytes` and the
+/// permission bits `mode & 0o7777` (the umask never applies). The file is
+/// built unseen and put in place without following whatever the name holds
+/// then; a name or directory planted after the clear makes the replacement
+/// fail, never write through it, and leaves no temporary file behind. On
+/// Linux the new file is unnamed until it is linked, so no predictable name
+/// exists for a process to swap; elsewhere it is a temporary name in `dir`
+/// renamed over the final name.
+pub(crate) fn replace_file_at(
+    dir: BorrowedFd<'_>,
+    name: &OsStr,
+    bytes: &[u8],
+    mode: u32,
+) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if let Some(done) = replace_unnamed(dir, name, bytes, mode) {
+        return done;
+    }
+    replace_named(dir, name, bytes, mode)
+}
+
+/// Writes `bytes` to `fd` and gives the file its mode.
+fn fill(fd: OwnedFd, bytes: &[u8], mode: u32) -> io::Result<File> {
+    let mut file = File::from(fd);
+    file.write_all(bytes)?;
+    file.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
+    Ok(file)
+}
+
+/// The Linux replacement through an unnamed file and `linkat`. `None` when
+/// the directory cannot hold an unnamed file or `/proc` is not mounted, so
+/// the caller takes the named route.
+#[cfg(target_os = "linux")]
+fn replace_unnamed(
+    dir: BorrowedFd<'_>,
+    name: &OsStr,
+    bytes: &[u8],
+    mode: u32,
+) -> Option<io::Result<()>> {
+    use std::os::fd::AsRawFd as _;
+
+    if std::fs::metadata("/proc/self/fd").is_err() {
+        return None;
+    }
+    let fd = match rustix::fs::openat(
+        dir,
+        ".",
+        OFlags::TMPFILE.union(OFlags::WRONLY).union(OFlags::CLOEXEC),
+        Mode::RUSR | Mode::WUSR,
+    ) {
+        Ok(fd) => fd,
+        Err(Errno::OPNOTSUPP | Errno::ISDIR | Errno::INVAL) => return None,
+        Err(error) => return Some(Err(error.into())),
+    };
+    Some((|| {
+        let file = fill(fd, bytes, mode)?;
+        remove_at(dir, name)?;
+        gap::reach(Site::RestoreReplace, Path::new(name));
+        let source = format!("/proc/self/fd/{}", file.as_raw_fd());
+        Ok(rustix::fs::linkat(
+            CWD,
+            source,
+            dir,
+            name,
+            AtFlags::SYMLINK_FOLLOW,
+        )?)
+    })())
+}
+
+/// The replacement through a temporary name and `renameat`, which replaces
+/// a file or a link without following it.
+fn replace_named(dir: BorrowedFd<'_>, name: &OsStr, bytes: &[u8], mode: u32) -> io::Result<()> {
+    let temp = OsString::from(format!(
+        ".fiber-restore-{}-{}",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let fd = rustix::fs::openat(
+        dir,
+        &temp,
+        OFlags::WRONLY
+            .union(OFlags::CREATE)
+            .union(OFlags::EXCL)
+            .union(OFlags::NOFOLLOW)
+            .union(OFlags::CLOEXEC),
+        Mode::RUSR | Mode::WUSR,
+    )?;
+    let placed = (|| {
+        let _file = fill(fd, bytes, mode)?;
+        if kind_at(dir, name).is_ok_and(|kind| kind == NameKind::Dir) {
+            remove_at(dir, name)?;
+        }
+        gap::reach(Site::RestoreReplace, Path::new(name));
+        Ok(rustix::fs::renameat(dir, &temp, dir, name)?)
+    })();
+    if placed.is_err() {
+        // The temporary name is ours: a failed replacement leaves none.
+        rustix::fs::unlinkat(dir, &temp, AtFlags::empty()).unwrap_or_default();
+    }
+    placed
+}
+
+/// Applies `mode & 0o7777` to the open file or directory.
+pub(crate) fn set_mode(fd: BorrowedFd<'_>, mode: u32) -> io::Result<()> {
+    File::from(fd.try_clone_to_owned()?)
+        .set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))
+}
+
+/// The permission bits of the open file or directory.
+pub(crate) fn mode_of(fd: BorrowedFd<'_>) -> io::Result<u32> {
+    let file = File::from(fd.try_clone_to_owned()?);
+    Ok(file.metadata()?.permissions().mode() & 0o7777)
+}
 
 /// A place in the snapshot or restore where a test can pause the supervisor
 /// to swap a path, as a call racing the supervisor would.
