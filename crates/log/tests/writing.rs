@@ -260,7 +260,7 @@ fn creating_a_session_fsyncs_the_parent_of_every_directory_it_makes() {
         6
     );
     // A second session also normalizes the existing sessions directory
-    // (docs/state.md, "File permissions"): make_dir syncs its parent before
+    // (`docs/state.md`, "File permissions"): make_dir syncs its parent before
     // syncing the new session's entry and contents.
     assert_eq!(
         Log::create(&sessions, id("s_2"), fakes::clock::FakeClock::new())
