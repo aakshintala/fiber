@@ -390,6 +390,9 @@ fn a_missing_entry_whose_parent_cannot_be_opened_for_another_reason_fails() {
 
     let report = compare_restore_entries(&[entry]);
 
+    // One failed entry lands in the report's `failed` list with its cause
+    // (`docs/sandbox.md`, "Protected paths": "A restore that fails is not
+    // retried and not hidden").
     assert_eq!(report.failed.len(), 1, "{report:?}");
     assert_eq!(report.failed[0].path, "file/inner");
     assert!(report.restored.is_empty(), "{report:?}");
