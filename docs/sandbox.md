@@ -209,10 +209,12 @@ grant and a file gets a file grant. The denied path itself gets nothing.
   so the link reaches whatever its target is granted.
 - Entries created in an enumerated ancestor during the call are unreadable
   until the next call.
-- A `deny_read` path inside the workspace, the temp directory or any
-  `allow_write` path makes the sandbox unavailable for the session. Fiber
-  shows one notice naming the path and falls back to ordinary review, as for
-  an unavailable sandbox.
+- A `deny_read` path, or Fiber home's `credentials/`, that overlaps the
+  workspace, the temp directory or any `allow_write` path makes the sandbox
+  unavailable for the session. The overlap runs either way: the denied path
+  inside a writable root, a writable root inside the denied path, or the two
+  the same. Fiber shows one notice naming the path and falls back to ordinary
+  review, as for an unavailable sandbox.
 - Hard links to a denied file outside the denied path read as that other path
   and are out of scope.
 
