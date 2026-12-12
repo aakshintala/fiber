@@ -1,4 +1,3 @@
-crates/loop/tests/compaction.rs	fiber-5896	grant	2026-12-10T17:23:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5896-compaction-extra-request	
 crates/contract/src/shapes.rs:445-446	fiber-6036	plan	2026-12-12T13:23:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
 crates/contract/src/shapes.rs:453-454	fiber-6036	plan	2026-12-12T13:23:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
 crates/contract/src/shapes.rs:457-457	fiber-6036	plan	2026-12-12T13:23:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6036-dead-session-quarantine	
