@@ -12,7 +12,7 @@ use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
     Observe, Release, expected_digest, fetch_nightly_tag_observed, fetch_verified_observed,
-    install_release_with, latest_stable_tag_observed, swap_docs, url,
+    install_release_with, latest_stable_tag_observed, remove_empty_dirs, swap_docs, url,
 };
 use crate::Error;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
@@ -960,4 +960,30 @@ fn an_observed_nightly_tag_failure_writes_only_the_lists_line() {
         line.response_bytes, 0,
         "the error body is never read: {line:?}"
     );
+}
+
+/// `remove_empty_dirs` skips a directory already gone and carries on to the
+/// next, and stops at one it cannot remove (here, one that is not empty),
+/// leaving the rest.
+#[test]
+fn removing_empty_directories_skips_a_gone_one_and_stops_at_a_full_one() {
+    let held = fakes::TempDir::new("fiber-remove-empty-dirs");
+    let root = held.path();
+    let (gone, empty, full, after) = (
+        root.join("gone"),
+        root.join("empty"),
+        root.join("full"),
+        root.join("after"),
+    );
+    for dir in [&empty, &full, &after] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::write(full.join("kept"), "x").unwrap();
+
+    remove_empty_dirs(&[gone, empty.clone()]);
+    assert!(!empty.exists(), "the walk went past the missing directory");
+
+    remove_empty_dirs(&[full.clone(), after.clone()]);
+    assert!(full.exists(), "a directory holding a file stays");
+    assert!(after.exists(), "the walk ended at the directory it kept");
 }

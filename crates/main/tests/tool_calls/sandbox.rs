@@ -2729,9 +2729,11 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
 }
 
 /// An extension fetch in progress stages its scratch in Fiber home
-/// (`docs/sandbox.md`, "What it cannot do"). A confined call can neither read
-/// nor change what is staged there: the refusal comes back, the staged bytes
-/// stay out of the output, and the staged file is untouched.
+/// (`docs/sandbox.md`, "What it cannot do"). The test holds a real fetch
+/// open: a plan that cloned and staged an extension keeps its scratch until
+/// it drops. A confined call can neither read nor change the staged source:
+/// the refusal comes back, the staged bytes reach neither the output nor any
+/// file under Fiber home, and the staged file is untouched.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
@@ -2739,39 +2741,93 @@ fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
     use serde_json::{Value, json};
     use support::{function_call, hello, stream};
 
+    const NAME: &str = "github.com/acme/fiber-staged";
+    const STAGED: &str = "staged-source\n";
+
+    /// Every regular file under `dir` whose bytes hold `needle`.
+    fn holding(dir: &std::path::Path, needle: &[u8], found: &mut Vec<std::path::PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                holding(&path, needle, found);
+            } else if fs::read(&path)
+                .unwrap()
+                .windows(needle.len())
+                .any(|window| window == needle)
+            {
+                found.push(path);
+            }
+        }
+    }
+
     let setup = Setup::new_with_sandbox_root();
-    let staged_dir = setup.home().join("cache/extension-fetch/fiber-fetch-1-0");
-    fs::create_dir_all(&staged_dir).unwrap();
-    let staged = staged_dir.join("source");
-    fs::write(&staged, "staged-source\n").unwrap();
+    let home = setup.home();
+    // The provider's script is fixed before the fetch exists, and the fetch
+    // holds the extensions lock the provider's install needs; the commands
+    // read the staged path from a file the test writes once the fetch is held.
+    let pointer = setup.workspace().join("staged-path");
     let server = ProviderServer::start([
         stream(&[function_call(
             "read_1",
             "shell",
-            &json!({"command": format!("cat {}", staged.display())}),
+            &json!({"command": format!("cat \"$(cat {})\"", pointer.display())}),
         )]),
         stream(&[function_call(
             "write_1",
             "shell",
-            &json!({"command": format!("cat /dev/null > {}", staged.display())}),
+            &json!({"command": format!("cat /dev/null > \"$(cat {})\"", pointer.display())}),
         )]),
         hello(),
     ])
     .unwrap();
     setup.provider(&server);
     fs::write(
-        setup.home().join("config.json"),
+        home.join("config.json"),
         serde_json::to_string(&json!({"model": "fake/m", "sandbox": {"enabled": true}})).unwrap(),
     )
     .unwrap();
     fs::write(
-        setup.home().join("rules"),
+        home.join("rules"),
         format!(
             "{}\n",
             json!({"decision": "allow", "tool": "shell", "prefix": "cat "})
         ),
     )
     .unwrap();
+
+    let repo = fakes::git::repo("fiber-fetch-in-progress");
+    fs::write(
+        repo.path().join("extension.json"),
+        json!({"name": NAME, "version": "0.1.0", "fiber": "0.1.0", "api": 1}).to_string(),
+    )
+    .unwrap();
+    fs::write(repo.path().join("source.txt"), STAGED).unwrap();
+    fakes::git::git(repo.path(), &["add", "."]);
+    fakes::git::git(repo.path(), &["commit", "--quiet", "-m", "extension"]);
+    fakes::git::git(repo.path(), &["tag", "v0.1.0"]);
+    let origin = extensions::Origin::new("git", {
+        let url = format!("file://{}", repo.path().display());
+        move |_| url.clone()
+    });
+    let clock = fakes::clock::FakeClock::new();
+    // The fetch in progress: the plan holds the cloned source in its scratch
+    // until it drops, at the end of the test.
+    let fetch = extensions::plan(
+        &home,
+        &extensions::Request::Install(NAME.into()),
+        "0.1.0",
+        &origin,
+        &*clock,
+    )
+    .unwrap();
+    let staging = config::fetch_scratch_dir(&home);
+    let mut staged_files = Vec::new();
+    holding(&staging, STAGED.as_bytes(), &mut staged_files);
+    let [staged] = staged_files.as_slice() else {
+        panic!("the fetch stages its source once in {staging:?}: {staged_files:?}");
+    };
+    let staged = staged.clone();
+    fs::write(&pointer, staged.display().to_string()).unwrap();
 
     let run = setup.fiber_run(&["ask", "poke the staged fetch"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -2802,7 +2858,17 @@ fn a_confined_call_cannot_read_or_change_an_extension_fetch_in_progress() {
         "no staged bytes reach the output: {}",
         run.stdout
     );
-    assert_eq!(fs::read_to_string(&staged).unwrap(), "staged-source\n");
+    assert_eq!(fs::read_to_string(&staged).unwrap(), STAGED);
+    // No artifact the run wrote under Fiber home holds the bytes either: the
+    // only copies are the fetch's own, its clone and the plan's staged item.
+    let mut copies = Vec::new();
+    holding(&home, STAGED.as_bytes(), &mut copies);
+    let item_dirs: Vec<_> = fetch.items().map(extensions::Item::staged).collect();
+    copies.retain(|path| {
+        !path.starts_with(&staging) && !item_dirs.iter().any(|dir| path.starts_with(dir))
+    });
+    assert_eq!(copies, Vec::<std::path::PathBuf>::new());
+    drop(fetch);
 }
 
 /// A write grant that covers the staging directory makes the sandbox
