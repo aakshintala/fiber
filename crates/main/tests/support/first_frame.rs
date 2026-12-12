@@ -181,6 +181,24 @@ mod tests {
         assert!(report.contains("ms=7"), "{report}");
     }
 
+    /// A real 40 s expiry cannot be forced deterministically, so this
+    /// raises the exact lead the wait prepends through a panic boundary
+    /// and reads the spans back out of the payload.
+    #[test]
+    fn the_panic_carries_the_seeded_spans_through_the_lead() {
+        let contents = format!(
+            "{}{}",
+            op_line("tui.attach_setup", 7),
+            op_line("tui.startup", 1200)
+        );
+        let (setup, _home) = seeded_home("tui-4242.log", &contents);
+        let lead = first_frame_lead(&setup, 4242);
+        let payload = std::panic::catch_unwind(|| panic!("{}", lead)).unwrap_err();
+        let text = payload.downcast::<String>().unwrap();
+        assert!(text.contains("op=tui.attach_setup ms=7"), "{text}");
+        assert!(text.contains("op=tui.startup ms=1200"), "{text}");
+    }
+
     #[test]
     fn no_file_or_no_op_lines_is_an_explicit_absence() {
         let setup = Setup::new();
