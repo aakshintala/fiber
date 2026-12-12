@@ -512,10 +512,19 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
         unknown.thinking_default,
         Some(contract::ThinkingLevel::High)
     );
-    assert_eq!(unknown.context_window, Some(128_000));
-    assert_eq!(unknown.max_output_tokens, Some(8_192));
-    assert_eq!(unknown.input, ["text"]);
-    assert!(unknown.cost.is_none());
+    assert_eq!(unknown.context_window, Some(32_000));
+    assert_eq!(unknown.max_output_tokens, Some(4_000));
+    assert_eq!(unknown.input, ["text", "image"]);
+    assert_eq!(
+        unknown.cost,
+        Some(contract::provider::Cost {
+            input: 0.1,
+            output: 0.2,
+            cache_read: None,
+            cache_write: None,
+            tiers: Vec::new(),
+        })
+    );
 
     assert_eq!(absent.id, "absent");
     assert!(absent.is_new);
