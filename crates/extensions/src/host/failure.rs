@@ -29,6 +29,9 @@ pub(crate) struct PendingFailure {
     /// What the callback's error reports: the table's own `message`.
     pub(crate) message: String,
     pub(crate) boundary: Boundary,
+    /// The raised table's `code`; `Other` when it carried none or one this
+    /// build does not know.
+    pub(crate) code: ErrorCode,
 }
 
 /// How many caught failures the per-VM list keeps. Two unattended calls
@@ -62,7 +65,13 @@ impl FailureState {
         at.map(|at| pending.remove(at))
     }
 
-    fn record(&self, text: String, message: String, boundary: &str) -> mlua::Result<()> {
+    fn record(
+        &self,
+        text: String,
+        message: String,
+        boundary: &str,
+        code: ErrorCode,
+    ) -> mlua::Result<()> {
         let boundary = match boundary {
             "unattended:open" => Boundary::Unattended {
                 call: "open".into(),
@@ -101,6 +110,7 @@ impl FailureState {
             text,
             message,
             boundary,
+            code,
         });
         Ok(())
     }
@@ -111,8 +121,9 @@ pub(crate) struct FailureLib {
     /// `failure(code, message, boundary?)` builds `{ code, message }` with
     /// the shared `__tostring` metatable, recording it when given a boundary.
     pub(crate) failure: Function,
-    /// `note_failure(text, message, boundary)` records a value raised
-    /// elsewhere, which then passes through unchanged.
+    /// `note_failure(text, message, boundary, code)` records a value raised
+    /// elsewhere, which then passes through unchanged. `code` is the raised
+    /// table's `code` string, or nil when it has none.
     pub(crate) note_failure: Function,
     /// Lets mlua re-raise a Rust panic instead of exposing it as a Lua error.
     pub(crate) rethrow_panic: Function,
@@ -137,15 +148,21 @@ pub(crate) fn install(lua: &Lua) -> mlua::Result<FailureLib> {
     let failure = lua.create_function(
         move |lua, (code, message, boundary): (String, String, Option<String>)| {
             if let Some(boundary) = boundary {
-                failure_state.record(message.clone(), message.clone(), &boundary)?;
+                failure_state.record(
+                    message.clone(),
+                    message.clone(),
+                    &boundary,
+                    ErrorCode::from_name(&code),
+                )?;
             }
             raised(lua, &failure_mt, &code, &message)
         },
     )?;
     let note_state = state.clone();
     let note_failure = lua.create_function(
-        move |_, (text, message, boundary): (String, String, String)| {
-            note_state.record(text, message, &boundary)
+        move |_, (text, message, boundary, code): (String, String, String, Option<String>)| {
+            let code = ErrorCode::from_name(code.as_deref().unwrap_or_default());
+            note_state.record(text, message, &boundary, code)
         },
     )?;
     let rethrow_panic = lua.create_function(|_, _: LuaValue| Ok(()))?;
