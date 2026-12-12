@@ -101,6 +101,11 @@ fn panel_setup() -> (Setup, ProviderServer, Hold) {
     // the narrow row must still reach the `ctx` segment in 99 columns.
     let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "pl");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     let setup = Setup {
         root,

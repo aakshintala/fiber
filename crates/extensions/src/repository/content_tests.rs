@@ -296,6 +296,21 @@ fn the_hash_is_framed_so_neighbouring_fields_cannot_run_together() {
 }
 
 #[test]
+fn the_pinned_index_is_private() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "echo private");
+    let mut index = Index::load(&repo.home());
+    hash(&mut index, &server(&repo, &[])).unwrap();
+    index.save().unwrap();
+    let file = repo.home().join("pinned.json");
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(fs::read_to_string(file).unwrap().contains("hash"));
+}
+
+#[test]
 fn a_symlink_replacement_does_not_use_an_index_hit() {
     let repo = Repo::new();
     repo.write("scripts/run.sh", "echo");

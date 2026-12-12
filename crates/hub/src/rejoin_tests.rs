@@ -58,6 +58,8 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::with_run("hj");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
+        support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
         Self { dir, held }
     }
 
@@ -345,7 +347,7 @@ impl Fake {
 
     fn bind_rejecting(home: &Path, id: &str, reject_subscribe: bool) -> Self {
         let run = home.join("run");
-        fs::create_dir_all(&run).unwrap();
+        support::private_fs::create_private_dir(&run).unwrap();
         let socket = run.join(id);
         let shared = Arc::new(FakeShared {
             state: Mutex::new(FakeState {

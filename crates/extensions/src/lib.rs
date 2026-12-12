@@ -487,6 +487,10 @@ pub enum Error {
         extension: String,
         /// What the refresh function raised.
         message: String,
+        /// The raised table's `code`: only `tls_failed` changes the
+        /// reported code (`docs/model-routing.md`, "Keys, tokens and
+        /// OAuth").
+        code: ErrorCode,
     },
     /// An interactive `host.oauth` helper needed a person to log in, and
     /// nobody was attached (`docs/model-routing.md`, "Keys, tokens and
@@ -683,6 +687,10 @@ impl Error {
             Self::RefreshRejected { .. } | Self::Unattended { .. } | Self::LoginTimedOut { .. } => {
                 ErrorCode::AuthenticationFailed
             }
+            Self::RefreshUnreachable {
+                code: ErrorCode::TlsFailed,
+                ..
+            } => ErrorCode::TlsFailed,
             Self::RefreshUnreachable { .. } => ErrorCode::ConnectionFailed,
         }
     }

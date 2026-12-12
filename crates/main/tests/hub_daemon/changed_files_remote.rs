@@ -327,15 +327,15 @@ fn changed_files_editor_remote() {
     // marker proves the list drew after the command, and the file row
     // proves the swapped list is on screen.
     let __pty_mark_7 = run.write(b"/diff\r");
-    let __pty_mark_8 = run.wait_bytes(__pty_mark_7, FRAME_END, "the changed files frame");
-    run.wait_screen(__pty_mark_8, "the changed files card", |screen| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_7, FRAME_END, "the changed files frame");
+    run.wait_screen(__pty_mark_7, "the changed files card", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "only-on-a.txt")
     });
     // Enter opens the file's diff; Ctrl+G fetches the hub file and
     // opens the client editor on the temporary copy.
     let __pty_mark_9 = run.write(b"\r");
-    let __pty_mark_10 = run.wait_bytes(__pty_mark_9, FRAME_END, "the file diff frame");
-    run.wait_screen(__pty_mark_10, "the file diff", |screen| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_9, FRAME_END, "the file diff frame");
+    run.wait_screen(__pty_mark_9, "the file diff", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+hub line")
     });
     let __pty_mark_11 = run.write(b"\x07");
@@ -380,8 +380,10 @@ fn changed_files_editor_remote() {
     // the list footer, which neither the diff card nor the stale row
     // matches.
     let __pty_mark_12 = run.write(b"\x1b[D");
-    let __pty_mark_13 = run.wait_bytes(__pty_mark_12, FRAME_END, "the returned list frame");
-    let grid = run.wait_screen(__pty_mark_13, "the refreshed row", |screen| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_12, FRAME_END, "the returned list frame");
+    // The editor-return frame may already show the refreshed row before
+    // the navigation write's mark; keep it eligible from the Ctrl+G write.
+    let grid = run.wait_screen(__pty_mark_11, "the refreshed row", |screen| {
         shows(screen, "open in editor") && shows(screen, "    M  only-on-a.txt  +2 −0")
     });
     let _ = row_with(&grid, "only-on-a.txt");
@@ -389,8 +391,8 @@ fn changed_files_editor_remote() {
     // mid-editor leaves the copy unwritten with the changed-file
     // notice, and the view still rereads the diff and numstat.
     let __pty_mark_14 = run.write(b"\r");
-    let __pty_mark_15 = run.wait_bytes(__pty_mark_14, FRAME_END, "the file diff frame again");
-    run.wait_screen(__pty_mark_15, "the file diff again", |screen| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_14, FRAME_END, "the file diff frame again");
+    run.wait_screen(__pty_mark_14, "the file diff again", |screen| {
         screen.rows[0].contains("Changed files") && shows(screen, "+editor line")
     });
     let __pty_mark_16 = run.write(b"\x07");

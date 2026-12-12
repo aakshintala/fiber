@@ -25,7 +25,7 @@ fn parts(
     let root = fakes::TempDir::new("fiber-scripted-parts");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(home.join("config.json"), global.to_string()).unwrap();
     for (name, text) in files {

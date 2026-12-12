@@ -11,10 +11,10 @@
 //! not a live socket, and binds `run/hub` mode 0600. The lock, not the
 //! connect probe, decides the race.
 
-use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+use std::fs::{self, File, Permissions, TryLockError};
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
@@ -108,11 +108,9 @@ pub(crate) fn lock_wait(home: &Path) -> Result<Lock, StartError> {
 /// Creates `run/` 0700 when missing and opens it for locking.
 fn open_run(home: &Path) -> Result<(PathBuf, File), StartError> {
     let run = home.join("run");
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&run)
-        .map_err(|e| refused(&run, e))?;
+    support::private_fs::create_private_dir(&run).map_err(|error| refused(&run, error))?;
+    support::private_fs::ensure_owned_by_me(&run).map_err(|error| refused(&run, error))?;
+    support::private_fs::normalize_private_dir(&run).map_err(|error| refused(&run, error))?;
     let file = File::open(&run).map_err(|e| refused(&run, e))?;
     Ok((run, file))
 }

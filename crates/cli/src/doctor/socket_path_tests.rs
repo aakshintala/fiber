@@ -99,7 +99,7 @@ fn home_with(root: &Path, file_name: &str, socket_len: usize) -> PathBuf {
 fn an_overlong_home_blocks_startup_with_the_session_sentence() {
     let setup = Setup::new("fiber-doctor-socket-path");
     let home = home_with(setup.root.path(), "hub", doors::SOCKET_PATH_MAX + 1);
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     setup.place_ready(&home);
 
     let checked = startup(
@@ -127,7 +127,7 @@ fn an_overlong_home_blocks_startup_with_the_session_sentence() {
 fn an_overlong_home_reports_exit_non_zero() {
     let setup = Setup::new("fiber-doctor-socket-exit");
     let home = home_with(setup.root.path(), "hub", doors::SOCKET_PATH_MAX + 1);
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     setup.place_ready(&home);
     let workspace = setup.workspace();
 
@@ -166,7 +166,7 @@ fn a_home_at_the_limit_still_starts() {
         &support::mint("s_"),
         doors::SOCKET_PATH_MAX,
     );
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     setup.place_ready(&home);
 
     let checked = startup(

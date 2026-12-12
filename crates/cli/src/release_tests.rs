@@ -176,7 +176,7 @@ fn release_install_exits_2_for_another_version() {
 fn a_debug_install_logs_one_extension_release_line_per_download() {
     let held = fakes::TempDir::new("fiber-release-cli");
     let home = held.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::write(
         home.join("config.json"),
         serde_json::json!({"diagnostics": {"level": "debug"}}).to_string(),

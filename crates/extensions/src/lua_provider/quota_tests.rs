@@ -19,7 +19,7 @@ use crate::{LuaExtension, LuaProvider};
 fn quota_provider_on(root: &fakes::TempDir, run: &str, clock: Arc<FakeClock>) -> Arc<LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -36,7 +36,7 @@ fn quota_provider_on(root: &fakes::TempDir, run: &str, clock: Arc<FakeClock>) ->
 fn verbatim_provider(root: &fakes::TempDir, script: &str) -> Arc<LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(dir.join("providers/p.lua"), script).unwrap();
     let extension = Arc::new(LuaExtension::new("ext", dir, home, FakeClock::new()));
@@ -405,7 +405,7 @@ fn http_quota_provider(
 ) -> Arc<LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -1127,7 +1127,7 @@ fn a_reader_reports_its_own_flight_when_the_flight_is_replaced() {
 fn http_quota_sign_provider(root: &fakes::TempDir, server: &str) -> Arc<LuaProvider> {
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     fs::write(
         dir.join("providers/p.lua"),
@@ -1516,7 +1516,7 @@ fn a_model_call_fetches_with_the_bound_key() {
     server.hold();
     let home = root.path().join("home");
     let dir = root.path().join("ext");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(dir.join("providers")).unwrap();
     let url = server.url();
     fs::write(

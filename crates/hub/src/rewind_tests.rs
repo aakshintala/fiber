@@ -46,6 +46,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hr");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self {
             dir,
             held,
@@ -989,7 +990,7 @@ fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
         None,
         &[rewound_line(&old, &next)],
     );
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
     let (release_tx, release) = mpsc::channel::<()>();
     let old_session = serve_old(listener, old.clone(), next.clone(), release);
@@ -1049,7 +1050,7 @@ fn a_command_for_the_new_session_first_still_gets_its_level() {
         None,
         &[rewound_line(&old, &next)],
     );
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
     let (release_tx, release) = mpsc::channel::<()>();
     let old_session = serve_old(listener, old.clone(), next.clone(), release);
@@ -1210,7 +1211,7 @@ fn a_relayed_rewind_whose_start_is_refused_answers_that_code() {
             None,
             &[rewound_line(&old, &next)],
         );
-        fs::create_dir_all(temp.dir.join("run")).unwrap();
+        support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
         let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
         let (release_tx, release) = mpsc::channel::<()>();
         let old_session = serve_old(listener, old.clone(), next.clone(), release);
@@ -1744,7 +1745,7 @@ fn follow_transfers_the_kept_level_onto_an_unsubscribed_relay() {
     );
     // The new session's socket, bound before the test: the transfer
     // writes to the relay's connection, never the starter.
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&next)).unwrap();
     let (heard_tx, heard) = mpsc::channel();
     thread::Builder::new()
@@ -1828,7 +1829,7 @@ struct OpenSession {
 
 impl OpenSession {
     fn bind(home: &std::path::Path, id: &str) -> Self {
-        fs::create_dir_all(home.join("run")).unwrap();
+        support::private_fs::create_private_dir(&home.join("run")).unwrap();
         let socket = home.join("run").join(id);
         let accepts = Arc::new(Mutex::new(0));
         let (accepted_tx, accepted) = mpsc::channel();
@@ -2635,7 +2636,7 @@ fn a_relayed_change_workspace_starts_and_redirects_before_the_next_command() {
         None,
         &[moved_line(&old, &next, &target.to_string_lossy())],
     );
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
     let (release_tx, release) = mpsc::channel::<()>();
     let old_session = serve_old_moved(
@@ -2707,7 +2708,7 @@ fn a_relayed_change_workspace_names_the_accepted_child_despite_a_mismatched_log_
         None,
         &[moved_line(&old, &logged, &target.to_string_lossy())],
     );
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
     let (release_tx, release) = mpsc::channel::<()>();
     let old_session = serve_old_moved(
@@ -2760,7 +2761,7 @@ fn an_unrelated_accepted_object_with_a_new_session_id_starts_nothing() {
     let hub = temp.hub(starter.clone());
     let old = id(1);
     write_log(&temp.dir, &old, &workspace, None, &[]);
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
     let (release_tx, release) = mpsc::channel::<()>();
     let old_session = thread::Builder::new()
@@ -2818,7 +2819,7 @@ fn follow_moves_the_kept_level_to_the_moved_child() {
     );
     // The new session's socket, bound before the test: the transfer
     // writes to the relay's connection, never the starter.
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let listener = UnixListener::bind(temp.dir.join("run").join(&next)).unwrap();
     let (heard_tx, heard) = mpsc::channel();
     thread::Builder::new()

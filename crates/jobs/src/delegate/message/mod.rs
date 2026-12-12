@@ -596,6 +596,7 @@ impl DelegateMessage {
             | ErrorCode::PausedTooLong
             | ErrorCode::ProtectedPathsRestoreFailed
             | ErrorCode::ProtectedPathsRestored
+            | ErrorCode::PermissionsTightened
             | ErrorCode::ProviderUnavailable
             | ErrorCode::QuotaExceeded
             | ErrorCode::RateLimited

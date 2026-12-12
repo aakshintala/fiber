@@ -474,7 +474,7 @@ fn the_guideline_is_the_tool_search_section() {
 fn reviewer_notes_save_is_reachable_by_name() {
     let tmp = fakes::TempDir::new("fiber-tool-search-smoke");
     let home = tmp.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let save = crate::ReviewerNotesSave::new(home, config::ProjectKey::new("proj").unwrap());
     let search = ToolSearch::new(vec![save.definition()], Vec::new());
     let output = run(&search, &query("reviewer_notes_save"));

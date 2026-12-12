@@ -174,8 +174,8 @@ fn started(run: &mut Run) -> Grid {
         run.wait_bytes(approval, FRAME_END, "the approval frame");
         mark = run.write(b"\r");
     }
-    let __pty_mark_6 = run.turn_finished(mark);
-    run.wait_screen(__pty_mark_6, "the completed turn", |grid| {
+    run.turn_finished(mark);
+    run.wait_screen(mark, "the completed turn", |grid| {
         grid.contents.contains("▣ completed")
     })
 }

@@ -189,7 +189,7 @@ fn model_candidates_without_a_provider_source_are_empty() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::write(home.join("config.json"), "not json").unwrap();
 
     assert!(model_candidates_in(OsStr::new(""), &home, &workspace).is_empty());
@@ -201,7 +201,7 @@ fn model_candidates_do_not_add_the_scripted_provider() {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::write(
         home.join("config.json"),
         r#"{"model":"scripted/a-script.lua"}"#,

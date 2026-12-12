@@ -47,7 +47,7 @@ impl Temp {
         let held = fakes::TempDir::new("he");
         let dir = held.path().to_path_buf();
         let home = dir.join("home");
-        fs::create_dir_all(&home).unwrap();
+        support::private_fs::create_private_dir(&home).unwrap();
         Self {
             _held: held,
             dir,

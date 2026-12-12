@@ -1489,7 +1489,7 @@ fn a_declined_run_deletes_nothing() {
 fn no_candidates_frees_nothing() {
     let setup = Setup::new("pinned-none");
     let home = setup.home();
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let mut input: &[u8] = b"";
     let (out, _, got) = run_prune(
         &home,

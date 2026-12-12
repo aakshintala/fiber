@@ -1289,6 +1289,10 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
     source_allowance!("crates/main/src/prompt_files.rs", "fn read_one|root:home", "join:prompt-name", "#1720"),
     source_allowance!("crates/main/src/theme_setting.rs", "fn lookup|root:home", "join:themes", "#1720"),
     source_allowance!("crates/main/src/theme_setting.rs", "fn names|root:home", "join:themes", "#1720"),
+    source_allowance!("crates/support/src/private_fs.rs", "fn normalize_startup_tree|root:home", "join:crashes", "#5933"),
+    source_allowance!("crates/support/src/private_fs.rs", "fn normalize_startup_tree|root:home", "join:hub/devices", "#5933"),
+    source_allowance!("crates/support/src/private_fs.rs", "fn normalize_startup_tree|root:home", "join:logs", "#5933"),
+    source_allowance!("crates/support/src/private_fs.rs", "fn normalize_startup_tree|root:home", "join:run", "#5933"),
 ];
 const LABEL_ALLOWANCES: &[LabelAllowance] = &[
     LabelAllowance {

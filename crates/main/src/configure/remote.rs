@@ -773,6 +773,8 @@ impl hub::Machine for Seam {
     ) -> Result<(), Failure> {
         self.config_path(workspace, path)?;
         cap(text.len())?;
+        let private = path.starts_with(&self.home);
+        let mode = if private { 0o600 } else { 0o666 };
         // Config and rules writes serialize the whole read-compare-write.
         // Skill files are editor-owned: no lock file is left in a repository.
         let _lock = if path.file_name() == Some(std::ffi::OsStr::new("SKILL.md")) {
@@ -790,7 +792,7 @@ impl hub::Machine for Seam {
                 .create(true)
                 .truncate(false)
                 .write(true)
-                .mode(0o666)
+                .mode(mode)
                 .open(name)
                 .map_err(|error| io_failed(path, error))?;
             lock.lock().map_err(|error| io_failed(path, error))?;
@@ -803,8 +805,13 @@ impl hub::Machine for Seam {
                 format!("{} changed since it was read.", path.display()),
             ));
         }
-        config::write_atomic(path, text.as_bytes(), 0o666)
-            .map_err(|error| failure(error.code(), error.to_string()))
+        if private {
+            support::private_fs::write_private_file(path, text.as_bytes())
+                .map_err(|error| io_failed(path, error))
+        } else {
+            config::write_atomic(path, text.as_bytes(), mode)
+                .map_err(|error| failure(error.code(), error.to_string()))
+        }
     }
     #[allow(
         clippy::too_many_arguments,

@@ -35,7 +35,7 @@ impl Home {
     /// A home whose `path` file holds `text`, and the config read from it.
     fn new(write: impl FnOnce(&TempDir)) -> Self {
         let root = TempDir::new("fiber-origin-race");
-        fs::create_dir_all(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir_all(root.path().join("workspace")).unwrap();
         write(&root);
         let config = Config::load(Sources {

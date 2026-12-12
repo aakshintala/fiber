@@ -58,6 +58,9 @@ pub mod id;
 /// cap on held text (`docs/tools.md`, "Progress").
 pub mod pace;
 
+/// Private filesystem operations for Fiber-home state.
+pub mod private_fs;
+
 /// Stable persisted project identity keys.
 pub mod project_key;
 

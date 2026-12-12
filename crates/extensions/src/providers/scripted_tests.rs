@@ -219,7 +219,7 @@ fn an_installed_data_provider_named_scripted_is_left_out_with_a_notice() {
 fn a_lua_provider_named_scripted_is_left_out_with_a_notice() {
     let root = fakes::TempDir::new("fiber-scripted-reserved-lua");
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let ext = root.path().join("ext");
     fs::create_dir_all(&ext).unwrap();
     fs::write(

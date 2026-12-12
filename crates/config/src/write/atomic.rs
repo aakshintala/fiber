@@ -26,7 +26,7 @@ pub(crate) fn waiting() -> usize {
 /// directory, then holds `file.lock` until the caller renames over `file`
 /// (`docs/state.md`, "Concurrent access").
 pub(crate) fn locked(file: &Path) -> Result<File, ConfigError> {
-    let lock = open_lock(file, 0o666)?;
+    let lock = open_lock(file, 0o600)?;
     #[cfg(test)]
     WAITING.fetch_add(1, Ordering::SeqCst);
     let outcome = lock.lock().map_err(|source| ConfigError::Io {
@@ -39,9 +39,9 @@ pub(crate) fn locked(file: &Path) -> Result<File, ConfigError> {
     Ok(lock)
 }
 
-/// Creates the parent directory and opens `file.lock` with `mode`, without
+/// Creates the parent directory and opens `file.lock` with mode `0600`, without
 /// locking it, so a caller chooses to wait or to try.
-pub(crate) fn open_lock(file: &Path, mode: u32) -> Result<File, ConfigError> {
+pub(crate) fn open_lock(file: &Path, _mode: u32) -> Result<File, ConfigError> {
     let io = |source| ConfigError::Io {
         file: file.to_path_buf(),
         source,
@@ -53,7 +53,7 @@ pub(crate) fn open_lock(file: &Path, mode: u32) -> Result<File, ConfigError> {
         .create(true)
         .truncate(false)
         .write(true)
-        .mode(mode)
+        .mode(0o600)
         .open(&lock_name)
         .map_err(io)
 }

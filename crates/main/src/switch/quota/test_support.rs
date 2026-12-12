@@ -47,7 +47,7 @@ pub(super) fn fixture(extra: bool, all_failed: bool, overrides: &[&str]) -> Fixt
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let counter = root.path().join("qp-runs");
     let marker = root.path().join("nq-read");
     install(&home, root.path(), "qp", true, &counter);

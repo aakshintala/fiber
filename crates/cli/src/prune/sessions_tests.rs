@@ -426,7 +426,7 @@ fn in_project_scope_a_session_from_another_project_is_excluded_and_a_missing_wor
     );
     let workspace = fs::canonicalize(&repo).unwrap();
     let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
     let other = root.path().join("other");
     fs::create_dir_all(&other).unwrap();
@@ -739,7 +739,7 @@ fn a_git_redirect_keeps_selection_scoped_to_the_workspace_project() {
             let workspace = fs::canonicalize(&repo).unwrap();
             let decoy_canon = fs::canonicalize(&decoy).unwrap();
             let home = root.path().join("home");
-            fs::create_dir_all(&home).unwrap();
+            ::support::private_fs::create_private_dir(&home).unwrap();
             let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
             session_in(
                 &sessions.join("s_00000000000000a1"),

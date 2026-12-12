@@ -22,7 +22,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let root = fakes::TempDir::under(Path::new("/tmp"), "fiber-doctor-startup");
-        fs::create_dir_all(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir_all(root.path().join("workspace")).unwrap();
         Self { root }
     }

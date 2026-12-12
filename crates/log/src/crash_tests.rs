@@ -319,7 +319,7 @@ fn a_panic_with_crashes_blocked_writes_no_file_and_aborts() {
     }
     let root = fakes::TempDir::new("fiber-crash");
     let home = root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     // `crashes` exists as a regular file, so the directory cannot be made.
     std::fs::write(home.join("crashes"), "blocked").unwrap();
     let output = rerun(

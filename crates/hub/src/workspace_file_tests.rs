@@ -27,6 +27,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hw");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         let workspace = dir.join("workspace");
         fs::create_dir_all(&workspace).unwrap();
         Self {

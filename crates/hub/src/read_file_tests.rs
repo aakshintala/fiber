@@ -43,6 +43,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hr");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 

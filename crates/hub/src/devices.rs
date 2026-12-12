@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::{self, Read as _, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use serde_json::Value;
@@ -113,10 +113,9 @@ fn read_record(path: &Path) -> io::Result<Value> {
 
 fn write_value(home: &Path, name: &str, value: &Value) -> io::Result<()> {
     let dir = home.join("hub/devices");
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
+    support::private_fs::create_private_dir(&dir)?;
+    support::private_fs::ensure_owned_by_me(&dir)?;
+    support::private_fs::normalize_private_dir(&dir)?;
     // A temporary outside devices cannot authenticate after a crash.
     let temporary = home.join("hub").join(format!(".{name}.tmp"));
     match fs::remove_file(&temporary) {

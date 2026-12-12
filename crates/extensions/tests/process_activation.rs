@@ -202,7 +202,7 @@ struct Env {
 impl Env {
     fn new(name: &str) -> Self {
         let root = TempDir::new(name);
-        std::fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         std::fs::create_dir(root.path().join("workspace")).unwrap();
         Self { root }
     }

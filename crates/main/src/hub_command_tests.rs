@@ -51,7 +51,7 @@ fn finish_exits_2_for_a_too_long_home_and_1_for_an_io_failure() {
 fn home_and_workspace(root: &fakes::TempDir) -> (PathBuf, PathBuf) {
     let home = root.path().join("h");
     let workspace = root.path().join("w");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     (home, workspace)
 }

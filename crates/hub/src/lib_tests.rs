@@ -75,6 +75,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hs");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 }
@@ -329,7 +330,8 @@ fn raise_restores_a_lowered_nofile_limit_when_soft_equals_hard() {
 fn too_long(temp: &Temp) -> PathBuf {
     let pad = listen::SOCKET_PATH_MAX - temp.dir.to_string_lossy().len() - 1 - 8 + 1;
     let home = temp.dir.join("p".repeat(pad));
-    fs::create_dir_all(&home).unwrap();
+    support::private_fs::create_private_dir(&home).unwrap();
+
     home
 }
 
@@ -425,7 +427,7 @@ fn a_run_that_cannot_be_locked_is_io_failed_and_not_logged() {
 #[test]
 fn a_live_hub_on_the_socket_means_exit_0_with_no_error_line() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join("hub");
     let live = UnixListener::bind(&socket).unwrap();
     let result = serve_in(&temp.dir, Mode::OnDemand, || Ok(Duration::from_secs(1)));
@@ -441,7 +443,7 @@ fn a_live_hub_on_the_socket_means_exit_0_with_no_error_line() {
 #[test]
 fn an_installed_hub_with_another_process_on_the_socket_is_io_failed_and_logged() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join("hub");
     let live = UnixListener::bind(&socket).unwrap();
     let Err(error) = serve_in(&temp.dir, Mode::Installed, || Ok(Duration::from_secs(1))) else {
@@ -543,4 +545,73 @@ fn serve_captures_first_then_reports_the_fallback() {
         "The login-shell capture failed because SHELL is not set, so sessions start with the hub's inherited environment."
     );
     assert_eq!(lines[2]["code"], "hub_stopped");
+}
+
+#[test]
+fn serve_tightens_existing_dirs_and_logs_each_change() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = Temp::new();
+    let run = temp.dir.join("run");
+    let logs = temp.dir.join("logs");
+    let crashes = temp.dir.join("crashes");
+    let devices = temp.dir.join("hub/devices");
+    for directory in [&run, &logs, &crashes, &devices] {
+        fs::create_dir_all(directory).unwrap();
+    }
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let error = serve_in(&temp.dir, Mode::OnDemand, || {
+        Err(failure(ErrorCode::InvalidArguments, "stop after startup"))
+    })
+    .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::InvalidArguments);
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        assert_eq!(
+            fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{} stays private",
+            directory.display()
+        );
+    }
+    let tightened: Vec<_> = log_lines(&temp.dir)
+        .into_iter()
+        .filter(|line| line["code"] == "permissions_tightened")
+        .collect();
+    assert_eq!(tightened.len(), 5, "one line per changed directory");
+    for directory in [&temp.dir, &run, &logs, &crashes, &devices] {
+        assert_eq!(
+            tightened
+                .iter()
+                .filter(|line| {
+                    line["message"]
+                        == format!("Permissions were tightened for {}.", directory.display())
+                })
+                .count(),
+            1,
+            "one line names {}",
+            directory.display()
+        );
+    }
+}
+
+#[test]
+fn serve_refuses_a_home_owned_by_another_user() {
+    use std::os::unix::fs::MetadataExt;
+
+    let home = PathBuf::from("/");
+    if fs::metadata(&home).unwrap().uid() == rustix::process::geteuid().as_raw() {
+        return;
+    }
+
+    let error = serve_in(&home, Mode::OnDemand, || {
+        panic!("ownership is checked before the hub starts")
+    })
+    .unwrap_err();
+
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(error.to_string().contains("/"), "{error}");
 }

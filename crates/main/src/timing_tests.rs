@@ -81,7 +81,7 @@ fn parts_with_setup(
     let root = fakes::TempDir::new("fiber-timing-parts");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(
         home.join("config.json"),
@@ -362,13 +362,34 @@ fn info_start_writes_no_model_composition_stage_lines() {
 }
 
 #[test]
+fn the_parts_home_is_private_before_startup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let reads = Arc::new(crate::switch::Reads::default());
+    let (_root, _clock, started) = parts_with_setup("info", "scripted/s.json", reads, |home| {
+        assert_eq!(
+            std::fs::metadata(home).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    });
+    started.unwrap();
+}
+
+#[test]
 fn a_malformed_config_keeps_the_load_error_and_writes_nothing() {
     let root = fakes::TempDir::new("fiber-timing-malformed");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    std::fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(home.join("config.json"), "{not json").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&home).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
     let (clock, clock_reads) = scripted_clock();
     let reads = Arc::new(crate::switch::Reads::default());
     let (_, project) = ::cli::project_of(&home, &workspace).unwrap();

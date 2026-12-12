@@ -11,7 +11,7 @@ use crate::{Config, ProjectKey, Sources};
 fn secret_config(root: &TempDir) -> (Config, std::path::PathBuf) {
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     let config = Config::load(Sources {
         home: home.clone(),
@@ -28,7 +28,7 @@ fn a_path_that_cannot_be_canonicalised_is_never_read() {
     let root = TempDir::new("cred-canonical");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     let config = Config::load(Sources {
         home,

@@ -817,6 +817,24 @@ fn the_hub_wait_outlives_the_sockets_absence() {
     watchdog.stand_down(deadline.cleanup_phase());
 }
 
+/// The same waits finish when the pair arrives in the other order.
+#[test]
+fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
+    let deadline = Deadline::start();
+    let (main, mut terminal) = pair_sized(160, 48);
+    let mut run = Run::attach(main, 160, 48, deadline);
+    // A cursor-home control anchors the stream-start Mark before the
+    // paint/title pair; it does not change the screen contents.
+    terminal.write_all(b"\x1b[1;1H").unwrap();
+    let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
+    terminal
+        .write_all("\x1b[1;1HHel\x1b[2;1H\u{25a3} completed".as_bytes())
+        .unwrap();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    drop(terminal);
+    run.turn_finished(from);
+}
+
 /// An attached terminal with a stream-start mark for deterministic frame-order cases.
 fn attached_turn_finished_run() -> (Run, fs::File, Mark) {
     let (main, mut terminal) = pair_sized(160, 48);
@@ -1361,7 +1379,7 @@ fn settled(screen: &Grid, layout: SettledScreen) -> bool {
 /// one-session callers hide it, so the look pinned is unchanged, while
 /// the two-session caller keeps it.
 #[track_caller]
-fn started_run(rail_shown: bool) -> (Setup, Run, Mark) {
+fn started_run(rail_shown: bool) -> (Setup, Run, Mark, Mark) {
     let setup = Setup::new();
     support::write_json(
         &setup.workspace().join("s.json"),
@@ -1380,7 +1398,7 @@ fn started_run(rail_shown: bool) -> (Setup, Run, Mark) {
     let start_mark = run.write(b"say hi\r");
     let _screen = run.wait_screen(start_mark, "the reply", |screen| shows(screen, "Hel"));
     let finished_mark = run.turn_finished(start_mark);
-    (setup, run, finished_mark)
+    (setup, run, start_mark, finished_mark)
 }
 
 #[track_caller]
@@ -1392,8 +1410,8 @@ fn quit(mut run: Run) {
 
 #[test]
 fn one_session_has_no_header_row_and_a_blank_column_each_side() {
-    let (_setup, mut run, finished_mark) = started_run(false);
-    let screen = run.wait_screen(finished_mark, "the conversation", |s| {
+    let (_setup, mut run, start_mark, _finished_mark) = started_run(false);
+    let screen = run.wait_screen(start_mark, "the conversation", |s| {
         settled(s, SettledScreen::Conversation)
     });
     assert!(
@@ -1405,7 +1423,7 @@ fn one_session_has_no_header_row_and_a_blank_column_each_side() {
 
 #[test]
 fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
-    let (_setup, mut run, _finished_mark) = started_run(false);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(false);
     // The motion enable proves the terminal takes mouse reports; the
     // finished turn the starter waited proves the session is idle.
     run.wait_bytes_any(MOTION, "mouse motion enabled");
@@ -1430,7 +1448,7 @@ fn hovering_the_panel_edge_tints_its_column_and_brightens_the_grip() {
 
 #[test]
 fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
-    let (_setup, mut run, _finished_mark) = started_run(true);
+    let (_setup, mut run, _start_mark, _finished_mark) = started_run(true);
     // The finished turn the starter waited proves the session is idle
     // before the home key goes out.
     let home_write = run.write(b"\x0e");
@@ -1444,8 +1462,11 @@ fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
     // The reply stays drawn, so the grid check before the finished
     // title is order-free; the rail holds the reply card.
     run.wait_screen(from, "the reply", |screen| shows(screen, "Hel"));
-    let rail_mark = run.turn_finished(from);
-    let screen = run.wait_screen(rail_mark, "the rail", |s| settled(s, SettledScreen::Rail));
+    // `turn_finished` pairs the title with its completed frame, which may
+    // already satisfy this rail predicate. Keep waiting from the second-turn
+    // write so that paired frame is eligible even when no later frame draws.
+    let _finished_mark = run.turn_finished(from);
+    let screen = run.wait_screen(from, "the rail", |s| settled(s, SettledScreen::Rail));
     assert!(
         settled(&screen, SettledScreen::Rail),
         "incomplete rail screen"
@@ -1765,9 +1786,9 @@ fn turns_draw_bubbles_padded_turn_cards_a_thumb_and_the_pill() {
     });
     // Enter allows once; the call runs, the reply lands, the turn ends.
     let allow_mark = run.write(b"\r");
-    let finished_mark = run.wait_bytes(allow_mark, FINISHED_TITLE, "the finished second turn");
+    let _finished_mark = run.wait_bytes(allow_mark, FINISHED_TITLE, "the finished second turn");
     // New output while scrolled up raises the pill.
-    let pill = run.wait_screen(finished_mark, "the pill", pill_is_complete);
+    let pill = run.wait_screen(allow_mark, "the pill", pill_is_complete);
     let row = pill_at(&pill).expect("the pill's row");
     // The pill is centred on the conversation's bottom row: ▐ at 48 and
     // ▌ at 77, both in rule, the label between them in attention on rule.

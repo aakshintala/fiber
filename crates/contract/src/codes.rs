@@ -206,6 +206,8 @@ codes! {
     PairingFailed = "pairing_failed",
     /// A symbolic link changed between the permission decision and the write.
     PathChanged = "path_changed",
+    /// Startup removed group or other permissions from a Fiber-home directory.
+    PermissionsTightened = "permissions_tightened",
     /// A reply was still paused after 5 continuations in a row.
     PausedTooLong = "paused_too_long",
     /// A protected path changed while a confined call ran and startup

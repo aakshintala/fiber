@@ -107,7 +107,7 @@ fn a_confined_read_only_call_needs_no_writable_protection_state() {
     let workspace = dir.path().join("workspace");
     let fiber_home = dir.path().join("fiber-home");
     std::fs::create_dir_all(&workspace).expect("create workspace");
-    std::fs::create_dir_all(&fiber_home).expect("create Fiber home");
+    ::support::private_fs::create_private_dir(&fiber_home).expect("create Fiber home");
     std::fs::write(workspace.join("note.txt"), "readable").expect("write note");
     let (protection, startup) = ProtectedPaths::open(
         &fiber_home,
@@ -333,7 +333,7 @@ fn a_failed_confined_call_is_not_retried_but_an_explicit_unconfined_call_succeed
     let dir = fixture("fiber-run-effects-retry");
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&home).expect("create home");
+    ::support::private_fs::create_private_dir(&home).expect("create home");
     std::fs::create_dir_all(&workspace).expect("create workspace");
     std::fs::write(home.join("secret"), "shh").expect("write the secret");
     let settings = Arc::new(Mutex::new(Settings {
@@ -400,7 +400,7 @@ fn an_unconfined_direct_run_reads_a_denied_path_while_a_confined_one_is_refused(
     let dir = fixture("fiber-run-effects-direct");
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&home).expect("create home");
+    ::support::private_fs::create_private_dir(&home).expect("create home");
     std::fs::create_dir_all(&workspace).expect("create workspace");
     std::fs::write(home.join("secret"), "shh").expect("write the secret");
     let settings = Arc::new(Mutex::new(Settings {
@@ -486,7 +486,7 @@ fn a_declared_confined_call_still_on_applies_the_sandbox() {
     // so the read-deny contract applies instead of the overlap notice.
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
-    std::fs::create_dir_all(&home).expect("create home");
+    ::support::private_fs::create_private_dir(&home).expect("create home");
     std::fs::create_dir_all(&workspace).expect("create workspace");
     std::fs::write(home.join("secret"), "shh").expect("write the secret");
     std::fs::write(home.join("sibling"), "ok").expect("write the sibling");

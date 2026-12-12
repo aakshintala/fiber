@@ -48,6 +48,11 @@ impl Setup {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         // A hard link, not a copy: the bytes and inode are the built
         // binary's, so nothing new is executed (`docs/testing.md`, "Waits

@@ -701,3 +701,21 @@ fn a_ring_at_its_cap_boundaries() {
     ring.push(b"a");
     assert_eq!(ring.bytes, b"234567890a");
 }
+
+#[test]
+fn spill_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("fiber-spill-private-mode");
+    let spill = Spill::start(config(&dir, 8, 8), vec![b'x'; SPILL_AT]);
+    drop(spill);
+
+    assert_eq!(
+        std::fs::metadata(dir.path().join("s_test.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}

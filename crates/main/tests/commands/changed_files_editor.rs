@@ -118,8 +118,10 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     // title plus the file row proves the swapped list (not the panel
     // card) is on screen.
     let __pty_mark_4 = run.write(b"/diff\r");
-    let __pty_mark_5 = run.wait_bytes(__pty_mark_4, FRAME_END, "the changed files frame");
-    run.wait_screen(__pty_mark_5, "the changed files card", |grid| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_4, FRAME_END, "the changed files frame");
+    // The changed-files screen can already be drawn by the time `/diff`
+    // is typed, so keep its card eligible from the turn's causal prompt.
+    run.wait_screen(__pty_mark_2, "the changed files card", |grid| {
         grid.rows[0].contains("Changed files") && find_row(grid, "M  f.txt  +1").is_some()
     });
     // Enter opens the file's diff, keyboard-only. The frame-end marker
@@ -127,8 +129,8 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     // prove the diff response arrived and drew (not a stale ledger hunk
     // from the turn's own edit view).
     let __pty_mark_6 = run.write(b"\r");
-    let __pty_mark_7 = run.wait_bytes(__pty_mark_6, FRAME_END, "the file diff frame");
-    let grid = run.wait_screen(__pty_mark_7, "the file diff", |grid| {
+    let _frame_end_mark = run.wait_bytes(__pty_mark_6, FRAME_END, "the file diff frame");
+    let grid = run.wait_screen(__pty_mark_6, "the file diff", |grid| {
         grid.rows[0].contains("Changed files")
             && find_row(grid, "+call bar(a);").is_some()
             && find_row(grid, "@@ -1 +1 @@").is_some()

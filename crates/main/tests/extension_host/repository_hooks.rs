@@ -38,6 +38,11 @@ impl Setup {
         let root = fakes::TempDir::new("fiber-repo-hooks");
         let guard = fakes::Watchdog::matching(&root.path().display().to_string());
         fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
         Self {
             deadline,
@@ -571,6 +576,11 @@ fn deliberately_skipped_required_does_not_fail() {
     let home = tmp.path().join("h");
     let workspace = tmp.path().join("w");
     fs::create_dir_all(&home).unwrap();
+    fs::set_permissions(
+        &home,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(&workspace).unwrap();
     // Every blocking wait runs under the test's deadline
     // (`docs/testing.md`, "Waits and timeouts").

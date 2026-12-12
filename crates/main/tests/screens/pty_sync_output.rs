@@ -349,6 +349,50 @@ fn byte_marks_preserve_either_marker_order() {
     }
 }
 
+/// The finished-title match carries the last frame completed before its
+/// bytes, even when frame and title share a reader chunk.
+#[test]
+fn a_finished_title_mark_pairs_with_its_complete_frame() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(b"before").unwrap();
+    let from = run.wait_bytes_any(b"before", "the preceding output");
+    let output = [frame("completed"), support::pty::FINISHED_TITLE.to_vec()].concat();
+    terminal.write_all(&output).unwrap();
+
+    let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+    assert_eq!(finished.byte(), b"before".len() + output.len());
+    assert_eq!(finished.frame(), from.frame() + 1);
+    // settled: the same-chunk title-frame pairing keeps this completed frame under its title mark.
+    assert!(run.screen().contents.contains("completed"));
+    assert_eq!(run.turn_finished(from), finished);
+}
+
+/// A title mark inside one reader chunk pairs with the last frame completed
+/// before its bytes, not a later frame completed in that same chunk.
+#[test]
+fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
+    let mut shared = support::pty::Shared::new(20, 5);
+    shared.publish(b"before");
+    let from = shared
+        .match_mark_any(b"before")
+        .expect("the preceding output has a mark");
+    let output = [
+        frame("completed"),
+        support::pty::FINISHED_TITLE.to_vec(),
+        frame("later"),
+    ]
+    .concat();
+    shared.publish(&output);
+
+    let finished = shared
+        .match_mark(from, support::pty::FINISHED_TITLE)
+        .expect("the finished title follows the completed frame");
+    assert_eq!(finished.frame(), from.frame() + 1);
+    assert_eq!(shared.frame(), finished.frame() + 1);
+    // settled: the same-chunk title-frame pairing puts `later` after the title's paired frame.
+    assert!(shared.grid().contents.contains("later"));
+}
+
 /// A finished title may precede the completed paint; the helper waits for
 /// the first complete frame at or after the title under its single bound.
 #[test]

@@ -70,7 +70,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let root = fakes::TempDir::new("fiber-diagnostics-attach");
-        fs::create_dir(root.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&root.path().join("home")).unwrap();
         fs::create_dir(root.path().join("workspace")).unwrap();
         Self { root }
     }

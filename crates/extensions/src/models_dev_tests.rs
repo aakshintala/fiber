@@ -1092,3 +1092,32 @@ fn merge_takes_a_catalog_price_that_lists_only_input_or_only_output() {
         assert_eq!((cost.input, cost.output), expected);
     }
 }
+
+#[test]
+fn a_forced_catalog_refresh_creates_private_cache_state() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Arc;
+
+    let home = fakes::TempDir::new("fiber-models-dev-private-cache");
+    let fetcher: super::Fetch =
+        Arc::new(|_, writer| writer.write_all(b"{}").map_err(|error| error.to_string()));
+
+    super::refresh_forced(
+        home.path(),
+        true,
+        std::time::SystemTime::UNIX_EPOCH,
+        &fetcher,
+    );
+
+    let directory = home.path().join("cache/models.dev");
+    let cache = config::models_dev_cache_file(home.path()).unwrap();
+    let lock = config::models_dev_lock_file(home.path()).unwrap();
+    for (path, expected) in [(&directory, 0o700), (&cache, 0o600), (&lock, 0o600)] {
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            expected,
+            "{} has private mode {expected:o}",
+            path.display()
+        );
+    }
+}

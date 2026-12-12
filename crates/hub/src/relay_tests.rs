@@ -27,6 +27,8 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
     let (held, dir) = crate::testkit::with_run("keeper-relay");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(1);
     let workspace = dir.join("w");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -941,6 +943,8 @@ fn exited_delegate_eof_replays_missing_suffix() {
         use std::time::Duration;
 
         let (held, home) = crate::testkit::with_run("relay-eof-tail");
+        support::private_fs::normalize_private_dir(&home).unwrap();
+        support::private_fs::normalize_private_dir(&home.join("run")).unwrap();
         let workspace = home.join("w");
         std::fs::create_dir_all(&workspace).unwrap();
         let parent_dir = home.join("projects/-w/sessions").join(PARENT);
@@ -1288,6 +1292,8 @@ fn exited_fold_stops_a_corrupt_segment_at_its_to_boundary() {
     const TO: u64 = 2;
 
     let (_held, home) = crate::testkit::with_run("exited-fold-corrupt-to-boundary");
+    support::private_fs::normalize_private_dir(&home).unwrap();
+    support::private_fs::normalize_private_dir(&home.join("run")).unwrap();
     let workspace = home.join("w");
     std::fs::create_dir_all(&workspace).unwrap();
     let root_dir = home.join("projects/-w/sessions").join(ROOT);
@@ -6003,6 +6009,8 @@ fn next_client_line(reader: &mut BufReader<UnixStream>, what: &str) -> Value {
 #[test]
 fn a_full_subscribe_for_a_gone_workspace_replays_the_fold_with_the_missing_path() {
     let (held, dir) = crate::testkit::with_run("gone-workspace-replay");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(11);
     // The workspace is never created: a plain folder that cannot be made
     // again (`docs/invocation.md`, "Lifecycle").
@@ -6074,6 +6082,8 @@ fn a_summary_subscribe_for_a_gone_workspace_stays_refused() {
     // A `summary` subscribe is every other command: refused `io_failed`
     // with the missing path, never replayed.
     let (held, dir) = crate::testkit::with_run("gone-workspace-summary");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(12);
     let workspace = dir.join("gone-w");
     write_gone_log(
@@ -6154,6 +6164,8 @@ fn write_forked_logs(dir: &std::path::Path, parent: &str, sid: &str, workspace: 
 #[test]
 fn a_gone_workspace_history_pages_its_own_log_and_its_forked_from_parent() {
     let (held, dir) = crate::testkit::with_run("gone-workspace-history");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let parent = crate::testkit::id(21);
     let sid = crate::testkit::id(22);
     let workspace = dir.join("gone-w");
@@ -6257,6 +6269,8 @@ fn a_history_for_a_gone_workspace_with_no_parent_log_is_unfit() {
     // The child names a parent whose log is gone: the chain cannot be
     // resolved, refused as the session refuses it.
     let (held, dir) = crate::testkit::with_run("gone-workspace-no-parent");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let parent = crate::testkit::id(31);
     let sid = crate::testkit::id(32);
     let workspace = dir.join("gone-w");
@@ -6387,6 +6401,8 @@ fn a_live_relay_keeps_a_gone_workspace_subscribe() {
     // A relay already serves the session: the `full` subscribe goes to
     // it, never to the log replay, even with the workspace gone.
     let (held, dir) = crate::testkit::with_run("gone-workspace-live-relay");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(41);
     let workspace = dir.join("gone-w");
     write_gone_log(
@@ -6431,6 +6447,8 @@ fn a_gone_workspace_subscribe_ignores_another_sessions_relay() {
     // The relay serves another session: the gone session still replays
     // from its log, and nothing is written into the foreign relay.
     let (held, dir) = crate::testkit::with_run("gone-workspace-foreign-relay");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(42);
     let other = crate::testkit::id(43);
     let workspace = dir.join("gone-w");
@@ -6485,6 +6503,8 @@ fn a_gone_workspace_subscribe_ignores_a_stale_epoch_relay() {
     // The relay's epoch is not past the client's: a reconnect from the
     // epoch, or past it, still replays from the log.
     let (held, dir) = crate::testkit::with_run("gone-workspace-stale-relay");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(44);
     let workspace = dir.join("gone-w");
     write_gone_log(
@@ -6541,6 +6561,8 @@ fn a_history_with_a_vanished_own_log_is_session_not_found() {
     // `session_not_found`, not the unfit-chain refusal, with the
     // replay's sentence.
     let (held, dir) = crate::testkit::with_run("gone-workspace-vanished-log");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(45);
     let parent = crate::testkit::id(46);
     std::fs::create_dir_all(dir.join("projects").join("-w").join("sessions").join(&sid)).unwrap();
@@ -6568,6 +6590,8 @@ fn a_history_for_a_session_with_no_log_is_session_not_found() {
     // The own log is gone, so its last line cannot be read: the count
     // fails `session_not_found` with the replay's sentence.
     let (held, dir) = crate::testkit::with_run("gone-workspace-no-log");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(47);
     std::fs::create_dir_all(dir.join("projects").join("-w").join("sessions").join(&sid)).unwrap();
     let (hub, starter) = gone_hub(&dir, crate::fake::FakeStarter::bind_and_hold(&dir));
@@ -6594,6 +6618,8 @@ fn a_history_with_an_unreadable_tail_is_log_corrupt() {
     // The log's last line does not parse: the count fails `log_corrupt`
     // with the replay's sentence.
     let (held, dir) = crate::testkit::with_run("gone-workspace-corrupt-tail");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(48);
     let workspace = dir.join("gone-w");
     let session_dir = dir.join("projects").join("-w").join("sessions").join(&sid);
@@ -6624,6 +6650,8 @@ fn a_history_window_counts_from_and_to_exactly() {
     // A mid-log window returns exactly its lines: the span binds the
     // page, so a wider span reads too much and a narrower one too few.
     let (held, dir) = crate::testkit::with_run("gone-workspace-window");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(49);
     let workspace = dir.join("gone-w");
     let mut last = Vec::new();
@@ -6661,6 +6689,8 @@ fn a_history_without_from_takes_the_last_page() {
     // Past the page the window holds the newest page: 300 durable
     // lines answer 256, ending at the last line.
     let (held, dir) = crate::testkit::with_run("gone-workspace-last-page");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(50);
     let workspace = dir.join("gone-w");
     let mut last = Vec::new();
@@ -6705,6 +6735,8 @@ fn a_history_with_an_unreadable_log_is_log_corrupt() {
     // would answer `session_not_found` here.
     use std::os::unix::fs::PermissionsExt as _;
     let (held, dir) = crate::testkit::with_run("gone-workspace-unreadable-log");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(51);
     let workspace = dir.join("gone-w");
     write_gone_log(
@@ -6739,6 +6771,8 @@ fn a_history_window_ignores_lines_past_to() {
     // window still answers the window. Widening the span (`-` to `+`)
     // would read into it and refuse `invalid_arguments` here.
     let (held, dir) = crate::testkit::with_run("gone-workspace-past-to");
+    support::private_fs::normalize_private_dir(&dir).unwrap();
+    support::private_fs::normalize_private_dir(&dir.join("run")).unwrap();
     let sid = crate::testkit::id(52);
     let workspace = dir.join("gone-w");
     let mut last = Vec::new();

@@ -48,6 +48,7 @@ struct Fixture {
 impl Fixture {
     fn new(tag: &str) -> Self {
         let (held, home) = crate::testkit::home(tag);
+        support::private_fs::normalize_private_dir(&home).unwrap();
         Self { home, held }
     }
 }

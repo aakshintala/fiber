@@ -8478,14 +8478,6 @@ fn col_at(grid: &Grid, y: u16, needle: &str) -> u16 {
     panic!("{needle:?} on row {y}")
 }
 
-/// The rows holding a reversed cell: navigate mode's focus signature.
-fn focused_rows(grid: &Grid) -> Vec<u16> {
-    let (cols, rows) = grid.size();
-    (0..rows)
-        .filter(|&y| (0..cols).any(|x| grid.cell(x, y).inverse))
-        .collect()
-}
-
 /// Whether `needle`'s row draws focused (reversed): the keyboard twin of
 /// clicking the row.
 fn row_focused(grid: &Grid, needle: &str) -> bool {
@@ -8504,22 +8496,25 @@ fn row_focused(grid: &Grid, needle: &str) -> bool {
 
 /// Tabs through navigate mode until `needle`'s row draws focused
 /// (reversed), so Enter opens it: the keyboard twin of clicking the row.
-/// Shift+Tab focuses the newest conversation item, Tab steps into the
-/// panel's first stop, and Down walks the panel's stops top to bottom.
-fn focus_row(run: &mut Run, needle: &str) {
+/// Starting from the settled prior frame, Tab steps into the panel's first
+/// stop, then Down walks the panel's stops top to bottom.
+fn focus_row(run: &mut Run, needle: &str, mut grid: Grid) {
+    let mut before = support::pty::reversed_cells(&grid);
     let mut mark = run.write(b"\t");
-    let mut grid = run.wait_screen(mark, "the panel takes focus", |grid| {
-        !focused_rows(grid).is_empty()
+    grid = run.wait_screen(mark, "the panel takes focus", |grid| {
+        row_focused(grid, needle) || support::pty::reversed_cells(grid) != before
     });
     for _ in 0..60 {
         if row_focused(&grid, needle) {
             return;
         }
-        let before = focused_rows(&grid);
+        // Different focus stops can share a row, so compare the full focus
+        // signature to notice a horizontal step as well as a row change.
+        before = support::pty::reversed_cells(&grid);
         // Down steps to the next stop, holding at the panel's end.
         mark = run.write(b"\x1b[B");
         grid = run.wait_screen(mark, "focus steps down", |grid| {
-            row_focused(grid, needle) || focused_rows(grid) != before
+            row_focused(grid, needle) || support::pty::reversed_cells(grid) != before
         });
     }
     panic!("{needle:?} never took focus in\n{}", grid.contents);
@@ -8605,13 +8600,20 @@ fn a_finished_delegate_opens_its_replayed_view_from_a_click_and_from_enter() {
         grid.contents.contains("› ◆ scan") && grid.contents.contains(CHILD_TEXT)
     });
     let return_mark = run.write(b"\x1b[27u");
-    run.wait_screen(return_mark, "the conversation back", |grid| {
+    let conversation = run.wait_screen(return_mark, "the conversation back", |grid| {
         grid.contents.contains(FINISHED_ROW) && !grid.contents.contains(CHILD_TEXT)
     });
-    // The keyboard path: Shift+Tab enters navigate mode, Tab steps to the
-    // finished row, Enter opens it through the same serial seam.
-    run.write(b"\x1b[Z");
-    focus_row(&mut run, FINISHED_ROW);
+    // The keyboard path: Shift+Tab focuses the newest conversation item,
+    // then Tab enters the panel and Down walks its stops. Each key's wait
+    // sees that key's focus transition before the next key is sent.
+    let before = support::pty::reversed_cells(&conversation);
+    let shift_tab_mark = run.write(b"\x1b[Z");
+    let focused_conversation = run.wait_screen(
+        shift_tab_mark,
+        "the newest conversation item takes focus",
+        |grid| support::pty::reversed_cells(grid) != before,
+    );
+    focus_row(&mut run, FINISHED_ROW, focused_conversation);
     let enter_mark = run.write(b"\r");
     run.wait_screen(enter_mark, "the replayed transcript again", |grid| {
         grid.contents.contains(CHILD_TEXT)
@@ -11191,8 +11193,8 @@ fn log_has(path: &Path, kind: &str, needle: &str) -> bool {
 /// view and waits for its live view's breadcrumb.
 fn open_delegate_view(run: &mut Run, row: &str, breadcrumb: &str) -> Mark {
     let list_mark = run.write(b"/delegates\r");
-    run.wait_screen(list_mark, "the delegates list", delegates_list_header);
-    focus_row(run, row);
+    let grid = run.wait_screen(list_mark, "the delegates list", delegates_list_header);
+    focus_row(run, row, grid);
     let view_mark = run.write(b"\r");
     run.wait_screen(view_mark, "the delegate's view", |grid| {
         grid.contents.contains(breadcrumb)

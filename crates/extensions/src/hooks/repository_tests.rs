@@ -28,7 +28,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let tmp = fakes::TempDir::new("fiber-hooks-session");
-        fs::create_dir_all(tmp.path().join("home")).unwrap();
+        ::support::private_fs::create_private_dir(&tmp.path().join("home")).unwrap();
         fs::create_dir_all(tmp.path().join("workspace")).unwrap();
         // `fakes::git` runs under `MUST_SUCCEED_WITHIN`, so a stalled git
         // fails naming the wait instead of hanging the runner

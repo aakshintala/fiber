@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -403,13 +404,14 @@ fn with_lock(home: &Path, blocking: bool, action: impl FnOnce()) {
         return;
     };
     let Some(parent) = path.parent() else { return };
-    if fs::create_dir_all(parent).is_err() {
+    if support::private_fs::create_private_dir(parent).is_err() {
         return;
     }
     let Ok(file) = File::options()
         .create(true)
         .write(true)
         .truncate(false)
+        .mode(0o600)
         .open(path)
     else {
         return;
@@ -460,7 +462,7 @@ fn refresh_to_cache(home: &Path, fetcher: &Fetch) {
         return;
     };
     let Some(parent) = cache.parent() else { return };
-    if fs::create_dir_all(parent).is_err() {
+    if support::private_fs::create_private_dir(parent).is_err() {
         return;
     }
     let result = support::atomic::write_atomic_stream(&cache, 0o600, |file| {

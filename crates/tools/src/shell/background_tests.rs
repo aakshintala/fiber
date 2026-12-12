@@ -607,6 +607,31 @@ fn monitor_timeout_names_no_hint() {
 }
 
 #[test]
+fn monitor_stderr_files_are_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = fakes::TempDir::new("fiber-shell-monitor-private-stderr");
+    let (_, job) = hand_off_with_timeout(
+        dir.path(),
+        3,
+        GroupMembers::Members(vec!["sleep (12)".to_owned()]),
+        None,
+        Some(Limit {
+            ms: 5_000,
+            monitor: true,
+            has_pipe: false,
+        }),
+        false,
+    );
+    let stderr = dir.path().join(format!("{job}.stderr.log"));
+
+    assert_eq!(
+        std::fs::metadata(stderr).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn deadline_note_names_the_stop_wall_and_timeout() {
     // A wall a minute past the fake clock's 2023-11-14T22:13:20Z origin.
     let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_060);

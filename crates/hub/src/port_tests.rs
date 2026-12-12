@@ -54,6 +54,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hp");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 
@@ -337,7 +338,7 @@ fn authenticate(client: &Ws, id: &str, token: &str) -> Value {
 /// Writes `hub/devices/name` holding `token`'s hash.
 fn pair_device(home: &Path, name: &str, token: &str) {
     let dir = home.join("hub").join("devices");
-    fs::create_dir_all(&dir).unwrap();
+    support::private_fs::create_private_dir(&dir).unwrap();
     fs::write(
         dir.join(name),
         format!(
@@ -749,7 +750,7 @@ fn a_websocket_sessions_stop_answers_the_count_before_the_close() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let listener = UnixListener::bind(run.join(SID)).unwrap();
     let (port, hub, _got, done) = serve_with_port(&temp, Vec::new(), Arc::clone(&clock));
     pair_device(&temp.dir, "phone", "t0k3n");
@@ -816,7 +817,7 @@ fn a_websocket_stop_interrupted_mid_scan_names_what_is_still_running() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let listener = UnixListener::bind(run.join(SID)).unwrap();
     let (port, hub, got, done) = serve_with_port(&temp, Vec::new(), Arc::clone(&clock));
     pair_device(&temp.dir, "phone", "t0k3n");

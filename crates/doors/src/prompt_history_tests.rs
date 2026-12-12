@@ -53,3 +53,18 @@ fn an_append_with_no_project_directory_fails() {
     assert!(append(&file, 1, &session, &text("x")).is_err());
     assert!(!file.exists());
 }
+
+#[test]
+fn a_new_history_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = fakes::TempDir::new("ph-private");
+    let file = temp.path().join("history.jsonl");
+    let session = SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+    append(&file, 1, &session, &text("private")).unwrap();
+
+    assert_eq!(
+        fs::metadata(file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

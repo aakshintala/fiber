@@ -199,6 +199,11 @@ fn terminal(
 fn setup_within(deadline: Deadline) -> support::Setup {
     let root = fakes::TempDir::new("ft");
     fs::create_dir_all(root.path().join("h")).unwrap();
+    fs::set_permissions(
+        root.path().join("h"),
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
     support::Setup {
         root,
@@ -2343,18 +2348,40 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     // marker reaches this terminal: it matches turn 1's paint and
     // title, not turn 2's.
     server.release_one();
-    let __pty_mark_100 = first.turn_finished(__pty_mark_99);
-    let __pty_mark_101 = second.write(b"second\r");
+    let __pty_mark_100 = first.turn_finished(__pty_mark_98);
+    second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    // Turn 2's reply stays held: nothing of turn 2 can arrive, so this
-    // wait can only match turn 1's stale paint and title from the
-    // early offset, and returns while turn 2 still streams. The reply
-    // is released only after that demonstration, and the log is read
-    // under the deadline, so turn 2's tail lands before the assertion.
-    let __pty_mark_102 = second.turn_finished(__pty_mark_101);
+    // Turn 2's reply stays held. Reuse the attached-title mark from before
+    // turn 1 completed, so this wait can still match turn 1's stale paint
+    // and title even if the second terminal has already read them by now.
+    // The reply is released only after that demonstration, and the log is
+    // read under the deadline, so turn 2's tail lands before the assertion.
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        second.turn_finished(__pty_mark_99)
+    }));
+    if let Err(payload) = finished {
+        let failure = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|message| (*message).to_owned())
+            })
+            .unwrap_or_else(|| "the stale-paint wait failed".to_owned());
+        let request_log: Vec<(String, String, usize)> = server
+            .requests()
+            .into_iter()
+            .map(|request| (request.method, request.path, request.body_len))
+            .collect();
+        panic!(
+            "{failure}; fake request log (method, path, body length): {request_log:?}; {}",
+            resume_wait_report(&setup, &id, &server)
+        );
+    }
     server.release_one();
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");

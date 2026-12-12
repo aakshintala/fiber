@@ -173,7 +173,7 @@ impl Layered {
         let root = fakes::TempDir::new("fiber-extension-layered");
         let home = root.path().join("home");
         let workspace = root.path().join("workspace");
-        fs::create_dir_all(&home).unwrap();
+        ::support::private_fs::create_private_dir(&home).unwrap();
         fs::create_dir_all(&workspace).unwrap();
         let project = ProjectKey::new("proj").unwrap();
         let write = |file: std::path::PathBuf, value: serde_json::Value| {
@@ -304,7 +304,7 @@ fn layered_get_hides_below_a_scalar_over_the_path() {
     let root = fakes::TempDir::new("fiber-extension-layered");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
-    fs::create_dir_all(&home).unwrap();
+    ::support::private_fs::create_private_dir(&home).unwrap();
     fs::create_dir_all(&workspace).unwrap();
     let project = ProjectKey::new("proj").unwrap();
     let write = |file: std::path::PathBuf, value: serde_json::Value| {

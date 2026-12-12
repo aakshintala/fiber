@@ -1270,3 +1270,31 @@ fn same_thread_timer_writes_all_alloc_fields_together() {
         "flattened, no nested alloc: {line}"
     );
 }
+
+#[test]
+fn diagnostics_tighten_the_logs_directory_and_create_private_files() {
+    let home = Home::new("ld-private-modes");
+    let logs = home.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    fs::set_permissions(&logs, fs::Permissions::from_mode(0o755)).unwrap();
+
+    home.diag(Process::Session, Level::Info).line(
+        Severity::Info,
+        None,
+        "session_started",
+        "The session started.",
+    );
+
+    assert_eq!(
+        fs::metadata(&logs).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(home.file(&pid_file("session")))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}

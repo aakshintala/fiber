@@ -28,6 +28,11 @@ impl Setup {
             hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
+        fs::set_permissions(
+            setup.home(),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
         setup
     }
 

@@ -26,6 +26,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hl");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 
@@ -89,7 +90,7 @@ fn after_the_holder_stops_the_next_hub_binds() {
 #[test]
 fn a_stale_regular_file_is_removed_and_the_socket_is_bound() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     fs::write(temp.socket(), b"leftovers").unwrap();
     let held = listen(&temp.dir).unwrap().expect("the hub binds");
     assert!(UnixStream::connect(temp.socket()).is_ok());
@@ -100,7 +101,7 @@ fn a_stale_regular_file_is_removed_and_the_socket_is_bound() {
 #[test]
 fn a_refused_socket_file_is_removed_and_the_socket_is_bound() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let dead = UnixListener::bind(temp.socket()).unwrap();
     drop(dead);
     assert!(UnixStream::connect(temp.socket()).is_err());
@@ -112,7 +113,7 @@ fn a_refused_socket_file_is_removed_and_the_socket_is_bound() {
 #[test]
 fn a_live_socket_means_no_bind() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let live = UnixListener::bind(temp.socket()).unwrap();
     assert!(listen(&temp.dir).unwrap().is_none());
     assert!(UnixStream::connect(temp.socket()).is_ok());
@@ -177,7 +178,7 @@ fn a_second_lock_would_block_while_the_first_is_held() {
 #[test]
 fn a_symlink_at_the_socket_path_is_not_replaced() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     // A symlink loop fails FilesystemLoop (ELOOP) on every platform: on
     // Linux a symlink to a plain file would fail ConnectionRefused and look
     // replaceable, while macOS fails Uncategorized (ENOTSOCK), so no plain
@@ -265,4 +266,17 @@ fn lock_wait_on_a_run_that_is_a_regular_file_is_io_failed_naming_it() {
         matches!(&error, StartError::Io { path, .. } if *path == temp.dir.join("run")),
         "{error:?}"
     );
+}
+
+#[test]
+fn an_existing_run_directory_is_tightened_before_locking() {
+    let temp = Temp::new();
+    let run = temp.dir.join("run");
+    support::private_fs::create_private_dir(&run).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let held = lock(&temp.dir).unwrap().expect("the hub takes the lock");
+
+    assert_eq!(mode(&run), 0o700);
+    drop(held);
 }
