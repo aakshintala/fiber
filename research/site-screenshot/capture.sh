@@ -8,7 +8,7 @@
 # `render.py` turns frame.ansi into the PNG. See research/site-prototype/
 # README.md, "Screenshot source".
 #
-# Needs tmux, git and a built target/release/fiber (or FIBER_BIN). Everything
+# Needs Linux, tmux, git, timeout and a built target/release/fiber (or FIBER_BIN). Everything
 # runs in a throwaway root: HOME, FIBER_HOME and the three workspaces live
 # there, the model is a script, and nothing touches the caller's Fiber home.
 set -euo pipefail
@@ -31,10 +31,14 @@ SETTLE_BOUND=40
 STOP_BOUND=30
 POLL=0.2
 
-# A short root under /tmp: Fiber's sockets live under it and a socket path has
-# a limit, and the panel shows the shown session's workspace path as it is, so
-# the root must read as a made-up path, not the caller's temp directory.
-root=$(mktemp -d /tmp/fs.XXXXXX)
+# A fixed, made-up root with no random part: the panel shows the shown
+# session's workspace path as it is, so the committed image reads
+# /tmp/demo/work/fiber. The root is short because Fiber's sockets live under it
+# and a socket path has a limit. `mkdir` without -p creates it and fails when
+# the path exists, so a run never overwrites or removes data it did not make;
+# the cleanup removes the root only after this run created it.
+root=/tmp/demo
+mkdir "$root" 2>/dev/null || { echo "capture.sh: $root already exists; move it aside, this script creates and removes it" >&2; exit 2; }
 home=$root
 export FIBER_HOME=$root/.fiber
 sock=fs$$

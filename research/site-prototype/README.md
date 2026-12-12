@@ -52,12 +52,18 @@ which a standing rule asks about. The `pi-rig` session waits on its own
 approval and `beacon` has finished a turn. The capture opens `pi-rig`'s
 session and comes back, so its request joins this session's in the shared
 queue (`docs/tui.md`, "Approvals and questions"), which is what makes it
-"Approval 1 of 2". The panel's working directory shows the throwaway
-workspace's full path, a made-up `/tmp` directory, as the panel draws it.
+"Approval 1 of 2". The panel's working directory shows the shown
+workspace's full path as the panel draws it: the fixed, made-up
+`/tmp/demo/work/fiber`. The model chip reads `scripted/s.json` because a
+scripted model's id is its script's path (`docs/model-routing.md`, "The
+scripted provider"); no script field renames it. A script's `usage` sets the
+token counts but not the cost, so the panel's cost reads `unknown`.
 
-To retake it, on Linux or macOS with `tmux`, `git` and `python3`, plus
-`librsvg2-2`, `libcairo2` and `fonts-dejavu-mono` (the renderer's libraries
-and font; it installs nothing), from the repository root:
+To retake it, on Linux with `tmux`, `git`, `timeout` (coreutils) and
+`python3`, plus `librsvg2-2`, `libcairo2` and `fonts-dejavu-mono` (the
+renderer loads their Linux `.so` names; it installs nothing), from the
+repository root. macOS is not supported: it has no `timeout`, and the
+renderer's library names are Linux's. `/tmp/demo` must not exist:
 
 ```sh
 cargo build --release -p main
@@ -65,9 +71,12 @@ bash research/site-screenshot/capture.sh "$TMPDIR/shot"
 python3 -I research/site-screenshot/render.py "$TMPDIR/shot/frame.ansi" "$TMPDIR/shot/fiber-tui.png"
 ```
 
-`capture.sh` makes its own throwaway root, with `HOME`, `FIBER_HOME` and the
-git identity pinned to it, a private tmux socket, and a stop of everything it
-started. It takes about 15 seconds. Its waits poll the pane's text and fail
+`capture.sh` makes its own root at the fixed path `/tmp/demo`, with the shown
+workspace at `/tmp/demo/work/fiber`, `HOME`, `FIBER_HOME` and the git identity
+pinned to it, a private tmux socket, and a stop of everything it started. It
+creates `/tmp/demo` with `mkdir`, refuses to run when that path already exists
+so it never overwrites or removes data it did not make, and removes the root
+at the end. It takes about 15 seconds. Its waits poll the pane's text and fail
 with the last frame at a bound. Measured: the first frame 0.3 s against 30 s,
 the finished turn 0.5 s against 60 s, and the settle 10.8 s against 40 s. The
 settle waits until every waiting card's age reads 11 s, past its 10-second
@@ -82,7 +91,7 @@ advance. The default foreground is (229, 229, 229) and the default background
 tints. Block elements are filled rectangles, as a terminal draws them.
 
 The scene, size, theme and procedure are fixed. Elapsed times, the spinner
-frame, session ids, the throwaway directory's name and the rail's order of
+frame, session ids and the rail's order of
 projects differ from run to run, so the PNG is not compared byte for byte.
 The committed image was drawn from the binary built at `a5b5af1e7`. The page
 is not a claim that every part of the scene is final; the rail and home match
