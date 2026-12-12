@@ -159,10 +159,10 @@ fn doctor_view_matches_headless_doctor_output() {
     );
     // The footer's drawn close label returns to the prior screen. The
     // click finder resolves it in the frame the click acts on.
-    run.click_where("the doctor's Esc close footer", |grid| {
+    let click_mark = run.click_where("the doctor's Esc close footer", |grid| {
         grid.text_at("Esc close")
     });
-    run.wait_screen(__pty_mark_3, "home again after the click", |grid| {
+    run.wait_screen(click_mark, "home again after the click", |grid| {
         !doctor_open(grid) && shows(grid, "[fake/m]")
     });
     // Re-open, and Esc returns to the prior screen too.

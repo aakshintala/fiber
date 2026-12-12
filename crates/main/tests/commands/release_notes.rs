@@ -25,6 +25,8 @@ use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, mpsc};
 
+const FRAME_END: &[u8] = b"\x1b[?2026l";
+
 /// Spawns the terminal at 120 by 32 on a fresh offline home, with the
 /// child's every HTTP request tunnelled through `proxy`. No provider is
 /// installed: home and the notes need none. The hub exits a second after
@@ -97,6 +99,7 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
         !grid.contents.contains("Release notes")
     });
     let __pty_mark_6 = run.write(b"/release-notes\r");
+    run.wait_bytes(__pty_mark_6, FRAME_END, "the reopened frame");
     run.wait_screen(__pty_mark_6, "the reopened view", |grid| {
         grid.contents.contains("No notes for this version")
             && grid.rows.first().is_some_and(|header| {
@@ -106,8 +109,10 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
             })
             && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
-    // The settled grid proves the reopened frame drew after the input and
-    // checks its title and footer before the pointer input.
+    // The `FRAME_END` close marker above is the click's readiness signal
+    // (`docs/testing/screens.md`, "Screens"): it proves the reopened
+    // frame drew after the input, and the wait checks its title and footer
+    // before the pointer input.
     let close_mark = run.click_where("the release-notes Esc close footer", |grid| {
         let (y, row) = grid
             // settled: "the reopened view" checks this footer; click_where frame-locks the target.
