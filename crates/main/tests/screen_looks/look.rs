@@ -835,6 +835,138 @@ fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
     run.turn_finished(from);
 }
 
+/// An attached terminal with a stream-start mark for deterministic frame-order cases.
+fn attached_turn_finished_run() -> (Run, fs::File, Mark) {
+    let (main, mut terminal) = pair_sized(160, 48);
+    let mut run = Run::attach(main, 160, 48, Deadline::start());
+    terminal.write_all(b"\x1b[1;1H").unwrap();
+    let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
+    (run, terminal, from)
+}
+
+/// A completed frame before the title is the first pairing choice.
+#[test]
+fn the_completed_frame_before_the_finished_title_is_paired_backward() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal
+        .write_all("\x1b[1;1Hreply\x1b[2;1H▣ completed".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the completed frame before the title", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+    terminal.write_all(b"\x1b[?2026h").unwrap();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    let title = run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    terminal
+        .write_all(b"\x1b[2J\x1b[1;1Hstatus-only repaint")
+        .unwrap();
+    terminal.write_all(b"\x1b[?2026l").unwrap();
+    run.wait_screen(from, "the status-only frame after the title", |grid| {
+        grid.contents.contains("status-only repaint") && !grid.contents.contains("▣ completed")
+    });
+    drop(terminal);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+}
+
+/// A backward-paired mark lets the next screen wait inspect the same completed frame.
+#[test]
+fn a_backward_paired_turn_finished_mark_sees_the_same_completed_screen() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal
+        .write_all("\x1b[1;1Hreply\x1b[2;1H▣ completed".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the completed frame before the title", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    let title = run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+    run.wait_screen(finished, "the paired completed frame", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+}
+
+/// A completed frame after the title is paired forward, as on macOS under load.
+#[test]
+fn the_completed_frame_after_the_finished_title_is_paired_forward() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    let title = run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    terminal
+        .write_all("\x1b[1;1Hreply\x1b[2;1H▣ completed".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the completed frame after the title", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+    drop(terminal);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+    run.wait_screen(finished, "the paired completed frame", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+}
+
+/// A repaint with no turn status does not block the later completed frame.
+#[test]
+fn the_status_only_repaint_between_title_and_completed_frame_is_skipped() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    let title = run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    terminal.write_all(b"\x1b[1;1Hstatus-only repaint").unwrap();
+    run.wait_screen(from, "the status-only repaint", |grid| {
+        grid.contents.contains("status-only repaint")
+    });
+    terminal
+        .write_all("\x1b[2;1H▣ completed".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the completed frame", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+    drop(terminal);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+}
+
+/// A frame showing a running line after the title is positive evidence of a later turn.
+#[test]
+#[should_panic(
+    expected = "the first decisive frame after the finished title shows the turn still running"
+)]
+fn the_running_frame_after_the_finished_title_fails_at_once() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    terminal
+        .write_all("\x1b[1;1H▣ completed\x1b[2;1H⠋ Working 0s · Esc to interrupt".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the later running turn", |grid| {
+        grid.contents.contains("▣ completed") && grid.contents.contains("Working")
+    });
+    drop(terminal);
+    run.turn_finished(from);
+}
+
+/// With no completed frame, the deadline failure names the last complete frame.
+#[test]
+#[should_panic(expected = "last frame:\nlast frame")]
+fn no_completed_frame_by_the_deadline_names_the_last_frame() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal.write_all(b"\x1b[1;1Hlast frame").unwrap();
+    run.wait_screen(from, "the last complete frame", |grid| {
+        grid.contents.contains("last frame")
+    });
+    terminal.write_all(b"\x1b[?2026h").unwrap();
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    run.turn_finished(from);
+}
+
 /// Whether the grid shows a finished turn with everything `one_turn`'s
 /// assertions read: the `completed` status, the prompt row at the box's
 /// left, the box rows uniform, and the reply's `Hel` on its card's
