@@ -3298,6 +3298,67 @@ fn a_full_restore_clears_the_restore_failed_marker() {
     assert!(again.guard.recovered.is_empty());
 }
 
+/// Makes the marker a directory: neither removable as a file nor readable,
+/// on every platform and for a privileged runner too.
+fn wedge_marker(baseline: &std::path::Path) -> std::path::PathBuf {
+    let marker = restore_failed_marker(baseline);
+    std::fs::create_dir(&marker).expect("marker wedged");
+    std::fs::write(marker.join("keep"), b"x").expect("marker kept non-empty");
+    marker
+}
+
+#[cfg(unix)]
+#[test]
+fn a_marker_that_cannot_be_removed_fails_the_exclusive_call() {
+    let repo = fakes::git::repo("fiber-protected-marker-unremovable");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let first = begin_call(&handle, repo.path()).expect("first call begins");
+    let report = first.guard.finish();
+    assert!(report.failed.is_empty(), "{report:?}");
+    let marker = wedge_marker(&baseline_file(&home));
+    let cause = std::fs::remove_file(&marker)
+        .expect_err("a directory is not removed as a file")
+        .to_string();
+
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("a marker clear that fails stops the call before spawn")
+        .to_string();
+    assert!(refused.contains(&cause), "the refusal names why: {refused}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_marker_that_cannot_be_read_fails_a_reusing_call_naming_why() {
+    let repo = fakes::git::repo("fiber-protected-marker-unreadable");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let baseline = baseline_file(&home);
+    let marker = wedge_marker(&baseline);
+    let cause = std::fs::read(&marker)
+        .expect_err("a directory does not read as a file")
+        .to_string();
+
+    // The holder keeps the active lock, so this call takes the reuse arm.
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("an unreadable marker still refuses a reusing call")
+        .to_string();
+    assert!(
+        refused.contains("Protected path restore-failed"),
+        "the refusal names the marker: {refused}"
+    );
+    assert!(refused.contains(&cause), "the refusal names why: {refused}");
+    assert!(
+        refused.contains(&format!(
+            "{KEPT_BASELINE_SENTENCE} {} to accept the current state",
+            baseline.display()
+        )),
+        "the refusal names both ways out: {refused}"
+    );
+    drop(holder.guard);
+}
+
 #[cfg(unix)]
 #[test]
 fn deleting_the_baseline_accepts_the_current_state_after_a_failed_restore() {
