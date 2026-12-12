@@ -1382,3 +1382,4 @@ crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5950	plan	2026-12-12T
 crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5950	plan	2026-12-12T03:00:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/sandbox.md	fiber-5950	plan	2026-12-12T03:00:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
 docs/dependencies.md	fiber-5950	plan	2026-12-12T03:00:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5950-restore-symlink-race	
+docs/invocation.md	fiber-5955	grant	2026-12-12T03:13:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5955-resume-identity	
