@@ -33,4 +33,4 @@ is [Installing](../releasing.md).
 
 `fiber update` updates the binary and every installed extension together, and nothing else: never configuration, credentials, sessions, rules, approvals, pinned copies or extension data. How it stages every download before the first rename, and what it does when the hub is running, is [Updating](../releasing.md).
 
-If the running version is already the newest, only the extensions are updated. `fiber update` never installs an older version. Nothing checks for a new version on its own.
+`fiber upgrade` runs the same command. If the running version is already the newest, `fiber update` still updates the extensions, installs `docs/` when Fiber home lacks it, and installs or replaces `fiber-keeper` when the release archive carries one ([Updating](../releasing.md)). It never installs an older version. Nothing checks for a new version on its own.
