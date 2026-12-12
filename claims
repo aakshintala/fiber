@@ -1380,3 +1380,4 @@ docs/errors.md:455-456	fiber-5951	plan	2026-12-12T00:12:49Z	roundhouse-7010-plus
 docs/sandbox.md:107-108	fiber-5951	plan	2026-12-12T00:12:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
 docs/sandbox.md:118-118	fiber-5951	plan	2026-12-12T00:12:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
 docs/sandbox.md:137-137	fiber-5951	plan	2026-12-12T00:12:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5951-sandbox	
+crates/main/tests/support/mod.rs	fiber-5933	plan	2026-12-12T00:52:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
