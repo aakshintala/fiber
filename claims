@@ -174,3 +174,8 @@ docs/extensions.md:1980-1981	fiber-6125	plan	2026-12-13T23:07:46Z	roundhouse-701
 docs/user/commands.md:42-42	fiber-6125	plan	2026-12-13T23:07:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
 docs/user/commands.md:340-340	fiber-6125	plan	2026-12-13T23:07:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
 docs/user/commands.md:345-346	fiber-6125	plan	2026-12-13T23:07:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
+crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
+crates/tui/src/app/home/prompt/hooks_offer_tests.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
+crates/config/src/keys.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
+crates/config/tests/layers.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
+docs/extensions.md	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
