@@ -712,6 +712,36 @@
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Sol Healthcare",
       "protocol": "openai-responses"
+    },
+    {
+      "base_url": "https://api.openai.com/v1",
+      "compat": {
+        "store": false
+      },
+      "context_window": 1050000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "protocol": "openai-responses"
     }
   ],
   "models_dev": {
@@ -799,6 +829,9 @@
         "compat"
       ],
       "gpt-6.2-sol-healthcare": [
+        "compat"
+      ],
+      "gpt-6.3-astra": [
         "compat"
       ]
     },
