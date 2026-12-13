@@ -5114,11 +5114,11 @@ fn a_rejection_after_leaving_drops_the_stash_without_a_notice() {
     // A real running turn, so the send's own fold ends nothing.
     app.on_line(turn_started());
     open(&mut app);
-    // Session-only, so leaving drops its whole wait.
+    // Session-only, so attaching to another session drops its session-only mark.
     let line = sent(ctrl_s(&mut app));
     let id = line["id"].as_str().expect("an id").to_owned();
     assert_eq!(newest_code(&app), ErrorCode::SwitchPending);
-    app.leave_session(Some(contract::SessionId(SESSION.to_owned())));
+    app.attach(contract::SessionId(OTHER.to_owned()));
     // The late rejection for the dropped choice is neither written nor
     // notified: its pending notice goes with it, since the choice can
     // never apply.
