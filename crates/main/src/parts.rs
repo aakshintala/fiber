@@ -613,9 +613,7 @@ fn parts_inner(
                 max_age: Some(config::refresh_after(&config)),
                 now: clock.wall(),
                 lookup: &lookup,
-                // The picker counts empty-setting groups through
-                // `model_list::read`; session notices keep not-a-host values.
-                fill: extensions::models_dev::PlaceholderFill::Grouped,
+                fill: extensions::models_dev::PlaceholderFill::Individual,
             },
             &run,
             &mut |stage, providers, stage_notices| {
