@@ -24,3 +24,14 @@ crates/main/tests/commands/release_notes.rs:265-266	fiber-6060	plan	2026-12-12T2
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/extensions/src/update.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/manage.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/release.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/lib.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/git.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/update.rs::stage_update_observed	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/update_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/release_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/extensions/src/git_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/cli/src/update.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
+crates/cli/src/update_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
