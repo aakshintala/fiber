@@ -173,3 +173,7 @@ crates/config/tests/layers.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7
 docs/extensions.md	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
 crates/loop/src/compaction/carry.rs	fiber-6124	grant	2026-12-13T23:20:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
 crates/loop/src/history.rs	fiber-6124	grant	2026-12-13T23:20:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+extensions/hooks/init.lua	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
+crates/extensions/src/hooks.rs	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
+crates/main/tests/extension_host/hooks.rs	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
+crates/tui/src/turn/	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
