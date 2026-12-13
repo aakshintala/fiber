@@ -492,7 +492,7 @@ fn stable_update_names_non_first_party_missing_git_without_git() {
     assert_eq!(error.code(), ErrorCode::Usage);
     let message = error.to_string();
     assert!(message.contains("github.com/acme/widget"), "{message}");
-    assert!(message.contains("install git"), "{message}");
+    assert!(message.contains("Install git"), "{message}");
 }
 
 #[test]
@@ -1034,8 +1034,9 @@ fn unlisted_platform_fails_before_any_download() {
 }
 
 /// A debug full update logs one `extension_release` line per actual request
-/// to the pid-named CLI log: the tag redirect and result, three archives and
-/// their checksum files. The members carry no binary, so no member line follows.
+/// to the pid-named CLI log: the tag redirect and result, the commit lookup,
+/// three archives and their checksum files. The member carries no binary, so
+/// no member line follows.
 #[test]
 fn a_debug_update_logs_one_extension_release_line_per_request() {
     let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
@@ -1060,8 +1061,8 @@ fn a_debug_update_logs_one_extension_release_line_per_request() {
     // `docs/state.md`, "What each part holds": one line per actual request, including each redirect hop.
     assert_eq!(
         requests.len(),
-        8,
-        "the tag redirect and result plus three archives and their checksums: {requests:?}"
+        9,
+        "the tag redirect and result, commit lookup, three archives and their checksums: {requests:?}"
     );
     let mut paths: Vec<&str> = requests
         .iter()
@@ -1071,6 +1072,7 @@ fn a_debug_update_logs_one_extension_release_line_per_request() {
     assert_eq!(
         paths,
         [
+            "/commits/v0.2.0",
             "/releases/download/v0.2.0/fiber-docs.tar.gz",
             "/releases/download/v0.2.0/fiber-docs.tar.gz.sha256",
             "/releases/download/v0.2.0/fiber-extensions.tar.gz",
