@@ -28,3 +28,10 @@ crates/main/tests/main_journeys.rs	fiber-6097	grant	2026-12-13T18:00:12Z	roundho
 crates/cli/src/login/reviewer.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
 crates/cli/src/login/reviewer_tests.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
 crates/extensions/src/providers.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
+crates/support/src/git.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/support/src/git_tests.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/tui/src/changed_files_view.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/tui/src/changed_files_view_tests.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/tui/src/app/session_views.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/tui/src/app/session_views_tests.rs	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+docs/tui.md	fiber-6100	plan	2026-12-13T20:04:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
