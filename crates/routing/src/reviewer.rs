@@ -50,15 +50,26 @@ pub fn reference(config: &Config, session: &extensions::Model<'_>) -> Option<Str
 
 /// The reviewer's model: [`reference`] resolved against `providers`, or
 /// `None` when nothing names one. A reference that does not resolve is the
-/// registry's own failure.
+/// registry's own failure. A provider or package default that resolves to
+/// the session's own model also yields `None`; `reviewer.model` may name it.
 pub fn model<'a>(
     providers: &'a Providers,
     config: &Config,
     session: &extensions::Model<'_>,
 ) -> Result<Option<extensions::Model<'a>>, Failure> {
-    reference(config, session)
-        .map(|typed| providers.resolve(&typed).map_err(|e| failure(e.code(), e)))
-        .transpose()
+    let Some(typed) = reference(config, session) else {
+        return Ok(None);
+    };
+    let reviewer = providers
+        .resolve(&typed)
+        .map_err(|e| failure(e.code(), e))?;
+    let explicit = config
+        .get("reviewer.model", None)
+        .is_some_and(|(value, _)| value.as_str().is_some());
+    if !explicit && reviewer.reference() == session.reference() {
+        return Ok(None);
+    }
+    Ok(Some(reviewer))
 }
 
 /// A chosen reviewer: its model and the provider built for it.
