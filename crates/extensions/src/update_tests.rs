@@ -32,6 +32,7 @@ const RELEASE: &str = "0.2.0";
 const TRIPLE: &str = "x86_64-unknown-linux-musl";
 /// The nightly release the fixture serves above [`RELEASE`].
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
+const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 #[test]
 fn fetch_scratch_refused_in_home_fails_stage_update() {
@@ -197,6 +198,7 @@ fn serve_binary(
         format!("/download/v{RELEASE}/fiber-docs.tar.gz.sha256"),
         format!("/download/v{RELEASE}/fiber-extensions.tar.gz"),
         format!("/download/v{RELEASE}/fiber-extensions.tar.gz.sha256"),
+        format!("/commits/v{RELEASE}"),
         "/releases".into(),
     ];
     let ok = |body: Vec<u8>| fakes::Response::status(200, body);
@@ -207,6 +209,7 @@ fn serve_binary(
         ok(sha(&docs_archive).into_bytes()),
         ok(extensions.clone()),
         ok(sha(&extensions).into_bytes()),
+        ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
         ok(nightlies.as_bytes().to_vec()),
     ];
     fakes::ProviderServer::start_routed(
@@ -279,6 +282,8 @@ fn serve_nightly(marker: &[u8], docs: &[u8], shorts: &[(&str, &str)]) -> fakes::
     }
     paths.push("/releases".into());
     bodies.push(ok("[]".as_bytes().to_vec()));
+    paths.push(format!("/commits/v{NIGHTLY}"));
+    bodies.push(ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()));
     fakes::ProviderServer::start_routed(
         paths.iter().map(String::as_str).zip(bodies),
         fakes::Response::status(404, "not found"),
@@ -412,6 +417,10 @@ impl Setup {
                 None => format!("file:///definitely-not-here-{}", repo.replace('/', "-")),
             }
         })
+    }
+
+    fn no_git_origin(&self) -> crate::Origin {
+        crate::Origin::new("fiber-no-such-git-program", |repo| repo.to_owned())
     }
 
     /// Installs `name` from its repository, as asked for.
@@ -826,6 +835,70 @@ fn an_archive_member_keeps_its_requested_and_floor() {
         record["source"]["commit"],
         commit_of(&setup.fiber, &format!("v{RELEASE}")).as_str()
     );
+}
+
+#[test]
+fn stage_update_uses_the_release_archive_for_first_party_without_git() {
+    let mut setup = Setup::new();
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    setup.tag_release();
+    let server = serve(
+        b"marker",
+        b"new",
+        &[("memory", &manifest(memory, RELEASE))],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+    staged.commit().unwrap();
+
+    let record = setup.record("memory");
+    assert_eq!(record["version"], RELEASE);
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stage_update_names_non_first_party_missing_git_without_git() {
+    let mut setup = Setup::new();
+    let widget = "github.com/acme/widget";
+    setup.member(widget, "1.0.0");
+    setup.install(widget);
+    setup.tag_release();
+    let server = serve(
+        b"marker",
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", RELEASE),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let error = match stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        true,
+        None,
+    ) {
+        Ok(_) => panic!("a non-first-party git member needs git"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains(widget), "{message}");
+    assert!(message.contains("install git"), "{message}");
 }
 
 #[test]

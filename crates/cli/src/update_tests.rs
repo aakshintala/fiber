@@ -58,6 +58,7 @@ use fakes::ustar::{archive, gzip, header, sha256};
 /// so [`super::run`]'s platform check maps it to itself and the stage
 /// asks for the served archive.
 const TRIPLE: &str = "x86_64-unknown-linux-musl";
+const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 /// The bytes the fixture binary archive holds: the staged `fiber` binary.
 const MARKER: &[u8] = b"new-fiber-binary";
@@ -121,6 +122,10 @@ fn serve(
                 ok(sha256(&bytes).into_bytes()),
             ));
         }
+        routes.push((
+            format!("/commits/v{version}"),
+            ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
+        ));
     }
     let mut latest = fakes::Response::status(302, "");
     latest.headers.push((
@@ -254,6 +259,76 @@ impl World {
         })
     }
 
+    fn no_git_origin(&self) -> extensions::Origin {
+        extensions::Origin::new("fiber-no-such-git-program", |repo| repo.to_owned())
+    }
+
+    fn run_with_origin(
+        &self,
+        running: &str,
+        channel: Channel,
+        origin: &extensions::Origin,
+    ) -> (Result<i32, CliError>, String) {
+        let mut err = Vec::new();
+        let result = super::run(
+            &self.home,
+            running,
+            TRIPLE,
+            channel,
+            &self.bases(),
+            &fakes::clock::SystemClock,
+            Io {
+                terminal: false,
+                input: &mut Cursor::new(b"".as_slice()),
+                err: &mut err,
+            },
+            &self.binary,
+            origin,
+            &|from, to| std::fs::rename(from, to),
+            &Self::no_restart,
+        );
+        (result, String::from_utf8(err).unwrap())
+    }
+
+    fn install_widget(&self) {
+        let name = "github.com/acme/widget";
+        let repo = self.root.path().join("widget");
+        fs::create_dir(&repo).unwrap();
+        fs::write(
+            repo.join("extension.json"),
+            serde_json::json!({
+                "name": name,
+                "version": "1.0.0",
+                "fiber": "0.0.0",
+                "api": 1,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fakes::git::git(&repo, &["init", "--quiet"]);
+        fakes::git::git(&repo, &["add", "."]);
+        fakes::git::git(&repo, &["commit", "--quiet", "-m", "widget"]);
+        fakes::git::git(&repo, &["tag", "v1.0.0"]);
+        let fiber = self.fiber.clone();
+        let repo_path = repo.clone();
+        let origin = extensions::Origin::new("git", move |source| match source {
+            "github.com/aakshintala/fiber" => format!("file://{}", fiber.display()),
+            "github.com/acme/widget" => format!("file://{}", repo_path.display()),
+            _ => format!("file:///not-here/{source}"),
+        });
+        let clock = fakes::clock::FakeClock::new();
+        extensions::plan(
+            &self.home,
+            &extensions::Request::Install(name.into()),
+            "0.1.0",
+            &origin,
+            clock.as_ref(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+    }
+
     /// Runs the update with the real binary rename and a scripted restart.
     fn run(
         &self,
@@ -382,6 +457,42 @@ fn stable_full_update_replaces_both_binaries_moves_members_and_installs_docs() {
     );
     assert_eq!(member_version(&world.home), "0.2.0");
     assert!(world.home.join("docs").is_dir(), "{err}");
+}
+
+#[test]
+fn stable_full_update_uses_the_release_archive_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let (result, err) = world.run_with_origin("0.1.0", Channel::Stable, &world.no_git_origin());
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(member_version(&world.home), "0.2.0");
+    let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stable_already_newest_uses_the_release_archive_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, MARKER);
+    let (result, err) = world.run_with_origin("0.2.0", Channel::Stable, &world.no_git_origin());
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(member_version(&world.home), "0.2.0");
+    let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stable_update_names_non_first_party_missing_git_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    world.install_widget();
+    let (result, _) = world.run_with_origin("0.1.0", Channel::Stable, &world.no_git_origin());
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains("github.com/acme/widget"), "{message}");
+    assert!(message.contains("install git"), "{message}");
 }
 
 #[test]
