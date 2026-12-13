@@ -3037,8 +3037,9 @@ mod from_log {
     )]
 
     use contract::events::{
-        AssistantMessageCompleted, ContextAdded, Event, EventKind, InputItem, MessageOutcome,
-        ReasoningCompleted, TextCompleted, ToolCallCompleted, ToolCallRequested, TurnStarted,
+        AssistantMessageCompleted, CacheLifetime, ContextAdded, Event, EventKind, InputItem,
+        MessageOutcome, PreambleBuilt, PreambleReason, ReasoningCompleted, SentTool, TextCompleted,
+        ToolCallCompleted, ToolCallRequested, TurnStarted,
     };
     use contract::provider::Input;
     use contract::shapes::{ContentPart, Origin, Sender};
@@ -3100,6 +3101,230 @@ mod from_log {
             text: text.into(),
             provider_item: None,
         })
+    }
+
+    fn built(reason: PreambleReason, system_prompt: &str, tools: Vec<SentTool>) -> Event {
+        Event::PreambleBuilt(PreambleBuilt {
+            reason,
+            model: MODEL.into(),
+            context_window: 200_000,
+            trigger_at: None,
+            budget: None,
+            thinking: Some("high".into()),
+            tool_choice: "auto".into(),
+            cache_lifetime: CacheLifetime::OneHour,
+            credential: Some("work".into()),
+            system_prompt: system_prompt.into(),
+            tools,
+            replaced: Vec::new(),
+        })
+    }
+
+    fn sent_tool(name: &str) -> SentTool {
+        SentTool {
+            name: name.into(),
+            registered_by: "mcp".into(),
+            deferred: false,
+            definition: serde_json::Map::new(),
+        }
+    }
+
+    fn signed_reasoning() -> Event {
+        Event::ReasoningCompleted(ReasoningCompleted {
+            text: "private thought".into(),
+            provider_item: Some(
+                json!({"type": "thinking", "thinking": "private thought", "signature": "opaque"}),
+            ),
+        })
+    }
+
+    fn signed_text() -> Event {
+        Event::TextCompleted(TextCompleted {
+            text: "visible words".into(),
+            provider_item: Some(
+                json!({"type": "text", "text": "visible words", "signature": "opaque"}),
+            ),
+        })
+    }
+
+    fn rebuilt(lines: &[Envelope]) -> Vec<Input> {
+        super::super::rebuild_and_sent(
+            lines,
+            MODEL,
+            &Default::default(),
+            crate::compaction::Carry::default(),
+        )
+        .unwrap()
+        .0
+    }
+
+    #[test]
+    fn a_system_prompt_change_drops_reasoning_from_the_rebuilt_request() {
+        let tools = vec![sent_tool("lookup")];
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", tools.clone()),
+                None,
+            ),
+            line("reasoning_completed", &signed_reasoning(), Some("a_1")),
+            line("text_completed", &signed_text(), Some("a_1")),
+            line(
+                "preamble_built",
+                &built(
+                    PreambleReason::Resume,
+                    "system A plus the door paragraph",
+                    tools,
+                ),
+                None,
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(
+            conversation
+                .iter()
+                .all(|input| !matches!(input, Input::Reasoning { .. })),
+            "{conversation:?}"
+        );
+        assert!(conversation.iter().any(
+            |input| matches!(input, Input::Assistant { text, .. } if text == "visible words")
+        ));
+    }
+
+    #[test]
+    fn a_tool_list_change_drops_reasoning_from_the_rebuilt_request() {
+        let tools = vec![sent_tool("lookup")];
+        let mut reloaded_tools = tools.clone();
+        reloaded_tools.push(sent_tool("extra"));
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", tools),
+                None,
+            ),
+            line("reasoning_completed", &signed_reasoning(), Some("a_1")),
+            line("text_completed", &signed_text(), Some("a_1")),
+            line(
+                "preamble_built",
+                &built(PreambleReason::Reload, "system A", reloaded_tools),
+                None,
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(
+            conversation
+                .iter()
+                .all(|input| !matches!(input, Input::Reasoning { .. })),
+            "{conversation:?}"
+        );
+        assert!(conversation.iter().any(
+            |input| matches!(input, Input::Assistant { text, .. } if text == "visible words")
+        ));
+    }
+
+    #[test]
+    fn an_identical_preamble_build_keeps_reasoning_in_the_rebuilt_request() {
+        let tools = vec![sent_tool("lookup")];
+        let item =
+            json!({"type": "thinking", "thinking": "private thought", "signature": "opaque"});
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", tools.clone()),
+                None,
+            ),
+            line("reasoning_completed", &signed_reasoning(), Some("a_1")),
+            line(
+                "preamble_built",
+                &built(PreambleReason::Reload, "system A", tools),
+                None,
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(matches!(
+            conversation.as_slice(),
+            [Input::Reasoning { model, text, provider_item: Some(provider_item) }]
+                if model == MODEL && text == "private thought" && provider_item == &item
+        ));
+    }
+
+    #[test]
+    fn a_preamble_change_strips_assistant_opaque_data_but_keeps_words_and_tool_io() {
+        let hosted_call = Event::ToolCallRequested(ToolCallRequested {
+            name: "web_search".into(),
+            arguments: json!({"query": "fiber"}),
+            provider_id: Some(ProviderCallId("srvtoolu_01".into())),
+            repair: None,
+            ran_by: None,
+            provider_item: Some(json!({"type": "server_tool_use", "id": "srvtoolu_01"})),
+        });
+        let Event::ToolCallCompleted(completed) = completed_event("search results") else {
+            panic!("completed_event builds a tool_call_completed");
+        };
+        let hosted_result = Event::ToolCallCompleted(ToolCallCompleted {
+            provider_item: Some(
+                json!({"type": "web_search_tool_result", "tool_use_id": "srvtoolu_01"}),
+            ),
+            ..completed
+        });
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", Vec::new()),
+                None,
+            ),
+            line("text_completed", &signed_text(), Some("a_0")),
+            line("reasoning_completed", &signed_reasoning(), Some("a_0")),
+            line(
+                "tool_call_requested",
+                &requested("read", "Paris"),
+                Some("a_1"),
+            ),
+            line(
+                "tool_call_completed",
+                &completed_event("Paris."),
+                Some("a_1"),
+            ),
+            line("tool_call_requested", &hosted_call, Some("a_2")),
+            line("tool_call_completed", &hosted_result, Some("a_2")),
+            line(
+                "preamble_built",
+                &built(PreambleReason::Resume, "system B", Vec::new()),
+                None,
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(conversation.iter().any(
+            |input| matches!(input, Input::Assistant { text, provider_item: None, .. } if text == "visible words")
+        ));
+        assert!(
+            conversation.iter().all(|input| !matches!(
+                input,
+                Input::Assistant {
+                    provider_item: Some(_),
+                    ..
+                } | Input::Reasoning { .. }
+            )),
+            "{conversation:?}"
+        );
+        assert!(
+            conversation
+                .iter()
+                .any(|input| matches!(input, Input::ToolCall { .. }))
+        );
+        assert!(
+            conversation
+                .iter()
+                .any(|input| matches!(input, Input::ToolResult { .. }))
+        );
     }
 
     #[test]
