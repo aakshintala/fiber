@@ -1327,10 +1327,11 @@ fn claude_opus_4_1_sends_budget_thinking() {
     assert_turn(&requests, "/ai-gateway/anthropic/v1/messages");
     let model = find_request(&requests, "/ai-gateway/anthropic/v1/messages");
     let body: Value = serde_json::from_slice(&model.body).unwrap();
-    // The default request limit leaves 1,024 tokens for the reply.
+    // The provider-declared 32,000-token output cap leaves room for the full
+    // medium budget.
     assert_eq!(
         body["thinking"],
-        json!({"type": "enabled", "budget_tokens": 7168})
+        json!({"type": "enabled", "budget_tokens": 8192})
     );
     assert!(body.get("output_config").is_none(), "{body}");
 }
