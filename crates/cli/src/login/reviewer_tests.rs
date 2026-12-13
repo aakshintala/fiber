@@ -37,6 +37,24 @@ const WAIT: Duration = Duration::from_secs(10);
 
 const SECRET: &str = "sk-live-7f3a9c0d1e2b";
 
+const ANTHROPIC_DATA: &str =
+    include_str!("../../../../providers/anthropic/providers/anthropic.json");
+const ANTHROPIC_LUA: &str = include_str!("../../../../providers/anthropic/providers/anthropic.lua");
+const OPENAI_DATA: &str = include_str!("../../../../providers/openai/providers/openai.json");
+const OPENAI_LUA: &str = include_str!("../../../../providers/openai/providers/openai.lua");
+const GEMINI_DATA: &str = include_str!("../../../../providers/gemini/providers/gemini.json");
+const GEMINI_LUA: &str = include_str!("../../../../providers/gemini/providers/gemini.lua");
+const MUSE_DATA: &str = include_str!("../../../../providers/muse/providers/muse.json");
+const MUSE_LUA: &str = include_str!("../../../../providers/muse/providers/muse.lua");
+const OPENROUTER_DATA: &str =
+    include_str!("../../../../providers/openrouter/providers/openrouter.json");
+const OPENROUTER_LUA: &str =
+    include_str!("../../../../providers/openrouter/providers/openrouter.lua");
+const DATABRICKS_DATA: &str =
+    include_str!("../../../../providers/databricks/providers/databricks.json");
+const DATABRICKS_LUA: &str =
+    include_str!("../../../../providers/databricks/providers/databricks.lua");
+
 struct Setup {
     root: fakes::TempDir,
 }
@@ -60,7 +78,21 @@ impl Setup {
     /// file, `urls` as the manifest's declared endpoints, and `lua` as
     /// its optional provider file.
     fn install(&self, extension: &str, name: &str, data: Value, urls: &[&str], lua: Option<&str>) {
-        let dir = self.home().join("extensions").join(extension);
+        self.install_at(extension, extension, name, data, urls, lua);
+    }
+
+    /// Installs `extension` in `dir_name`, the short directory name used by
+    /// a first-party extension.
+    fn install_at(
+        &self,
+        dir_name: &str,
+        extension: &str,
+        name: &str,
+        data: Value,
+        urls: &[&str],
+        lua: Option<&str>,
+    ) {
+        let dir = self.home().join("extensions").join(dir_name);
         fs::create_dir_all(dir.join("providers")).unwrap();
         let mut manifest =
             json!({"name": extension, "version": "v0.0.0", "fiber": "0.0.0", "api": 1});
@@ -150,8 +182,214 @@ fn ping_then(url: &str, ping: &str, ids: &[&str]) -> String {
     format!("host.http({{url = \"{url}{ping}\"}}) {}", returns(ids))
 }
 
+fn first_party_choices(
+    provider: &str,
+    origin: &str,
+    path: &str,
+    data: &str,
+    lua: &str,
+    bodies: Vec<Value>,
+) -> (Setup, ProviderServer, ReviewerModels) {
+    let responses = bodies
+        .into_iter()
+        .map(|body| Response::status(200, body.to_string()))
+        .collect::<Vec<_>>();
+    let server = ProviderServer::start(responses).unwrap();
+    let old_base = format!("{origin}{path}");
+    let new_base = format!("{}{path}", server.url());
+    let data: Value = serde_json::from_str(&data.replace(&old_base, &new_base)).unwrap();
+    let lua = lua.replace(&old_base, &new_base);
+    let extension = format!("github.com/aakshintala/fiber/providers/{provider}");
+    let setup = Setup::new();
+    setup.install_at(
+        provider,
+        &extension,
+        provider,
+        data,
+        &[&new_base],
+        Some(&lua),
+    );
+    setup.store(provider);
+    let choices = setup.choices(provider);
+    assert!(
+        server.await_requests(1, fakes::Deadline::after(WAIT)),
+        "the first-party {provider} models callback ran"
+    );
+    (setup, server, choices)
+}
+
+fn first_party_selection(
+    provider: &str,
+    choices: &ReviewerModels,
+    selection: &'static str,
+) -> Pick {
+    let (pick, _) = ask_term_for(provider, choices, vec![Step::Line(selection)]);
+    pick.unwrap()
+}
+
 fn ok() -> Response {
     Response::status(200, "{}")
+}
+
+#[test]
+fn first_party_anthropic_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "anthropic",
+        "https://api.anthropic.com",
+        "/v1",
+        ANTHROPIC_DATA,
+        ANTHROPIC_LUA,
+        vec![json!({"data": [{"id": "claude-fable-5-2"}], "has_more": false})],
+    );
+    assert_eq!(choices.models, ["claude-fable-5-2"]);
+    assert_eq!(
+        first_party_selection("anthropic", &choices, "1\n"),
+        Pick::Chosen("claude-fable-5-2".to_owned())
+    );
+}
+
+#[test]
+fn first_party_openai_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "openai",
+        "https://api.openai.com",
+        "/v1",
+        OPENAI_DATA,
+        OPENAI_LUA,
+        vec![json!({"data": [{"id": "gpt-5.2"}]})],
+    );
+    assert_eq!(choices.models, ["gpt-5.2"]);
+    assert_eq!(
+        first_party_selection("openai", &choices, "1\n"),
+        Pick::Chosen("gpt-5.2".to_owned())
+    );
+}
+
+#[test]
+fn first_party_gemini_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "gemini",
+        "https://generativelanguage.googleapis.com",
+        "/v1beta",
+        GEMINI_DATA,
+        GEMINI_LUA,
+        vec![json!({
+            "models": [{
+                "name": "models/gemini-3-flash-preview",
+                "supportedGenerationMethods": ["generateContent"]
+            }]
+        })],
+    );
+    assert_eq!(choices.models, ["gemini-3-flash-preview"]);
+    assert_eq!(
+        first_party_selection("gemini", &choices, "1\n"),
+        Pick::Chosen("gemini-3-flash-preview".to_owned())
+    );
+}
+
+#[test]
+fn first_party_muse_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "muse",
+        "https://api.meta.ai",
+        "/v1",
+        MUSE_DATA,
+        MUSE_LUA,
+        vec![json!({"data": [{"id": "muse-ember-1.0"}]})],
+    );
+    assert_eq!(choices.models, ["muse-ember-1.0"]);
+    assert_eq!(
+        first_party_selection("muse", &choices, "1\n"),
+        Pick::Chosen("muse-ember-1.0".to_owned())
+    );
+}
+
+#[test]
+fn first_party_openrouter_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "openrouter",
+        "https://openrouter.ai",
+        "/api/v1",
+        OPENROUTER_DATA,
+        OPENROUTER_LUA,
+        vec![json!({
+            "data": [{
+                "id": "openai/gpt-4o",
+                "supported_parameters": ["tools"]
+            }]
+        })],
+    );
+    assert_eq!(choices.models, ["openai/gpt-4o"]);
+    assert_eq!(
+        first_party_selection("openrouter", &choices, "1\n"),
+        Pick::Chosen("openai/gpt-4o".to_owned())
+    );
+}
+
+#[test]
+fn first_party_databricks_models_reach_the_login_reviewer_prompt() {
+    let responses = [
+        json!({
+            "model_services": [{
+                "name": "model-services/system.ai.claude-opus-5",
+                "supported_api_types": ["mlflow/v1/chat/completions"]
+            }]
+        }),
+        json!({
+            "models": [{
+                "mode": "chat",
+                "model_name": "claude-opus-5",
+                "provider_type": "ANTHROPIC",
+                "context_window": {"max_input": 1000000, "max_output": 128000}
+            }]
+        }),
+        json!({"endpoints": [{"name": "claude-opus-5"}]}),
+    ];
+    let server = ProviderServer::start(
+        responses
+            .into_iter()
+            .map(|body| Response::status(200, body.to_string())),
+    )
+    .unwrap();
+    let setup = Setup::new();
+    let extension = "github.com/aakshintala/fiber/providers/databricks";
+    let data: Value =
+        serde_json::from_str(&DATABRICKS_DATA.replace("https://{workspace}", "http://{workspace}"))
+            .unwrap();
+    let lua = DATABRICKS_LUA.replace("local SCHEME = \"https://\"", "local SCHEME = \"http://\"");
+    setup.install_at(
+        "databricks",
+        extension,
+        "databricks",
+        data,
+        &[
+            "http://{workspace}/ai-gateway/anthropic/v1",
+            "http://{workspace}/ai-gateway/codex/v1",
+            "http://{workspace}/ai-gateway/mlflow/v1",
+        ],
+        Some(&lua),
+    );
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup
+            .home()
+            .join("config")
+            .join(format!("{}.json", config::dir_name(extension))),
+        json!({"workspace": host}).to_string(),
+    )
+    .unwrap();
+    setup.store("databricks");
+    let choices = setup.choices("databricks");
+    assert_eq!(choices.models, ["databricks-claude-opus-5"]);
+    assert_eq!(
+        first_party_selection("databricks", &choices, "1\n"),
+        Pick::Chosen("databricks-claude-opus-5".to_owned())
+    );
+    assert!(
+        server.await_requests(3, fakes::Deadline::after(WAIT)),
+        "the first-party Databricks models callback ran"
+    );
 }
 
 #[test]
@@ -1387,6 +1625,16 @@ impl BufRead for Script {
 /// Asks `choices` on the terminal through `steps`, returning the outcome
 /// and the terminal text.
 fn ask_term(choices: &ReviewerModels, steps: Vec<Step>) -> (std::io::Result<Pick>, String) {
+    ask_term_for("acme", choices, steps)
+}
+
+/// Asks `choices` on the named provider's terminal through `steps`,
+/// returning the outcome and terminal text.
+fn ask_term_for(
+    provider: &str,
+    choices: &ReviewerModels,
+    steps: Vec<Step>,
+) -> (std::io::Result<Pick>, String) {
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let (_master, slave_path) = fakes::pty::open().unwrap();
     let slave = fs::OpenOptions::new()
@@ -1399,7 +1647,7 @@ fn ask_term(choices: &ReviewerModels, steps: Vec<Step>) -> (std::io::Result<Pick
         steps: steps.into_iter().collect(),
     };
     let pick = prompt_choice(
-        "acme",
+        provider,
         choices,
         &mut input,
         &mut err,
