@@ -35,7 +35,7 @@ crates/extensions/src/release_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roun
 crates/extensions/src/git_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
 crates/cli/src/update.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
 crates/cli/src/update_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
-crates/main/src/parts.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
-crates/main/src/reload.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
-crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
-crates/main/tests/providers/main.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/src/parts.rs:616-616	fiber-6086	plan	2026-12-13T08:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/src/reload.rs:616-616	fiber-6086	plan	2026-12-13T08:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/tests/providers/main.rs:38-39	fiber-6086	plan	2026-12-13T08:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	plan	2026-12-13T08:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
