@@ -610,7 +610,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
 }
 
 /// A parent log holding `events` in order, and the rewound child loop
@@ -1002,7 +1002,14 @@ fn a_rewound_loop_copies_the_latest_session_named_past_other_lines() {
     );
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::SessionNamed]);
+    assert_eq!(
+        kinds,
+        [
+            EventKind::SessionStarted,
+            EventKind::SessionNamed,
+            EventKind::PreambleBuilt,
+        ]
+    );
     let Some(Event::SessionNamed(named)) = Event::from_envelope(&lines[1]).unwrap() else {
         panic!("the second line is the copied session_named");
     };
@@ -1013,8 +1020,8 @@ fn a_rewound_loop_copies_the_latest_session_named_past_other_lines() {
 
 #[test]
 fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
-    // No `session_named` in the parent: the new log holds only its
-    // `session_started`, and nothing pins the session.
+    // No `session_named` in the parent: the new log holds its
+    // `session_started` and inherited `preamble_built`, but nothing pins it.
     let root = fakes::TempDir::new("loop-rewound-no-name");
     let home = root.path().to_path_buf();
     let (dir, _looped) = rewound_from_parent(
@@ -1029,7 +1036,7 @@ fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
     );
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
     assert!(!pinned(&dir));
 }
 
@@ -2036,7 +2043,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines[0].payload["parent"]["delegate_id"], "j_fork");
     assert!(lines[0].payload.get("rewind").is_none());
