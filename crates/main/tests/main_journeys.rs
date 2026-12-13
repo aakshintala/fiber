@@ -3123,8 +3123,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
             }
             // The hub announces the turn's end by its title on every
             // outcome; the grid paint above already told which one.
-            let finished_mark =
-                run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+            run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
             let results: Vec<Value> = server
                 .requests()
                 .iter()
@@ -3153,7 +3152,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 content.contains("did not answer"),
                 "the timed-out result carries the timeout message, got: {content}"
             );
-            run.wait_screen(finished_mark, "the answered turn", |grid| {
+            run.wait_screen(from, "the answered turn", |grid| {
                 shows(grid, "lovely human")
             });
             quit_journey(run);
