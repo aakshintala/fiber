@@ -116,3 +116,6 @@ crates/loop/tests/switch.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010
 crates/routing/src/reviewer_tests.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 crates/tui/src/app/model_picker_tests.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 answer_tests.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
+crates/main/src/rewind.rs	fiber-6101	plan	2026-12-13T21:28:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
+crates/main/src/rewind.rs::session_rewound	fiber-6101	plan	2026-12-13T21:28:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
+crates/loop/src/lib.rs	fiber-6101	plan	2026-12-13T21:28:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
