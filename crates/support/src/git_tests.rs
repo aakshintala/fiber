@@ -25,9 +25,9 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, command_with_probe, common_dir_above, create_output_file_at,
-    hooked_command, is_bare, output, output_bounded, read_bounded, read_gitdir_pointer,
-    read_limited,
+    OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
+    output_bounded, output_bounded_with_probe, output_with_probe, read_bounded,
+    read_gitdir_pointer, read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -55,6 +55,21 @@ fn repo(prefix: &str) -> TempDir {
 }
 
 #[test]
+fn git_macos_probe_accepts_only_an_injected_success() {
+    use std::os::unix::process::ExitStatusExt;
+
+    assert!(super::git_probe_succeeded(|| {
+        Ok(std::process::ExitStatus::from_raw(0))
+    }));
+    assert!(!super::git_probe_succeeded(|| {
+        Ok(std::process::ExitStatus::from_raw(1 << 8))
+    }));
+    assert!(!super::git_probe_succeeded(|| {
+        Err(std::io::Error::other("xcode-select was unavailable"))
+    }));
+}
+
+#[test]
 fn git_macos_gate_does_not_spawn_when_probe_fails() {
     let dir = TempDir::new("git-macos-gate");
     let git = dir.path().join("git");
@@ -65,9 +80,16 @@ fn git_macos_gate_does_not_spawn_when_probe_fails() {
     permissions.set_mode(0o755);
     fs::set_permissions(&git, permissions).unwrap();
 
-    let mut child = command_with_probe("git", || false);
+    let mut child = command("git");
     child.env("PATH", dir.path());
-    let result = output(&mut child);
+    let result = output_with_probe(&mut child, || false);
+    let mut bounded = command("git");
+    bounded.env("PATH", dir.path());
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let bounded_result =
+        output_bounded_with_probe(&mut bounded, Duration::from_secs(1), clock.as_ref(), || {
+            false
+        });
 
     assert!(
         !marker.exists(),
@@ -76,6 +98,10 @@ fn git_macos_gate_does_not_spawn_when_probe_fails() {
     assert!(
         result.is_err(),
         "failed availability returns a no-git error"
+    );
+    assert!(
+        bounded_result.is_err(),
+        "the bounded helper returns the same no-git error before spawning"
     );
 }
 

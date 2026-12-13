@@ -1411,6 +1411,14 @@ fn the_narrow_context_segment_opens_the_view_and_keeps_the_draft() {
 }
 
 fn files_attached(width: u16, height: u16) -> App {
+    files_attached_with_repository(width, height, true)
+}
+
+fn files_outside_repo_attached(width: u16, height: u16) -> App {
+    files_attached_with_repository(width, height, false)
+}
+
+fn files_attached_with_repository(width: u16, height: u16, in_repository: bool) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
@@ -1436,6 +1444,15 @@ fn files_attached(width: u16, height: u16) -> App {
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
+    if in_repository {
+        let mut status = crate::app::testkit::status(SESSION);
+        if let Line::Session(envelope) = &mut status {
+            envelope
+                .payload
+                .insert("git".to_owned(), json!({"branch": "main"}));
+        }
+        app.on_line(status);
+    }
     app
 }
 
@@ -1471,8 +1488,37 @@ fn many_changes(app: &mut App, count: usize) {
 }
 
 #[test]
-fn changed_files_no_git_shows_plain_line_and_card_figures() {
+fn changed_files_outside_repository_sends_no_git_commands() {
+    let mut app = files_outside_repo_attached(120, 35);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None
+    );
+}
+
+#[test]
+fn changed_files_probe_failure_sends_no_git_commands() {
     let mut app = files_attached(120, 35);
+    app.set_git_available_for_test(false);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None,
+        "a failed shared availability probe sends no numstat or tracking query"
+    );
+    assert_eq!(app.open_changed_file(0), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert!(shown.contains("kept.rs"), "{shown}");
+    assert!(shown.contains("+4"), "{shown}");
+    assert!(shown.contains("−2"), "{shown}");
+}
+
+#[test]
+fn changed_files_no_git_shows_plain_line_and_card_figures() {
+    let mut app = files_outside_repo_attached(120, 35);
     app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
 
     let effect = app.open_session_view(SessionView::ChangedFiles);

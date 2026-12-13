@@ -94,6 +94,8 @@ pub(in crate::app) struct SessionViews {
     pub(super) figures: Option<changed_files_view::NumstatAnswer>,
     tracking_request: Option<String>,
     pub(super) tracking: Option<changed_files_view::Tracking>,
+    #[cfg(test)]
+    git_available: Option<bool>,
     /// Changed files paths whose latest diff answer read empty: the
     /// view learns a path is no-diff only from an `Empty` answer, so
     /// the set lives per view-open and its rows draw dim.
@@ -357,6 +359,31 @@ impl App {
         }
     }
 
+    fn changed_files_git_available(&self) -> bool {
+        let Some(session) = self.session() else {
+            return false;
+        };
+        let Some(status) = self.panel_state.status_for(session) else {
+            return false;
+        };
+        if status.git.is_none() {
+            return false;
+        }
+        #[cfg(test)]
+        {
+            return self.session_views.git_available.unwrap_or(true);
+        }
+        #[cfg(not(test))]
+        {
+            support::git::git_available()
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_git_available_for_test(&mut self, available: bool) {
+        self.session_views.git_available = Some(available);
+    }
+
     /// Sends the Changed files figures query over the card's listed
     /// paths, like `open_hooks` sends its query: a late answer after
     /// another open folds nowhere, and with no driver the view opens
@@ -378,7 +405,7 @@ impl App {
             .into_iter()
             .map(|(path, _, _)| path)
             .collect();
-        if paths.is_empty() {
+        if paths.is_empty() || !self.changed_files_git_available() {
             return Effect::None;
         }
         let id = support::mint("c_");
@@ -1274,6 +1301,9 @@ impl App {
         let Some(session) = self.session().cloned() else {
             return Effect::None;
         };
+        if !self.changed_files_git_available() {
+            return Effect::None;
+        }
         let id = support::mint("c_");
         let line = shell::command(
             &id,
