@@ -1470,6 +1470,28 @@ fn many_changes(app: &mut App, count: usize) {
     app.on_line(changes_line(&borrowed));
 }
 
+#[test]
+fn changed_files_no_git_shows_plain_line_and_card_figures() {
+    let mut app = files_attached(120, 35);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    let effect = app.open_session_view(SessionView::ChangedFiles);
+    let shown = screen(&app, 120, 35).0;
+
+    assert!(
+        shown.contains("Git and a repository are needed to show Changed files."),
+        "{shown}"
+    );
+    assert_eq!(
+        effect,
+        Effect::None,
+        "a non-repository sends no git shell lines"
+    );
+    assert!(shown.contains("kept.rs"), "{shown}");
+    assert!(shown.contains("+4"), "{shown}");
+    assert!(shown.contains("−2"), "{shown}");
+}
+
 fn command(effect: Effect) -> Value {
     let Effect::Send(lines) = effect else {
         panic!("expected one shell command, got {effect:?}");

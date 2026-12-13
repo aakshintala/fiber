@@ -218,6 +218,12 @@ pub fn command(program: &str) -> Command {
     command
 }
 
+#[cfg(test)]
+fn command_with_probe(program: &str, probe: impl FnOnce() -> bool) -> Command {
+    let _available = probe();
+    command(program)
+}
+
 /// Runs a git command with file-backed output, so an inherited stdout or
 /// stderr descriptor cannot hold this caller after the command exits.
 pub fn output(command: &mut Command) -> io::Result<Output> {

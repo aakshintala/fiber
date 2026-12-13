@@ -15,6 +15,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -24,8 +25,9 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
-    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    OutputFiles, command, command_with_probe, common_dir_above, create_output_file_at,
+    hooked_command, is_bare, output, output_bounded, read_bounded, read_gitdir_pointer,
+    read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -50,6 +52,31 @@ fn repo(prefix: &str) -> TempDir {
     let home = TempDir::new(prefix);
     initialize_repo(home.path());
     home
+}
+
+#[test]
+fn git_macos_gate_does_not_spawn_when_probe_fails() {
+    let dir = TempDir::new("git-macos-gate");
+    let git = dir.path().join("git");
+    let marker = dir.path().join("spawned");
+    let script = format!("#!/bin/sh\nprintf spawned > '{}'\n", marker.display());
+    fs::write(&git, script).unwrap();
+    let mut permissions = fs::metadata(&git).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&git, permissions).unwrap();
+
+    let mut child = command_with_probe("git", || false);
+    child.env("PATH", dir.path());
+    let result = output(&mut child);
+
+    assert!(
+        !marker.exists(),
+        "git ran after the availability probe failed"
+    );
+    assert!(
+        result.is_err(),
+        "failed availability returns a no-git error"
+    );
 }
 
 fn run_git(dir: &Path, args: &[&str]) {
