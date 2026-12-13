@@ -42,3 +42,7 @@ providers/openai/providers/openai.json	fiber-6085	grant	2026-12-13T05:52:03Z	rou
 crates/config/tests/providers_data.rs	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
 providers/databricks/thinking.lua	fiber-6085	plan	2026-12-13T06:17:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
 providers/opencode/providers/opencode-zen.json	fiber-6085	plan	2026-12-13T06:17:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
+crates/main/src/parts.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/src/reload.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
+crates/main/tests/providers/main.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
