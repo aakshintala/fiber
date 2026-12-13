@@ -2,12 +2,11 @@
 //! (`docs/tui.md`, "Swapped views").
 
 use contract::events::EventKind;
-use flate2::Compression;
-use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
+use flate2::{Compression, Decompress, FlushDecompress, Status};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 
 use contract::Envelope;
 use diag::Rate;
@@ -143,7 +142,10 @@ impl ContextFold {
                 self.names.clear();
                 self.summaries.clear();
             }
-            EventKind::TurnCompleted => release_encoder(),
+            EventKind::TurnCompleted => {
+                release_encoder();
+                release_decoder();
+            }
             EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
@@ -385,6 +387,54 @@ fn stored_content_decoder_builds() -> usize {
 }
 
 std::thread_local! {
+    /// The inflate state every stored result of an open shares: a fresh state
+    /// costs more than inflating a small result, and an open decodes every
+    /// tool result a session ever ran. A finished turn drops it, so an idle
+    /// session holds none.
+    static DECODER: RefCell<Option<Decompress>> = const { RefCell::new(None) };
+}
+
+/// Drops the shared inflate state.
+fn release_decoder() {
+    DECODER.with_borrow_mut(|decoder| *decoder = None);
+}
+
+/// The bytes of the one zlib stream in `bytes`, or `None` when the stream is
+/// corrupt or cut short. Bytes after the stream's end are ignored.
+fn inflate(bytes: &[u8]) -> Option<Vec<u8>> {
+    DECODER.with_borrow_mut(|decoder| {
+        let decoder = decoder.get_or_insert_with(|| {
+            #[cfg(test)]
+            STORED_CONTENT_DECODER_BUILDS.with(|count| {
+                count.set(count.get().saturating_add(1));
+            });
+            Decompress::new(true)
+        });
+        // Rewinds the state for this stream even after the last one failed.
+        decoder.reset(true);
+        let mut json = Vec::with_capacity(bytes.len().saturating_mul(4));
+        loop {
+            if json.len() == json.capacity() {
+                json.reserve(json.capacity().max(4_096));
+            }
+            let (read, written) = (decoder.total_in(), decoder.total_out());
+            let consumed = usize::try_from(read).ok()?;
+            let status = decoder
+                .decompress_vec(bytes.get(consumed..)?, &mut json, FlushDecompress::None)
+                .ok()?;
+            if status == Status::StreamEnd {
+                return Some(json);
+            }
+            // With room to write, a call that neither read nor wrote has run
+            // out of input before the stream's end: the stream is cut short.
+            if (decoder.total_in(), decoder.total_out()) == (read, written) {
+                return None;
+            }
+        }
+    })
+}
+
+std::thread_local! {
     /// The deflate state the results of one turn share. A fresh state costs
     /// more than deflating a small result, and a session's open folds every
     /// tool result it ever ran; a finished turn drops it, so an idle
@@ -435,18 +485,9 @@ impl StoredContent {
 
     fn decode(&self) -> Vec<serde_json::Value> {
         match self {
-            Self::Compressed(bytes) => {
-                #[cfg(test)]
-                STORED_CONTENT_DECODER_BUILDS.with(|count| {
-                    count.set(count.get().saturating_add(1));
-                });
-                let mut decoder = ZlibDecoder::new(bytes.as_ref());
-                let mut json = Vec::new();
-                match decoder.read_to_end(&mut json) {
-                    Ok(_) => serde_json::from_slice(&json).unwrap_or_default(),
-                    Err(_) => Vec::new(),
-                }
-            }
+            Self::Compressed(bytes) => inflate(bytes)
+                .and_then(|json| serde_json::from_slice(&json).ok())
+                .unwrap_or_default(),
             Self::Empty => Vec::new(),
             Self::Plain(content) => content.clone(),
         }

@@ -1608,3 +1608,116 @@ fn shared_inflate_state_serves_every_result_in_the_tool_results_page() {
         super::stored_content_decoder_builds()
     );
 }
+
+/// The zlib stream of `content`, as a stored result holds it.
+fn compressed_bytes(content: &[Value]) -> Vec<u8> {
+    let json = serde_json::to_vec(content).expect("fixture serializes");
+    super::deflate(&json).expect("fixture deflates")
+}
+
+/// Results that inflate to far more than their stored size, and results from
+/// one decode to the next, come back exactly: the shared state grows its
+/// output as needed and carries nothing between streams.
+#[test]
+fn shared_inflate_decodes_each_result_byte_identical() {
+    let contents = [
+        vec![text_part("x".repeat(600_000))],
+        vec![text_part("short but past the floor ".repeat(60))],
+        vec![text_part("z".repeat(70_000)), json!({"type": "image"})],
+        vec![text_part("short but past the floor ".repeat(60))],
+    ];
+    super::reset_stored_content_decoder_builds();
+    for content in contents {
+        let stored = super::StoredContent::Compressed(compressed_bytes(&content).into());
+        assert_eq!(stored.decode(), content);
+    }
+    assert_eq!(super::stored_content_decoder_builds(), 1);
+}
+
+/// A corrupt or cut-short stream yields no rows, and the next result still
+/// decodes: the failed stream leaves nothing in the shared state.
+#[test]
+fn shared_inflate_yields_nothing_for_a_bad_stream_and_recovers() {
+    let content = vec![text_part("recovers ".repeat(300))];
+    let good = compressed_bytes(&content);
+    let mut corrupt = good.clone();
+    let middle = corrupt.len() / 2;
+    corrupt[middle] ^= 0xff;
+    let cut_short = good[..good.len() - 4].to_vec();
+    let header_only = good[..2].to_vec();
+    let not_zlib = b"not a zlib stream at all".to_vec();
+    for bad in [corrupt, cut_short, header_only, not_zlib, Vec::new()] {
+        let stored = super::StoredContent::Compressed(bad.into());
+        assert_eq!(stored.decode(), Vec::<Value>::new());
+        let stored = super::StoredContent::Compressed(good.clone().into());
+        assert_eq!(stored.decode(), content);
+    }
+}
+
+/// Bytes after the stream's end are not part of the result.
+#[test]
+fn shared_inflate_stops_at_the_end_of_the_stream() {
+    let first = vec![text_part("first ".repeat(300))];
+    let second = vec![text_part("second ".repeat(300))];
+    let mut joined = compressed_bytes(&first);
+    joined.extend(compressed_bytes(&second));
+    let stored = super::StoredContent::Compressed(joined.into());
+    assert_eq!(stored.decode(), first);
+}
+
+/// A finished turn drops the shared inflate state: an idle session holds
+/// none, and the next decode builds it again. Two decodes in one turn build
+/// one state.
+#[test]
+fn shared_inflate_state_is_released_when_a_turn_completes() {
+    let held = || super::DECODER.with_borrow(Option::is_some);
+    let mut fold = fold_with_compressed_results(2);
+    fold.fold(&envelope("turn_completed", None, json!({})));
+    assert!(!held(), "a finished turn drops the state");
+    super::reset_stored_content_decoder_builds();
+    drop(fold.slot_value());
+    assert!(held(), "an open builds the shared state");
+    drop(fold.slot_value());
+    assert_eq!(
+        super::stored_content_decoder_builds(),
+        1,
+        "decodes in one turn share one state"
+    );
+    fold.fold(&envelope(
+        "turn_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    assert!(!held(), "a finished turn drops the state");
+    drop(fold.slot_value());
+    assert_eq!(
+        super::stored_content_decoder_builds(),
+        2,
+        "the next open builds a second state"
+    );
+}
+
+/// Results stay compressed at rest: sharing the inflate state changes neither
+/// what a stored result holds nor its size.
+#[test]
+fn shared_inflate_leaves_stored_results_compressed() {
+    let fold = fold_with_compressed_results(3);
+    let before: Vec<_> = fold
+        .results_history
+        .iter()
+        .map(|result| result.content.resident_bytes())
+        .collect();
+    drop(fold.slot_value());
+    drop(super::tool_results_rows(&fold, Rate::default(), 80));
+    let after: Vec<_> = fold
+        .results_history
+        .iter()
+        .map(|result| result.content.resident_bytes())
+        .collect();
+    assert_eq!(before, after);
+    assert!(
+        fold.results_history
+            .iter()
+            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..)))
+    );
+}
