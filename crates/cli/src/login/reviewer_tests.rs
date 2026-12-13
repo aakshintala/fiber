@@ -729,8 +729,10 @@ fn an_invalid_discovered_model_is_left_out_with_its_typed_notice() {
         choices.notices
     );
     assert!(
-        !choices.notices[0].contains("web_search_20250305"),
-        "the invalid field detail stays redacted: {}",
+        choices.notices[0].contains(
+            "names `web_search_20250305` as its `web_search` type, which its protocol does not read."
+        ),
+        "the validator reason is retained: {}",
         choices.notices[0]
     );
 }
@@ -748,7 +750,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
             &format!(
                 "return {{{}, {}, {}}}",
                 r#"{id = "good-m", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000}"#,
-                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, extra_body = {model = "x"}}"#,
                 r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, web_search = "web_search_20250305"}"#,
             ),
         )),
@@ -760,7 +762,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     assert_eq!(
         choices.notices,
         [
-            "`acme` left out models that failed validation: `bad-a`, `bad-b`; keeping the listed ones."
+            "`acme` left out models that failed validation: 1 model (`bad-a`) has validator reason \"names `model` in its `extra_body`, a field Fiber builds itself.\"; 1 model (`bad-b`) has validator reason \"names `web_search_20250305` as its `web_search` type, which its protocol does not read.\"; keeping the listed ones."
         ],
     );
 
@@ -774,8 +776,8 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
             "acme",
             &format!(
                 "return {{{}, {}}}",
-                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
-                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1", web_search = "web_search_20250305"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", web_search = "web_search_20250305"}"#,
             ),
         )),
     );
@@ -785,7 +787,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     assert_eq!(
         choices.notices,
         [
-            "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
+            "`acme` left out models that failed validation: 2 models (`bad-a`, `bad-b`) have validator reason \"names `web_search_20250305` as its `web_search` type, which its protocol does not read.\"; none are left.",
             "`acme` lists no models; the credential stays, with no reviewer set.",
         ],
     );

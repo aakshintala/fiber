@@ -180,19 +180,32 @@ pub fn reviewer_models(
     let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
         std::env::var(name).ok()
     });
-    let rejected_ids: Vec<String> = discovery_notices
-        .iter()
-        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
-        .map(str::to_owned)
-        .fold(Vec::new(), |mut ids, id| {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-            ids
-        });
     let had_invalid_models = discovery_notices
         .iter()
         .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);
+    let mut rejected_by_reason: Vec<(String, Vec<String>)> = Vec::new();
+    for discovery in discovery_notices
+        .iter()
+        .filter(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid)
+    {
+        let Some(id) = discovery.rejected_model_id.as_deref() else {
+            continue;
+        };
+        let reason = discovery
+            .rejected_model_reason
+            .as_deref()
+            .unwrap_or("failed validation.");
+        if let Some((_, models)) = rejected_by_reason
+            .iter_mut()
+            .find(|(known_reason, _)| known_reason == reason)
+        {
+            if !models.iter().any(|known| known == id) {
+                models.push(id.to_owned());
+            }
+        } else {
+            rejected_by_reason.push((reason.to_owned(), vec![id.to_owned()]));
+        }
+    }
     let mut notices: Vec<String> = discovery_notices
         .into_iter()
         .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
@@ -203,23 +216,28 @@ pub fn reviewer_models(
         .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
         .unwrap_or(fallback);
     if had_invalid_models {
-        let names = rejected_ids
+        let reasons = rejected_by_reason
             .iter()
-            .map(|id| format!("`{id}`"))
+            .map(|(reason, ids)| {
+                let count = ids.len();
+                let noun = if count == 1 { "model" } else { "models" };
+                let verb = if count == 1 { "has" } else { "have" };
+                let names = ids
+                    .iter()
+                    .map(|id| format!("`{id}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{count} {noun} ({names}) {verb} validator reason \"{reason}\"")
+            })
             .collect::<Vec<_>>()
-            .join(", ");
-        let suffix = if names.is_empty() {
-            String::new()
-        } else {
-            format!(": {names}")
-        };
+            .join("; ");
         let status = if models.is_empty() {
             "none are left."
         } else {
             "keeping the listed ones."
         };
         notices.push(format!(
-            "`{name}` left out models that failed validation{suffix}; {status}"
+            "`{name}` left out models that failed validation: {reasons}; {status}"
         ));
     }
     if models.is_empty() {
