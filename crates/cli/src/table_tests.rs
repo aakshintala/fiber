@@ -37,8 +37,9 @@ fn assert_column_width(cell_len: usize, expected_width: usize) {
     let name = "x".repeat(cell_len);
     let rows = [row(&[&name, "end"]), row(&["", "end"])];
     let lines = pad(&rows);
+    let expected_name = "x".repeat(cell_len.min(expected_width));
     let expected_short = format!("{}  end", " ".repeat(expected_width));
-    assert_output_eq(&lines[0], &format!("{name}  end"));
+    assert_output_eq(&lines[0], &format!("{expected_name}  end"));
     assert_output_eq(&lines[1], &expected_short);
 }
 
@@ -49,7 +50,7 @@ fn columns_below_and_at_the_format_width_limit_are_preserved() {
 }
 
 #[test]
-fn a_column_above_the_format_width_limit_is_preserved() {
+fn a_column_above_the_format_width_limit_is_cut_to_the_limit() {
     assert_column_width(65_536, 65_535);
 }
 
@@ -71,6 +72,30 @@ fn cjk_and_emoji_names_align_by_character_count() {
         row(&["😀", "emoji"]),
     ];
     assert_eq!(pad(&rows), ["name  value", "東京    cjk", "😀     emoji"]);
+}
+
+#[test]
+fn newline_tabs_and_ansi_escapes_are_counted_and_preserved_as_characters() {
+    let newline = [row(&["a\nb", "end"]), row(&["x", "end"])];
+    assert_eq!(
+        pad(&newline),
+        ["a\nb  end".to_owned(), format!("x{}end", " ".repeat(4))]
+    );
+
+    let tab = [row(&["a\tb", "end"]), row(&["x", "end"])];
+    assert_eq!(
+        pad(&tab),
+        ["a\tb  end".to_owned(), format!("x{}end", " ".repeat(4))]
+    );
+
+    let ansi = [row(&["\x1b[31mred\x1b[0m", "end"]), row(&["x", "end"])];
+    assert_eq!(
+        pad(&ansi),
+        [
+            "\x1b[31mred\x1b[0m  end".to_owned(),
+            format!("x{}end", " ".repeat(13)),
+        ]
+    );
 }
 
 #[test]

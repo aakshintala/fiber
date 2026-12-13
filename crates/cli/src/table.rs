@@ -22,6 +22,11 @@ pub(crate) fn pad(rows: &[Vec<String>]) -> Vec<String> {
                     line.push_str("  ");
                 }
                 let width = widths.get(index).copied().unwrap_or(0);
+                let end = cell
+                    .char_indices()
+                    .nth(width)
+                    .map_or(cell.len(), |(end, _)| end);
+                let cell = &cell[..end];
                 line.push_str(&format!("{cell:<width$}"));
             }
             line.truncate(line.trim_end_matches(' ').len());
