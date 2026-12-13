@@ -243,8 +243,14 @@ fn binary_archive() -> String {
 
 /// The fixture releases for `versions`: docs, extensions and binary
 /// archives per version, the `/releases/latest` redirect at `latest`, and
-/// the nightly list naming `nightlies` as pre-releases.
-fn serve_versions(versions: &[&str], latest: &str, nightlies: &[&str]) -> fakes::ProviderServer {
+/// the nightly list naming `nightlies` as pre-releases. When set,
+/// `release_commit` is served for each version's `/commits/<tag>` route.
+fn serve_versions(
+    versions: &[&str],
+    latest: &str,
+    nightlies: &[&str],
+    release_commit: Option<&str>,
+) -> fakes::ProviderServer {
     let manifest = |version: &str| {
         json!({
             "name": "github.com/aakshintala/fiber/providers/anthropic",
@@ -283,6 +289,12 @@ fn serve_versions(versions: &[&str], latest: &str, nightlies: &[&str]) -> fakes:
                 ));
             }
         }
+        if let Some(commit) = release_commit {
+            routes.push((
+                format!("/commits/v{version}"),
+                ok(json!({ "sha": commit }).to_string().into_bytes()),
+            ));
+        }
     }
     let mut latest_response = fakes::Response::status(302, "");
     latest_response
@@ -320,7 +332,7 @@ fn serve_versions(versions: &[&str], latest: &str, nightlies: &[&str]) -> fakes:
 /// [`VERSION`] and [`NIGHTLY`], the `/releases/latest` redirect at the
 /// stable tag, and the nightly list naming [`NIGHTLY`].
 fn serve() -> fakes::ProviderServer {
-    serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY])
+    serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], None)
 }
 
 /// The fixture releases for the nightly pair: docs, extensions and binary
@@ -332,6 +344,7 @@ fn serve_nightly_pair() -> fakes::ProviderServer {
         &[NIGHTLY, NIGHTLY_NEXT],
         NIGHTLY_NEXT,
         &[NIGHTLY, NIGHTLY_NEXT],
+        None,
     )
 }
 
@@ -484,8 +497,10 @@ fn nightly_update_takes_the_newest_pre_release() {
 fn nightly_update_with_an_installed_extension_replaces_the_running_copy() {
     const NAME: &str = "github.com/aakshintala/fiber/providers/anthropic";
     let setup = Setup::new();
-    let server = serve();
     let github = Github::new(&setup);
+    let repo = setup.root.path().join("gh/aakshintala/fiber");
+    let commit = fakes::git::git(&repo, &["rev-list", "-n", "1", &format!("v{NIGHTLY}")]);
+    let server = serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], Some(&commit));
     // The manifest plus the install record the nightly install writes:
     // the version from the record, requested, and the release tag's
     // commit as the source.
@@ -502,8 +517,6 @@ fn nightly_update_with_an_installed_extension_replaces_the_running_copy() {
         .to_string(),
     )
     .unwrap();
-    let repo = setup.root.path().join("gh/aakshintala/fiber");
-    let commit = fakes::git::git(&repo, &["rev-list", "-n", "1", &format!("v{NIGHTLY}")]);
     fs::write(
         dir.join(".fiber.json"),
         json!({
@@ -543,12 +556,17 @@ fn nightly_update_with_an_installed_extension_replaces_the_running_copy() {
 fn nightly_update_moves_a_nightly_floored_extension_to_the_newest_nightly() {
     const NAME: &str = "github.com/aakshintala/fiber/providers/anthropic";
     let setup = Setup::new();
-    let server = serve_nightly_pair();
     let github = Github::with_tags(&setup, &[NIGHTLY, NIGHTLY_NEXT]);
-    // The version from the record, the nightly floor, and the release
-    // tag's commit as the source.
     let repo = setup.root.path().join("gh/aakshintala/fiber");
     let commit = fakes::git::git(&repo, &["rev-list", "-n", "1", &format!("v{NIGHTLY}")]);
+    let server = serve_versions(
+        &[NIGHTLY, NIGHTLY_NEXT],
+        NIGHTLY_NEXT,
+        &[NIGHTLY, NIGHTLY_NEXT],
+        Some(&commit),
+    );
+    // The version from the record, the nightly floor, and the release
+    // tag's commit as the source.
     install_git_record(
         &setup,
         "extensions/anthropic",
