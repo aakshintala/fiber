@@ -907,7 +907,7 @@ jobs:
           archive="$RUNNER_TEMP/release/fiber-x86_64-unknown-linux-musl.tar.gz"
           [ -f "$archive" ] || { printf 'release: %s\n' "the Linux release archive is missing: $archive." >&2; exit 1; }
           mkdir -p "$SUITE_OUT" "$REPORT"
-          tar -xzf "$archive" -C "$SUITE_OUT" fiber
+          tar -xzf "$archive" -C "$SUITE_OUT" fiber fiber-keeper
           bin="$SUITE_OUT/fiber"
           [ -x "$bin" ] || { printf 'release: %s\n' "FIBER_JOURNEY_BIN is not executable: $bin." >&2; exit 1; }
           failures="$REPORT/journey-failures.txt"
