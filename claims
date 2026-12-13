@@ -1,9 +1,3 @@
-.github/workflows/release.yml:898-899	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-.github/workflows/release.yml:902-902	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-docs/ci.md:738-739	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/main.rs:168-169	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/nightly_publish_gate.rs	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
-xtask/src/nightly_publish_gate_tests.rs	fiber-3760	plan	2026-12-12T14:12:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/3760-journey-blocks-publish	
 crates/main/tests/providers/model_picker_keys.rs:779-781	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/screen_looks/working_line_look.rs:612-614	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/first_frame.rs	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
