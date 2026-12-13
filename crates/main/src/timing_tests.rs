@@ -294,7 +294,9 @@ fn debug_start_records_model_composition_stages_and_left_out_reasons() {
     let left_out = filled["left_out"].as_array().unwrap();
     assert_eq!(left_out.len(), 1);
     assert_eq!(left_out[0]["id"], "missing");
-    assert_eq!(left_out[0]["reason"], "unfilled_placeholder");
+    // `docs/errors.md`, "Registry" says a missing host value raises no launch
+    // notice; `record_model_stage` uses the stage-specific fallback instead.
+    assert_eq!(left_out[0]["reason"], "unmatched_placeholder_fill");
 }
 
 #[test]
