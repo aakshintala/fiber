@@ -372,6 +372,130 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     );
 }
 
+/// The first screen wait after `ready()` accepts the complete frame already
+/// paired with the title, though no frame follows it.
+#[test]
+fn the_first_screen_wait_after_ready_accepts_the_frame_at_the_mark() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("home chip"), TITLE.to_vec()].concat())
+        .unwrap();
+
+    let ready = run.ready();
+    assert!(ready.frame() > 0, "a frame precedes the title");
+    run.wait_screen(ready, "the frame paired with the title", |grid| {
+        grid.contents.contains("home chip")
+    });
+}
+
+/// A write mark stays strict: a screen wait from it does not answer on the
+/// frame at its boundary, only on a frame after it. The wait runs with that
+/// frame the latest published and the predicate accepting it, so it answers
+/// only if the floor lets the frame at the mark through. The later frame is
+/// written once the wait reports it has inspected the frame at the mark and
+/// is about to block, never on a guess of how long that takes.
+#[test]
+fn a_write_mark_still_needs_a_frame_after_it() {
+    enum Event {
+        Pending,
+        Answered(Box<support::pty::Grid>),
+    }
+
+    let (setup, mut run, mut terminal) = attached_run();
+    terminal.write_all(&frame("stale")).unwrap();
+    let mark = run.wait_bytes_any(END, "the stale frame's end");
+    assert!(mark.frame() > 0, "a frame precedes the mark");
+
+    let (events, seen) = mpsc::channel();
+    let grid = thread::scope(|scope| {
+        let pending = events.clone();
+        let run = &mut run;
+        scope.spawn(move || {
+            let grid = run.wait_screen_pending(
+                mark,
+                "a frame after the mark",
+                |grid| grid.contents.contains("stale") || grid.contents.contains("fresh"),
+                || pending.send(Event::Pending).unwrap_or(()),
+            );
+            events.send(Event::Answered(Box::new(grid))).unwrap_or(());
+        });
+        match setup
+            .deadline
+            .recv_or_fail(&seen, "the wait to inspect the frame at the mark")
+        {
+            Event::Pending => {}
+            Event::Answered(grid) => panic!(
+                "the wait answered on the frame at the mark: {:?}",
+                // settled: the "a frame after the mark" wait returned this grid, with no input since.
+                grid.contents
+            ),
+        }
+        terminal.write_all(&frame("fresh")).unwrap();
+        loop {
+            if let Event::Answered(grid) = setup.deadline.recv_or_fail(&seen, "the wait to answer")
+            {
+                break grid;
+            }
+        }
+    });
+    assert!(
+        // settled: asserts which frame the wait returned; the grid is the wait's own result
+        grid.contents.contains("fresh"),
+        "the wait answered on {:?}",
+        // settled: asserts which frame the wait returned; the grid is the wait's own result
+        grid.contents
+    );
+}
+
+/// The ready mark's floor admits its paired frame and nothing earlier is
+/// invented: the frame before it stays below the floor.
+#[test]
+fn the_ready_mark_admits_its_paired_frame_only() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("first"), frame("home chip"), TITLE.to_vec()].concat())
+        .unwrap();
+
+    let ready = run.ready();
+    assert!(ready.frame() > 1, "two frames precede the title");
+    assert!(ready.admits(ready.frame()));
+    assert!(!ready.admits(ready.frame() - 1));
+}
+
+/// The lowered floor does not lower the predicate: a screen without the
+/// chip at the ready mark is inspected and rejected, and the wait returns
+/// only the later frame that shows it. The chip frame is written from the
+/// predicate's first call, so it exists only after the chipless frame was
+/// rejected, in every run.
+#[test]
+fn the_first_screen_wait_after_ready_still_rejects_a_chipless_screen() {
+    let (_setup, mut run, mut terminal) = attached_run();
+    terminal
+        .write_all(&[frame("empty"), TITLE.to_vec()].concat())
+        .unwrap();
+    let ready = run.ready();
+
+    let mut seen = Vec::new();
+    let grid = run.wait_screen(ready, "the home chip", |grid| {
+        seen.push(grid.contents.clone());
+        if seen.len() == 1 {
+            terminal.write_all(&frame("home chip")).unwrap();
+        }
+        grid.contents.contains("home chip")
+    });
+    assert!(
+        seen[0].contains("empty") && !seen[0].contains("home chip"),
+        "the first inspection was not the chipless frame: {seen:?}"
+    );
+    assert!(
+        // settled: the "the home chip" wait returned this grid, with no input since.
+        grid.contents.contains("home chip"),
+        "the chipless frame was accepted: {:?}",
+        // settled: the "the home chip" wait returned this grid, with no input since.
+        grid.contents
+    );
+}
+
 /// A title mark inside one reader chunk pairs with the last frame completed
 /// before its bytes, not a later frame completed in that same chunk.
 #[test]
