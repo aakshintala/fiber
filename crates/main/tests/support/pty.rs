@@ -595,6 +595,12 @@ impl Mark {
         self.frame
     }
 
+    /// Whether a screen wait from this mark may inspect the screen as of
+    /// `frame`: only a frame past the floor, never the one at a strict mark.
+    pub(crate) fn admits(self, frame: u64) -> bool {
+        frame > self.screen_after
+    }
+
     /// Keeps this byte boundary but lets a screen wait see `frame` itself.
     fn before_frame(self, frame: u64) -> Self {
         Self {
@@ -1602,10 +1608,26 @@ impl Run {
         self.wait_screen_leading(after, what, done, String::new)
     }
 
+    /// [`Run::wait_screen`] that calls `pending` each time the wait has
+    /// inspected the latest frame, found it unanswered and is about to block
+    /// for more output. The call runs on the waiting thread with no lock
+    /// held, so a test that writes the next frame from it, or after it
+    /// signals, writes only after the wait has inspected the frame before it.
+    #[track_caller]
+    pub(crate) fn wait_screen_pending(
+        &mut self,
+        after: Mark,
+        what: &str,
+        done: impl FnMut(&Grid) -> bool,
+        pending: impl FnMut(),
+    ) -> Grid {
+        self.wait_screen_inner(Some(after), what, done, String::new, pending)
+    }
+
     /// Explicit first-frame exception for screens with no causal input mark.
     #[track_caller]
     pub(crate) fn wait_screen_any(&mut self, what: &str, done: impl FnMut(&Grid) -> bool) -> Grid {
-        self.wait_screen_inner(None, what, done, String::new)
+        self.wait_screen_inner(None, what, done, String::new, || {})
     }
 
     /// [`Run::wait_screen`] whose failure panic starts with `lead()`, so a
@@ -1622,7 +1644,7 @@ impl Run {
         done: impl FnMut(&Grid) -> bool,
         lead: impl FnOnce() -> String,
     ) -> Grid {
-        self.wait_screen_inner(Some(after), what, done, lead)
+        self.wait_screen_inner(Some(after), what, done, lead, || {})
     }
 
     #[track_caller]
@@ -1632,6 +1654,7 @@ impl Run {
         what: &str,
         mut done: impl FnMut(&Grid) -> bool,
         lead: impl FnOnce() -> String,
+        mut pending: impl FnMut(),
     ) -> Grid {
         let wait = self.deadline.start_wait();
         let start_left = wait.left();
@@ -1649,7 +1672,7 @@ impl Run {
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if after.is_none_or(|mark| frame > mark.screen_after) && done(&grid) {
+            if after.is_none_or(|mark| mark.admits(frame)) && done(&grid) {
                 self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
@@ -1670,6 +1693,7 @@ impl Run {
                     grid.contents
                 );
             }
+            pending();
             if wait.recv(&self.wakes).is_err() {
                 panic!(
                     "{}waited until the deadline for {what} (deadline had {start_left:?} left when the wait began); screen:\n{}",
@@ -1771,10 +1795,14 @@ impl Run {
     /// startup diagnostics may precede it. The title still precedes the input
     /// reader (`crates/tui/src/event_loop.rs`), but the raw-mode PTY queue
     /// retains input until that reader starts. The title itself is not the
-    /// readiness signal.
+    /// readiness signal. The mark's paired frame is the last one complete at
+    /// the title, which may already show the whole screen and be the last frame
+    /// ever drawn, so the first screen wait after it inspects that frame
+    /// instead of waiting for a later one. Every later mark stays strict.
     #[track_caller]
     pub(crate) fn ready(&mut self) -> Mark {
-        self.wait_bytes_any(TITLE, "the end of the first frame")
+        let mark = self.wait_bytes_any(TITLE, "the end of the first frame");
+        mark.before_frame(mark.frame)
     }
 
     /// The turn started from `from` finished: first pair the last frame

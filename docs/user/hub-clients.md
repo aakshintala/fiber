@@ -53,8 +53,14 @@ for raw in stream:
         break
 ```
 
-Against a running hub the script prints one kind per line, in this order, exactly as the hub sent them: [`hub_hello`](../events.md#the-envelope), [`command_accepted`](../events.md#command-acknowledgements), [`command_accepted`](../events.md#command-acknowledgements), …, [`turn_completed`](../events.md#turn_completed).
+Run it from the workspace directory that holds `hello.json`, passing the hub socket and that directory as an absolute path. Fiber home is `~/.fiber` unless `FIBER_HOME` names another directory, so set `FIBER_HOME` first if it is not exported:
 
-The second [`command_accepted`](../events.md#command-acknowledgements) opens the replay: the lines up to its [`last_seq`](../events.md#command-acknowledgements) follow it, then the live stream runs to [`turn_completed`](../events.md#turn_completed).
+```sh
+python3 hello.py "$FIBER_HOME/run/hub" "$PWD"
+```
+
+Against a running hub the script prints one kind per line, in this order, exactly as the hub sent them: [`hub_hello`](../events.md#the-envelope), [`command_accepted`](../events.md#command-acknowledgements), …, [`turn_completed`](../events.md#turn_completed).
+
+The script reads the [`start`](../invocation.md#what-the-hub-speaks) acknowledgement without printing it, so the [`command_accepted`](../events.md#command-acknowledgements) it prints is the [`subscribe`](../invocation.md#driver-commands) one. That [`command_accepted`](../events.md#command-acknowledgements) opens the replay: the lines up to its [`last_seq`](../events.md#command-acknowledgements) follow it, then the live stream runs to [`turn_completed`](../events.md#turn_completed).
 
 Every line but the hub's own carries its session, with the envelope of [The envelope](../events.md#the-envelope).

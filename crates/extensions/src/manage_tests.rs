@@ -84,6 +84,53 @@ fn fetch_scratch_directory_is_private() {
 }
 
 #[test]
+fn fetch_scratch_lies_in_fiber_home_outside_system_temp() {
+    // A home under `$HOME`, as the sandbox tests place theirs, so the
+    // system temp directory is not an ancestor of it.
+    let user_home = std::env::var("HOME").unwrap();
+    let held = fakes::TempDir::under(std::path::Path::new(&user_home), "fiber-fetch-outside");
+    let home = held.path().join("home");
+    let clock = fakes::clock::FakeClock::new();
+    let plan = empty(&home, &*clock).unwrap();
+    let scratch = plan.scratch.path();
+    assert_eq!(
+        scratch.parent(),
+        Some(config::fetch_scratch_dir(&home).as_path()),
+        "the scratch's parent"
+    );
+    let canonical = fs::canonicalize(scratch).unwrap();
+    assert!(
+        canonical.starts_with(fs::canonicalize(&home).unwrap()),
+        "{canonical:?} lies in Fiber home"
+    );
+    assert!(
+        !canonical.starts_with(fs::canonicalize(std::env::temp_dir()).unwrap()),
+        "{canonical:?} lies outside the system temp directory"
+    );
+}
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_the_plan() {
+    let held = fakes::TempDir::new("fiber-fetch-refused");
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let Err(err) = empty(&home, &*clock) else {
+        panic!("a scratch that cannot be made in home fails the plan");
+    };
+    let crate::Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &fetch);
+    assert!(
+        !home.join("extensions").exists(),
+        "the scratch comes first, so the lock's directory is never made"
+    );
+}
+
+#[test]
 fn a_superseded_copy_that_cannot_be_removed_keeps_its_item() {
     let held = fakes::TempDir::new("fiber-retire");
     let clock = fakes::clock::FakeClock::new();

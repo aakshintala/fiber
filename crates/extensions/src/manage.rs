@@ -331,8 +331,10 @@ fn retire(plan: &mut Plan, name: &str) -> Result<(), Error> {
 /// The locked, empty plan over `home`'s extensions, with a fresh scratch
 /// directory for fetching, keeping `clock` for its commit.
 fn empty<'c>(home: &Path, clock: &'c dyn Clock) -> Result<Plan<'c>, Error> {
+    // The scratch comes first: a home that cannot hold it fails before
+    // the lock's directory is made.
+    let scratch = Scratch::in_fetch_dir(home, "fiber-fetch")?;
     let lock = lock(home, clock)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-fetch", 0o700)?;
     Ok(Plan {
         root: String::new(),
         roots: BTreeSet::new(),

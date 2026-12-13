@@ -235,7 +235,7 @@ pub fn stage_update_observed<'c>(
     // architecture's musl archive, and an unlisted platform fails before
     // any download.
     let archive_triple = release_triple(&release.triple)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-update", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-update")?;
     let archives = Release {
         base: release.base.clone(),
         version: release.version.clone(),
