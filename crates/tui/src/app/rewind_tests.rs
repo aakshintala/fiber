@@ -54,12 +54,25 @@ fn summary_input() -> Value {
 
 /// A `session_started` payload, forked from `parent` at `seq` when given.
 fn started(parent: Option<(&str, u64)>) -> Value {
-    match parent {
-        Some((session, seq)) => {
-            json!({"forked_from": {"session_id": session, "seq": seq}})
-        }
-        None => json!({}),
+    let mut started = json!({
+        "workspace": "/w",
+        "variables": {
+            "path": "/usr/bin:/bin",
+            "names": [],
+            "source": "inherited",
+        },
+    });
+    if let Some((session, seq)) = parent {
+        started["forked_from"] = json!({"session_id": session, "seq": seq});
     }
+    started
+}
+
+/// A rewind's `session_started` payload, continuing `parent` at `seq`.
+fn rewound_started(parent: &str, seq: u64) -> Value {
+    let mut started = started(Some((parent, seq)));
+    started["rewind"] = json!({"note": "None of it is undone.", "summary": null});
+    started
 }
 
 /// The attached session's first history answer: A is a rewind of B at
@@ -173,6 +186,19 @@ fn accept(app: &mut crate::app::App, id: &Value, lines: Vec<Envelope>) -> Vec<St
     ))
 }
 
+fn accept_in(
+    app: &mut crate::app::App,
+    session: &str,
+    id: &Value,
+    lines: Vec<Envelope>,
+) -> Vec<String> {
+    app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        json!({"command_id": id, "result": {"lines": lines}}),
+    )))
+}
+
 /// Opens `/rewind` at the fake clock's now, returning the command lines.
 fn open(app: &mut crate::app::App, clock: &Arc<fakes::clock::FakeClock>) -> Vec<Value> {
     app.set_now(clock.now(), contract::clock::wall_ms(clock.wall()));
@@ -190,6 +216,8 @@ const CHECKED: &str = "[x] Summarise the path after the point";
 const ACTION: &str = "Rewind";
 /// The session an accepted `rewind` names.
 const NEW: &str = "s_cccccccccccccccc";
+/// The session a second consecutive accepted rewind names.
+const NEWER: &str = "s_eeeeeeeeeeeeeeee";
 /// A `summary_failed` refusal's first choice: try the summary again.
 const RETRY: &str = "Retry with summary";
 /// A `summary_failed` refusal's second choice: rewind with no summary.
@@ -1053,6 +1081,82 @@ fn send_rewind(app: &mut crate::app::App, clock: &Arc<fakes::clock::FakeClock>) 
     sent(app.on_key(crate::keys::Key::Enter, clock.now()))
 }
 
+fn finish_rewind_attach(
+    app: &mut crate::app::App,
+    new: &str,
+    commands: Vec<String>,
+    parent: &str,
+    point: u64,
+    ancestors: Vec<Vec<Envelope>>,
+) {
+    use std::collections::VecDeque;
+
+    let mut pending = VecDeque::from(commands);
+    for _ in 0..8 {
+        let Some(line) = pending.pop_front() else {
+            break;
+        };
+        let command: Value = serde_json::from_str(&line).unwrap_or_default();
+        let Some(id) = command["id"].as_str() else {
+            continue;
+        };
+        let result = match command["command"].as_str() {
+            Some("subscribe") => json!({}),
+            Some("commands") => json!({"commands": []}),
+            _ => continue,
+        };
+        let accepted = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            new,
+            "command_accepted",
+            json!({"command_id": id, "result": result}),
+        )));
+        pending.extend(accepted);
+    }
+    assert!(pending.is_empty(), "the standard open settled its commands");
+
+    if app.tail_due().is_some() {
+        assert!(
+            app.tail_next().is_some(),
+            "the opening starts its history read"
+        );
+        app.tail_lines(vec![history_line(
+            new,
+            "session_started",
+            0,
+            None,
+            None,
+            rewound_started(parent, point),
+        )]);
+        let mut ancestors = VecDeque::from(ancestors);
+        while app.tail_next().is_some() {
+            app.tail_lines(
+                ancestors
+                    .pop_front()
+                    .expect("the history chain has a parent"),
+            );
+        }
+        assert!(ancestors.is_empty(), "the history chain reaches its root");
+        assert!(app.tail_next().is_none(), "the history chain is complete");
+        app.install_tail();
+        if let Some(line) = app.take_raise() {
+            let raise: Value = serde_json::from_str(&line).unwrap_or_default();
+            app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+                new,
+                "command_accepted",
+                json!({"command_id": raise["id"]}),
+            )));
+        }
+    }
+}
+
+fn rendered_screen(app: &crate::app::App) -> String {
+    crate::app::testkit::rendered_rows(app)
+        .into_iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Refuses the sent rewind with `code`, returning the view's rows.
 fn refuse(app: &mut crate::app::App, id: &Value, code: &str) {
     app.on_line(session_line(
@@ -1833,6 +1937,212 @@ fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     // The terminal attaches to the new session; the view closes.
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
     assert!(app.session_view_screen(80).is_none());
+}
+
+#[test]
+fn accepted_rewind_replaces_the_rendered_conversation_at_the_fork_point() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 24);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], segment_a());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept(&mut app, &next["id"], segment_b());
+    let request = send_rewind(&mut app, &clock);
+    let point = request[0]["args"]["seq"].as_u64().unwrap_or_default();
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": request[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the turn at the fork point is visible:\n{screen}"
+    );
+    assert!(
+        !screen.contains("second"),
+        "the exact extra row from the cut turn is absent:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the rewind line is visible:\n{screen}"
+    );
+    assert_eq!(screen.matches('⟲').count(), 1, "one rewind has one marker");
+    insta::assert_snapshot!("rewind_cut_turns_at_fork_point", screen);
+}
+
+#[test]
+fn two_consecutive_rewinds_keep_the_forked_history_and_both_markers() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 48);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], segment_a());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept(&mut app, &next["id"], segment_b());
+    let first = send_rewind(&mut app, &clock);
+    let first_point = first[0]["args"]["seq"].as_u64().unwrap_or_default();
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": first_point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": first[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        first_point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+
+    let new_history = vec![
+        history_line(
+            NEW,
+            "session_started",
+            0,
+            None,
+            None,
+            rewound_started(SESSION, first_point),
+        ),
+        history_line(
+            NEW,
+            "turn_started",
+            1,
+            Some("t_new_1"),
+            None,
+            message_input("continued"),
+        ),
+        history_line(NEW, "step_started", 2, Some("t_new_1"), None, json!({})),
+        history_line(
+            NEW,
+            "turn_completed",
+            3,
+            Some("t_new_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            NEW,
+            "turn_started",
+            4,
+            Some("t_new_2"),
+            None,
+            message_input("cut after second rewind"),
+        ),
+        history_line(NEW, "step_started", 5, Some("t_new_2"), None, json!({})),
+        history_line(
+            NEW,
+            "turn_completed",
+            6,
+            Some("t_new_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    for line in new_history.iter().skip(1) {
+        app.on_line(crate::link::Line::Session(line.clone()));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept_in(&mut app, NEW, &opened[0]["id"], new_history.clone());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    let next = accept_in(
+        &mut app,
+        NEW,
+        &next["id"],
+        segment_a().into_iter().take(4).collect(),
+    );
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept_in(&mut app, NEW, &next["id"], segment_b());
+    let second = send_rewind(&mut app, &clock);
+    let second_point = second[0]["args"]["seq"].as_u64().unwrap_or_default();
+    assert_eq!(second_point, 3, "the continued turn is the fork point");
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEWER, "seq": second_point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({"command_id": second[0]["id"], "result": {"new_session_id": NEWER}}),
+    )));
+    finish_rewind_attach(
+        &mut app,
+        NEWER,
+        accepted,
+        NEW,
+        second_point,
+        vec![
+            new_history.into_iter().take(4).collect(),
+            segment_a().into_iter().take(4).collect(),
+            segment_b(),
+        ],
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the ancestor turn remains:\n{screen}"
+    );
+    assert!(
+        screen.contains("continued"),
+        "the turn at the second point remains:\n{screen}"
+    );
+    assert!(
+        !screen.contains("cut after second rewind"),
+        "the exact extra row after the second fork point is absent:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the first rewind line remains:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEWER}")),
+        "the second rewind line appears:\n{screen}"
+    );
+    assert_eq!(
+        screen.matches('⟲').count(),
+        2,
+        "two consecutive rewinds have two markers"
+    );
+    insta::assert_snapshot!("two_consecutive_rewinds_cut_turns", screen);
 }
 
 #[test]

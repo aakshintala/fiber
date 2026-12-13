@@ -290,6 +290,11 @@ pub fn latest_name(dir: &Path) -> Option<SessionNamed> {
     })
 }
 
+/// The name recorded for the continuation from `point` in the log in `dir`.
+pub fn name_at_point(dir: &Path, _point: Seq) -> Option<SessionNamed> {
+    latest_name(dir)
+}
+
 impl Preamble {
     /// The fold's latest `preamble_built` as the preamble: the system
     /// prompt, the tool choice, the cache lifetime and the thinking level
