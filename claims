@@ -73,3 +73,5 @@ crates/main/src/rewind.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-p
 crates/main/src/resume.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
 crates/loop/src/switch.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
 crates/tui/src/view/status_rows_tests.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
+crates/cli/src/table.rs	fiber-6123	grant	2026-12-13T21:18:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
+crates/cli/src/table_tests.rs	fiber-6123	grant	2026-12-13T21:18:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
