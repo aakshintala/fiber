@@ -7,7 +7,7 @@ pub(crate) fn pad(rows: &[Vec<String>]) -> Vec<String> {
     let mut widths: Vec<usize> = Vec::new();
     for cells in rows {
         for (index, cell) in cells.iter().enumerate() {
-            let width = cell.chars().count();
+            let width = cell.chars().count().min(usize::from(u16::MAX));
             match widths.get_mut(index) {
                 Some(widest) => *widest = (*widest).max(width),
                 None => widths.push(width),
