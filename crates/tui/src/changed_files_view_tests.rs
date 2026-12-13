@@ -1037,6 +1037,27 @@ fn nonempty_output_is_shown_even_when_the_command_exits_one() {
 }
 
 #[test]
+fn an_error_exit_does_not_turn_git_error_output_into_a_diff() {
+    assert_eq!(
+        answer(Some(&shell("fatal: not a git repository\n", Some(2), None))),
+        Diff::Failed("The diff could not be read.".to_owned())
+    );
+    let timed_out = CommandResult::Shell {
+        output: "fatal: process timed out\n".to_owned(),
+        artifact: None,
+        process: Process {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: true,
+        },
+    };
+    assert_eq!(
+        answer(Some(&timed_out)),
+        Diff::Failed("The diff could not be read.".to_owned())
+    );
+}
+
+#[test]
 fn empty_output_with_success_means_no_changes() {
     assert_eq!(answer(Some(&shell("", Some(0), None))), Diff::Empty);
 }

@@ -11,6 +11,8 @@ use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
 use crate::theme::Role;
 use ratatui::style::{Modifier, Style};
 
+pub(crate) const NEEDS_GIT: &str = "Git and a repository are needed to show Changed files.";
+
 /// Every changed path, most lines changed first, ties by path ascending.
 pub(crate) fn ranked(changes: &BTreeMap<String, (u64, u64)>) -> Vec<(&str, u64, u64)> {
     let mut paths: Vec<(&str, u64, u64)> = changes
@@ -383,6 +385,9 @@ pub(crate) fn answer(result: Option<&CommandResult>) -> Diff {
     else {
         return failed();
     };
+    if process.signal.is_some() || process.timed_out || !matches!(process.exit_code, Some(0 | 1)) {
+        return failed();
+    }
     let body = numstat_body(output, process.exit_code);
     if !body.is_empty() {
         return Diff::Lines {

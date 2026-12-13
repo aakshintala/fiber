@@ -22,6 +22,11 @@ use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
+const GIT_NEEDED: &str = "Git and a repository are needed to show Changed files.";
+
+fn assert_git_needed(shown: &str) {
+    assert_eq!(shown.matches(GIT_NEEDED).count(), 1, "{shown}");
+}
 
 fn home_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
@@ -1511,9 +1516,93 @@ fn changed_files_probe_failure_sends_no_git_commands() {
     );
     assert_eq!(app.open_changed_file(0), Effect::None);
     let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
     assert!(shown.contains("kept.rs"), "{shown}");
     assert!(shown.contains("+4"), "{shown}");
     assert!(shown.contains("−2"), "{shown}");
+}
+
+#[test]
+fn a_failed_numstat_answer_shows_the_git_notice_and_card_figures() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    let (numstat_id, _) = open_figures(&mut app, 120, 35);
+    app.on_line(accepted_figures(
+        &numstat_id,
+        "fatal: not a git repository",
+        128,
+        None,
+        false,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+}
+
+#[test]
+fn a_failed_tracking_answer_restores_card_figures_and_shows_the_git_notice() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
+    app.on_line(accepted_figures(
+        &numstat_id,
+        "5\t0\tsrc/file-0.rs\nExit code 0.\n",
+        0,
+        None,
+        false,
+    ));
+    app.on_line(accepted_figures(
+        &tracking_id,
+        "fatal: not a git repository",
+        128,
+        None,
+        false,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("+5"), "{shown}");
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+}
+
+#[test]
+fn a_failed_diff_shows_the_git_notice_and_restores_card_figures() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
+    app.on_line(accepted_figures(
+        &numstat_id,
+        "5\t0\tsrc/file-0.rs\nExit code 0.\n",
+        0,
+        None,
+        false,
+    ));
+    app.on_line(accepted_figures(
+        &tracking_id,
+        "Exit code 0.\n",
+        0,
+        None,
+        false,
+    ));
+    let request = command(app.on_key(Key::Enter, now()));
+    let diff_id = request["id"].as_str().unwrap_or_default();
+    app.on_line(accepted_diff_exited(
+        diff_id,
+        "fatal: not a git repository",
+        128,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+    assert_eq!(app.on_edit(Edit::Left), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("+5"), "{shown}");
 }
 
 #[test]
