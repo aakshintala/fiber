@@ -369,6 +369,21 @@ fn stored_content_encoder_builds() -> usize {
     STORED_CONTENT_ENCODER_BUILDS.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static STORED_CONTENT_DECODER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn reset_stored_content_decoder_builds() {
+    STORED_CONTENT_DECODER_BUILDS.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+fn stored_content_decoder_builds() -> usize {
+    STORED_CONTENT_DECODER_BUILDS.with(std::cell::Cell::get)
+}
+
 std::thread_local! {
     /// The deflate state the results of one turn share. A fresh state costs
     /// more than deflating a small result, and a session's open folds every
@@ -421,6 +436,10 @@ impl StoredContent {
     fn decode(&self) -> Vec<serde_json::Value> {
         match self {
             Self::Compressed(bytes) => {
+                #[cfg(test)]
+                STORED_CONTENT_DECODER_BUILDS.with(|count| {
+                    count.set(count.get().saturating_add(1));
+                });
                 let mut decoder = ZlibDecoder::new(bytes.as_ref());
                 let mut json = Vec::new();
                 match decoder.read_to_end(&mut json) {

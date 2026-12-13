@@ -1559,3 +1559,52 @@ fn a_completed_turn_releases_the_shared_compressor() {
         "the next turn's first result builds a second compressor"
     );
 }
+
+/// A fold holding `count` compressed results, each distinct and above the
+/// compression floor.
+fn fold_with_compressed_results(count: usize) -> ContextFold {
+    let mut fold = ContextFold::default();
+    for at in 0..count {
+        let action = format!("a{at}");
+        fold.fold(&requested(&action, "read"));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part(format!("result {at} {}", "x".repeat(1_400)))],
+        ));
+    }
+    assert!(
+        fold.results_history
+            .iter()
+            .all(|result| matches!(&result.content, super::StoredContent::Compressed(..))),
+        "every fixture result is above the compression floor"
+    );
+    fold
+}
+
+/// An open decodes every stored result, and each decode used to build its own
+/// inflate state: that costs more than inflating a small result. The swapped
+/// slot and the tool-results page both decode the whole history and share one
+/// state.
+#[test]
+fn shared_inflate_state_serves_every_result_in_the_slot_value() {
+    let fold = fold_with_compressed_results(5);
+    super::reset_stored_content_decoder_builds();
+    drop(fold.slot_value());
+    assert!(
+        super::stored_content_decoder_builds() <= 1,
+        "five compressed results built {} inflate states",
+        super::stored_content_decoder_builds()
+    );
+}
+
+#[test]
+fn shared_inflate_state_serves_every_result_in_the_tool_results_page() {
+    let fold = fold_with_compressed_results(5);
+    super::reset_stored_content_decoder_builds();
+    drop(super::tool_results_rows(&fold, Rate::default(), 80));
+    assert!(
+        super::stored_content_decoder_builds() <= 1,
+        "five compressed results built {} inflate states",
+        super::stored_content_decoder_builds()
+    );
+}
