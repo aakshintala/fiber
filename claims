@@ -24,12 +24,3 @@ crates/main/tests/commands/release_notes.rs:265-266	fiber-6060	plan	2026-12-12T2
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/main/tests/main_journeys.rs::images_past_the_placeholder_range_keep_a_unique_viewer_target	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/main/src/parts.rs::parts_inner	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/main/src/reload.rs::State	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/main/src/timing_tests.rs	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/main/tests/providers/main.rs	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/main/tests/providers/unconfigured_notices.rs	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-.github/workflows/release.yml	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-docs/ci.md	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-docs/testing/running.md	fiber-6097	plan	2026-12-13T17:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
