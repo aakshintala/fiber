@@ -3749,6 +3749,16 @@ fn files_attached_in(root: &std::path::Path, width: u16, height: u16) -> App {
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
+    let mut status = crate::app::testkit::status(SESSION);
+    if let Line::Session(envelope) = &mut status {
+        envelope
+            .payload
+            .insert("workspace".to_owned(), json!(root.display().to_string()));
+        envelope
+            .payload
+            .insert("git".to_owned(), json!({"branch": "main"}));
+    }
+    app.on_line(status);
     app
 }
 
@@ -4195,6 +4205,7 @@ fn files_remote_scripted() -> (App, RemoteScript) {
             "spend": {"tokens": {"input": 1, "cache_read": 0,
                 "cache_write": {}, "output": 2}, "cost": 0.0, "subscription_cost": 0.0},
             "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            "git": {"branch": "main"},
         }),
         Some("a_1"),
     ));
