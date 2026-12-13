@@ -97,7 +97,7 @@ fn empty_bedrock_and_vertex_hosts_do_not_notice_on_model_selection_failure() {
 
     let run = run(&setup, &["ask", "--model", "fake/unknown-model", "hi"], &[]);
 
-    // `no_model` exits 1 (`docs/errors.md:109`); exit 2 is `usage` only.
+    // `no_model` exits 1 (`docs/errors.md`:109); exit 2 is `usage` only.
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
     assert!(
         run.stderr.contains("has no model `unknown-model`"),
