@@ -8,8 +8,6 @@ crates/main/tests/providers/model_picker_keys.rs:779-781	fiber-6048	plan	2026-12
 crates/main/tests/screen_looks/working_line_look.rs:612-614	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/first_frame.rs	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
 crates/main/tests/support/mod.rs:70-71	fiber-6048	plan	2026-12-12T18:49:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
-crates/main/tests/main_journeys.rs:3126-3127	fiber-6071	plan	2026-12-12T23:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6071-replay-timeout-wait	
-crates/main/tests/main_journeys.rs:3156-3156	fiber-6071	plan	2026-12-12T23:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6071-replay-timeout-wait	
 CHANGELOG.md:1-2	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 Cargo.lock:1766-1766	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 README.md:3-44	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
