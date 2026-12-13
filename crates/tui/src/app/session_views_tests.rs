@@ -1558,7 +1558,7 @@ fn choosing_a_file_with_git_while_disconnected_says_not_connected_and_sends_noth
 }
 
 #[test]
-fn a_failed_numstat_answer_shows_the_git_notice_and_card_figures() {
+fn a_failed_numstat_answer_keeps_card_figures_without_a_git_notice() {
     let mut app = files_attached(120, 35);
     many_changes(&mut app, 1);
     let (numstat_id, _) = open_figures(&mut app, 120, 35);
@@ -1571,20 +1571,20 @@ fn a_failed_numstat_answer_shows_the_git_notice_and_card_figures() {
     ));
 
     let shown = screen(&app, 120, 35).0;
-    assert_git_needed(&shown);
+    assert!(!shown.contains(GIT_NEEDED), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
 }
 
 #[test]
-fn a_failed_tracking_answer_restores_card_figures_and_shows_the_git_notice() {
+fn a_failed_tracking_answer_restores_card_figures_without_a_git_notice() {
     let mut app = files_attached(120, 35);
     many_changes(&mut app, 1);
     let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
     app.on_line(accepted_figures(
         &numstat_id,
-        "5\t0\tsrc/file-0.rs\nExit code 0.\n",
-        0,
+        "fatal: not a git repository",
+        128,
         None,
         false,
     ));
@@ -1597,31 +1597,17 @@ fn a_failed_tracking_answer_restores_card_figures_and_shows_the_git_notice() {
     ));
 
     let shown = screen(&app, 120, 35).0;
-    assert_git_needed(&shown);
+    assert!(!shown.contains(GIT_NEEDED), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("+5"), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
 }
 
 #[test]
-fn a_failed_diff_shows_the_git_notice_and_restores_card_figures() {
+fn a_failed_diff_shows_the_error_then_restores_card_figures() {
     let mut app = files_attached(120, 35);
     many_changes(&mut app, 1);
-    let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
-    app.on_line(accepted_figures(
-        &numstat_id,
-        "5\t0\tsrc/file-0.rs\nExit code 0.\n",
-        0,
-        None,
-        false,
-    ));
-    app.on_line(accepted_figures(
-        &tracking_id,
-        "Exit code 0.\n",
-        0,
-        None,
-        false,
-    ));
+    open_figures(&mut app, 120, 35);
     let request = command(app.on_key(Key::Enter, now()));
     let diff_id = request["id"].as_str().unwrap_or_default();
     app.on_line(accepted_diff_exited(
@@ -1631,11 +1617,12 @@ fn a_failed_diff_shows_the_git_notice_and_restores_card_figures() {
     ));
 
     let shown = screen(&app, 120, 35).0;
-    assert_git_needed(&shown);
+    assert!(shown.contains("The diff could not be read."), "{shown}");
+    assert!(!shown.contains(GIT_NEEDED), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert_git_needed(&shown);
+    assert!(!shown.contains(GIT_NEEDED), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("+5"), "{shown}");
 }
