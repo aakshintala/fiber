@@ -518,6 +518,24 @@ pub(crate) fn render(
         crate::changes::apply(had, event);
         return;
     }
+    let preamble_changed = if let Event::PreambleBuilt(built) = event {
+        carry.preamble_changed(built)
+    } else {
+        false
+    };
+    if preamble_changed {
+        conversation.retain_mut(|input| match input {
+            Input::Reasoning { .. } => false,
+            Input::Assistant { provider_item, .. } => {
+                *provider_item = None;
+                true
+            }
+            Input::User { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => true,
+        });
+    }
     match event {
         Event::TurnStarted(started) => {
             if crate::reviewer::summary_turn(started) {
