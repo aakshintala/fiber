@@ -178,3 +178,4 @@ crates/extensions/src/hooks.rs	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-
 crates/main/tests/extension_host/hooks.rs	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
 crates/tui/src/turn/	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
 crates/main/tests/extension_host/hooks_entries.rs	fiber-6145	grant	2026-12-13T23:51:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
+docs/loop.md	fiber-6124	grant	2026-12-13T23:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
