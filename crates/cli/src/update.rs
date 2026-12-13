@@ -220,6 +220,7 @@ fn run(
         home,
         &extensions::Target {
             base,
+            api: bases.api.clone(),
             version: version.to_owned(),
             triple: triple.to_owned(),
         },

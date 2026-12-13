@@ -166,6 +166,37 @@ pub fn latest_stable_tag_observed(
     Ok(Some(path.rsplit('/').next().unwrap_or_default().to_owned()))
 }
 
+/// The exact commit behind the release tag `tag`, fetched from GitHub's
+/// repository API. The endpoint and response failures are
+/// [`Error::Download`]s named by their URL; `observe` records the GET.
+pub(crate) fn fetch_tag_commit_observed(
+    api_base: &str,
+    tag: &str,
+    observe: &Observe<'_>,
+) -> Result<String, Error> {
+    let url = format!("{}/commits/{tag}", api_base.trim_end_matches('/'));
+    let invalid = |why: String| Error::Download {
+        name: "release commit".into(),
+        why: format!("{url}: {why}"),
+    };
+    let bytes = download_observed("release commit", &url, observe)?;
+    let response: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|error| invalid(error.to_string()))?;
+    let Some(commit) = response.get("sha").and_then(serde_json::Value::as_str) else {
+        return Err(invalid("the response has no string `sha`".into()));
+    };
+    if ![40, 64].contains(&commit.len()) {
+        return Err(invalid("the `sha` is not 40 or 64 characters".into()));
+    }
+    if !commit
+        .bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(invalid("the `sha` is not lowercase hexadecimal".into()));
+    }
+    Ok(commit.to_owned())
+}
+
 /// The newest nightly release tag the release list names: the maximum
 /// over (base version, date) across entries whose tag matches
 /// `vMAJOR.MINOR.PATCH-nightly.YYYYMMDD` with `prerelease` true and

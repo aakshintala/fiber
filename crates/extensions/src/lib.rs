@@ -215,6 +215,12 @@ pub enum Error {
     /// `git` is not on the `PATH`.
     #[error("`git` is not installed. Install git, then run the command again.")]
     GitMissing,
+    /// An installed member needs `git` to update.
+    #[error("`{name}` needs git to update. Install git, then run the command again.")]
+    GitMissingMember {
+        /// The installed member.
+        name: String,
+    },
     /// A `git` command failed.
     #[error("`git {command}` failed: {why}")]
     Git {
@@ -633,7 +639,10 @@ impl Error {
                 ErrorCode::IoFailed
             }
             Self::BadRepositoryPath { .. } => ErrorCode::ConfigInvalid,
-            Self::Overlaps { .. } | Self::GitMissing | Self::SlugTaken { .. } => ErrorCode::Usage,
+            Self::Overlaps { .. }
+            | Self::GitMissing
+            | Self::GitMissingMember { .. }
+            | Self::SlugTaken { .. } => ErrorCode::Usage,
             Self::UnsupportedPlatform { .. } => ErrorCode::Usage,
             Self::Git { .. } | Self::Download { .. } => ErrorCode::FetchFailed,
             Self::Busy

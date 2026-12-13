@@ -3,6 +3,7 @@
 //! them in place with zero downloads inside. Dropping the staged update
 //! installs nothing and removes what was staged.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,12 +12,11 @@ use contract::clock::Clock;
 use crate::Error;
 use crate::git::Origin;
 use crate::install::{Scratch, io, remove, remove_stale_dirs, unique_name};
-use crate::installed::read;
 use crate::manage::{Adopted, Plan, plan_updates};
 use crate::prepare::{Observe, prepare_binary};
 use crate::release::{
-    DOCS, EXTENSIONS, Release, fetch_verified_observed, layout, stage_docs_from, swap_docs_in,
-    unpack_release_archive,
+    DOCS, EXTENSIONS, Release, fetch_tag_commit_observed, fetch_verified_observed, layout,
+    stage_docs_from, swap_docs_in, unpack_release_archive,
 };
 use crate::resolve::nightly_parts;
 
@@ -30,9 +30,6 @@ fn compat(version: &str) -> String {
         Err(_) => version.to_owned(),
     }
 }
-
-/// The fiber repository holding the release tags.
-const FIBER_REPO: &str = "github.com/aakshintala/fiber";
 
 /// Every published binary archive file name
 /// (`docs/releasing.md`, "What a release publishes"): the only archives
@@ -62,14 +59,17 @@ pub fn release_triple(build: &str) -> Result<&'static str, Error> {
     }
 }
 
-/// The release `fiber update` moves to: where its archives live, the
-/// version, and the release archive triple selected for the running
-/// binary by [`release_triple`]. The release tag's commit is resolved
-/// inside, never passed in.
+/// The release `fiber update` installs from: where its archives live,
+/// its API root for resolving the release tag's commit, the version, and
+/// the release archive triple selected for the running binary by
+/// [`release_triple`].
 pub struct Target {
     /// Where releases are published, such as
     /// `https://github.com/aakshintala/fiber/releases`.
     pub base: String,
+    /// The repository API root, such as
+    /// `https://api.github.com/repos/aakshintala/fiber`.
+    pub api: String,
     /// The release's version, such as `0.3.0`.
     pub version: String,
     /// The release archive triple, such as `aarch64-apple-darwin`.
@@ -284,8 +284,46 @@ pub fn stage_update_observed<'c>(
     unpack_release_archive(&extensions_archive, &extensions_dir, EXTENSIONS)?;
     let members = layout(&extensions_dir, &compat(&release.version))?;
     let tag = format!("v{}", release.version);
-    let commit = origin.tag_commit(FIBER_REPO, &tag, clock)?;
-    let mut plan = plan_updates(home, &compat(&release.version), origin, clock)?;
+    let skip: BTreeSet<String> = members.iter().map(|(_, name)| name.clone()).collect();
+    let mut adopted = Vec::new();
+    let plan = plan_updates(
+        home,
+        &compat(&release.version),
+        origin,
+        clock,
+        &skip,
+        |plan, installed| {
+            let archive_installed: Vec<_> = members
+                .iter()
+                .filter_map(|(short, name)| {
+                    installed
+                        .iter()
+                        .find(|member| member.name == *name)
+                        .map(|member| (short, name, member))
+                })
+                .collect();
+            if archive_installed.is_empty() {
+                return Ok(());
+            }
+            let commit = fetch_tag_commit_observed(&release.api, &tag, observe)?;
+            for (short, name, member) in archive_installed {
+                plan.adopt(
+                    home,
+                    &compat(&release.version),
+                    &Adopted {
+                        installed: member,
+                        short,
+                        version: &release.version,
+                        commit: &commit,
+                        source: &extensions_dir.join(short),
+                    },
+                    installed,
+                )?;
+                adopted.push((short.clone(), name.clone()));
+            }
+            Ok(())
+        },
+    )?;
     // The docs stage with the rest and swap after checks and approval:
     // an already-newest run whose docs are present fetches no docs
     // archive and stages none.
@@ -295,24 +333,6 @@ pub fn stage_update_observed<'c>(
             stage_docs_from(home, &archive, scratch.path())
         })
         .transpose()?;
-    let installed = read(home)?;
-    let mut adopted = Vec::new();
-    for (short, name) in &members {
-        if let Some(member) = installed.installed.iter().find(|i| i.name == *name) {
-            plan.adopt(
-                home,
-                &compat(&release.version),
-                &Adopted {
-                    installed: member,
-                    short,
-                    version: &release.version,
-                    commit: &commit,
-                    source: &extensions_dir.join(short),
-                },
-            )?;
-            adopted.push((short.clone(), name.clone()));
-        }
-    }
     // Only the member binaries pre-stage, before the person's approval:
     // each member's install step runs once after approval, at the commit.
     for item in plan.items() {

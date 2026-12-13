@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    Observe, Release, expected_digest, fetch_nightly_tag_observed, fetch_verified_observed,
-    install_release_with, latest_stable_tag_observed, remove_empty_dirs, swap_docs, url,
+    Observe, Release, expected_digest, fetch_nightly_tag_observed, fetch_tag_commit_observed,
+    fetch_verified_observed, install_release_with, latest_stable_tag_observed, remove_empty_dirs,
+    swap_docs, url,
 };
 use crate::Error;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
@@ -529,6 +530,79 @@ fn fixture_release(server: &fakes::ProviderServer, commit: &str) -> Release {
         version: "0.2.0".into(),
         commit: commit.into(),
     }
+}
+
+fn serve_commit_response(status: u16, body: &[u8]) -> fakes::ProviderServer {
+    fakes::ProviderServer::start_routed(
+        [(
+            "/commits/v0.2.0",
+            fakes::Response::status(status, body.to_vec()),
+        )],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn fetch_tag_commit_accepts_full_lowercase_sha_lengths() {
+    for commit in ["0123456789abcdef0123456789abcdef01234567", DIGEST] {
+        let body = format!(r#"{{"sha":"{commit}"}}"#);
+        let server = serve_commit_response(200, body.as_bytes());
+        let clock = fakes::clock::FakeClock::new();
+        let (lines, observe) = observed(&clock);
+        assert_eq!(
+            fetch_tag_commit_observed(&server.url(), "v0.2.0", &observe).unwrap(),
+            commit
+        );
+        let lines = lines.recorded();
+        assert_eq!(lines.len(), 1, "one commit GET: {lines:?}");
+        let line = &lines[0];
+        assert_release_shape(line);
+        assert_eq!(line.path.as_deref(), Some("/commits/v0.2.0"), "{line:?}");
+        assert_eq!(line.status, Some(200), "{line:?}");
+        assert_eq!(line.response_bytes, body.len() as u64, "{line:?}");
+    }
+}
+
+#[test]
+fn fetch_tag_commit_rejects_bad_json_missing_sha_and_invalid_hashes() {
+    let mut bodies = vec![
+        b"not JSON".to_vec(),
+        br#"{"commit":"0123456789abcdef0123456789abcdef01234567"}"#.to_vec(),
+    ];
+    for length in [39, 41, 63, 65] {
+        bodies.push(format!(r#"{{"sha":"{}"}}"#, "a".repeat(length)).into_bytes());
+    }
+    bodies.push(format!(r#"{{"sha":"{}"}}"#, "A".repeat(40)).into_bytes());
+    for body in bodies {
+        let server = serve_commit_response(200, &body);
+        let clock = fakes::clock::FakeClock::new();
+        let error =
+            fetch_tag_commit_observed(&server.url(), "v0.2.0", &silent(&clock)).unwrap_err();
+        let Error::Download { name, why } = error else {
+            panic!("an invalid commit response is a download error: {error}");
+        };
+        assert_eq!(name, "release commit");
+        assert!(
+            why.contains(&format!("{}/commits/v0.2.0", server.url())),
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn fetch_tag_commit_names_api_rate_limit_failures() {
+    let server = serve_commit_response(403, b"API rate limit exceeded");
+    let clock = fakes::clock::FakeClock::new();
+    let error = fetch_tag_commit_observed(&server.url(), "v0.2.0", &silent(&clock)).unwrap_err();
+    let Error::Download { name, why } = error else {
+        panic!("a rate-limited commit lookup is a download error: {error}");
+    };
+    assert_eq!(name, "release commit");
+    assert!(
+        why.contains(&format!("{}/commits/v0.2.0", server.url())),
+        "{why}"
+    );
 }
 
 #[test]
