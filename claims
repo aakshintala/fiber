@@ -46,3 +46,10 @@ crates/loop/src/rewind.rs::Loop::rewound_with_worktree	fiber-6101	plan	2026-12-1
 crates/loop/src/rewind_tests.rs	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 docs/tui.md	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 crates/main/tests/providers/login.rs	fiber-6102	grant	2026-12-13T20:20:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
+crates/main/tests/providers/anthropic.rs	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+crates/main/tests/providers/main.rs	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+crates/extensions/src/models_dev.rs	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+crates/extensions/src/models_dev_tests.rs	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+providers/anthropic/providers/anthropic.json	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+providers/gemini/providers/gemini.json	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
+providers/opencode/providers/opencode-go.json	fiber-6108	plan	2026-12-13T20:53:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
