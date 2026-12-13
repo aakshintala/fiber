@@ -613,9 +613,7 @@ impl State {
                 max_age: Some(config::refresh_after(config)),
                 now: clock.wall(),
                 lookup: &lookup,
-                // Reload notices follow the session path; the picker counts
-                // empty-setting groups through `model_list::read` instead.
-                fill: extensions::models_dev::PlaceholderFill::Grouped,
+                fill: extensions::models_dev::PlaceholderFill::Individual,
             },
             refreshed,
             |_, _| Vec::new(),

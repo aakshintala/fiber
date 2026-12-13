@@ -36,6 +36,5 @@ mod provider_request_builtin_tools;
 mod quota;
 mod quota_fetch_session;
 mod scripted;
-mod unconfigured_notices;
 mod vertex;
 mod web_search;
