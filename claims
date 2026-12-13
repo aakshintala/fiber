@@ -178,3 +178,5 @@ crates/tui/src/app/home/prompt/hooks_offer_tests.rs	fiber-6140	grant	2026-12-13T
 crates/config/src/keys.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
 crates/config/tests/layers.rs	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
 docs/extensions.md	fiber-6140	grant	2026-12-13T23:12:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
+crates/loop/src/compaction/carry.rs	fiber-6124	grant	2026-12-13T23:20:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/src/history.rs	fiber-6124	grant	2026-12-13T23:20:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
