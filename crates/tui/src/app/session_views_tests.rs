@@ -1523,6 +1523,41 @@ fn changed_files_probe_failure_sends_no_git_commands() {
 }
 
 #[test]
+fn changed_files_without_a_repository_while_disconnected_shows_the_git_notice() {
+    let mut app = files_outside_repo_attached(120, 35);
+    many_changes(&mut app, 1);
+    app.disconnected();
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None
+    );
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("file-0.rs"), "{shown}");
+    assert!(shown.contains("+1"), "{shown}");
+    assert!(shown.contains("−0"), "{shown}");
+}
+
+#[test]
+fn choosing_a_file_with_git_while_disconnected_says_not_connected_and_sends_nothing() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    app.disconnected();
+
+    assert_eq!(app.open_changed_file(0), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert!(shown.contains("Not connected."), "{shown}");
+    assert!(
+        !shown.contains(crate::changed_files_view::NEEDS_GIT),
+        "{shown}"
+    );
+    assert!(shown.contains("file-0.rs"), "{shown}");
+    assert!(shown.contains("+1"), "{shown}");
+    assert!(shown.contains("−0"), "{shown}");
+}
+
+#[test]
 fn a_failed_numstat_answer_shows_the_git_notice_and_card_figures() {
     let mut app = files_attached(120, 35);
     many_changes(&mut app, 1);

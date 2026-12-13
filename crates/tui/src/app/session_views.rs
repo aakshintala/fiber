@@ -400,11 +400,11 @@ impl App {
         let Some(session) = self.session().cloned() else {
             return Effect::None;
         };
-        if !self.connected() {
-            return Effect::None;
-        }
         if !self.changed_files_git_available() {
             self.session_views.git_unavailable = true;
+            return Effect::None;
+        }
+        if !self.connected() {
             return Effect::None;
         }
         self.session_views.git_unavailable = false;
