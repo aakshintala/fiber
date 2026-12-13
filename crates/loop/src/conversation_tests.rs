@@ -3227,6 +3227,38 @@ mod from_log {
     }
 
     #[test]
+    fn removing_a_tool_drops_reasoning_from_the_rebuilt_request() {
+        let tools = vec![sent_tool("lookup"), sent_tool("extra")];
+        let reloaded_tools = vec![sent_tool("lookup")];
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", tools),
+                None,
+            ),
+            line("reasoning_completed", &signed_reasoning(), Some("a_1")),
+            line("text_completed", &signed_text(), Some("a_1")),
+            line(
+                "preamble_built",
+                &built(PreambleReason::Reload, "system A", reloaded_tools),
+                None,
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(
+            conversation
+                .iter()
+                .all(|input| !matches!(input, Input::Reasoning { .. })),
+            "{conversation:?}"
+        );
+        assert!(conversation.iter().any(
+            |input| matches!(input, Input::Assistant { text, .. } if text == "visible words")
+        ));
+    }
+
+    #[test]
     fn an_identical_preamble_build_keeps_reasoning_in_the_rebuilt_request() {
         let tools = vec![sent_tool("lookup")];
         let item =
@@ -3252,6 +3284,43 @@ mod from_log {
             [Input::Reasoning { model, text, provider_item: Some(provider_item) }]
                 if model == MODEL && text == "private thought" && provider_item == &item
         ));
+    }
+
+    #[test]
+    fn registering_a_tool_without_a_preamble_build_keeps_reasoning() {
+        let item =
+            json!({"type": "thinking", "thinking": "private thought", "signature": "opaque"});
+        let lines = vec![
+            line(
+                "preamble_built",
+                &built(PreambleReason::Start, "system A", vec![sent_tool("lookup")]),
+                None,
+            ),
+            line("reasoning_completed", &signed_reasoning(), Some("a_1")),
+            line(
+                "tool_call_requested",
+                &requested("extra", "value"),
+                Some("a_2"),
+            ),
+            line(
+                "tool_call_completed",
+                &completed_event("new tool result"),
+                Some("a_2"),
+            ),
+        ];
+
+        let conversation = rebuilt(&lines);
+
+        assert!(matches!(
+            conversation.first(),
+            Some(Input::Reasoning { model, text, provider_item: Some(provider_item) })
+                if model == MODEL && text == "private thought" && provider_item == &item
+        ));
+        assert!(
+            conversation
+                .iter()
+                .any(|input| matches!(input, Input::ToolCall { call, .. } if call.name == "extra"))
+        );
     }
 
     #[test]
