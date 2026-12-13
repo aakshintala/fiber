@@ -334,15 +334,15 @@ fn remove_nevers_the_current_content_by_short_name() {
         false,
         &mut unread,
     );
-    assert_eq!(got.unwrap(), 0, "{err}");
-    assert_eq!(
-        err,
-        format!(
-            "fiber: removed {MEMORY} from this project; it is not offered again until its content changes\n"
-        )
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
     );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
+    assert_eq!(err, "");
     let body = setup.approval(&digest).unwrap();
-    assert_eq!(body["decision"], "never");
+    assert_eq!(body["decision"], "approve");
     assert!(setup.home().join("pinned").join(&digest).is_dir());
     assert!(setup.home().join("extensions/memory").is_dir());
     assert!(setup.home().join("data/memory/notes.txt").is_file());
@@ -359,15 +359,15 @@ fn remove_nevers_the_current_content_by_full_name() {
         false,
         &mut unread,
     );
-    assert_eq!(got.unwrap(), 0, "{err}");
-    assert_eq!(
-        err,
-        format!(
-            "fiber: removed {MEMORY} from this project; it is not offered again until its content changes\n"
-        )
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
     );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
+    assert_eq!(err, "");
     let body = setup.approval(&digest).unwrap();
-    assert_eq!(body["decision"], "never");
+    assert_eq!(body["decision"], "approve");
     assert!(setup.home().join("pinned").join(&digest).is_dir());
     assert!(setup.home().join("extensions/memory").is_dir());
     assert!(setup.home().join("data/memory/notes.txt").is_file());
@@ -430,8 +430,14 @@ fn plain_workspace_computes_no_project() {
         false,
         &mut unread,
     );
-    assert_eq!(removed.unwrap(), 0, "{err}");
-    assert_eq!(err, "fiber: removed github.com/acme/y\n");
+    let failure = removed.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
+    assert_eq!(err, "");
+    assert!(setup.home().join("extensions/github.com-acme-y").is_dir());
 }
 
 #[test]
@@ -459,12 +465,17 @@ fn remove_reports_a_bad_declaration_and_removes_the_personal_install() {
         false,
         &mut unread,
     );
-    assert_eq!(got.unwrap(), 0, "{err}");
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
     assert_eq!(
         err,
-        "fiber: `repository_extensions` path `nope` does not exist.\nfiber: removed github.com/acme/x\n"
+        "fiber: `repository_extensions` path `nope` does not exist.\n"
     );
-    assert!(!setup.home().join("extensions/github.com-acme-x").exists());
+    assert!(setup.home().join("extensions/github.com-acme-x").is_dir());
 }
 
 #[test]

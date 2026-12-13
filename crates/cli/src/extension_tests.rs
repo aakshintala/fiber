@@ -1537,7 +1537,7 @@ fn update_all_on_an_empty_home_is_zero_and_silent() {
 }
 
 #[test]
-fn remove_without_a_terminal_removes_and_names_it() {
+fn remove_without_a_terminal_refuses_and_keeps_it() {
     let setup = Setup::new();
     install_fixture(
         &setup.home(),
@@ -1549,9 +1549,14 @@ fn remove_without_a_terminal_removes_and_names_it() {
     );
     let mut unread = Unread;
     let (err, got) = run_remove(&setup.home(), NAME_A, false, &mut unread);
-    assert_eq!(got.unwrap(), 0);
-    assert_eq!(err, format!("fiber: removed {NAME_A}\n"));
-    assert!(!setup.home().join("extensions").join(SLUG_A).exists());
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), ErrorCode::Usage);
+    assert!(err.is_empty(), "{err}");
+    assert!(setup.home().join("extensions").join(SLUG_A).exists());
 }
 
 #[test]

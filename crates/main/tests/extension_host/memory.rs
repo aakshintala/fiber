@@ -135,10 +135,11 @@ impl Setup {
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (child, watchdog) = spawn_watched(&mut command);
+        let (mut child, watchdog) = spawn_watched(&mut command);
+        drop(child.stdin.take());
         let group = child.id();
         let guard = KillGroup(group);
         let (done, finished) = mpsc::channel();
@@ -316,8 +317,26 @@ fn after_remove_memory_the_opening_message_has_no_memory_section() {
     let settings = setup.home().join("config/memory.json");
     write_text(&settings, "{}");
 
-    // Without a terminal the remove goes ahead without asking.
+    // Piped stdin is not a terminal, so removal must refuse without --yes.
     let removed = setup.memory_run(&["extension", "remove", "memory"]);
+    assert_eq!(removed.code, Some(2), "stderr: {}", removed.stderr);
+    assert!(removed.stderr.contains("--yes"), "{}", removed.stderr);
+    assert!(setup.home().join("extensions").join(SLUG).is_dir());
+    assert!(setup.home().join("data").join(SLUG).is_dir());
+    assert!(project.parent().unwrap().is_dir());
+    assert!(settings.is_file());
+}
+
+#[test]
+fn after_remove_memory_with_yes_the_opening_message_has_no_memory_section() {
+    let setup = Setup::memory_new_with_fm_root();
+    setup.memory();
+    setup.memory_machine_file("index.md", "- [[notes]] — what matters\n");
+    let project = setup.project_file("index.md", "- [[here]] — this project\n");
+    let settings = setup.home().join("config/memory.json");
+    write_text(&settings, "{}");
+
+    let removed = setup.memory_run(&["extension", "remove", "memory", "--yes"]);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert!(!setup.home().join("extensions").join(SLUG).exists());
     assert!(!setup.home().join("data").join(SLUG).exists());
