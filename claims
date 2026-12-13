@@ -25,3 +25,6 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/main_journeys.rs	fiber-6097	grant	2026-12-13T18:00:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
+crates/cli/src/login/reviewer.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
+crates/cli/src/login/reviewer_tests.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
+crates/extensions/src/providers.rs	fiber-6102	grant	2026-12-13T20:00:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
