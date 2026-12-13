@@ -35,13 +35,6 @@ crates/extensions/src/release_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roun
 crates/extensions/src/git_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
 crates/cli/src/update.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
 crates/cli/src/update_tests.rs	fiber-6087	plan	2026-12-13T05:44:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6087-update-extensions-archive	
-xtask/src/models_dev_table.rs	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-xtask/tests/models-dev.json	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-providers/codex/providers/codex.json	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-providers/openai/providers/openai.json	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-crates/config/tests/providers_data.rs	fiber-6085	grant	2026-12-13T05:52:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-providers/databricks/thinking.lua	fiber-6085	plan	2026-12-13T06:17:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
-providers/opencode/providers/opencode-zen.json	fiber-6085	plan	2026-12-13T06:17:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/6085-codex-gpt-6-2-6-3	
 crates/main/src/parts.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
 crates/main/src/reload.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
 crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	grant	2026-12-13T07:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6086-model-unconfigured-empty	
