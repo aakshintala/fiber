@@ -1568,3 +1568,35 @@ fn intercepting_a_tracked_start_keeps_its_typed_args() {
     assert_eq!(state.args.overrides, None);
     assert_eq!(state.refused_id, id);
 }
+
+#[test]
+fn a_resumed_session_missing_hooks_opens_the_install_offer_before_subscribing() {
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut app = home(fake());
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    let lines = app.on_line(hello());
+    let id = lines
+        .iter()
+        .find_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line.get("command").and_then(Value::as_str) == Some("subscribe"))
+                .then(|| line["id"].as_str().unwrap().to_owned())
+        })
+        .expect("resuming sends a subscribe");
+
+    app.on_line(refused(&id, "extension_missing", MISSING));
+
+    assert!(app.hooks_offer_open(), "resume refusal opens the offer");
+    assert!(
+        notices(&app).is_empty(),
+        "the held refusal is not shown yet"
+    );
+    let job = app.take_hooks_job().expect("the offer queries hook names");
+    match job {
+        crate::install_worker::HooksJob::Query(query) => {
+            assert_eq!(query.workspace, PathBuf::from("/w"));
+            assert!(query.overrides.is_empty());
+        }
+        crate::install_worker::HooksJob::Install(_) => panic!("the offer queries first"),
+    }
+}
