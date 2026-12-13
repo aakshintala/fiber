@@ -136,3 +136,10 @@ crates/extensions/src/providers.rs:945-945	fiber-6102	plan	2026-12-13T22:27:58Z	
 crates/extensions/src/providers.rs:954-955	fiber-6102	plan	2026-12-13T22:27:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
 crates/extensions/src/providers.rs:963-964	fiber-6102	plan	2026-12-13T22:27:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
 crates/extensions/src/providers.rs:1278-1278	fiber-6102	plan	2026-12-13T22:27:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
+crates/loop/src/prompt.rs	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/src/turn.rs	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+messages.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/src/prompt_tests.rs	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/tests/preamble.rs	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+docs/system-prompt.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+docs/prompt-cache.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
