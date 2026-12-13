@@ -73,8 +73,6 @@ crates/main/src/rewind.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-p
 crates/main/src/resume.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
 crates/loop/src/switch.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
 crates/tui/src/view/status_rows_tests.rs	fiber-6118	plan	2026-12-13T21:15:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
-crates/cli/src/table.rs	fiber-6123	grant	2026-12-13T21:18:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
-crates/cli/src/table_tests.rs	fiber-6123	grant	2026-12-13T21:18:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
 crates/main/src/switch.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 crates/loop/src/switch.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 crates/routing/src/reviewer.rs	fiber-6114	plan	2026-12-13T21:21:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
@@ -119,3 +117,5 @@ crates/main/tests/extension_host/memory.rs::after_remove_memory_the_opening_mess
 docs/extensions.md	fiber-6125	plan	2026-12-13T21:32:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
 docs/configuration.md	fiber-6125	plan	2026-12-13T21:32:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
 docs/user/commands.md	fiber-6125	plan	2026-12-13T21:32:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
+crates/cli/src/table.rs:10-10	fiber-6123	plan	2026-12-13T21:37:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
+crates/cli/src/table_tests.rs:21-22	fiber-6123	plan	2026-12-13T21:37:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
