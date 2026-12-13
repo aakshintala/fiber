@@ -1524,7 +1524,7 @@ fn a_new_model_lacking_the_chosen_level_is_invalid_arguments() {
 
 #[test]
 fn reviewer_collision_is_allowed_and_changes_the_model() {
-    let provider = new_provider(vec![]);
+    let provider = new_provider(vec![Scripted::text("New.")]);
     let review_provider = new_provider(vec![]);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         Ok(Prepared {
@@ -1904,7 +1904,7 @@ fn applied_runs_once_when_the_switch_applies() {
 fn applied_runs_for_a_reviewer_collision_and_not_a_noop_switch() {
     // The loop admits a reviewer that names the model being selected.
     let applied = Arc::new(AtomicUsize::new(0));
-    let provider = new_provider(vec![]);
+    let provider = new_provider(vec![Scripted::text("New.")]);
     let count = Arc::clone(&applied);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         let count = Arc::clone(&count);
