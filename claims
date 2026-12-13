@@ -107,7 +107,6 @@ crates/tui/src/turn.rs	fiber-6101	plan	2026-12-13T22:46:44Z	roundhouse-7010-plus
 crates/loop/src/rewind/command.rs::take_rewind	fiber-6101	plan	2026-12-13T22:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 crates/loop/src/conversation.rs	fiber-6124	grant	2026-12-13T22:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
 crates/loop/src/conversation_tests.rs	fiber-6124	grant	2026-12-13T22:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
-docs/loop.md	fiber-6124	grant	2026-12-13T22:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
 crates/extensions/src/models_dev.rs:676-677	fiber-6108	plan	2026-12-13T23:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
 crates/extensions/src/models_dev_tests.rs:579-580	fiber-6108	plan	2026-12-13T23:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
 crates/main/tests/providers/anthropic.rs	fiber-6108	plan	2026-12-13T23:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6108-haiku-thinking-levels	
