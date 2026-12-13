@@ -40,13 +40,3 @@ crates/main/tests/commands/release_notes.rs:215-215	fiber-6060	plan	2026-12-12T2
 crates/main/tests/commands/release_notes.rs:218-219	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 crates/main/tests/commands/release_notes.rs:248-249	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 crates/main/tests/commands/release_notes.rs:265-266	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
-crates/main/tests/screens/pty_sync_output.rs:374-375	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:597-598	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1604-1605	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1608-1608	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1625-1625	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1634-1635	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1652-1652	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1672-1673	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1774-1774	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
-crates/main/tests/support/pty.rs:1777-1777	fiber-6072	plan	2026-12-12T23:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6072-first-wait-floor	
