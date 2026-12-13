@@ -735,8 +735,8 @@ comments on the open one. The selector considers at most 20 prior runs, newest f
 journey, the comment appends `Streak: <n> consecutive failures since
 <first-sha>.`, counting this run and using the full SHA of the first failing
 commit; incomplete history keeps the plain sighting. It never blocks a merge,
-and it is not part of the gate. In the nightly, a failure reports and does
-not stop the publish. The nightly's report also runs when the run failed, such
+and it is not part of the gate. In the nightly, a failure stops the publish
+and reports. The nightly's report also runs when the run failed, such
 as on a failed install smoke after the publish (`docs/ci.md`, "The nightly
 install smoke"), so that failure does not hide the night's journey issues.
 

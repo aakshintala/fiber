@@ -895,11 +895,10 @@ jobs:
         with:
           tool: cargo-nextest
       # The journey suite, against the Linux binary this run just built: a
-      # failure reports through the nightly report workflow and never stops
-      # the publish, so this step tolerates it (docs/ci.md, "The journey suite").
+      # failure stops the publish and still reports through the nightly report
+      # workflow, so this step does not tolerate it (docs/ci.md, "The journey suite").
       - name: journey-suite
         id: journey_suite
-        continue-on-error: true
         env:
           SUITE_OUT: ${{ runner.temp }}/journey
           REPORT: ${{ runner.temp }}/journey-report
