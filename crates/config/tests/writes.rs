@@ -18,6 +18,7 @@ use fakes::Deadline;
 use serde_json::json;
 
 const ACME: &str = "github.com/acme/fiber-acme";
+const MEMORY: &str = "github.com/aakshintala/fiber/extensions/memory";
 
 #[test]
 fn segments_read_addresses_unparseable_names_and_preserves_layers_and_aliases() {
@@ -471,19 +472,47 @@ fn a_write_keeps_the_extension_s_other_settings_in_the_session() {
 fn removing_an_extension_deletes_its_global_and_every_per_project_file() {
     let setup = Setup::new();
     let file = "github.com-acme-fiber-acme.json";
-    for project in ["p1", "p2"] {
-        let dir = setup.home().join("projects").join(project).join("config");
-        setup.write(&dir.join(file), "{}");
-        setup.write(&dir.join("other.json"), "{}");
+    let layers = [
+        setup.home(),
+        setup.home().join("projects/p1"),
+        setup.home().join("projects/p2"),
+        setup.home().join("projects/p3"),
+    ];
+    for dir in [&layers[1], &layers[2]] {
+        let settings = dir.join("config");
+        setup.write(&settings.join(file), "{}");
+        setup.write(&settings.join("other.json"), "{}");
     }
-    fs::create_dir_all(setup.home().join("projects/p3")).unwrap();
-    setup.write(&setup.home().join("config").join(file), "{}");
-    remove_extension_settings(&setup.home(), ACME).unwrap();
-    assert!(!setup.home().join("config").join(file).exists());
-    for project in ["p1", "p2"] {
-        let dir = setup.home().join("projects").join(project).join("config");
-        assert!(!dir.join(file).exists());
-        assert!(dir.join("other.json").exists());
+    fs::create_dir_all(&layers[3]).unwrap();
+    let config = json!({
+        "extensions": {
+            "github.com/acme/fiber-acme": {"enabled": false},
+            "memory": {"enabled": true}
+        }
+    })
+    .to_string();
+    for dir in &layers {
+        setup.write(&dir.join("config.json"), &config);
+    }
+    setup.write(&layers[0].join("config").join(file), "{}");
+    remove_extension_settings(&layers[0], ACME).unwrap();
+    assert!(!layers[0].join("config").join(file).exists());
+    for dir in [&layers[1], &layers[2]] {
+        let settings = dir.join("config");
+        assert!(!settings.join(file).exists());
+        assert!(settings.join("other.json").exists());
+    }
+    let expected = json!({"extensions": {"memory": {"enabled": true}}});
+    for dir in &layers {
+        let value: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!(value, expected);
+    }
+    remove_extension_settings(&layers[0], MEMORY).unwrap();
+    for dir in &layers {
+        let value: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!(value, json!({}));
     }
 }
 

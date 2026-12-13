@@ -255,7 +255,8 @@ fn a_remove_in_a_terminal_lists_what_it_deletes_and_goes_ahead_only_on_yes() {
     let data = vec![PathBuf::from("/h/data/github.com-acme-x")];
     for (answer, approved) in [("y\n", true), ("yes\n", true), ("n\n", false), ("", false)] {
         let mut out = Vec::new();
-        let ok = remove_approved(&names, &data, true, &mut answer.as_bytes(), &mut out).unwrap();
+        let ok =
+            remove_approved(&names, &data, false, true, &mut answer.as_bytes(), &mut out).unwrap();
         assert_eq!(ok, approved, "{answer:?}");
         assert_eq!(
             String::from_utf8(out).unwrap(),
@@ -263,7 +264,42 @@ fn a_remove_in_a_terminal_lists_what_it_deletes_and_goes_ahead_only_on_yes() {
              Delete /h/data/github.com-acme-x\nGo ahead? [y/N] "
         );
     }
+}
+
+#[test]
+fn remove_without_a_terminal_and_without_yes_is_nobody_to_ask() {
+    let names = vec!["github.com/acme/x".to_owned()];
+    let mut input = Unread;
     let mut out = Vec::new();
-    assert!(remove_approved(&names, &data, false, &mut "n\n".as_bytes(), &mut out).unwrap());
+    let failure = remove_approved(&names, &[], false, false, &mut input, &mut out).unwrap_err();
+    assert!(matches!(failure, CliError::NobodyToAsk { .. }));
     assert!(out.is_empty());
+}
+
+#[test]
+fn remove_with_yes_does_not_read_or_prompt_with_or_without_a_terminal() {
+    let names = vec!["github.com/acme/x".to_owned()];
+    let data = vec![PathBuf::from("/h/data/github.com-acme-x")];
+    for terminal in [false, true] {
+        let mut input = Unread;
+        let mut out = Vec::new();
+        assert!(remove_approved(&names, &data, true, terminal, &mut input, &mut out).unwrap());
+        assert!(out.is_empty());
+    }
+}
+
+struct Unread;
+
+impl std::io::Read for Unread {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        panic!("remove approval did not need to read input");
+    }
+}
+
+impl std::io::BufRead for Unread {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        panic!("remove approval did not need to read input");
+    }
+
+    fn consume(&mut self, _: usize) {}
 }

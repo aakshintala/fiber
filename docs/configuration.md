@@ -263,11 +263,15 @@ holds"). The layers merge exactly as Fiber's own keys do.
   repository declares there, hook or watcher, may set `required`, default
   false, read only from the repository's file: a required entry nobody
   approved fails a run that has nobody to ask, with `hook_unapproved`.
-- `fiber extension remove` deletes the extension's file in the global and every
-  per-project layer, asking first in a terminal, as it does for its data
-  directories.
+- `fiber extension remove` deletes the extension's settings file in the global
+  and every per-project layer, and deletes `extensions."<name>".enabled` from
+  each layer's `config.json`. It also removes the extension's data directories.
+  In a terminal it asks first; without a terminal it refuses unless `--yes`
+  is given.
 
-A separate file means an extension never rewrites the person's `config.json`.
+A separate file means an extension's settings writes do not rewrite the
+person's `config.json`; `fiber extension remove` updates that file only to
+clear the extension's `enabled` key.
 
 The first-party `bedrock` extension has one setting, `region`: the AWS region
 its models' base URL names, read from `AWS_REGION` when it is unset

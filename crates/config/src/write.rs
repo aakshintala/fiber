@@ -795,9 +795,14 @@ pub fn get_global(home: &Path, key: &str) -> Result<Option<Value>, ConfigError> 
     Ok(read(&global_config_file(home))?.and_then(|root| path::get(&root, &segments).cloned()))
 }
 
-/// Deletes an extension's settings in the global and every per-project layer
-/// (`fiber extension remove`).
+/// Deletes an extension's settings and `extensions."<name>".enabled` in the
+/// global and every per-project layer (`fiber extension remove`).
 pub fn remove_extension_settings(home: &Path, extension: &str) -> Result<(), ConfigError> {
+    let enabled_key = vec![
+        "extensions".to_owned(),
+        crate::short_name(extension).to_owned(),
+        "enabled".to_owned(),
+    ];
     let mut dirs = vec![home.to_path_buf()];
     match fs::read_dir(home.join("projects")) {
         Ok(entries) => {
@@ -824,6 +829,34 @@ pub fn remove_extension_settings(home: &Path, extension: &str) -> Result<(), Con
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(source) => return Err(ConfigError::Io { file, source }),
         }
+        let config_file = dir.join("config.json");
+        match fs::metadata(&config_file) {
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: config_file,
+                    source,
+                });
+            }
+        }
+        let _lock = locked(&config_file)?;
+        let Some(mut root) = read(&config_file)? else {
+            continue;
+        };
+        if path::remove(&mut root, &enabled_key).is_none() {
+            continue;
+        }
+        let parents = enabled_key.len() - 1;
+        for len in (1..=parents).rev() {
+            let Some(prefix) = enabled_key.get(..len) else {
+                continue;
+            };
+            if matches!(path::get(&root, prefix), Some(Value::Object(map)) if map.is_empty()) {
+                path::remove(&mut root, prefix);
+            }
+        }
+        write_root(&config_file, &root)?;
     }
     Ok(())
 }
