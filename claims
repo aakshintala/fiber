@@ -119,3 +119,4 @@ docs/configuration.md	fiber-6125	plan	2026-12-13T21:32:32Z	roundhouse-7010-plus-
 docs/user/commands.md	fiber-6125	plan	2026-12-13T21:32:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6125-memory-remove-asks	
 crates/cli/src/table.rs:10-10	fiber-6123	plan	2026-12-13T21:37:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
 crates/cli/src/table_tests.rs:21-22	fiber-6123	plan	2026-12-13T21:37:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6123-sessions-table-pad-panic	
+crates/loop/tests/fork.rs	fiber-6118	grant	2026-12-13T22:00:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6118-6124-rewind-child-thinking	
