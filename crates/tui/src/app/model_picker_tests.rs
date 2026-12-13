@@ -3676,6 +3676,33 @@ fn a_session_only_rejection_drops_the_wait() {
 }
 
 #[test]
+fn model_refusal_on_attached_session_shows_notice() {
+    let (mut app, _) = choosing_app();
+    let line = sent(app.choose(crate::model_picker::Choice {
+        reference: "acme/m1".to_owned(),
+        level: None,
+        level_chosen: false,
+        save_model: false,
+        session_only: false,
+    }));
+    let id = line["id"].as_str().expect("a command id").to_owned();
+    assert_eq!(app.outbox.waiting(&id), Some(crate::app::Waiting::Model));
+    assert!(!app.model_picker.awaiting.contains_key(&id));
+    assert!(!app.model_picker.only_pending.contains_key(&id));
+
+    app.on_line(refused(
+        SESSION,
+        &id,
+        "invalid_arguments",
+        "reviewer refused",
+    ));
+
+    assert_eq!(newest_code(&app), ErrorCode::InvalidArguments);
+    assert_eq!(app.notice(), Some("reviewer refused"));
+    assert_eq!(app.outbox.waiting(&id), None);
+}
+
+#[test]
 fn model_answer_reaches_its_handler() {
     let (mut app, _) = choosing_app();
     let id = session_only_id(&mut app);

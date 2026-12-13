@@ -1523,7 +1523,7 @@ fn a_new_model_lacking_the_chosen_level_is_invalid_arguments() {
 }
 
 #[test]
-fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
+fn reviewer_collision_is_allowed_and_changes_the_model() {
     let provider = new_provider(vec![]);
     let review_provider = new_provider(vec![]);
     let prepare: Prepare = Arc::new(move |_, _, _| {
@@ -1562,39 +1562,92 @@ fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
         .inbox
         .send(support::model_reported(NEW_MODEL, None, tx))
         .unwrap();
-    let (outcome, first) = run(&mut session, "hi");
+    let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
-        &support::kinds(&first),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &support::kinds(&lines),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     fakes::event_kinds::assert_order(
-        &support::kinds(&first),
-        ("session_started", "preamble_built"),
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    let rejected = Deadline::after(DEADLINE)
+    let accepted = Deadline::after(DEADLINE)
         .recv(&rx)
-        .expect("the model is answered")
-        .unwrap_err();
-    assert_eq!(rejected.code, ErrorCode::InvalidArguments);
-    assert!(rejected.message.contains(NEW_MODEL));
-    let (outcome, lines) = run(&mut session, "again");
+        .expect("the model is answered");
+    assert!(accepted.is_ok(), "the model switch is accepted");
+    let changed = of_kind(&lines, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+}
+
+#[test]
+fn credential_switch_to_reviewer_model_is_allowed() {
+    let provider = new_provider(vec![Scripted::text("New.")]);
+    let prepare_provider = Arc::clone(&provider);
+    let prepare: Prepare = Arc::new(move |args, label, _| {
+        let reference = args.model.clone();
+        Ok(Prepared {
+            provider: Arc::clone(&prepare_provider) as Arc<dyn Provider>,
+            model: model_of(&reference),
+            thinking: None,
+            chosen: None,
+            credential: Some(label.unwrap_or("home").to_owned()),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: fakes::CONTEXT_WINDOW,
+            addendum: None,
+            compaction: CompactionSettings::default(),
+            reviewer: Ok(Reviewer {
+                provider: Arc::clone(&prepare_provider) as Arc<dyn Provider>,
+                model: model_of(&reference),
+                cache_lifetime: CacheLifetime::OneHour,
+                context_window: fakes::CONTEXT_WINDOW,
+                thinking_levels: Vec::new(),
+            }),
+            web_search: Hosted::Keep,
+            notice: None,
+            applied: None,
+            credential_files: Vec::new(),
+            observe: None,
+            reviewer_observe: None,
+        })
+    });
+    let mut session = Session::new(vec![Scripted::text("Old.")], None);
+    with_switch(&mut session, prepare, switchable());
+    let (tx, rx) = mpsc::channel::<Answer>();
+    session
+        .inbox
+        .send(support::credential_reported("home", tx))
+        .unwrap();
+    let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert!(of_kind(&lines, "model_changed").is_empty());
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    let accepted = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .expect("the credential is answered");
+    assert!(accepted.is_ok(), "the credential switch is accepted");
+    let changed = of_kind(&lines, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["after"]["credential"], "home");
 }
-
 /// A tool the provider hosts, of the vendor type `kind`.
 struct HostedFake(&'static str);
 
@@ -1848,8 +1901,8 @@ fn applied_runs_once_when_the_switch_applies() {
 }
 
 #[test]
-fn applied_never_runs_for_a_rejected_or_noop_switch() {
-    // Rejected by the loop's own check: the new reviewer is the new model.
+fn applied_runs_for_a_reviewer_collision_and_not_a_noop_switch() {
+    // The loop admits a reviewer that names the model being selected.
     let applied = Arc::new(AtomicUsize::new(0));
     let provider = new_provider(vec![]);
     let count = Arc::clone(&applied);
@@ -1893,23 +1946,22 @@ fn applied_never_runs_for_a_rejected_or_noop_switch() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     fakes::event_kinds::assert_order(
         &support::kinds(&lines),
-        ("session_started", "preamble_built"),
+        ("model_changed", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    let rejected = Deadline::after(DEADLINE)
+    let accepted = Deadline::after(DEADLINE)
         .recv(&rx)
-        .expect("the model is answered")
-        .unwrap_err();
-    assert_eq!(rejected.code, ErrorCode::InvalidArguments);
-    assert_eq!(applied.load(Ordering::SeqCst), 0);
+        .expect("the model is answered");
+    assert!(accepted.is_ok(), "the model switch is accepted");
+    assert_eq!(applied.load(Ordering::SeqCst), 1);
 
     // A no-op: the same model, thinking, credential and lifetime.
     let applied = Arc::new(AtomicUsize::new(0));
