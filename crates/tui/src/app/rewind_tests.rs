@@ -71,7 +71,10 @@ fn started(parent: Option<(&str, u64)>) -> Value {
 /// A rewind's `session_started` payload, continuing `parent` at `seq`.
 fn rewound_started(parent: &str, seq: u64) -> Value {
     let mut started = started(Some((parent, seq)));
-    started["rewind"] = json!({"note": "None of it is undone.", "summary": null});
+    started["rewind"] = json!({
+        "note": "None of it is undone.\n\nJobs that were running when this conversation was rewound were stopped:\n- j_2: beta task\n- j_1: alpha task",
+        "summary": null,
+    });
     started
 }
 
@@ -1924,16 +1927,25 @@ fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_default())
         .collect();
-    // The new session is subscribed full and asked its commands.
-    assert_eq!(answered.len(), 2);
-    assert!(answered.iter().any(|line| line["command"] == "subscribe"
-        && line["session_id"] == NEW
-        && line["args"] == json!({"level": "full"})));
-    assert!(
-        answered
-            .iter()
-            .any(|line| line["command"] == "commands" && line["session_id"] == NEW)
-    );
+    // The ordinary open starts with a summary subscribe; its acceptance
+    // releases the commands request before the tail read and full raise.
+    assert_eq!(answered.len(), 1);
+    let subscribe = &answered[0];
+    assert_eq!(subscribe["command"], "subscribe");
+    assert_eq!(subscribe["session_id"], NEW);
+    assert_eq!(subscribe["args"], json!({"level": "summary"}));
+    let commands: Vec<Value> = app
+        .on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            NEW,
+            "command_accepted",
+            json!({"command_id": subscribe["id"]}),
+        )))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["command"], "commands");
+    assert_eq!(commands[0]["session_id"], NEW);
     // The terminal attaches to the new session; the view closes.
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
     assert!(app.session_view_screen(80).is_none());
@@ -1989,6 +2001,12 @@ fn accepted_rewind_replaces_the_rendered_conversation_at_the_fork_point() {
         "the rewind line is visible:\n{screen}"
     );
     assert_eq!(screen.matches('⟲').count(), 1, "one rewind has one marker");
+    assert!(
+        screen.contains(&format!(
+            "⟲ {NEW} · nothing restored · jobs stopped: alpha task, beta task"
+        )),
+        "the child start note preserves the stopped-job text from the parent fold:\n{screen}"
+    );
     insta::assert_snapshot!("rewind_cut_turns_at_fork_point", screen);
 }
 

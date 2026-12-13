@@ -291,8 +291,22 @@ pub fn latest_name(dir: &Path) -> Option<SessionNamed> {
 }
 
 /// The name recorded for the continuation from `point` in the log in `dir`.
-pub fn name_at_point(dir: &Path, _point: Seq) -> Option<SessionNamed> {
-    latest_name(dir)
+/// Names after the point are not part of the continued history.
+pub fn name_at_point(dir: &Path, point: Seq) -> Option<SessionNamed> {
+    let mut name = None;
+    for line in log::lines(dir).ok()? {
+        let line = line.ok()?;
+        let Some(seq) = line.seq else {
+            continue;
+        };
+        if seq.0 > point.0 {
+            break;
+        }
+        if line.kind() == EventKind::SessionNamed {
+            name = serde_json::from_value(Value::Object(line.payload)).ok();
+        }
+    }
+    name
 }
 
 impl Preamble {

@@ -397,8 +397,8 @@ pub(crate) fn session_rewound(
         },
         None => None,
     };
-    // The name is the rewound session's, not the point's session's.
-    let name = r#loop::latest_name(old_dir.path());
+    // The name is the rewound session's, as it was at the fork point.
+    let name = r#loop::name_at_point(old_dir.path(), point.seq);
     match super::session_command::run_new(
         new,
         Vec::new(),
