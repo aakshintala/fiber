@@ -92,6 +92,26 @@ fn empty_bedrock_and_vertex_hosts_raise_no_startup_notice() {
 }
 
 #[test]
+fn empty_bedrock_and_vertex_hosts_do_not_notice_on_model_selection_failure() {
+    let (setup, _server) = setup_with_unconfigured_providers();
+
+    let run = run(&setup, &["ask", "--model", "fake/unknown-model", "hi"], &[]);
+
+    // `no_model` exits 1 (`docs/errors.md:109`); exit 2 is `usage` only.
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert!(
+        run.stderr.contains("has no model `unknown-model`"),
+        "the ask reaches model-selection failure: {}",
+        run.stderr
+    );
+    assert!(
+        !run.stderr.contains("bedrock/") && !run.stderr.contains("vertex/"),
+        "startup notices on model-selection failure do not name providers with empty hosts: {}",
+        run.stderr
+    );
+}
+
+#[test]
 fn a_non_host_value_still_notices_while_an_empty_host_stays_silent() {
     let (setup, server) = setup_with_unconfigured_providers();
     support::write_json(
