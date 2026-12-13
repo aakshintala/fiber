@@ -316,6 +316,9 @@ const CODEX: Package = Package {
         "gpt-6-sol",
         "gpt-6.1-sol",
         "gpt-6.1-terra",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
     ],
 
     protocol_overrides: &[],
@@ -328,6 +331,9 @@ const CODEX: Package = Package {
         ("gpt-6-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         ("gpt-6-luna", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("medium")),
         ("gpt-6.1-terra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.2-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.2-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
     ],
 };
 

@@ -508,6 +508,7 @@ const JOURNEY_MARKER: &[u8] = b"binary-from-the-journey-release";
 /// No stable tag exists, so only the nightly path can satisfy the run.
 struct JourneyGithub {
     key: String,
+    commit_sha: String,
 }
 
 impl JourneyGithub {
@@ -533,17 +534,22 @@ impl JourneyGithub {
         for nightly in [&nightlies.floor, &nightlies.next] {
             fakes::git::git(&repo, &["tag", &format!("v{nightly}")]);
         }
+        let commit_sha = fakes::git::git(
+            &repo,
+            &["rev-list", "-n", "1", &format!("v{}", nightlies.floor)],
+        );
         Self {
             key: format!("url.file://{}/.insteadOf", base.display()),
+            commit_sha,
         }
     }
 }
 
 /// The stub nightly feed: the nightly list naming the nightlies as
-/// pre-releases, their tag pages, and each nightly's binary, docs and
-/// extensions archives with checksums. It serves no stable tag or
-/// release asset.
-fn serve_nightly_feed(nightlies: &JourneyNightlies) -> ProviderServer {
+/// pre-releases, their tag pages and release-commit responses, and each
+/// nightly's binary, docs and extensions archives with checksums. It
+/// serves no stable tag or release asset.
+fn serve_nightly_feed(nightlies: &JourneyNightlies, release_commit_sha: &str) -> ProviderServer {
     use fakes::ustar::{archive, gzip, header, sha256};
     let binary_archive = format!(
         "fiber-{}.tar.gz",
@@ -593,6 +599,12 @@ fn serve_nightly_feed(nightlies: &JourneyNightlies) -> ProviderServer {
                 ok(sha256(&bytes).into_bytes()),
             ));
         }
+        routes.push((
+            format!("/commits/v{nightly}"),
+            ok(json!({ "sha": release_commit_sha })
+                .to_string()
+                .into_bytes()),
+        ));
         routes.push((
             format!("/releases/tag/v{nightly}"),
             fakes::Response::status(200, ""),
@@ -656,8 +668,8 @@ fn update_to_nightly_from_local_stub_feed() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let nightlies = journey_nightlies();
-            let server = serve_nightly_feed(&nightlies);
             let github = JourneyGithub::new(&setup, &nightlies);
+            let server = serve_nightly_feed(&nightlies, &github.commit_sha);
             install_nightly_extension(&setup, &nightlies);
             // The pre-update binary is the journey suite's release binary,
             // built with git history, so its `--version` line is
@@ -784,8 +796,8 @@ fn update_nightly_floored_extension_to_newest_nightly() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let nightlies = journey_nightlies();
-            let server = serve_nightly_feed(&nightlies);
             let github = JourneyGithub::new(&setup, &nightlies);
+            let server = serve_nightly_feed(&nightlies, &github.commit_sha);
             install_first_party_nightly_extension(&setup, &nightlies);
             // A copy of the release binary the update renames over, so
             // the shared binary stays untouched.
@@ -3123,8 +3135,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
             }
             // The hub announces the turn's end by its title on every
             // outcome; the grid paint above already told which one.
-            let finished_mark =
-                run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+            run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
             let results: Vec<Value> = server
                 .requests()
                 .iter()
@@ -3153,7 +3164,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 content.contains("did not answer"),
                 "the timed-out result carries the timeout message, got: {content}"
             );
-            run.wait_screen(finished_mark, "the answered turn", |grid| {
+            run.wait_screen(from, "the answered turn", |grid| {
                 shows(grid, "lovely human")
             });
             quit_journey(run);

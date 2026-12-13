@@ -633,10 +633,15 @@ fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {
 
 fn cautious_model(mut model: ModelData) -> ModelData {
     model.is_new = true;
-    model.input = vec!["text".to_owned()];
-    model.context_window = Some(128_000);
-    model.max_output_tokens = Some(8_192);
-    model.cost = None;
+    if model.input.is_empty() {
+        model.input = vec!["text".to_owned()];
+    }
+    if model.context_window.is_none_or(|value| value == 0) {
+        model.context_window = Some(128_000);
+    }
+    if model.max_output_tokens.is_none_or(|value| value == 0) {
+        model.max_output_tokens = Some(8_192);
+    }
     model
 }
 

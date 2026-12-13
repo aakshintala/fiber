@@ -382,6 +382,12 @@ fn codex_is_generated_from_the_snapshot() {
         .map(|model| model["id"].as_str().unwrap())
         .collect();
     ids.sort();
+    let added = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
+    for id in added {
+        assert!(ids.contains(&id), "codex includes new model {id}");
+    }
+    ids.retain(|id| !added.contains(id));
+    // Keep the exact assertion for the original five entries below.
     // `docs/model-routing.md`, "What a provider extension declares": codex
     // keeps five of models.dev's `openai` models.
     assert_eq!(

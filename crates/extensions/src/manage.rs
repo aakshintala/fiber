@@ -232,12 +232,11 @@ impl Plan<'_> {
         Ok(names)
     }
 
-    /// Stages one archive-covered member over what the batch plan staged
-    /// from git: removes the fetched copy, then stages the unpacked
-    /// archive member `adopted` under its short directory with the
-    /// release's version and commit, keeping the installed requested and
-    /// floor. The item carries no changes: the archive is the update.
-    /// The installed set still decides: only installed names are adopted.
+    /// Stages one archive-covered member into the batch plan under its
+    /// short directory with the release's version and commit, keeping the
+    /// installed requested and floor. The item carries no changes: the
+    /// archive is the update. The installed set still decides: only
+    /// installed names are adopted.
     pub(crate) fn adopt(
         &mut self,
         home: &Path,
@@ -245,6 +244,7 @@ impl Plan<'_> {
         // member, so this stages it without checking again.
         _fiber_version: &str,
         adopted: &Adopted<'_>,
+        installed_members: &[Installed],
     ) -> Result<(), Error> {
         let Adopted {
             installed,
@@ -271,10 +271,15 @@ impl Plan<'_> {
             });
         }
         // The member stages under its short, which an installed member of
-        // another name may already hold: two staged items must never share
-        // a target, so the archive member refuses before the first rename,
-        // naming the directory both would take.
-        for other in self.items.keys() {
+        // another name may already hold, even before that member enters
+        // `items`: two staged items must never share a target, so the archive
+        // member refuses before the first rename, naming the directory both
+        // would take.
+        for other in installed_members
+            .iter()
+            .map(|member| &member.name)
+            .chain(self.items.keys())
+        {
             if other != &installed.name && slug(other).is_ok_and(|mine| mine == **short) {
                 remove(&paths.fresh)?;
                 return Err(Error::BadArchive {
@@ -374,6 +379,7 @@ pub(crate) fn plan_depends<'c>(
         origin,
         installed: &[],
         update_all: false,
+        archive: BTreeSet::new(),
         clock,
     };
     ctx.resolve(&mut plan)?;
@@ -400,6 +406,7 @@ pub fn plan<'c>(
         origin,
         installed: &listing.installed,
         update_all: matches!(request, Request::UpdateAll(_)),
+        archive: BTreeSet::new(),
         clock,
     };
     plan.root = match request {
@@ -496,35 +503,49 @@ pub fn plan<'c>(
 
 /// Fetches and checks what every installed extension updates to, staging
 /// the whole home at once as `fiber update` prepares all members
-/// together (`docs/extensions.md`, "Staying current"): one lock hold, each
-/// member staged as an update-all run stages it alone, the same
-/// resolution settling every member, one commit putting them in place.
-/// Members the release's archives cover are staged from git too; the
-/// update step replaces those copies from the archives afterwards.
-/// Damaged members stay installed, recorded in the plan for the caller
-/// to name.
+/// together (`docs/extensions.md`, "Staying current"): one lock hold,
+/// archive-covered members adopted before any remaining member is staged,
+/// one resolution settling every member, one commit putting them in place.
+/// `skip` names the archive members. The callback adopts their installed
+/// members after the locked read and before git staging; skipped names are
+/// still plan roots and never contact git. Damaged members stay installed,
+/// recorded in the plan for the caller to name.
 pub(crate) fn plan_updates<'c>(
     home: &Path,
     fiber_version: &str,
     origin: &Origin,
     clock: &'c dyn Clock,
+    skip: &BTreeSet<String>,
+    adopt: impl FnOnce(&mut Plan<'c>, &[Installed]) -> Result<(), Error>,
 ) -> Result<Plan<'c>, Error> {
     let mut plan = empty(home, clock)?;
     let listing = read(home)?;
     plan.damaged = listing.damaged.clone();
-    // The installed set read under the same hold: every member stages
-    // from this snapshot, and nothing else changes it meanwhile.
     let installed = listing.installed;
+    let archive: BTreeSet<String> = installed
+        .iter()
+        .filter(|member| skip.contains(&member.name))
+        .map(|member| member.name.clone())
+        .collect();
+    for name in &archive {
+        plan.roots.insert(name.clone());
+    }
+    adopt(&mut plan, &installed)?;
     let mut ctx = Ctx {
         home,
         fiber_version,
         origin,
         installed: &installed,
         update_all: true,
+        archive,
         clock,
     };
+    // The installed set is read under the same hold: every remaining
+    // member stages from this snapshot, and nothing else changes it meanwhile.
     for member in &installed {
-        if plan.damaged.iter().any(|hit| is_damaged(hit, &member.name)) {
+        if plan.damaged.iter().any(|hit| is_damaged(hit, &member.name))
+            || ctx.archive.contains(&member.name)
+        {
             continue;
         }
         match &member.provenance {
@@ -548,9 +569,9 @@ pub(crate) fn plan_updates<'c>(
     Ok(plan)
 }
 
-/// One archive-covered member `fiber update` stages over the batch plan's
-/// git-staged copy: the installed entry plus the release's version and
-/// commit and the member's unpacked archive directory.
+/// One archive-covered member `fiber update` stages into the batch plan:
+/// the installed entry plus the release's version and commit and the
+/// member's unpacked archive directory.
 pub(crate) struct Adopted<'a> {
     /// The installed member the archive replaces.
     pub installed: &'a Installed,
@@ -573,6 +594,9 @@ struct Ctx<'a, 'c> {
     /// Whether the plan's roots are no-name update members: their floors
     /// then still constrain resolution.
     update_all: bool,
+    /// Whether a staged member is fixed to the release archive rather
+    /// than eligible for another git fetch during resolution.
+    archive: BTreeSet<String>,
     clock: &'c dyn Clock,
 }
 
@@ -667,21 +691,32 @@ impl Ctx<'_, '_> {
     /// newest tag. Shared by an update-all run and the batch plan, which
     /// stages every installed git member this way.
     fn stage_git_member(&mut self, plan: &mut Plan, member: &Installed) -> Result<(), Error> {
-        let mut minima = BTreeMap::new();
-        for other in self.installed {
-            if let Some(min) = other.depends.get(&member.name) {
-                minima.insert(other.name.clone(), min.clone());
+        let result = (|| {
+            let mut minima = BTreeMap::new();
+            for other in self.installed {
+                if let Some(min) = other.depends.get(&member.name) {
+                    minima.insert(other.name.clone(), min.clone());
+                }
             }
-        }
-        if member.requested {
-            minima.insert("your install".into(), member.version.clone());
-        }
-        if let Some(floor) = &member.floor {
-            minima.insert("your update".into(), floor.clone());
-        }
-        let (repo, _) = split(&member.name)?;
-        let tag = newest_within(&member.name, &minima, &self.origin.tags(repo, self.clock)?)?;
-        self.add_git(plan, &member.name, Some(tag), false, None, true)
+            if member.requested {
+                minima.insert("your install".into(), member.version.clone());
+            }
+            if let Some(floor) = &member.floor {
+                minima.insert("your update".into(), floor.clone());
+            }
+            let (repo, _) = split(&member.name)?;
+            let tag = newest_within(&member.name, &minima, &self.origin.tags(repo, self.clock)?)?;
+            self.add_git(plan, &member.name, Some(tag), false, None, true)
+        })();
+        result.map_err(|error| {
+            if matches!(&error, Error::GitMissing) {
+                Error::GitMissingMember {
+                    name: member.name.clone(),
+                }
+            } else {
+                error
+            }
+        })
     }
 
     /// Fetches `name` at `tag`, or at its newest tag, and stages it.
@@ -809,12 +844,20 @@ impl Ctx<'_, '_> {
                 let w = wants.get(dep).cloned().unwrap_or_default();
                 match meets(dep, &have, &w) {
                     Ok(true) => {}
-                    Ok(false) => match self.stage_dep(plan, dep, &w) {
-                        Ok(()) => continue 'round,
-                        Err(e) => {
-                            deferred.insert(dep.clone(), e);
+                    Ok(false) => {
+                        if self.archive.contains(dep) {
+                            return match root_meets(dep, &have, &w) {
+                                Ok(()) => Err(Error::Unresolved),
+                                Err(error) => Err(error),
+                            };
                         }
-                    },
+                        match self.stage_dep(plan, dep, &w) {
+                            Ok(()) => continue 'round,
+                            Err(e) => {
+                                deferred.insert(dep.clone(), e);
+                            }
+                        }
+                    }
                     Err(e) => {
                         deferred.insert(dep.clone(), e);
                     }
