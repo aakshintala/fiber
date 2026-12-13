@@ -674,6 +674,9 @@ fn enrich(
                 if model.input.is_empty() {
                     model.input.clone_from(&table.input);
                 }
+                if model.compat.is_empty() {
+                    model.compat.clone_from(&table.compat);
+                }
                 if model.cost.is_none() {
                     model.cost.clone_from(&table.cost);
                 }
