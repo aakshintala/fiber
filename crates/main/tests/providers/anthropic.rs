@@ -20,11 +20,12 @@ use serde_json::{Value, json};
 use support::Setup;
 
 const MODEL: &str = "claude-haiku-4-5-20251001";
+const ALIAS: &str = "claude-haiku-4-5";
 
-fn server() -> ProviderServer {
+fn server(model: &str) -> ProviderServer {
     let listing = Response::status(
         200,
-        json!({"data": [{"id": MODEL}], "has_more": false}).to_string(),
+        json!({"data": [{"id": model}], "has_more": false}).to_string(),
     );
     let rejected = Response::status(
         400,
@@ -65,12 +66,12 @@ fn install(setup: &Setup, server: &ProviderServer) {
     support::write_json(&config_path, &config);
 }
 
-fn assert_request(level: &str, expected_thinking: Option<Value>) {
+fn assert_request(model: &str, level: &str, expected_thinking: Option<Value>) {
     let setup = Setup::without_provider();
-    let server = server();
+    let server = server(model);
     install(&setup, &server);
 
-    let reference = format!("anthropic/{MODEL}:{level}");
+    let reference = format!("anthropic/{model}:{level}");
     let mut command = setup.fiber(&["ask", "--model", &reference, "hi"]);
     command.env("ANTHROPIC_API_KEY", "sk-test-anthropic");
     command.current_dir(setup.workspace());
@@ -88,7 +89,7 @@ fn assert_request(level: &str, expected_thinking: Option<Value>) {
         .find(|request| request.path.split('?').next() == Some("/v1/messages"))
         .unwrap_or_else(|| panic!("no Anthropic message request: {requests:?}"));
     let body: Value = serde_json::from_slice(&request.body).unwrap();
-    assert_eq!(body["model"], MODEL, "request body: {body}");
+    assert_eq!(body["model"], model, "request body: {body}");
     assert_eq!(body["max_tokens"], 64_000, "request body: {body}");
     assert_eq!(
         body.get("thinking"),
@@ -100,12 +101,13 @@ fn assert_request(level: &str, expected_thinking: Option<Value>) {
 
 #[test]
 fn haiku_off_omits_thinking() {
-    assert_request("off", None);
+    assert_request(MODEL, "off", None);
 }
 
 #[test]
 fn haiku_minimal_sends_1024_budget() {
     assert_request(
+        MODEL,
         "minimal",
         Some(json!({"type": "enabled", "budget_tokens": 1024})),
     );
@@ -114,6 +116,7 @@ fn haiku_minimal_sends_1024_budget() {
 #[test]
 fn haiku_low_sends_2048_budget() {
     assert_request(
+        MODEL,
         "low",
         Some(json!({"type": "enabled", "budget_tokens": 2048})),
     );
@@ -122,6 +125,7 @@ fn haiku_low_sends_2048_budget() {
 #[test]
 fn haiku_medium_sends_8192_budget() {
     assert_request(
+        MODEL,
         "medium",
         Some(json!({"type": "enabled", "budget_tokens": 8192})),
     );
@@ -130,6 +134,48 @@ fn haiku_medium_sends_8192_budget() {
 #[test]
 fn haiku_high_sends_16384_budget() {
     assert_request(
+        MODEL,
+        "high",
+        Some(json!({"type": "enabled", "budget_tokens": 16_384})),
+    );
+}
+
+#[test]
+fn haiku_alias_off_omits_thinking() {
+    assert_request(ALIAS, "off", None);
+}
+
+#[test]
+fn haiku_alias_minimal_sends_1024_budget() {
+    assert_request(
+        ALIAS,
+        "minimal",
+        Some(json!({"type": "enabled", "budget_tokens": 1024})),
+    );
+}
+
+#[test]
+fn haiku_alias_low_sends_2048_budget() {
+    assert_request(
+        ALIAS,
+        "low",
+        Some(json!({"type": "enabled", "budget_tokens": 2048})),
+    );
+}
+
+#[test]
+fn haiku_alias_medium_sends_8192_budget() {
+    assert_request(
+        ALIAS,
+        "medium",
+        Some(json!({"type": "enabled", "budget_tokens": 8192})),
+    );
+}
+
+#[test]
+fn haiku_alias_high_sends_16384_budget() {
+    assert_request(
+        ALIAS,
         "high",
         Some(json!({"type": "enabled", "budget_tokens": 16_384})),
     );
