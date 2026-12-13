@@ -40,3 +40,6 @@ crates/main/tests/commands/release_notes.rs:215-215	fiber-6060	plan	2026-12-12T2
 crates/main/tests/commands/release_notes.rs:218-219	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 crates/main/tests/commands/release_notes.rs:248-249	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
 crates/main/tests/commands/release_notes.rs:265-266	fiber-6060	plan	2026-12-12T23:31:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/1.0.0	
+crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
