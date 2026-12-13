@@ -45,3 +45,4 @@ crates/loop/src/rewind.rs	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-p
 crates/loop/src/rewind.rs::Loop::rewound_with_worktree	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 crates/loop/src/rewind_tests.rs	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 docs/tui.md	fiber-6101	plan	2026-12-13T20:12:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
+crates/main/tests/providers/login.rs	fiber-6102	grant	2026-12-13T20:20:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6102-login-discovery-model-invalid	
