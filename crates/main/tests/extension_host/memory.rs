@@ -15,6 +15,7 @@
 use crate::support;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -23,8 +24,8 @@ use std::thread;
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{
-    Deadline, HELLO_KINDS, KillGroup, Setup, StdoutRun, function_call, hello, spawn_watched,
-    stream, write_json,
+    Deadline, HELLO_KINDS, KillGroup, Setup, StdoutRun, bounded, function_call, hello,
+    spawn_watched, stream, write_json,
 };
 
 /// The shipped extension's full name.
@@ -160,6 +161,95 @@ impl Setup {
         std::mem::forget(guard);
         watchdog.stand_down(self.deadline.cleanup_phase());
         StdoutRun::from(output)
+    }
+
+    /// Runs removal on a pseudo-terminal, answers the prompt with `y`, and
+    /// returns the terminal output.
+    #[track_caller]
+    fn memory_remove_in_terminal(&self) -> String {
+        let (master, slave_path) = fakes::pty::open().unwrap();
+        let answer = master.try_clone().unwrap();
+        let terminal = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(slave_path)
+            .unwrap();
+        let mut command = Command::new(crate::support::fiber_release_binary());
+        command
+            .args(["extension", "remove", "memory"])
+            .current_dir(self.workspace())
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.root.path())
+            .env("FIBER_HOME", self.home())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test")
+            .stdin(Stdio::from(terminal.try_clone().unwrap()))
+            .stdout(Stdio::from(terminal.try_clone().unwrap()))
+            .stderr(Stdio::from(terminal.try_clone().unwrap()));
+        let (mut child, watchdog) = spawn_watched(&mut command);
+        drop(terminal);
+        let group = child.id();
+        let guard = KillGroup(group);
+        enum Event {
+            Output(Vec<u8>),
+            Exited(std::process::ExitStatus),
+        }
+
+        let (events_tx, events) = mpsc::channel();
+        let reader_tx = events_tx.clone();
+        fakes::pty::read_to_eof(master, move |bytes| {
+            reader_tx.send(Event::Output(bytes.to_vec())).unwrap_or(());
+        });
+        thread::spawn(move || {
+            if let Ok(status) = child.wait() {
+                events_tx.send(Event::Exited(status)).unwrap_or(());
+            }
+        });
+
+        let prompt = b"Go ahead? [y/N] ";
+        let mut output = Vec::new();
+        let mut answer = Some(answer);
+        let mut answered = false;
+        let status = loop {
+            match self.deadline.recv(&events) {
+                Ok(Event::Output(bytes)) => {
+                    output.extend_from_slice(&bytes);
+                    if !answered && output.windows(prompt.len()).any(|bytes| bytes == prompt) {
+                        let answer = answer.take().unwrap();
+                        bounded(
+                            self.deadline.start_wait(),
+                            "answering the extension removal prompt",
+                            move || {
+                                let mut answer = answer;
+                                answer.write_all(b"y\n")
+                            },
+                        )
+                        .unwrap();
+                        answered = true;
+                    }
+                }
+                Ok(Event::Exited(status)) => break status,
+                Err(_) => {
+                    let transcript = String::from_utf8_lossy(&output);
+                    support::expired(
+                        self.deadline,
+                        group,
+                        &events,
+                        &format!("`fiber extension remove memory`; output: {transcript}"),
+                    )
+                }
+            }
+        };
+        assert!(answered, "removal exited before asking: {output:?}");
+        assert!(status.success(), "removal exited with {status}");
+        assert!(
+            !fakes::group_alive(group),
+            "`fiber` left a process in its group behind"
+        );
+        std::mem::forget(guard);
+        watchdog.stand_down(self.deadline.cleanup_phase());
+        String::from_utf8_lossy(&output).replace("\r\n", "\n")
     }
 
     /// Starts a server answering `responses`, installs the provider, and
@@ -352,6 +442,21 @@ fn after_remove_memory_with_yes_the_opening_message_has_no_memory_section() {
     );
     let body = String::from_utf8(server.requests()[0].body.clone()).unwrap();
     assert!(!body.contains("extensions/memory"), "{body}");
+}
+
+#[test]
+fn after_remove_memory_in_a_terminal_lists_the_store_and_goes_ahead_on_yes() {
+    let setup = Setup::memory_new_with_fm_root();
+    setup.memory();
+    setup.memory_machine_file("index.md", "- [[notes]] — what matters\n");
+
+    let output = setup.memory_remove_in_terminal();
+    let store = setup.home().join("data").join(SLUG).display().to_string();
+    assert!(output.contains(&format!("Remove {MEMORY}\n")), "{output}");
+    assert!(output.contains(&format!("Delete {store}\n")), "{output}");
+    assert!(output.contains("Go ahead? [y/N] "), "{output}");
+    assert!(!setup.home().join("extensions").join(SLUG).exists());
+    assert!(!setup.home().join("data").join(SLUG).exists());
 }
 
 #[test]
