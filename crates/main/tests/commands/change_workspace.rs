@@ -1150,8 +1150,12 @@ fn a_missing_required_extension_fails_the_start_and_a_fixed_target_retries() {
     let started = first_line(setup.deadline, &lines, None);
     assert_eq!(started["kind"], "session_started");
     assert_eq!(started["payload"]["forked_from"]["session_id"], old);
+    assert_eq!(
+        first_line(setup.deadline, &lines, None)["kind"],
+        "preamble_built"
+    );
     // The retry boots fully before the log is read: startup prints its
-    // lines in order, so the third is the loaded set.
+    // lines in order, so the fourth is the loaded set.
     assert_eq!(
         first_line(setup.deadline, &lines, None)["kind"],
         "fiber_started"

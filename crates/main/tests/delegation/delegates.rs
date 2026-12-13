@@ -1743,9 +1743,9 @@ const DEPTH_REFUSAL_CONTINUATION: &[&str] = &[
 ];
 const DEPTH_REFUSAL_END: &[&str] = &["turn_completed", "fiber_exited"];
 
-/// `forked` names a fork's refusal: the fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// `forked` names a fork's refusal: its inherited `preamble_built` is
+/// recorded, but its logged opening is sent verbatim, so it writes no
+/// `opening_message`, unlike a spawned delegate.
 fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str) {
     let mut expected = [
         DEPTH_REFUSAL_START,
@@ -1755,7 +1755,6 @@ fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str
     .concat();
     if forked {
         expected.remove(4);
-        expected.remove(3);
     }
     if resumed {
         expected.remove(4);
@@ -9113,12 +9112,12 @@ fn assert_continues<'a>(
     (parent_input, fork_input)
 }
 
-/// The fork's durable kinds, in order, pinned from a real run: one reply
-/// completing, then the turn ends. The fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// The fork's durable kinds as a multiset: it records the inherited
+/// `preamble_built`, completes one reply and ends the turn, but writes no
+/// `opening_message`, unlike a spawned delegate.
 const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
+    "preamble_built",
     "fiber_started",
     "extensions_loaded",
     "turn_started",
@@ -9179,8 +9178,8 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
         fork_started["forked_from"],
         json!({"session_id": parent_id, "seq": expected_seq})
     );
-    // Nothing copied: every fork line belongs to the fork, and the
-    // parent's call and its review leave no line behind.
+    // Every line belongs to the fork; its inherited preamble is recorded
+    // for the child, while the parent's call and review leave no line behind.
     assert!(
         fork_lines.iter().all(|line| line["session_id"] == fork_id),
         "every fork line belongs to the fork"

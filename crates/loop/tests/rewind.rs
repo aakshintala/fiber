@@ -4105,7 +4105,7 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
     fakes::event_kinds::assert_kinds_multiset(
         &kinds(&lines),
         &[
-            &["session_started", "turn_started"],
+            &["session_started", "preamble_built", "turn_started"],
             support::STEP,
             &[
                 "assistant_message_started",
