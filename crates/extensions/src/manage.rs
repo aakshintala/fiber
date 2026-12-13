@@ -708,11 +708,14 @@ impl Ctx<'_, '_> {
             let tag = newest_within(&member.name, &minima, &self.origin.tags(repo, self.clock)?)?;
             self.add_git(plan, &member.name, Some(tag), false, None, true)
         })();
-        result.map_err(|error| match error {
-            Error::GitMissing => Error::GitMissingMember {
-                name: member.name.clone(),
-            },
-            error => error,
+        result.map_err(|error| {
+            if matches!(&error, Error::GitMissing) {
+                Error::GitMissingMember {
+                    name: member.name.clone(),
+                }
+            } else {
+                error
+            }
         })
     }
 
