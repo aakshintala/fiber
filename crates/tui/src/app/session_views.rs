@@ -373,7 +373,7 @@ impl App {
         }
         #[cfg(test)]
         {
-            return self.session_views.git_available.unwrap_or(true);
+            self.session_views.git_available.unwrap_or(true)
         }
         #[cfg(not(test))]
         {
