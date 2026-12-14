@@ -2781,44 +2781,74 @@ fn a_provider_overflow_with_automatic_compaction_off_fails_the_turn() {
     assert_eq!(session.requests().len(), 2);
 }
 
+fn first_request_estimate(prompt: &str) -> u64 {
+    let mut session = Session::windowed(
+        vec![Scripted::text("Done.")],
+        Vec::new(),
+        fakes::CONTEXT_WINDOW,
+    )
+    .compaction(CompactionSettings {
+        enabled: false,
+        ..settings()
+    })
+    .retry(no_wait());
+    let (outcome, _) = run(&mut session, prompt);
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let request = session.requests().pop().unwrap();
+    request
+        .conversation
+        .iter()
+        .map(|input| match input {
+            Input::User { text, .. } => u64::try_from(text.len()).unwrap().div_ceil(4),
+            other => panic!("unexpected input in the first request: {other:?}"),
+        })
+        .sum()
+}
+
 #[test]
 fn a_context_at_window_minus_one_sends_with_automatic_compaction_off() {
-    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+    let prompt = "x";
+    let window = first_request_estimate(prompt) + 1;
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
         .compaction(CompactionSettings {
             enabled: false,
             ..settings()
         })
         .retry(no_wait());
 
-    let (outcome, _) = run(&mut session, "x");
+    let (outcome, _) = run(&mut session, prompt);
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(session.requests().len(), 1);
 }
 
 #[test]
 fn a_context_at_the_window_sends_with_automatic_compaction_off() {
-    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+    let prompt = "x";
+    let window = first_request_estimate(prompt);
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
         .compaction(CompactionSettings {
             enabled: false,
             ..settings()
         })
         .retry(no_wait());
 
-    let (outcome, _) = run(&mut session, "12345");
+    let (outcome, _) = run(&mut session, prompt);
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(session.requests().len(), 1);
 }
 
 #[test]
 fn a_context_at_window_plus_one_fails_before_a_model_call_with_automatic_compaction_off() {
-    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+    let prompt = "x";
+    let window = first_request_estimate(prompt) - 1;
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
         .compaction(CompactionSettings {
             enabled: false,
             ..settings()
         })
         .retry(no_wait());
 
-    let (outcome, lines) = run(&mut session, "123456789");
+    let (outcome, lines) = run(&mut session, prompt);
     assert_eq!(outcome, Some(TurnOutcome::Failed));
     assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
     assert!(
