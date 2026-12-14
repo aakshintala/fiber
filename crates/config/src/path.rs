@@ -63,15 +63,25 @@ pub(crate) fn set(root: &mut Value, path: &[String], value: Value) {
     }
 }
 
-/// Removes the value at `path` and returns it, leaving every other key,
-/// the emptied objects on the way included. `None` when nothing is there.
+/// Removes the value at `path` and returns it, pruning each emptied object
+/// on the way. `None` when nothing is there.
 pub(crate) fn remove(root: &mut Value, path: &[String]) -> Option<Value> {
     let (last, parents) = path.split_last()?;
-    let mut value = root;
+    let mut parent = &mut *root;
     for name in parents {
-        value = value.get_mut(name)?;
+        parent = parent.get_mut(name)?;
     }
-    value.as_object_mut()?.remove(last)
+    let removed = parent.as_object_mut()?.remove(last)?;
+    for (index, name) in parents.iter().enumerate().rev() {
+        let mut ancestor = &mut *root;
+        for parent in &parents[..index] {
+            ancestor = ancestor.get_mut(parent)?;
+        }
+        if matches!(ancestor.get(name), Some(Value::Object(map)) if map.is_empty()) {
+            ancestor.as_object_mut()?.remove(name);
+        }
+    }
+    Some(removed)
 }
 
 /// Lays `upper` over `lower`: objects merge key by key, any other value,

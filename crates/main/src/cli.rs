@@ -383,8 +383,7 @@ pub(crate) enum HubCommands {
     Uninstall,
     /// Print the hub's state: running, version, port, clients, devices, installed
     Status {
-        /// A hub in this client's list.
-        #[cfg(test)]
+        /// Use a hub from this client's list; host details are local to the hub.
         #[arg(long, value_name = "name")]
         hub: Option<String>,
         /// Print one JSON object.

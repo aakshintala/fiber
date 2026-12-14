@@ -57,16 +57,23 @@ fn home_and_workspace(root: &fakes::TempDir) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn named_status_selects_the_named_probe_and_local_status_keeps_its_exit_code() {
+fn named_status_routes_to_the_selected_probe_and_unreachable_is_still_a_status() {
     let mut selected = None;
     let code = status(
         Some("box"),
         true,
         |name, json| {
             selected = Some((name.to_owned(), json));
-            0
+            let mut connect = || {
+                Err(doors::Error::Unix {
+                    hub: name.to_owned(),
+                    path: PathBuf::from("/unreachable/run/hub"),
+                    source: std::io::Error::new(std::io::ErrorKind::NotFound, "not found"),
+                })
+            };
+            ::cli::hub_status_selected(&mut connect, json)
         },
-        |_| panic!("a named status must not use local status"),
+        |_| panic!("a named status must not use this machine's local status"),
     );
 
     assert_eq!(selected, Some(("box".to_owned(), true)));

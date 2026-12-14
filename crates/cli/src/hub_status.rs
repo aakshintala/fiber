@@ -6,11 +6,13 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use contract::HubEventKind;
 use contract::clock::Clock;
 use contract::commands::hub::{HubCommand, HubCommandLine, NoArgs};
 use contract::events::Variables;
@@ -28,6 +30,9 @@ use crate::{CliError, finish, write_line};
 /// The `id` of the one command `fiber hub status` sends.
 const STATUS_ID: &str = "c_status";
 
+/// Why a selected hub cannot report details owned by its own machine.
+const SELECTED_LOCAL_ONLY: &str = "Port, paired devices, login service and linger are available only from `fiber hub status` on the hub's own machine.";
+
 /// How long `fiber hub status` waits for the answer: the connect deadline
 /// plus the login-shell capture's 10-second limit, since a hub in its
 /// first seconds answers `status` only after its first capture
@@ -42,7 +47,6 @@ pub(crate) const STATUS_WITHIN: Duration =
 pub(crate) struct Status {
     pub(crate) running: bool,
     pub(crate) version: Option<String>,
-    #[cfg(test)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) commit: Option<String>,
     pub(crate) port: Option<u16>,
@@ -54,56 +58,20 @@ pub(crate) struct Status {
     pub(crate) linger: Option<bool>,
 }
 
-/// Test seam for selected-hub status before its implementation lands.
-#[cfg(test)]
+/// What a selected hub can report without pretending to know its host's
+/// local configuration.
 #[derive(Debug, PartialEq, Serialize)]
-struct SelectedStatus {
-    running: bool,
+pub(crate) struct SelectedStatus {
+    pub(crate) running: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    version: Option<String>,
+    pub(crate) version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    commit: Option<String>,
-    clients: u64,
-    local_only: &'static str,
+    pub(crate) commit: Option<String>,
+    /// The connected clients other than the status command's connection.
+    pub(crate) clients: u64,
+    pub(crate) local_only: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-}
-
-#[cfg(test)]
-fn probe_selected(
-    connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
-) -> SelectedStatus {
-    if let Ok((stream, _)) = connect() {
-        let mut reader = std::io::BufReader::new(stream);
-        let _ = reader.get_ref().set_read_timeout(Some(STATUS_WITHIN));
-        let _ =
-            crate::sessions::request_value(&mut reader, STATUS_ID, HubCommand::Status(NoArgs {}));
-    }
-    SelectedStatus {
-        running: false,
-        version: None,
-        commit: None,
-        clients: 0,
-        local_only: "Port, paired devices, login service and linger are available only from `fiber hub status` on the hub's own machine.",
-        reason: None,
-    }
-}
-
-#[cfg(test)]
-fn render_selected_text(status: &SelectedStatus) -> String {
-    format!(
-        "running: {}\nversion: {}\ncommit: {}\nclients: {}\nlocal_only: {}",
-        if status.running { "yes" } else { "no" },
-        status.version.as_deref().unwrap_or("none"),
-        status.commit.as_deref().unwrap_or("none"),
-        status.clients,
-        status.local_only,
-    )
-}
-
-#[cfg(test)]
-fn render_selected_json(status: &SelectedStatus) -> Result<String, CliError> {
-    serde_json::to_string(status).map_err(CliError::HubStatusJson)
+    pub(crate) reason: Option<String>,
 }
 
 /// `fiber hub status [--json]` for this Fiber home. Exits 0 whether or not
@@ -131,6 +99,78 @@ pub fn hub_status(json: bool, clock: &dyn Clock) -> i32 {
             write_line(&mut io::stdout(), &text)
         });
     finish(ran)
+}
+
+/// `fiber hub status --hub <name>` for a selected hub. Local-only host
+/// details are never read from this machine or sent to the selected hub.
+pub fn hub_status_selected(
+    connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
+    json: bool,
+) -> i32 {
+    let status = probe_selected(connect);
+    let rendered = if json {
+        render_selected_json(&status)
+    } else {
+        Ok(render_selected_text(&status))
+    };
+    finish(rendered.and_then(|text| write_line(&mut io::stdout(), &text)))
+}
+
+/// Queries a selected hub using only `hub_hello` and the existing status
+/// reply. A connection or reply failure is a stopped status with its reason.
+pub(crate) fn probe_selected(
+    connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
+) -> SelectedStatus {
+    let (stream, hello) = match connect() {
+        Ok(connection) => connection,
+        Err(error) => return stopped_selected(error.to_string()),
+    };
+    if !matches!(hello.kind, HubEventKind::HubHello) {
+        return stopped_selected("the selected hub did not send `hub_hello`".to_owned());
+    }
+
+    let version = hello
+        .payload
+        .get("fiber_version")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let commit = hello
+        .payload
+        .get("fiber_commit")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let mut reader = BufReader::new(stream);
+    if let Err(error) = reader.get_ref().set_read_timeout(Some(STATUS_WITHIN)) {
+        return stopped_selected(error.to_string());
+    }
+    let result =
+        crate::sessions::request_value(&mut reader, STATUS_ID, HubCommand::Status(NoArgs {}));
+    let clients = match result {
+        Ok(result) => result.get("clients").and_then(Value::as_u64),
+        Err(error) => return stopped_selected(error.to_string()),
+    };
+    let Some(clients) = clients else {
+        return stopped_selected("the selected hub's status reply has no client count".to_owned());
+    };
+    SelectedStatus {
+        running: true,
+        version,
+        commit,
+        clients: clients.saturating_sub(1),
+        local_only: SELECTED_LOCAL_ONLY,
+        reason: None,
+    }
+}
+
+fn stopped_selected(reason: String) -> SelectedStatus {
+    SelectedStatus {
+        running: false,
+        version: None,
+        commit: None,
+        clients: 0,
+        local_only: SELECTED_LOCAL_ONLY,
+        reason: Some(reason),
+    }
 }
 
 /// Whether `home`'s login service has its unit file.
@@ -178,16 +218,15 @@ fn probe_with(
     before_read: &mut dyn FnMut(),
     before_wait: &mut dyn FnMut(),
 ) -> Result<Status, CliError> {
-    let port = port(home)?;
+    let configured_port = port(home)?;
     let devices = devices(home)?;
     let reply = match diagnose_with(home, clock, answer_within, before_read, before_wait) {
         Diagnostic::Absent => {
             return Ok(Status {
                 running: false,
                 version: None,
-                #[cfg(test)]
                 commit: None,
-                port,
+                port: None,
                 clients: 0,
                 devices,
                 installed,
@@ -200,9 +239,8 @@ fn probe_with(
     Ok(Status {
         running: true,
         version: Some(reply.version),
-        #[cfg(test)]
-        commit: None,
-        port,
+        commit: reply.commit,
+        port: listening_port(configured_port),
         // The hub counts the asker too.
         clients: reply.clients.saturating_sub(1),
         devices,
@@ -229,6 +267,7 @@ pub(crate) enum Diagnostic {
 /// connection is the exchange's `Err`, never this struct.
 pub(crate) struct Reply {
     pub(crate) version: String,
+    pub(crate) commit: Option<String>,
     pub(crate) clients: u64,
     pub(crate) variables: Result<Variables, String>,
 }
@@ -258,7 +297,7 @@ fn diagnose_with(
     }
     let deadline = clock.now() + answer_within;
     let connected = doors::hub::probe_until(home, clock, deadline);
-    let stream = match connected {
+    let (stream, hello) = match connected {
         doors::hub::Probe::Absent => return Diagnostic::Absent,
         doors::hub::Probe::Failed(error) => {
             return Diagnostic::Failed(CliError::Hub(doors::Error::Local(error)).into());
@@ -266,7 +305,7 @@ fn diagnose_with(
         doors::hub::Probe::Connected(Err(error)) => {
             return Diagnostic::Connected(Err(CliError::Hub(doors::Error::Local(error)).into()));
         }
-        doors::hub::Probe::Connected(Ok((stream, _))) => stream,
+        doors::hub::Probe::Connected(Ok((stream, hello))) => (stream, hello),
     };
     match ask(
         &stream,
@@ -276,7 +315,14 @@ fn diagnose_with(
         before_read,
         before_wait,
     ) {
-        Ok(reply) => Diagnostic::Connected(Ok(reply)),
+        Ok(mut reply) => {
+            reply.commit = hello
+                .payload
+                .get("fiber_commit")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            Diagnostic::Connected(Ok(reply))
+        }
         Err(error) => Diagnostic::Connected(Err(Failure::from(error))),
     }
 }
@@ -294,6 +340,11 @@ fn port(home: &Path) -> Result<Option<u16>, CliError> {
             value: value.clone(),
             path: config::global_config_file(home),
         })
+}
+
+/// The configured port only while the local hub accepts a TCP connection.
+fn listening_port(port: Option<u16>) -> Option<u16> {
+    port.filter(|port| TcpStream::connect(("127.0.0.1", *port)).is_ok())
 }
 
 /// The sorted names of the regular files in `hub/devices/`; none when it is
@@ -479,6 +530,7 @@ fn answer(line: &[u8]) -> Result<Option<Reply>, CliError> {
     match (version, clients) {
         (Some(version), Some(clients)) => Ok(Some(Reply {
             version: version.to_owned(),
+            commit: None,
             clients,
             variables,
         })),
@@ -495,9 +547,10 @@ pub(crate) fn render_text(status: &Status) -> String {
         status.devices.join(", ")
     };
     let mut rendered = format!(
-        "running: {}\nversion: {}\nport: {}\nclients: {}\ndevices: {devices}\ninstalled: {}",
+        "running: {}\nversion: {}\ncommit: {}\nport: {}\nclients: {}\ndevices: {devices}\ninstalled: {}",
         yes(status.running),
         status.version.as_deref().unwrap_or("none"),
+        status.commit.as_deref().unwrap_or("none"),
         status
             .port
             .map_or_else(|| "none".to_owned(), |port| port.to_string()),
@@ -512,6 +565,28 @@ pub(crate) fn render_text(status: &Status) -> String {
 
 /// One JSON line.
 pub(crate) fn render_json(status: &Status) -> Result<String, CliError> {
+    serde_json::to_string(status).map_err(CliError::HubStatusJson)
+}
+
+/// The selected status as one `key: value` line per fact.
+pub(crate) fn render_selected_text(status: &SelectedStatus) -> String {
+    let yes = |flag: bool| if flag { "yes" } else { "no" };
+    let mut rendered = format!(
+        "running: {}\nversion: {}\ncommit: {}\nclients: {}\nlocal_only: {}",
+        yes(status.running),
+        status.version.as_deref().unwrap_or("none"),
+        status.commit.as_deref().unwrap_or("none"),
+        status.clients,
+        status.local_only,
+    );
+    if let Some(reason) = &status.reason {
+        rendered.push_str(&format!("\nreason: {reason}"));
+    }
+    rendered
+}
+
+/// The selected status as one JSON line.
+pub(crate) fn render_selected_json(status: &SelectedStatus) -> Result<String, CliError> {
     serde_json::to_string(status).map_err(CliError::HubStatusJson)
 }
 
