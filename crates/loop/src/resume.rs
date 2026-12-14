@@ -454,13 +454,15 @@ impl Loop {
         // Registered where a new loop registers: a `Tool::definition()`
         // may read the log.
         let (tools, replaced) = calls::register(std::mem::take(&mut session.tools));
-        let preamble_baseline = preamble.map(|built| {
-            let registry_definitions = tools
-                .values()
-                .map(|(_, _, definition)| definition.clone())
-                .collect();
-            Preamble::logged(&built, registry_definitions)
-        });
+        let preamble_baseline = preamble
+            .filter(|built| built.model == session.model.reference)
+            .map(|built| {
+                let registry_definitions = tools
+                    .values()
+                    .map(|(_, _, definition)| definition.clone())
+                    .collect();
+                Preamble::logged(&built, registry_definitions)
+            });
         let workspace = PathBuf::from(&session.permissions.workspace);
         let workspace = workspace.canonicalize().unwrap_or(workspace);
         let credentials = crate::permission::resolved(session.permissions.credentials.clone());
