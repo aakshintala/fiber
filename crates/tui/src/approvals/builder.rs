@@ -121,6 +121,24 @@ impl Builder {
         self.emit(&segments)
     }
 
+    fn clipped_parts(segments: &[(&str, Style)], cols: usize) -> Vec<(String, Style)> {
+        let cleaned: Vec<(String, Style)> = segments
+            .iter()
+            .map(|(text, style)| (crate::text::controls_to_space(text), *style))
+            .collect();
+        let full: String = cleaned.iter().map(|(text, _)| text.as_str()).collect();
+        let drawn = cut(&full, cols);
+        let mut rest = drawn.len();
+        cleaned
+            .iter()
+            .map(|(text, style)| {
+                let take = text.len().min(rest);
+                rest = rest.saturating_sub(take);
+                (text[..take].to_owned(), *style)
+            })
+            .collect()
+    }
+
     /// The title row for `title` at `width` columns: "Question" and the
     /// session, the question count on a form, the place among the requests
     /// waiting only when more than one waits, and the hint right-aligned.
@@ -138,7 +156,16 @@ impl Builder {
         if let Some(place) = place.as_ref() {
             left.push((place.as_str(), PLACE));
         }
-        self.right_aligned(&left, &[("Esc: chat about this", HINT)], width)
+        let hint = "Esc: chat about this";
+        let left_width = usize::from(width)
+            .saturating_sub(cells(hint))
+            .saturating_sub(1);
+        let clipped = Self::clipped_parts(&left, left_width);
+        let left: Vec<(&str, Style)> = clipped
+            .iter()
+            .map(|(text, style)| (text.as_str(), *style))
+            .collect();
+        self.right_aligned(&left, &[(hint, HINT)], width)
     }
 
     /// A click target over the whole `line`.

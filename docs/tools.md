@@ -1649,24 +1649,39 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
 
 The model names the session with `name_session`, so the session list, the
 terminal's header and its title show what the work is about rather than the
-first prompt.
+first prompt. Fiber stores one canonical name for each session; status,
+listings and JSON use that same value.
 
-- Argument: `name`, 1 to 60 characters. An empty name fails with
-  `invalid_arguments`; only the person clears a name, with the `name` command
-  and empty text (`docs/invocation.md`, "What each command does").
-- The description tells the model to name the session after the first
-  prompt, and to rename it when the work's topic changes, a compaction included.
-- A name the person set with the `name` command pins it. While pinned, the
-  call fails with `name_pinned` and the message "the person named this
-  session". Clearing the person's name unpins it. A rewind carries the name and its pin (`docs/events.md`, "Rewind"); a fork starts unnamed.
+- The input schema accepts `name` from 1 to 60 characters. An empty model
+  name fails with `invalid_arguments`. The stored-name limit is 80 Unicode
+  scalar values. The stricter input limit stays in place.
+- Before Fiber writes a model or person name as `session_named`, it replaces
+  newlines and tabs with spaces and removes other control characters,
+  bidirectional marks and overrides, and zero-width formatting characters.
+  It applies the same cleaning to the first-prompt fallback in
+  `session_status`.
+- When cleaning exceeds 80 scalar values, Fiber keeps a whitespace boundary
+  when one is available and adds `…` within the limit. A single long word is
+  cut to fit.
+- A fork, rewind or moved child starts with `fork of <source name>` when the
+  source has a name. Fiber uses the selected-point name, or the continuation's
+  latest name when the point has none. It strips repeated `fork of ` prefixes
+  and cleans the complete child name.
+- A person name pins the session. While it is pinned, `name_session` fails
+  with `name_pinned` and the message "the person named this session". Clearing
+  the person's name unpins it. A model name can replace the fork name.
+- Only the person clears a name, with the `name` command and empty text
+  (`docs/invocation.md`, "What each command does").
+- The description tells the model to name the session after the first prompt
+  and rename it when the work's topic changes, including after compaction.
 - The tool declares no effect and never reaches a reviewer.
 - It is declared in every session, so the tool set never differs between
   sessions. Its definition counts toward the built-in budget ("Size budget in
   CI").
-- Each name is written as `session_named` (`docs/events.md`).
-- The limits are `minLength` and `maxLength` in the schema, so the tool is
-  sent with `strict: false`. The call returns `control.name`, and the loop
-  writes `session_named` and applies the pin.
+- Each name is written as `session_named` (`docs/events.md`). The tool's
+  `minLength` and `maxLength` schema limits mean it is sent with
+  `strict: false`. The call returns `control.name`; the loop writes
+  `session_named`, with person names pinning the session.
 
 ## Messaging other sessions
 
