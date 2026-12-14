@@ -420,3 +420,4 @@ crates/tui/src/app/reconnect_tests.rs	fiber-6120	plan	2026-12-14T17:05:55Z	round
 crates/tui/src/event_loop_reconnect_tests.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 crates/main/tests/screens/stopped_terminal.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/main/tests/screens/main.rs	fiber-6120	grant	2026-12-14T17:10:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
