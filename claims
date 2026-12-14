@@ -337,3 +337,5 @@ crates/main/tests/extension_host/extension_update_all.rs:275-275	fiber-6105	plan
 crates/main/tests/extension_host/extension_update_all.rs:279-279	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:289-289	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:292-293	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
+.github/workflows/release.yml	fiber-6176	plan	2026-12-14T17:59:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+docs/ci.md	fiber-6176	plan	2026-12-14T17:59:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
