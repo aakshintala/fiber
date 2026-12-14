@@ -1251,6 +1251,9 @@ impl Loop {
             // shutdown code persists.
             completed = crate::ended(TurnOutcome::Interrupted, None);
         }
+        // Apply switches admitted during the turn before recording its
+        // completion, even when no next prompt arrives.
+        self.apply_switches()?;
         let outcome = completed.outcome;
         self.append(&Event::TurnCompleted(completed), turn, None)?;
         // The turn's resources, right after its `turn_completed`: a turn
