@@ -481,6 +481,7 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
                 .push((started.job_id.clone(), started.delegate_session_id.clone()));
         }
     } else if let Event::PreambleBuilt(built) = &event {
+        pass.running.preamble_changed(built);
         resumed.model = Some(built.model.clone());
         resumed.credential.clone_from(&built.credential);
         resumed.thinking.clone_from(&built.thinking);
@@ -571,6 +572,7 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
                 jobs: pass.running.jobs.clone(),
                 extension_jobs: pass.running.extension_jobs.clone(),
                 session_log: pass.running.session_log.clone(),
+                preamble: pass.running.preamble.clone(),
                 skills: pass.running.skills.clone(),
                 reviewed: pass.running.reviewed.clone(),
                 pending_asks: pass.asks.clone(),
