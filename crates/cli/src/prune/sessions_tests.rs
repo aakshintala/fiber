@@ -233,6 +233,37 @@ fn a_cascade_dependent_reports_its_floored_age() {
 }
 
 #[test]
+fn a_held_fork_refuses_its_whole_cascade_set() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", "/w", None, old_ts());
+    setup.session(
+        "s_00000000000000b2",
+        "/w",
+        Some("s_00000000000000a1"),
+        old_ts(),
+    );
+    let held = match log::try_hold(&setup.sessions().join("s_00000000000000b2")) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+
+    let selected = setup.select(true);
+
+    assert!(selected.deletes.is_empty());
+    assert_eq!(
+        row_ids(&selected.rows),
+        ["s_00000000000000a1", "s_00000000000000b2"]
+    );
+    assert!(selected.rows.iter().all(|row| {
+        !matches!(
+            row,
+            SessionRow::Deletable { .. } | SessionRow::Continues { .. }
+        )
+    }));
+    drop(held);
+}
+
+#[test]
 fn a_held_lock_excludes_a_session() {
     let setup = Setup::new();
     setup.session("s_00000000000000a1", "/w", None, old_ts());
