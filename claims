@@ -290,3 +290,4 @@ crates/main/tests/commands/setup.rs:314-315	fiber-6111	plan	2026-12-14T19:37:55Z
 crates/worktree/src/create.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
 crates/worktree/src/create_tests.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
 crates/main/tests/screens/resume_missing_worktree.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
+crates/loop/src/rewind/command.rs	fiber-6182	plan	2026-12-14T20:25:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
