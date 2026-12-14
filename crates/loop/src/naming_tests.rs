@@ -183,6 +183,28 @@ fn person_names_at_79_and_80_scalars_stay_whole_and_81_keeps_a_word_boundary() {
 }
 
 #[test]
+fn name_cleaning_removes_formatting_at_range_edges_and_keeps_adjacent_text() {
+    let raw = "\u{200a}a\u{200b}b\u{200f}\u{2010}c\u{2029}d\u{202a}e\u{202e}\u{202f}f\u{205f}g\u{2060}h\u{206f}\u{2070}";
+    let expected = "\u{200a}ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
+    assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
+}
+
+#[test]
+fn a_long_single_word_is_still_bounded_when_no_word_boundary_exists() {
+    let raw = "x".repeat(81);
+    let expected = format!("{}…", "x".repeat(79));
+    let Some(actual) = by_person(raw).name else {
+        panic!("a non-empty person name remains present after cleaning");
+    };
+    assert!(
+        actual == expected,
+        "the single-word fallback is capped at {} scalars, got {}",
+        expected.chars().count(),
+        actual.chars().count()
+    );
+}
+
+#[test]
 fn by_person_clears_only_on_the_exact_empty_string() {
     let cleared = by_person(String::new());
     assert_eq!(cleared.name, None);

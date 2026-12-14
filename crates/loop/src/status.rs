@@ -15,8 +15,8 @@ use std::time::Duration;
 use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::events::{
-    CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, PreambleReason,
-    SentTool, SessionState, SessionStatus, Waiting, WaitingKind,
+    CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, NamedBy,
+    PreambleReason, SentTool, SessionState, SessionStatus, Waiting, WaitingKind,
 };
 use contract::shapes::{ContentPart, Origin, Tokens, Usage};
 use contract::{ActionId, Envelope, JobId, SessionId};
@@ -24,6 +24,7 @@ use log::{Injector, Log, Watcher};
 use support::text::one_line;
 
 use crate::Loop;
+use crate::naming::clean_name;
 
 use crate::usage::Ledger;
 
@@ -130,6 +131,7 @@ pub(crate) type Count = Box<dyn Fn() -> u32 + Send>;
 /// The fold of the session's lines into one [`SessionStatus`].
 pub(crate) struct Fold {
     name: Option<String>,
+    name_by: Option<NamedBy>,
     /// The first prompt, once the first `turn_started` was seen.
     first_prompt: Option<String>,
     /// Whether a turn has started: only the first turn locks the name.
@@ -216,6 +218,7 @@ impl Fold {
         let spend = ledger.usage();
         let mut fold = Self {
             name: None,
+            name_by: None,
             first_prompt: None,
             turn_seen: false,
             project,
@@ -391,7 +394,10 @@ impl Fold {
                 self.parent = started.parent.as_ref().map(|p| p.session_id.clone());
                 self.supervised = started.supervised;
             }
-            Event::SessionNamed(named) => self.name.clone_from(&named.name),
+            Event::SessionNamed(named) => {
+                self.name.clone_from(&named.name);
+                self.name_by = Some(named.by);
+            }
             Event::PreambleBuilt(built) => {
                 self.model.clone_from(&built.model);
                 self.thinking.clone_from(&built.thinking);
@@ -425,7 +431,7 @@ impl Fold {
                 }
                 if self.first_prompt.is_none() {
                     if let Some(prompt) = prompt_of(&started.input) {
-                        self.first_prompt = Some(prompt);
+                        self.first_prompt = Some(clean_name(&prompt));
                     } else if !self.turn_seen
                         && !started
                             .input
@@ -758,13 +764,15 @@ impl Fold {
             | SessionState::Jobs
             | SessionState::Idle => None,
         };
+        let fork_name_yielded = self.name_by == Some(NamedBy::Fork) && self.first_prompt.is_some();
+        let name = if fork_name_yielded {
+            self.first_prompt.as_ref()
+        } else {
+            self.name.as_ref().or(self.first_prompt.as_ref())
+        };
         SessionStatus {
-            named: self.name.is_some(),
-            name: self
-                .name
-                .clone()
-                .or_else(|| self.first_prompt.clone())
-                .unwrap_or_default(),
+            named: self.name.is_some() && !fork_name_yielded,
+            name: name.cloned().unwrap_or_default(),
             workspace: self.workspace.clone(),
             project: self.project.clone(),
             parent: self.parent.clone(),
