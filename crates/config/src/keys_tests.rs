@@ -479,7 +479,7 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 16] = [
+    let cases: [(Kind, SettingControl); 17] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
@@ -487,6 +487,7 @@ fn every_kind_has_the_control_its_type_calls_for() {
         (Kind::Count, SettingControl::Number),
         (Kind::CountBelow(12), SettingControl::Number),
         (Kind::Number, SettingControl::Number),
+        (Kind::Fraction, SettingControl::Number),
         (
             Kind::OneOf(&["b", "a"]),
             SettingControl::Fixed(vec!["b".into(), "a".into()]),
@@ -534,6 +535,41 @@ fn fixed_choices_keep_the_schemas_order() {
         control_of("diagnostics.level"),
         SettingControl::Fixed(vec!["info".into(), "debug".into()])
     );
+}
+
+#[test]
+fn fraction_has_an_open_zero_and_closed_one_boundary() {
+    for value in [
+        serde_json::json!(0.0001),
+        serde_json::json!(0.5),
+        serde_json::json!(0.9999),
+        serde_json::json!(1),
+    ] {
+        assert!(Kind::Fraction.accepts(&value), "accepts {value}");
+    }
+    for value in [
+        serde_json::json!(0),
+        serde_json::json!(-0.0001),
+        serde_json::json!(-0.2),
+        serde_json::json!(1.0001),
+        serde_json::json!(1.5),
+        serde_json::json!("0.5"),
+        serde_json::json!(true),
+        serde_json::Value::Null,
+    ] {
+        assert!(!Kind::Fraction.accepts(&value), "rejects {value}");
+    }
+    assert_eq!(Kind::Fraction.expected(), "a number in (0, 1]");
+    for path in [
+        "compaction.window_fraction",
+        "models.*.compaction.window_fraction",
+    ] {
+        let key = KEYS
+            .iter()
+            .find(|key| key.path == path)
+            .unwrap_or_else(|| panic!("the `{path}` key is registered"));
+        assert!(matches!(key.kind, Kind::Fraction), "{path}");
+    }
 }
 
 #[test]
