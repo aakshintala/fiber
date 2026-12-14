@@ -158,6 +158,7 @@ pub(crate) fn session_forked(
             ),
         ));
     }
+    let name = r#loop::name_at_point(from_dir.path(), from.seq);
     let worktree = folded.worktree.clone();
     // The fork runs in the inherited worktree it did not create: it
     // shares the worktree's lock file for its life, so a recreation or
@@ -233,7 +234,7 @@ pub(crate) fn session_forked(
             factory: Some(crate::builtin::tool_search_factory()),
             from,
             worktree,
-            how: r#loop::Continuation::Fork { parent, name: None },
+            how: r#loop::Continuation::Fork { parent, name },
         }),
         context.reads,
         false,

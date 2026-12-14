@@ -1904,7 +1904,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
                     delegate_id: contract::JobId("j_fork".into()),
                 }),
                 name: Some(contract::events::SessionNamed {
-                    name: Some("fork of root".to_owned()),
+                    name: Some("fork of fork of root".to_owned()),
                     by: contract::events::NamedBy::Fork,
                 }),
             },
