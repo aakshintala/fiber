@@ -415,22 +415,36 @@ fn store_locked(
     Ok(format!("credentials/{stored}/{label}"))
 }
 
+/// A provider whose credential comes from `credential()` cannot accept a
+/// key through `fiber login`; use the package-declared authentication guidance.
+fn function_credential_refusal(provider: &ProviderData) -> Option<Refusal> {
+    let config::CredentialFrom::Function(sources) = &provider.credential_from else {
+        return None;
+    };
+    Some(Refusal::FunctionCredential {
+        name: provider.name.clone(),
+        guidance: sources.default.clone(),
+    })
+}
+
 /// The installed providers by name, then the secrets installed extensions
 /// declare: the one place the menu's order lives. A name that is both is
-/// the provider's. A provider whose data says `login: browser` is a browser
-/// row, in provider order; every other provider is a key row.
+/// the provider's. Function-credential providers are not login targets. A
+/// provider whose data says `login: browser` is a browser row, in provider
+/// order; every other login provider is a key row.
 fn targets(providers: &Providers) -> Vec<LoginName> {
     providers
         .names()
-        .map(|name| {
-            if providers
-                .get(name)
-                .is_some_and(|data| data.credential_from.login() == Some(Login::Browser))
-            {
+        .filter_map(|name| {
+            let data = providers.get(name)?;
+            if !data.credential_from.advises_login() {
+                return None;
+            }
+            Some(if data.credential_from.login() == Some(Login::Browser) {
                 LoginName::Browser(name.to_owned())
             } else {
                 LoginName::Provider(name.to_owned())
-            }
+            })
         })
         .chain(declared(providers).map(|name| LoginName::Secret(name.to_owned())))
         .collect()
@@ -457,6 +471,12 @@ fn store(
     read: impl FnOnce(&str) -> Result<Secret, CliError>,
 ) -> Result<LoginStored, CliError> {
     if let Some(data) = providers.get(name) {
+        if let Some(refusal) = function_credential_refusal(data) {
+            return Err(CliError::StoreRefused {
+                refusal,
+                hint: false,
+            });
+        }
         // A key login reveals no email; the browser login passes its own.
         let label = chosen_label(label, None);
         let path = store_locked(home, data, label, |_lock| {
@@ -574,6 +594,14 @@ pub(crate) fn login(
         Some(name) => name.to_owned(),
         None => choose(io)?,
     };
+    if let Some(data) = io.providers.get(&name)
+        && let Some(refusal) = function_credential_refusal(data)
+    {
+        return Err(CliError::StoreRefused {
+            refusal,
+            hint: true,
+        });
+    }
     // A provider that logs in by browser runs its `credential()` login
     // instead of reading a key (`docs/model-routing.md`, "Logging in").
     if io
