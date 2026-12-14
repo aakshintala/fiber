@@ -245,9 +245,10 @@ pub fn end_delegate_worktree(
     reason = "a made worktree owns its isolation; boxing would change the public shape"
 )]
 pub enum Recreated {
-    /// The path was absent: the worktree was made again, at the same
-    /// path and branch from the repository's current HEAD. Ends by the
-    /// same rules as a created worktree.
+    /// The path was absent: the worktree was made again at the same path
+    /// and branch. A surviving branch is checked out at its existing
+    /// commit; a branch removed during cleanup is made at the repository's
+    /// current HEAD. Ends by the same rules as a created worktree.
     Made(Isolation),
     /// The path is present: another process already runs in the
     /// worktree, and the returned share is held for the process's life.
@@ -272,13 +273,14 @@ impl std::fmt::Debug for RecreateError {
     }
 }
 
-/// Makes the recorded worktree again at the same path and branch from the
-/// repository's current HEAD: `repository` is the recorded git common
-/// directory, `path` and `branch` the recorded worktree. A present path
-/// is shared, never remade: the worktree stays exactly as it is. `add`
-/// runs the one hook-running command, `git worktree add`: like
-/// `Command::output`, or a cancellable runner. A failure carries Fiber's
-/// own sentence, never git's output.
+/// Makes the recorded worktree again at the same path and branch:
+/// `repository` is the recorded git common directory, `path` and `branch`
+/// the recorded worktree. A surviving branch not checked out elsewhere is
+/// resumed at its existing commit; a branch removed during cleanup is made
+/// from the current HEAD. A present path is shared, never remade: the
+/// worktree stays exactly as it is. `add` runs the one hook-running
+/// `git worktree add` command, like `Command::output`, or a cancellable
+/// runner. A failure carries Fiber's own sentence, never git's output.
 #[allow(
     clippy::too_many_arguments,
     reason = "one recreation needs its repository, path, branch, home, session, clock and runners"

@@ -353,7 +353,7 @@ impl App {
         };
         let new = new_session_id.clone();
         let lines = match waiting {
-            Waiting::RewindSend => self.open_session(new, None, None, false),
+            Waiting::RewindSend => self.open_rewound_session(new),
             Waiting::Fork => {
                 // A new fork attachment asks commands directly; unlike a
                 // rewind, it does not replace the current conversation.
