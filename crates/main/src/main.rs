@@ -307,7 +307,7 @@ fn run() -> i32 {
                 env!("CARGO_PKG_VERSION"),
                 clock.as_ref(),
             ),
-            cli::ExtensionCommands::Update { name } => {
+            cli::ExtensionCommands::Update { name, .. } => {
                 ::cli::extension_update(name.as_deref(), env!("CARGO_PKG_VERSION"), clock.as_ref())
             }
             cli::ExtensionCommands::Remove { name, yes } => {

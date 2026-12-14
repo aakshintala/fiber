@@ -16,11 +16,14 @@
 
 use crate::support;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
+use fakes::ustar::{archive, gzip, header, sha256};
+use serde_json::json;
 use support::{Deadline, KillGroup, Output, Setup, git, is_status, spawn_watched};
 
 impl Setup {
@@ -186,6 +189,132 @@ impl Github {
     }
 }
 
+const ARCHIVE_VERSION: &str = "1.5.0";
+const ARCHIVE_COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+
+/// A `git` found first on the update command's `PATH`: records any attempt
+/// and refuses, so archive-update tests cannot silently fall back to Git.
+struct GitRefusal {
+    marker: PathBuf,
+    marker_env: String,
+    path: String,
+}
+
+impl GitRefusal {
+    fn new(setup: &Setup) -> Self {
+        let bin = setup.root.path().join("git-refusal");
+        std::fs::create_dir_all(&bin).unwrap();
+        let executable = bin.join("git");
+        std::fs::write(
+            &executable,
+            "#!/bin/sh\nprintf 'called\\n' >> \"$FIBER_GIT_MARKER\"\nexit 73\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let marker = setup.root.path().join("git-was-called");
+        let marker_env = marker.to_string_lossy().into_owned();
+        let mut paths = vec![bin];
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        let path = std::env::join_paths(paths)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        Self {
+            marker,
+            marker_env,
+            path,
+        }
+    }
+
+    fn env(&self) -> [(&str, &str); 2] {
+        [("PATH", &self.path), ("FIBER_GIT_MARKER", &self.marker_env)]
+    }
+
+    fn was_called(&self) -> bool {
+        self.marker.exists()
+    }
+}
+
+/// A recorded release containing both installed first-party members.
+fn serve_extension_release() -> fakes::ProviderServer {
+    let muse_manifest = std::fs::read_to_string(package("muse").join("extension.json")).unwrap();
+    let muse_provider = std::fs::read(package("muse").join("providers/muse.json")).unwrap();
+    let needs_manifest = json!({
+        "name": NEEDS_MUSE,
+        "version": "0.0.0",
+        "fiber": "0.0.0",
+        "api": 1,
+        "depends": { MUSE: "1.5" },
+    })
+    .to_string();
+    let files = [
+        ("muse/extension.json", muse_manifest.as_bytes()),
+        ("muse/providers/muse.json", muse_provider.as_slice()),
+        ("muse/NOTES.md", b"archive muse v1.5.0\n".as_slice()),
+        ("needs-muse/extension.json", needs_manifest.as_bytes()),
+        (
+            "needs-muse/NOTES.md",
+            b"archive needs-muse v1.5.0\n".as_slice(),
+        ),
+    ];
+    let members = files
+        .iter()
+        .map(|(name, data)| (header(name, b'0', data.len() as u64, 0o644, ""), *data))
+        .collect::<Vec<_>>();
+    let archive = gzip(&archive(&members));
+    let ok = |body: Vec<u8>| fakes::Response::status(200, body);
+    let mut latest = fakes::Response::status(302, "");
+    latest.headers.push((
+        "location".to_owned(),
+        format!("/releases/tag/v{ARCHIVE_VERSION}"),
+    ));
+    let routes = [
+        ("/releases/latest".to_owned(), latest),
+        (format!("/releases/tag/v{ARCHIVE_VERSION}"), ok(Vec::new())),
+        (
+            format!("/releases/download/v{ARCHIVE_VERSION}/fiber-extensions.tar.gz"),
+            ok(archive.clone()),
+        ),
+        (
+            format!("/releases/download/v{ARCHIVE_VERSION}/fiber-extensions.tar.gz.sha256"),
+            ok(sha256(&archive).into_bytes()),
+        ),
+        (
+            format!("/commits/v{ARCHIVE_VERSION}"),
+            ok(json!({ "sha": ARCHIVE_COMMIT }).to_string().into_bytes()),
+        ),
+    ];
+    fakes::ProviderServer::start_routed(
+        routes
+            .iter()
+            .map(|(path, response)| (path.as_str(), response.clone())),
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap()
+}
+
+fn install_first_party_pair(setup: &Setup) -> Github {
+    let github = Github::new(setup);
+    github.release("v1.2.0", "v1.0.0", "v0.9.0", "1.2");
+    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &github.env());
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    github
+}
+
+fn installed_record(setup: &Setup, short: &str) -> serde_json::Value {
+    let text = std::fs::read_to_string(
+        setup
+            .home()
+            .join("extensions")
+            .join(short)
+            .join(".fiber.json"),
+    )
+    .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
 /// The install record of the `muse` directory, as JSON.
 fn muse_record(setup: &Setup) -> serde_json::Value {
     let text = std::fs::read_to_string(setup.home().join("extensions/muse/.fiber.json")).unwrap();
@@ -289,4 +418,69 @@ fn update_all_stays_within_the_major_a_dependent_accepts() {
     let record = muse_record(&setup);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
+}
+
+#[test]
+fn archive_update_all_first_party_members_use_the_release_without_git() {
+    let setup = Setup::without_provider();
+    let _github = install_first_party_pair(&setup);
+    let release = serve_extension_release();
+    let base = release.url();
+    let args = ["extension", "update", "--base-url", base.as_str()];
+    let git = GitRefusal::new(&setup);
+    let run = setup.fiber_with_env(&args, &git.env());
+
+    assert!(
+        !git.was_called(),
+        "extension update invoked Git: {}",
+        run.stderr
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    for (short, name, notes) in [
+        ("muse", MUSE, "archive muse v1.5.0\n"),
+        ("needs-muse", NEEDS_MUSE, "archive needs-muse v1.5.0\n"),
+    ] {
+        let record = installed_record(&setup, short);
+        assert_eq!(record["version"], "v1.5.0", "{record}");
+        assert_eq!(
+            std::fs::read_to_string(setup.home().join("extensions").join(short).join("NOTES.md"))
+                .unwrap(),
+            notes
+        );
+        let progress = format!("fiber: updated {name}");
+        assert_eq!(
+            run.stderr.lines().filter(|line| *line == progress).count(),
+            1,
+            "{progress}: {}",
+            run.stderr
+        );
+    }
+}
+
+#[test]
+fn archive_update_named_first_party_member_leaves_the_other_install_unchanged() {
+    let setup = Setup::without_provider();
+    let _github = install_first_party_pair(&setup);
+    let release = serve_extension_release();
+    let base = release.url();
+    let args = ["extension", "update", MUSE, "--base-url", base.as_str()];
+    let git = GitRefusal::new(&setup);
+    let run = setup.fiber_with_env(&args, &git.env());
+
+    assert!(
+        !git.was_called(),
+        "extension update invoked Git: {}",
+        run.stderr
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(installed_record(&setup, "muse")["version"], "v1.5.0");
+    assert_eq!(installed_record(&setup, "needs-muse")["version"], "v1.0.0");
+    assert_eq!(
+        std::fs::read_to_string(setup.home().join("extensions/muse/NOTES.md")).unwrap(),
+        "archive muse v1.5.0\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(setup.home().join("extensions/needs-muse/NOTES.md")).unwrap(),
+        "needs-muse v1.0.0\n"
+    );
 }
