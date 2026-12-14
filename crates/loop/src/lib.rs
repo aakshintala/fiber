@@ -131,7 +131,7 @@ pub use reviewer::{
     summary_skips,
 };
 pub use rewind::{
-    Continuation, Rewound, fork_task, fork_workspace, latest_name, rewind_note,
+    Continuation, Rewound, fork_task, fork_workspace, latest_name, name_at_point, rewind_note,
     rewind_note_with_jobs, rewound_from,
 };
 pub use sandbox::{Applied, ApplySandbox, Availability, Cause};

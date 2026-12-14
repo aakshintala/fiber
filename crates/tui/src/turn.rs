@@ -13,7 +13,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use contract::events::{
     Anchor, AssistantMessageCompleted, InputItem, MessageOutcome, PermissionResolved,
-    ReasoningCompleted, RetryScheduled, SteeringApplied, TextCompleted, TextDelta,
+    ReasoningCompleted, RetryScheduled, SessionStarted, SteeringApplied, TextCompleted, TextDelta,
     ToolCallArgumentsDelta, ToolCallCompleted, ToolCallRequested, ToolCallStarted, TurnCompleted,
     TurnStarted, UsageRecorded,
 };
@@ -738,6 +738,31 @@ impl Recipients<'_> {
     }
 }
 
+/// The stopped-job names preserved in a rewind's start note, sorted as
+/// they appear on the rewind line.
+fn stopped_jobs_from_rewind_note(note: &str) -> Vec<String> {
+    let Some((_, listed)) = note
+        .split_once("Jobs that were running when this conversation was rewound were stopped:\n")
+    else {
+        return Vec::new();
+    };
+    let mut jobs: Vec<String> = listed
+        .lines()
+        .take_while(|line| line.starts_with("- "))
+        .filter_map(|line| {
+            let job = line.strip_prefix("- ")?;
+            Some(
+                job.split_once(": ")
+                    .map_or(job, |(_, description)| description)
+                    .to_owned(),
+            )
+        })
+        .collect();
+    jobs.sort();
+    jobs.dedup();
+    jobs
+}
+
 /// Folds one line of the attached session's stream into `turns`; false
 /// when it changed no card.
 pub(crate) fn fold_line(
@@ -750,6 +775,26 @@ pub(crate) fn fold_line(
     let ts = envelope.ts;
     let kind = envelope.kind();
     crash::before_line(fold, envelope);
+    if kind == EventKind::SessionStarted
+        && let Some(started) = read!(envelope, SessionStarted)
+        && let Some(rewind) = started.rewind
+    {
+        let jobs = stopped_jobs_from_rewind_note(&rewind.note);
+        let jobs = if jobs.is_empty() {
+            "none".to_owned()
+        } else {
+            jobs.join(", ")
+        };
+        crash::place(
+            turns,
+            fold,
+            crash::Aside::Line(Line::raw(format!(
+                "⟲ {} · nothing restored · jobs stopped: {jobs}",
+                envelope.session_id.0
+            ))),
+        );
+        return true;
+    }
     // A model call that got through ends the wait to retry.
     if matches!(
         kind,
