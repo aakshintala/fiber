@@ -256,6 +256,114 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
 }
 
 #[test]
+fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
+    let (ours, mut theirs) = pair();
+    let (again, theirs_again) = pair();
+    let clock = FakeClock::new();
+    let (connect, called, _gone) = dial(vec![(ours, hello()), (again, hello())]);
+    let mut pair = open();
+    let stopped = b"Fiber was stopped \xc2\xb7 send a prompt to start it again";
+    let frames = watch(&pair.main, vec![b"shortcuts" as &[u8], stopped]);
+    let finished = spawn_run(connect, &clock, &pair);
+    watched(&frames, "the first frame", &Deadline::after(DEADLINE));
+    signalled(&called, "the first connect", &Deadline::after(DEADLINE));
+    let reader = BufReader::new(
+        theirs
+            .try_clone()
+            .unwrap_or_else(|err| panic!("dup: {err}")),
+    );
+    let (reader, feed) = command(reader, "the first feed");
+    assert_eq!(feed["command"], "feed");
+    let (reader, _) = command(reader, "the first recent");
+    pair.main
+        .write_all(b"hi\r")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, start) = command(reader, "the start");
+    assert_eq!(start["command"], "start");
+    theirs
+        .write_all(started(&start["id"], "s_aaaaaaaaaaaaaaaa").as_bytes())
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, subscribe) = command(reader, "the attached-session subscribe");
+    assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
+    let (reader, _) = command(reader, "the attached-session commands");
+    let (reader, _) = command(reader, "the startup MCP progress query");
+    let (_, prompt) = command(reader, "the first prompt");
+    assert_eq!(prompt["command"], "prompt");
+
+    // Leave visible conversation and an unsubmitted draft in place before
+    // the final process line and the ordered hub disconnect.
+    pair.main
+        .write_all(b"draft text")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    for line in [
+        session_event(
+            "s_aaaaaaaaaaaaaaaa",
+            "turn_started",
+            0,
+            serde_json::json!({"input":[{"type":"message","source":"driver","content":[{"type":"text","text":"hi"}]}]}),
+        ),
+        session_event(
+            "s_aaaaaaaaaaaaaaaa",
+            "text_completed",
+            1,
+            serde_json::json!({"text":"hello"}),
+        ),
+        session_event(
+            "s_aaaaaaaaaaaaaaaa",
+            "fiber_exited",
+            2,
+            serde_json::json!({"exit_code":0,"usage":contract::shapes::Usage::default()}),
+        ),
+    ] {
+        theirs
+            .write_all(line.as_bytes())
+            .unwrap_or_else(|err| panic!("write: {err}"));
+    }
+    drop(theirs);
+    watched(
+        &frames,
+        "the explicit-stop banner",
+        &Deadline::after(DEADLINE),
+    );
+    assert!(
+        !clock.await_parked(clock.origin() + HALF, fakes::Deadline::after(QUIET),),
+        "an explicit stop gives no automatic retry"
+    );
+    assert!(called.try_recv().is_err(), "no second dial before a prompt");
+
+    pair.main
+        .write_all(b"\r")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    signalled(
+        &called,
+        "the prompt-triggered reconnect",
+        &Deadline::after(DEADLINE),
+    );
+    let reader = BufReader::new(theirs_again);
+    let (_, subscribe) = command(reader, "the attached session after the prompt");
+    assert_eq!(subscribe["command"], "subscribe");
+    assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
+    assert_eq!(quit(&mut pair, &finished, &Deadline::after(DEADLINE)), 0);
+}
+
+/// A session event written through the hub stream.
+fn session_event(session: &str, kind: &str, seq: u64, payload: serde_json::Value) -> String {
+    let envelope = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::from_name(kind),
+        contract::SessionId(session.to_owned()),
+        0,
+        None,
+        Some(contract::ActionId("a_m".to_owned())),
+        Some(contract::Seq(seq)),
+        payload.as_object().cloned().unwrap_or_default(),
+    );
+    format!(
+        "{}\n",
+        serde_json::to_string(&envelope).unwrap_or_else(|err| panic!("line: {err}"))
+    )
+}
+
+#[test]
 fn run_stops_retrying_after_a_refused_schema() {
     let (ours, _theirs) = pair();
     let mut newer = hello();

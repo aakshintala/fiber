@@ -560,6 +560,87 @@ fn turn(session: &str) -> [Line; 2] {
     ]
 }
 
+#[test]
+fn explicit_stop_is_final_only_for_the_attached_session() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    for line in turn(S_A) {
+        fold(&mut app, line);
+    }
+    let before = conversation(&app);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "draft text".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+    assert_eq!(app.draft(), "draft text");
+    assert_eq!(conversation(&app), before);
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert_eq!(app.draft(), "draft text", "the prompt remains a draft");
+
+    let mut unrelated = home();
+    linked(&mut unrelated);
+    unrelated.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut unrelated, exited(S_B));
+    unrelated.disconnected();
+    assert_eq!(
+        unrelated.next_retry(),
+        Some(Duration::from_millis(500)),
+        "another session's exit does not suppress reconnect"
+    );
+}
+
+#[test]
+fn an_accidental_disconnect_still_retries_and_reopens_the_attached_session() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    for line in turn(S_A) {
+        fold(&mut app, line);
+    }
+    let before = conversation(&app);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "draft text".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+
+    app.disconnected();
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Connection lost · reconnecting (attempt 1)…")
+    );
+    let lines = parsed(&fold(&mut app, hello()));
+    assert_eq!(lines[0]["command"], "subscribe");
+    assert_eq!(lines[0]["session_id"], S_A);
+    assert_eq!(lines[0]["args"]["level"], "summary");
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(S_A));
+    assert_eq!(app.draft(), "draft text");
+    assert_eq!(conversation(&app), before);
+}
+
+/// A valid final process-boundary line for `session`.
+fn exited(session: &str) -> Line {
+    from(
+        session,
+        "fiber_exited",
+        Some(2),
+        json!({
+            "exit_code": 0,
+            "usage": contract::shapes::Usage::default(),
+        }),
+    )
+}
+
 /// The conversation's lines as text.
 fn conversation(app: &App) -> Vec<String> {
     app.lines().iter().map(ToString::to_string).collect()

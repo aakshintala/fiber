@@ -1,0 +1,402 @@
+//! Screen regressions for Close all and an explicit `fiber stop`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test helpers; a failure is the test's"
+)]
+
+use crate::support;
+
+use std::fs;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+
+use fakes::ProviderServer;
+use serde_json::{Value, json};
+use support::Setup;
+use support::pty::Run;
+
+const STOPPED: &str = "Fiber was stopped · send a prompt to start it again";
+
+/// The project's sessions directory.
+fn sessions_dir(setup: &Setup) -> PathBuf {
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    setup
+        .home()
+        .join("projects")
+        .join(log::project_key(&workspace))
+        .join("sessions")
+}
+
+fn session_ids(setup: &Setup) -> Vec<String> {
+    let entries = fs::read_dir(sessions_dir(setup)).unwrap();
+    let mut ids: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// The only session created by one of these screen journeys.
+fn only_session(setup: &Setup) -> String {
+    let ids = session_ids(setup);
+    assert_eq!(ids.len(), 1, "one session: {ids:?}");
+    ids[0].clone()
+}
+
+/// Starts the terminal and waits for its first usable frame.
+fn terminal(setup: &Setup) -> Run {
+    let mut run = Run::spawn(setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    run
+}
+
+/// Runs `fiber stop` and checks its completed stop report.
+fn stop_fiber(setup: &Setup) {
+    let output = support::run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Stopped 1 sessions and the hub.\n"
+    );
+}
+
+/// The completed session log's final event.
+fn assert_exited(setup: &Setup, id: &str) {
+    let events = fs::read_to_string(support::session_dir(setup, id).join("events.jsonl")).unwrap();
+    let lines = support::complete_lines(&events);
+    assert_eq!(
+        lines.last().and_then(|line| line["kind"].as_str()),
+        Some("fiber_exited"),
+        "the last process line closes the session: {lines:?}"
+    );
+}
+
+/// Waits until the same session has written its next process-start line.
+fn wait_for_process_runs(setup: &Setup, id: &str, count: usize) {
+    let path = support::session_dir(setup, id).join("events.jsonl");
+    fakes::wait_until("the session to resume", setup.deadline, move || {
+        fs::read_to_string(&path).is_ok_and(|events| {
+            events
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|line| line["kind"] == "fiber_started")
+                .count()
+                >= count
+        })
+    });
+}
+
+/// The state `fiber sessions` reports for `id` while an observer keeps the hub up.
+fn listed_state(setup: &Setup, id: &str) -> String {
+    let mut command = setup.fiber(&["sessions", "--json", "--all"]);
+    command.current_dir(setup.workspace());
+    let output = support::run_to_exit(setup.deadline, "fiber sessions --json --all", command);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "fiber sessions --json --all: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    for line in stdout.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        if row["id"].as_str() == Some(id) {
+            return row["state"].as_str().unwrap().to_owned();
+        }
+    }
+    panic!("fiber sessions --json --all lists {id}: {stdout}");
+}
+
+/// Installs a scripted shell call that waits for an approval.
+fn configure_approval(setup: &Setup) {
+    support::write_json(
+        &setup.workspace().join("s.json"),
+        &json!({"steps": [{"tool_calls": [{"name": "shell", "arguments": {"command": "printf approval"}}]}]}),
+    );
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 200}}),
+    );
+    let project = worktree::project(&setup.workspace());
+    let key = log::project_key(&project);
+    let rules = setup.home().join("projects").join(key).join("rules");
+    fs::create_dir_all(rules.parent().unwrap()).unwrap();
+    fs::write(
+        rules,
+        format!(
+            "{}\n",
+            json!({"decision": "ask", "tool": "shell", "prefix": "printf"})
+        ),
+    )
+    .unwrap();
+}
+
+/// The quit overlay's Close all exits sessions in two terminals instead of
+/// leaving the other terminal's hub rows idle.
+#[test]
+fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        support::text_reply("First working turn."),
+        support::text_reply("Second working turn."),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
+    );
+    server.hold();
+
+    let mut first = terminal(&setup);
+    let first_prompt = first.write(b"work first\r");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first session is working"
+    );
+    let first_id = only_session(&setup);
+    first.wait_screen(first_prompt, "the first working session", |grid| {
+        grid.contents.contains("work first") && grid.contents.contains("Esc to interrupt")
+    });
+
+    let mut second = terminal(&setup);
+    let second_prompt = second.write(b"work second\r");
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the second session is working"
+    );
+    let ids = session_ids(&setup);
+    assert_eq!(ids.len(), 2, "two sessions: {ids:?}");
+    let second_id = ids
+        .into_iter()
+        .find(|id| id != &first_id)
+        .unwrap_or_else(|| panic!("the second session differs from {first_id}"));
+    second.wait_screen(second_prompt, "the second working session", |grid| {
+        grid.contents.contains("work second") && grid.contents.contains("Esc to interrupt")
+    });
+
+    let quit = first.write(b"\x03\x03");
+    first.wait_screen(quit, "the quit question", |grid| {
+        grid.contents.contains("Quit")
+            && grid.contents.contains("2 sessions working")
+            && grid.contents.contains("1 also open elsewhere")
+    });
+    let close_all = first.write(b"c");
+    first.wait_bytes(close_all, b"\x1b[?1049l", "the first terminal restore");
+
+    support::wait_for_path_gone(
+        setup.deadline,
+        &setup.session_socket(&first_id),
+        "the attached Close all session to exit",
+    );
+    assert_exited(&setup, &first_id);
+    assert_eq!(
+        listed_state(&setup, &first_id),
+        "exited",
+        "session {first_id}"
+    );
+
+    support::wait_for_path_gone(
+        setup.deadline,
+        &setup.session_socket(&second_id),
+        "the session open in the other terminal to exit",
+    );
+    assert_exited(&setup, &second_id);
+    assert_eq!(
+        listed_state(&setup, &second_id),
+        "exited",
+        "session {second_id}"
+    );
+
+    second.write(b"\x03\x03\r");
+    let second_output = second.wait();
+    assert_eq!(second_output.status.code(), Some(0));
+    let first_output = first.wait();
+    assert_eq!(first_output.status.code(), Some(0));
+}
+
+/// An active turn, its conversation and a draft survive `fiber stop`. Enter
+/// after the stop resumes the same session.
+#[test]
+fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        support::text_reply("First answer."),
+        support::text_reply("Second answer."),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    server.hold();
+    let mut run = terminal(&setup);
+
+    let first = run.write(b"first\r");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first turn reaches the provider"
+    );
+    let id = only_session(&setup);
+    server.release_one();
+    run.wait_screen(first, "the first completed answer", |grid| {
+        grid.contents.contains("First answer.") && grid.contents.contains("completed")
+    });
+
+    let second = run.write(b"second\r");
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the second turn reaches the provider"
+    );
+    run.wait_screen(second, "the second working turn", |grid| {
+        grid.contents.contains("second") && grid.contents.contains("Esc to interrupt")
+    });
+    let draft = run.write(b"draft text");
+    run.wait_screen(draft, "the unsubmitted draft", |grid| {
+        grid.contents.contains("draft text")
+    });
+
+    stop_fiber(&setup);
+    server.release_one();
+    let stopped = run.wait_screen(draft, "the final stop banner", |grid| {
+        grid.contents.contains(STOPPED)
+            && grid.contents.contains("First answer.")
+            && grid.contents.contains("draft text")
+            && grid.contents.contains("interrupted")
+    });
+    assert!(
+        stopped.contents.contains("second"),
+        "the active prompt remains visible"
+    );
+    assert!(
+        UnixStream::connect(setup.hub_socket()).is_err(),
+        "the hub stays stopped"
+    );
+    assert!(
+        UnixStream::connect(setup.session_socket(&id)).is_err(),
+        "the session stays exited"
+    );
+    assert_exited(&setup, &id);
+
+    let prompt = run.write(b"\r");
+    wait_for_process_runs(&setup, &id, 2);
+    let resumed = run.wait_screen(prompt, "the explicit session resume", |grid| {
+        grid.contents.contains("First answer.")
+            && grid.contents.contains("draft text")
+            && !grid.contents.contains(STOPPED)
+    });
+    assert!(
+        resumed.contents.contains("second"),
+        "the prior turn remains in the conversation"
+    );
+    assert!(
+        UnixStream::connect(setup.hub_socket()).is_ok(),
+        "the prompt starts the hub"
+    );
+    assert!(
+        UnixStream::connect(setup.session_socket(&id)).is_ok(),
+        "the prompt resumes the same session"
+    );
+}
+
+/// An open delete question closes with the stopped hub and does not trigger
+/// an automatic resume.
+#[test]
+fn fiber_stop_with_a_delete_question_does_not_retry() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([support::text_reply("Finished.")]).unwrap();
+    setup.provider(&server);
+    let mut run = terminal(&setup);
+    let prompt = run.write(b"first\r");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first turn reaches the provider"
+    );
+    let id = only_session(&setup);
+    run.wait_screen(prompt, "the completed session", |grid| {
+        grid.contents.contains("Finished.") && grid.contents.contains("completed")
+    });
+
+    let home = run.write(b"/home\r");
+    run.wait_screen(home, "the home session list", |grid| {
+        grid.contents.contains("first") && grid.contents.contains("1 live")
+    });
+    let focus = run.write(b"\x1b[D");
+    run.wait_screen(focus, "the focused live session row", |grid| {
+        grid.contents.contains("Delete stop")
+    });
+    let delete = run.write(b"\x1b[3~");
+    run.wait_screen(delete, "the stop question", |grid| {
+        grid.contents.contains("Stop ") && grid.contents.contains("Enter")
+    });
+
+    stop_fiber(&setup);
+    let stopped = run.wait_screen(delete, "the stop banner over the conversation", |grid| {
+        grid.contents.contains(STOPPED)
+            && grid.contents.contains("Finished.")
+            && !grid.contents.contains("Stop ")
+    });
+    assert!(stopped.contents.contains(STOPPED));
+    assert!(
+        UnixStream::connect(setup.hub_socket()).is_err(),
+        "the hub stays stopped"
+    );
+    assert!(
+        UnixStream::connect(setup.session_socket(&id)).is_err(),
+        "the session stays exited"
+    );
+    assert_exited(&setup, &id);
+}
+
+/// An approval stays closed after `fiber stop` and returns only when a prompt
+/// explicitly resumes the session.
+#[test]
+fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
+    let setup = Setup::new();
+    configure_approval(&setup);
+    let mut run = terminal(&setup);
+    let prompt = run.write(b"run it\r");
+    let waiting = run.wait_bytes(prompt, support::pty::WAITING_TITLE, "the approval wait");
+    run.wait_screen(waiting, "the open approval", |grid| {
+        grid.contents.contains("Approval 1 of 1 · run it")
+    });
+    let id = only_session(&setup);
+
+    stop_fiber(&setup);
+    run.wait_screen(
+        waiting,
+        "the stopped terminal without an approval",
+        |grid| grid.contents.contains(STOPPED) && !grid.contents.contains("Approval 1 of 1"),
+    );
+    assert!(
+        UnixStream::connect(setup.hub_socket()).is_err(),
+        "the hub stays stopped"
+    );
+    assert!(
+        UnixStream::connect(setup.session_socket(&id)).is_err(),
+        "the session stays exited"
+    );
+    assert_exited(&setup, &id);
+
+    let resume = run.write(b"resume\r");
+    wait_for_process_runs(&setup, &id, 2);
+    let reopened = run.wait_screen(resume, "the approval after the explicit prompt", |grid| {
+        grid.contents.contains("Approval 1 of 1 · run it") && grid.contents.contains("resume")
+    });
+    assert!(reopened.contents.contains("run it"));
+    assert!(
+        UnixStream::connect(setup.hub_socket()).is_ok(),
+        "the prompt starts the hub"
+    );
+    assert!(
+        UnixStream::connect(setup.session_socket(&id)).is_ok(),
+        "the prompt resumes the same session"
+    );
+}
