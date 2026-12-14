@@ -8,6 +8,13 @@ On the hub's own machine, open the local socket `run/hub` in Fiber home ([What e
 
 From another machine, either forward that socket over SSH and add it as a `unix:` address, or connect to the hub's port over a websocket and authenticate with a device token or pair with a code ([Remote clients](../invocation.md#remote-clients)).
 
+Run `fiber hub status --hub <name>` to see a listed hub's running state,
+version, commit and connected-client count. Port, paired devices, login service
+and linger are available only from `fiber hub status` on that hub's machine.
+For [reconnect replay, missed updates, slow readers and connection
+limits](../invocation.md#remote-clients), see the remote-client behavior
+reference.
+
 For a deployed Linux hub, enable systemd linger for the account that runs it. Otherwise, systemd stops the hub and its sessions when that user's last login session ends. Run `loginctl enable-linger` on the hub's machine. Fiber does not enable linger because it changes a system setting outside Fiber.
 
 ## The first exchange

@@ -118,10 +118,10 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `model_lists.models_dev` | `true` | no | Whether Fiber fetches models.dev's catalog to fill in model details, under the same age rule as `model_lists.refresh_after`; `false` keeps the details Fiber shipped with (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them"). |
 | `scoped_models` | none | yes | A list of model references the model picker shows; none means every installed model (`docs/tui.md`, "Swapped views"). |
 | `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
-| `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it (`docs/invocation.md`, "The hub"). |
+| `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it, `fiber config set hub.port null` removes it, and `fiber hub uninstall` clears it (`docs/invocation.md`, "The hub"). |
 | `hub.allowed_origins` | `[]` | no | The web page origins, such as `"https://fiber.example.ts.net"`, whose websockets the hub accepts (`docs/invocation.md`, "Remote clients"). |
 | `hub.idle_exit_ms` | 1800000 (30 minutes) | no | How long a hub a client started stays running with no client connected, the same default as `session.idle_exit_ms`; an installed hub never exits for being idle (`docs/invocation.md`, "The hub"). |
-| `hub.default` | none | no | On a client, the name of the hub in `hubs` it uses without `--hub`; unset, it uses the local hub. |
+| `hub.default` | none | no | On a client, the name of the hub in `hubs` it uses without `--hub`; Fiber refuses a name that is not in the global `hubs` map. Unset, it uses the local hub. |
 | `hubs."<name>".address` | none | no | On a client, a hub's address: `ws://`, `wss://`, or `unix:` and a socket path (`docs/invocation.md`, "Several hubs"). The device token is in `credentials/hubs/<name>`, never here. |
 | `session.idle_exit_ms` | 1800000 (30 minutes) | no | How long a session stays running with no turn, no jobs and no cache warming, whoever is connected (`docs/invocation.md`, "Lifecycle"). |
 | `session.keep_exited` | 10 | no | How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all (`docs/invocation.md`, "Archiving"). |
@@ -179,6 +179,8 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `tui.inline_images` | true | no | Whether images show inline where the terminal speaks kitty's graphics protocol (`docs/tui.md`, "Images"). |
 | `tui.logo_glyph` | `"⌇"` | no | The glyph before the name in the logo, `"⌇"` or `"≈"`, for a font without ⌇ (`docs/tui.md`, "The logo"). |
 | `tui.slots."<slot>"` | none | no | The extension that fills a slot two extensions replace, such as `tui.slots."ledger_row:shell"`; the same for a key two extensions bind, as `tui.slots."key:ctrl+k"`, where the suffix canonicalizes as a key name and an unmatched setting wins nothing (`docs/tui.md`, "When two extensions want one slot"). |
+
+`fiber config get hubs` prints the global hub map, or `{}` when no hub is configured.
 
 Hook order and hook timeouts are person-only so that the person keeps the
 final say over the hooks they run. Order is precedence, not a security
