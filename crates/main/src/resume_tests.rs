@@ -486,7 +486,7 @@ fn finish_ends_before_it_reports() {
 }
 
 #[test]
-fn recreatable_needs_a_repository_and_a_missing_path() {
+fn a_missing_recorded_worktree_with_a_repository_is_recreatable() {
     let home = fakes::TempDir::new("main-resume-recreatable");
     let missing = home.path().join("wt");
     assert!(
@@ -495,7 +495,7 @@ fn recreatable_needs_a_repository_and_a_missing_path() {
             branch: "fiber/x".to_owned(),
             repository: Some("/repo/.git".to_owned()),
         })),
-        "a recorded repository with a missing path recreates"
+        "a recorded repository makes a missing path a recreation candidate"
     );
     let present = home.path().join("present");
     std::fs::create_dir(&present).unwrap();
@@ -523,7 +523,7 @@ fn recreatable_needs_a_repository_and_a_missing_path() {
             branch: "fiber/x".to_owned(),
             repository: None,
         })),
-        "no recorded repository recreates nothing"
+        "no recorded repository cannot recreate the path"
     );
     assert!(!recreatable(None), "no recorded worktree recreates nothing");
 }
@@ -582,6 +582,64 @@ fn recorded_env_defaults_when_absent() {
     std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
 
     assert_eq!(recorded_env(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
+    let home = fakes::TempDir::new("main-resume-enter-missing");
+    let worktree = home.path().join("wt");
+    let repository = fakes::git::repo("main-resume-enter-missing-repository");
+    let repository_path = repository.path().join(".git");
+    let branch = "fiber/s_0123456789abcdef";
+    fakes::git::git(repository.path(), &["branch", branch]);
+    fakes::git::git(
+        repository.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            worktree.to_str().unwrap(),
+            branch,
+        ],
+    );
+    let branch_head = fakes::git::git(repository.path(), &["rev-parse", branch]);
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let registrations = fakes::git::git(repository.path(), &["worktree", "list", "--porcelain"]);
+    assert!(
+        registrations.contains(worktree.to_str().unwrap()),
+        "the deleted worktree directory remains registered with Git"
+    );
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
+    let reads = Arc::new(crate::switch::Reads::default());
+    let isolation = match enter_worktree(
+        Some(Worktree {
+            path: worktree.to_string_lossy().into_owned(),
+            branch: branch.to_owned(),
+            repository: Some(repository_path.to_string_lossy().into_owned()),
+        }),
+        home.path(),
+        &SessionId("s_0123456789abcdef".into()),
+        &clock,
+        &signals,
+        &reads,
+        false,
+    ) {
+        Ok(super::Held::Made(isolation)) => isolation,
+        Ok(_) => panic!("a missing worktree is recreated"),
+        Err(error) => panic!("the recorded repository restores the worktree: {error:?}"),
+    };
+
+    assert!(worktree.join("file.txt").is_file());
+    assert_eq!(
+        fakes::git::git(repository.path(), &["rev-parse", branch]),
+        branch_head
+    );
+    isolation.end();
+    assert!(
+        !worktree.exists(),
+        "a clean recreated worktree is removed at end"
+    );
 }
 
 #[test]

@@ -760,7 +760,7 @@ fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
 }
 
 #[test]
-fn ask_resume_with_a_branch_left_behind_is_io_failed() {
+fn ask_resume_reuses_a_branch_left_behind_at_its_tip() {
     let setup = Setup::new();
     let server = ProviderServer::start([write_call("note.txt", "hi\n"), hello(), hello()]).unwrap();
     setup.provider(&server);
@@ -776,17 +776,16 @@ fn ask_resume_with_a_branch_left_behind_is_io_failed() {
         &first.path,
         &["commit", "--quiet", "-m", "more"],
     );
-    let sha = git(
+    let tip = git(
         setup.deadline,
         &setup.workspace(),
         &["rev-parse", &first.branch],
     );
     fs::remove_dir_all(&first.path).unwrap();
-    let (_, before, _) = session_log(&setup, &first.id);
 
     let out = run_to_exit(
         setup.deadline,
-        "`fiber ask --resume` with a branch left behind to exit",
+        "`fiber ask --resume` with a branch left behind at its tip to exit",
         ask_command(
             &setup,
             &setup.workspace(),
@@ -794,21 +793,41 @@ fn ask_resume_with_a_branch_left_behind_is_io_failed() {
             &["ask", "--resume", &first.id, "hi"],
         ),
     );
-    assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    assert_eq!(refused[0]["payload"]["error"]["code"], "io_failed");
-    assert_eq!(session_log(&setup, &first.id).1, before);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let resumed = lines(&out);
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
+    assert_eq!(resumed[0]["kind"], "fiber_started");
+    assert_eq!(resumed[0]["payload"]["resumed"], true);
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_TEXT);
+    assert_session_order(&resumed);
+    assert!(first.path.exists(), "resume recreated the recorded path");
+    assert_eq!(
+        git(setup.deadline, &first.path, &["rev-parse", "HEAD"]),
+        tip,
+        "the recreated worktree starts at the surviving branch tip"
+    );
+    assert_eq!(
+        git(
+            setup.deadline,
+            &first.path,
+            &["rev-parse", "--abbrev-ref", "HEAD"]
+        ),
+        first.branch
+    );
     assert_eq!(
         git(
             setup.deadline,
             &setup.workspace(),
             &["rev-parse", &first.branch]
         ),
-        sha,
-        "the branch stays at its commit"
+        tip,
+        "the surviving branch remains at its recorded tip"
     );
-    assert!(!first.path.exists());
 }
 
 #[test]

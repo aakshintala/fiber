@@ -1555,17 +1555,16 @@ fn a_recreated_worktree_with_a_commit_beyond_its_base_is_kept() {
             let home = fakes::TempDir::new("doors-recreate-kept-home");
             let repo = repo("doors-recreate-kept");
             let id = "s_0123456789abcdef";
-            let isolation = isolate_now(repo.path(), home.path(), id);
-            let recorded = isolation.worktree();
-            let path = PathBuf::from(&recorded.path);
-            let branch = recorded.branch.clone();
-            let repository = PathBuf::from(recorded.repository.clone().unwrap());
-            isolation.end();
+            let branch = "fiber/x";
+            git(repo.path(), &["branch", branch]);
+            let base = git(repo.path(), &["rev-parse", branch]);
+            let repository = repo.path().join(".git");
+            let path = home.path().join("wt");
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
             let made = match super::recreate(
                 &repository,
                 &path,
-                &branch,
+                branch,
                 home.path(),
                 &SessionId::parse(id).expect("valid session ID"),
                 clock,
@@ -1576,12 +1575,17 @@ fn a_recreated_worktree_with_a_commit_beyond_its_base_is_kept() {
                 super::Recreated::Made(made) => made,
                 super::Recreated::Present(_) => panic!("the path is absent"),
             };
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), base);
             fs::write(path.join("more.txt"), "y").unwrap();
             git(&path, &["add", "."]);
             git(&path, &["commit", "--quiet", "-m", "more"]);
+            let tip = git(&path, &["rev-parse", "HEAD"]);
+
             made.end();
+
             assert!(exists(&path), "the worktree stays");
-            assert!(branch_exists(repo.path(), &branch));
+            assert!(branch_exists(repo.path(), branch));
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
             assert!(lock_of(&path).is_file(), "the lock file stays");
         },
     );
@@ -1627,19 +1631,89 @@ fn recreate_with_a_missing_repository_makes_nothing() {
 }
 
 #[test]
-fn recreate_with_an_existing_branch_keeps_it_where_it_was() {
+fn recreate_with_an_existing_branch_reuses_its_original_commit() {
     fakes::within(
-        "recreate_with_an_existing_branch_keeps_it_where_it_was",
+        "recreate_with_an_existing_branch_reuses_its_original_commit",
         Deadline::after(DEADLINE),
         || {
             let home = fakes::TempDir::new("doors-recreate-branch");
             let repo = repo("doors-recreate-branch");
             let branch = "fiber/x";
             git(repo.path(), &["branch", branch]);
+            let base = git(repo.path(), &["rev-parse", branch]);
+            let repository = repo.path().join(".git");
+            let path = home.path().join("wt");
+            git(
+                repo.path(),
+                &["worktree", "add", "--quiet", path.to_str().unwrap(), branch],
+            );
+            fs::write(path.join("user.txt"), "user work\n").unwrap();
+            git(&path, &["add", "user.txt"]);
+            git(&path, &["commit", "--quiet", "-m", "user work"]);
+            let tip = git(&path, &["rev-parse", "HEAD"]);
+            assert_ne!(tip, base, "the surviving branch has a user commit");
+            fs::remove_dir_all(&path).unwrap();
+            let registrations = git(repo.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(path.to_str().unwrap()),
+                "the deleted directory still has a Git worktree registration"
+            );
+
+            let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+            let made = match super::recreate(
+                &repository,
+                &path,
+                branch,
+                home.path(),
+                &SessionId::parse("s_0123456789abcdef").expect("valid session ID"),
+                clock,
+                &direct,
+            )
+            .unwrap()
+            {
+                super::Recreated::Made(made) => made,
+                super::Recreated::Present(_) => panic!("the path is absent"),
+            };
+
+            assert_eq!(made.path(), path);
+            assert_eq!(made.worktree().branch, branch);
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
+            assert!(path.join("user.txt").is_file());
+            made.end();
+            assert!(exists(&path), "pre-existing user work keeps the worktree");
+            assert!(branch_exists(repo.path(), branch));
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
+            assert!(lock_of(&path).is_file(), "the lock file stays");
+        },
+    );
+}
+
+#[test]
+fn recreate_refuses_a_branch_checked_out_in_another_worktree_without_changing_either() {
+    fakes::within(
+        "recreate_refuses_a_branch_checked_out_in_another_worktree_without_changing_either",
+        Deadline::after(DEADLINE),
+        || {
+            let home = fakes::TempDir::new("doors-recreate-branch-in-use-home");
+            let repo = repo("doors-recreate-branch-in-use");
+            let branch = "fiber/x";
+            git(repo.path(), &["branch", branch]);
             let sha = git(repo.path(), &["rev-parse", branch]);
+            let existing = home.path().join("existing");
+            git(
+                repo.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    existing.to_str().unwrap(),
+                    branch,
+                ],
+            );
             let repository = repo.path().join(".git");
             let path = home.path().join("wt");
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+
             let error = match super::recreate(
                 &repository,
                 &path,
@@ -1650,22 +1724,16 @@ fn recreate_with_an_existing_branch_keeps_it_where_it_was() {
                 &direct,
             ) {
                 Err(error) => error,
-                Ok(_) => panic!("an existing branch recreates nothing"),
+                Ok(_) => panic!("a branch checked out elsewhere cannot be reused"),
             };
+
             assert!(
                 matches!(&error.failure, super::SessionError::WorktreeFailed { .. }),
-                "an existing branch fails the worktree: {error:?}"
+                "the existing worktree branch is refused: {error:?}"
             );
-            assert_eq!(error.failure.code(), ErrorCode::IoFailed);
-            assert_eq!(
-                error.failure.to_string(),
-                format!(
-                    "refs/heads/{branch} already exists, so Fiber did not make a worktree there."
-                )
-            );
-            assert!(error.isolation.is_none());
             assert_eq!(git(repo.path(), &["rev-parse", branch]), sha);
-            assert!(!exists(&path), "the path was left alone");
+            assert!(existing.join("file.txt").is_file());
+            assert!(!exists(&path), "the missing destination stays absent");
         },
     );
 }
@@ -1929,6 +1997,10 @@ fn a_downgrade_failure_after_a_successful_add_keeps_nothing() {
             // A failure of `worktree::recreate` itself keeps no isolation
             // and makes nothing.
             git(repo.path(), &["branch", "fiber/y"]);
+            let branch_tip = git(repo.path(), &["rev-parse", "fiber/y"]);
+            let fail_add = |_: &mut Command| -> io::Result<Output> {
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
             let error = match super::recreate_with(
                 &common,
@@ -1937,15 +2009,17 @@ fn a_downgrade_failure_after_a_successful_add_keeps_nothing() {
                 home.path(),
                 &id,
                 clock,
-                &direct,
+                &fail_add,
                 &|| {},
                 &super::shared::Creating::downgrade,
             ) {
                 Err(error) => error,
-                Ok(_) => panic!("an existing branch recreates nothing"),
+                Ok(_) => panic!("the injected add failure prevents recreation"),
             };
             assert!(error.isolation.is_none());
             assert!(!exists(&path), "nothing was made");
+            assert!(branch_exists(repo.path(), "fiber/y"));
+            assert_eq!(git(repo.path(), &["rev-parse", "fiber/y"]), branch_tip);
         },
     );
 }
