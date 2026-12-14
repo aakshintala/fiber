@@ -343,3 +343,5 @@ crates/worktree/src/create_tests.rs:724-724	fiber-6121	plan	2026-12-14T09:33:55Z
 crates/worktree/src/create_tests.rs:731-732	fiber-6121	plan	2026-12-14T09:33:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/worktree/src/create_tests.rs:739-739	fiber-6121	plan	2026-12-14T09:33:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/worktree/src/create_tests.rs:742-742	fiber-6121	plan	2026-12-14T09:33:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
+crates/loop/tests/interactions.rs	fiber-6130	grant	2026-12-14T09:44:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	6171
+crates/loop/tests/warm.rs	fiber-6130	grant	2026-12-14T09:44:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	6171
