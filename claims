@@ -107,8 +107,6 @@ crates/tui/src/app/moving.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-70
 crates/tui/src/app.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/turn/startup_failure.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/turn.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
-crates/extensions/src/models_dev.rs	fiber-6129	grant	2026-12-14T03:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
-crates/extensions/src/models_dev_tests.rs	fiber-6129	grant	2026-12-14T03:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
 docs/invocation.md	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/hub/src/resume.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/hub/src/resume_tests.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
@@ -129,7 +127,6 @@ crates/loop/tests/switch.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010
 crates/main/tests/screens/journeys.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
 crates/main/tests/screens/snapshots/	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
 docs/tui.md	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
-crates/main/tests/providers/web_search.rs	fiber-6129	grant	2026-12-14T04:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
 crates/extensions/src/host/exec.rs:192-193	fiber-6100	plan	2026-12-14T04:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 crates/extensions/src/host/exec.rs:201-202	fiber-6100	plan	2026-12-14T04:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 crates/extensions/src/host/exec_tests.rs:1932-1933	fiber-6100	plan	2026-12-14T04:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
@@ -221,3 +218,14 @@ crates/cli/src/prune_tests.rs:738-739	fiber-6143	plan	2026-12-14T05:13:07Z	round
 crates/cli/src/prune_tests.rs:1316-1317	fiber-6143	plan	2026-12-14T05:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
 crates/main/tests/commands/prune.rs:271-272	fiber-6143	plan	2026-12-14T05:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
 crates/main/tests/hub_daemon/hub_prune.rs:289-290	fiber-6143	plan	2026-12-14T05:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/extensions/src/models_dev.rs:656-656	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:663-666	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:668-669	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:671-672	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:674-675	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:677-678	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:680-681	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:683-685	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev.rs:687-687	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev_tests.rs:1210-1211	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/main/tests/providers/web_search.rs:709-710	fiber-6129	plan	2026-12-14T05:13:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
