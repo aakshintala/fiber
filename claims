@@ -369,3 +369,15 @@ crates/config/src/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-
 crates/config/src/keys_tests.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/config/tests/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 docs/configuration.md	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
+crates/hub/src/feed.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/hub/src/recent.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/hub/src/feed_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/log/src/name.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/log/src/lib.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/log/src/search/session.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/log/src/name_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/home.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/app/home.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/view/rail_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/view/snapshots/tui__view__rail__tests__rail_crashed_card_has_a_cross.snap	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/app/home_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
