@@ -63,7 +63,7 @@ pub use contract::feedback::FrameShape;
 pub use doctor::{capture, capture_report, doctor, first_blocker, with_fix};
 pub use extension::{
     FirstPartyInstall, Io, LoginNeed, extension_install, extension_list, extension_reinstall,
-    extension_remove, extension_update, install_first_party,
+    extension_remove, extension_update, extension_update_with_bases, install_first_party,
 };
 pub use extension_test::extension_test;
 pub use feedback::diagnostics;

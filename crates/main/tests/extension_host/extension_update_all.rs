@@ -202,6 +202,11 @@ struct GitRefusal {
 
 impl GitRefusal {
     fn new(setup: &Setup) -> Self {
+        // The command reads this repository directly for diagnostics. Keep
+        // that workspace-identity read off the Git shim used to detect
+        // extension-source fallback.
+        let workspace = setup.root.path().join("w");
+        git(setup.deadline, &workspace, &["init", "--quiet"]);
         let bin = setup.root.path().join("git-refusal");
         std::fs::create_dir_all(&bin).unwrap();
         let executable = bin.join("git");
@@ -441,7 +446,7 @@ fn archive_update_all_first_party_members_use_the_release_without_git() {
         ("needs-muse", NEEDS_MUSE, "archive needs-muse v1.5.0\n"),
     ] {
         let record = installed_record(&setup, short);
-        assert_eq!(record["version"], "v1.5.0", "{record}");
+        assert_eq!(record["version"], ARCHIVE_VERSION, "{record}");
         assert_eq!(
             std::fs::read_to_string(setup.home().join("extensions").join(short).join("NOTES.md"))
                 .unwrap(),
@@ -461,6 +466,14 @@ fn archive_update_all_first_party_members_use_the_release_without_git() {
 fn archive_update_named_first_party_member_leaves_the_other_install_unchanged() {
     let setup = Setup::without_provider();
     let _github = install_first_party_pair(&setup);
+    let needs_slug = config::dir_name(NEEDS_MUSE);
+    let needs_before = installed_record(&setup, &needs_slug);
+    let needs_notes_path = setup
+        .home()
+        .join("extensions")
+        .join(&needs_slug)
+        .join("NOTES.md");
+    let needs_notes_before = std::fs::read_to_string(&needs_notes_path).unwrap();
     let release = serve_extension_release();
     let base = release.url();
     let args = ["extension", "update", MUSE, "--base-url", base.as_str()];
@@ -473,14 +486,14 @@ fn archive_update_named_first_party_member_leaves_the_other_install_unchanged() 
         run.stderr
     );
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(installed_record(&setup, "muse")["version"], "v1.5.0");
-    assert_eq!(installed_record(&setup, "needs-muse")["version"], "v1.0.0");
+    assert_eq!(installed_record(&setup, "muse")["version"], ARCHIVE_VERSION);
+    assert_eq!(installed_record(&setup, &needs_slug), needs_before);
     assert_eq!(
         std::fs::read_to_string(setup.home().join("extensions/muse/NOTES.md")).unwrap(),
         "archive muse v1.5.0\n"
     );
     assert_eq!(
-        std::fs::read_to_string(setup.home().join("extensions/needs-muse/NOTES.md")).unwrap(),
-        "needs-muse v1.0.0\n"
+        std::fs::read_to_string(&needs_notes_path).unwrap(),
+        needs_notes_before
     );
 }

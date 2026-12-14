@@ -131,6 +131,36 @@ fn target_key(tag: &str) -> Result<TargetKey, extensions::Error> {
     Ok((key, bare.to_owned()))
 }
 
+/// The channel-selected release, or the running release when the selected
+/// tag is not newer. `fiber update` and `fiber extension update` share this
+/// choice so both stage members from the same release.
+pub(crate) fn release_version(
+    fiber_version: &str,
+    channel: Channel,
+    bases: &ReleaseBases,
+    observe: &extensions::Observe<'_>,
+) -> Result<(String, bool), CliError> {
+    let tag = match channel {
+        Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, observe)?,
+        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(&bases.api, observe)?),
+    };
+    let Some(tag) = tag else {
+        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
+    };
+    let (target, bare) = target_key(&tag)?;
+    let running = extensions::version_key(fiber_version)?;
+    let already = target <= running;
+    let version = if already {
+        fiber_version
+            .strip_prefix('v')
+            .unwrap_or(fiber_version)
+            .to_owned()
+    } else {
+        bare
+    };
+    Ok((version, already))
+}
+
 /// Proves the binary directory takes a write before the commit renames
 /// anything: a uniquely named probe file created and removed, naming the
 /// directory on failure.
@@ -192,23 +222,7 @@ fn run(
         debug: writer,
         clock,
     };
-    let tag = match channel {
-        Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, &observe)?,
-        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(
-            &bases.api, &observe,
-        )?),
-    };
-    let Some(tag) = tag else {
-        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
-    };
-    let (target, bare) = target_key(&tag)?;
-    let running = extensions::version_key(fiber_version)?;
-    let already = target <= running;
-    let version = if already {
-        fiber_version.strip_prefix('v').unwrap_or(fiber_version)
-    } else {
-        &bare
-    };
+    let (version, already) = release_version(fiber_version, channel, bases, &observe)?;
     let base = format!("{}/releases", bases.web.trim_end_matches('/'));
     // An already-newest run whose docs are present stages no docs: with
     // the binary replacement skipped, the docs stage only when missing.

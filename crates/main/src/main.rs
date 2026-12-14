@@ -307,8 +307,21 @@ fn run() -> i32 {
                 env!("CARGO_PKG_VERSION"),
                 clock.as_ref(),
             ),
-            cli::ExtensionCommands::Update { name, .. } => {
-                ::cli::extension_update(name.as_deref(), env!("CARGO_PKG_VERSION"), clock.as_ref())
+            cli::ExtensionCommands::Update {
+                name,
+                test_base_url,
+            } => {
+                let mut bases = ::cli::ReleaseBases::production();
+                if let Some(base) = test_base_url.base_url {
+                    bases.web = base.clone();
+                    bases.api = base;
+                }
+                ::cli::extension_update_with_bases(
+                    name.as_deref(),
+                    env!("CARGO_PKG_VERSION"),
+                    &bases,
+                    clock.as_ref(),
+                )
             }
             cli::ExtensionCommands::Remove { name, yes } => {
                 ::cli::extension_remove(&name, yes, clock.as_ref())
