@@ -73,6 +73,9 @@ pub(super) struct Home {
     /// This connection's subscriptions, the session opening and the
     /// lowering lines queued.
     subs: Subscriptions,
+    /// The first-stage subscribe's retry context, while it waits for an
+    /// answer: its id, session, credential and reconnect hold.
+    pub(super) opening_retry: Option<(String, SessionId, Option<String>, bool)>,
     /// The target the next home frame focuses, if a list open asked for it.
     focus_list: Option<ListFocus>,
     /// The session list's scroll offset: the wheel over its rows moves
@@ -118,6 +121,7 @@ impl Home {
             sessions: Sessions::default(),
             recent: Recent::default(),
             subs: Subscriptions::default(),
+            opening_retry: None,
             focus_list: None,
             list_scroll: Cell::new(0),
             last_chip: Spot::Workspace,
@@ -742,7 +746,21 @@ impl App {
         // A reconnect queues its scoped refetch before this pass: the
         // asks ride here, beside the sessions request that follows.
         out.extend(home.subs.take_outbox());
+        // The refused first-stage subscribe needs its original target if
+        // it opens the hooks offer. The row is the best workspace source;
+        // a local launch directory is the fallback for a not-yet-listed row.
+        let resume = match &self.home.launch.open_at {
+            crate::OpenAt::Session(session, credential) => {
+                Some((session.clone(), credential.clone()))
+            }
+            crate::OpenAt::Home | crate::OpenAt::List => None,
+        };
         out.extend(self.launch_lines());
+        if let Some((session, credential)) = resume
+            && let Some(id) = self.home.subs.pending_summary(&self.outbox, &session)
+        {
+            self.home.opening_retry = Some((id, session, credential, false));
+        }
         out.append(&mut asks);
         out
     }
@@ -946,6 +964,16 @@ impl App {
                             }
                         }
                         Some(super::Waiting::Subscribe { .. }) => {
+                            // A hub subscribe refusal can open the hooks
+                            // offer before the ordinary subscribe fold.
+                            if !accepted {
+                                let code = super::hub_code(&hub.payload);
+                                let message =
+                                    super::hub_string(&hub.payload, "message").unwrap_or_default();
+                                if self.intercept_hooks_offer(id, code.name(), &message) {
+                                    return Some(Vec::new());
+                                }
+                            }
                             // A hub subscribe answer has no source
                             // session and matches by id.
                             if let Some(lines) =

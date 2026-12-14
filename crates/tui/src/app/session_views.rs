@@ -94,6 +94,9 @@ pub(in crate::app) struct SessionViews {
     pub(super) figures: Option<changed_files_view::NumstatAnswer>,
     tracking_request: Option<String>,
     pub(super) tracking: Option<changed_files_view::Tracking>,
+    git_unavailable: bool,
+    #[cfg(test)]
+    git_available: Option<bool>,
     /// Changed files paths whose latest diff answer read empty: the
     /// view learns a path is no-diff only from an `Empty` answer, so
     /// the set lives per view-open and its rows draw dim.
@@ -182,6 +185,7 @@ impl App {
         self.rewind = super::rewind::Rewind::default();
         self.session_views.hooks_request = None;
         if matches!(view, SessionView::ChangedFiles) {
+            self.session_views.git_unavailable = false;
             self.session_views.no_diff.clear();
             self.reseat_files_list();
             return self.send_figures_request();
@@ -357,6 +361,35 @@ impl App {
         }
     }
 
+    fn changed_files_git_available(&self) -> bool {
+        #[cfg(test)]
+        if let Some(available) = self.session_views.git_available {
+            return available;
+        }
+        let Some(session) = self.session() else {
+            return false;
+        };
+        let Some(status) = self.panel_state.status_for(session) else {
+            return false;
+        };
+        if status.git.is_none() {
+            return false;
+        }
+        #[cfg(test)]
+        {
+            true
+        }
+        #[cfg(not(test))]
+        {
+            support::git::git_available()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_git_available_for_test(&mut self, available: bool) {
+        self.session_views.git_available = Some(available);
+    }
+
     /// Sends the Changed files figures query over the card's listed
     /// paths, like `open_hooks` sends its query: a late answer after
     /// another open folds nowhere, and with no driver the view opens
@@ -371,9 +404,14 @@ impl App {
         let Some(session) = self.session().cloned() else {
             return Effect::None;
         };
+        if !self.changed_files_git_available() {
+            self.session_views.git_unavailable = true;
+            return Effect::None;
+        }
         if !self.connected() {
             return Effect::None;
         }
+        self.session_views.git_unavailable = false;
         let paths: Vec<&str> = changed_files_view::ranked(self.panel_state.changes())
             .into_iter()
             .map(|(path, _, _)| path)
@@ -407,6 +445,18 @@ impl App {
     /// tracking answers both arrive. The list and the Enter rank share
     /// this, so rows and fetching always agree.
     fn displayed_figures(&self) -> changed_files_view::ResolvedFigures {
+        // A failed Git query invalidates any partial answer from this
+        // view-open: the card remains the independent source of figures.
+        if self.session_views.git_unavailable {
+            return changed_files_view::resolve_figures(
+                self.panel_state.changes(),
+                None,
+                &std::collections::BTreeMap::new(),
+                None,
+                self.workspace_root(),
+                self.workspace().as_deref(),
+            );
+        }
         // The viewed workspace names the hub workspace on a remote
         // terminal, whose card holds hub workspace paths.
         let viewed = self.workspace();
@@ -434,6 +484,9 @@ impl App {
     /// numstat answer omits that tracking does not call untracked. Runs
     /// only with both answers stored; until then the rows show the card.
     fn mark_fold_no_diff(&mut self) {
+        if self.session_views.git_unavailable {
+            return;
+        }
         let (Some(figures), Some(tracking)) = (
             self.session_views.figures.as_ref(),
             self.session_views.tracking.as_ref(),
@@ -963,15 +1016,16 @@ impl App {
                 } else {
                     *list
                 };
-                // Until the figures answer arrives the frame shows the
-                // card's figures with M.
-                let displayed = self
-                    .session_views
-                    .figures
-                    .as_ref()
-                    .map(|_| self.displayed_figures());
+                let displayed = if self.session_views.git_unavailable {
+                    None
+                } else {
+                    self.session_views
+                        .figures
+                        .as_ref()
+                        .map(|_| self.displayed_figures())
+                };
                 let (workspace, viewed) = self.changed_files_roots();
-                Some(changed_files_view::frame(
+                let mut frame = changed_files_view::frame(
                     self.panel_state.changes(),
                     displayed.as_ref(),
                     chosen,
@@ -980,7 +1034,19 @@ impl App {
                     workspace,
                     viewed.as_deref(),
                     width,
-                ))
+                );
+                if self.session_views.git_unavailable {
+                    let chrome = frame.chrome.get_or_insert_with(|| crate::swapped::Chrome {
+                        top: Vec::new(),
+                        draft: None,
+                        footer: Vec::new(),
+                    });
+                    chrome.top.push(vec![(
+                        changed_files_view::NEEDS_GIT.to_owned(),
+                        crate::swapped::Ink::Plain.style(),
+                    )]);
+                }
+                Some(frame)
             }
             Open::ReleaseNotes(list) => {
                 let home = &self.home;
@@ -1274,6 +1340,10 @@ impl App {
         let Some(session) = self.session().cloned() else {
             return Effect::None;
         };
+        if !self.changed_files_git_available() {
+            self.session_views.git_unavailable = true;
+            return Effect::None;
+        }
         let id = support::mint("c_");
         let line = shell::command(
             &id,

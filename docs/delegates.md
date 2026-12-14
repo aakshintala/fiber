@@ -243,6 +243,13 @@ final message, any questions, usage totals and worktree state. Their keys are
   takes the existing SIGHUP shutdown path (`docs/invocation.md`, "Shutdown").
   A dropped socket connection is only a client leaving: the parent reconnects
   and the delegate carries on.
+- Each Fiber delegate carries the parent's `-c` entries into its own run layer,
+  in their original order. A fresh `delegate_spawn` always omits `model`; it
+  also omits `providers.<provider>.credential` when it supplies a role
+  credential. The spawn's `model` argument and any role credential override
+  take precedence for the child. Fiber forwards every other entry, then appends
+  the live sandbox snapshot last. A `/sandbox` change therefore beats a stale
+  `sandbox.*` entry; forks and resumes also receive the parent's run layer.
 - After `fiber_exited`, the runner starts no further watch.
 - A Fiber delegate starts its own MCP servers and process extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a

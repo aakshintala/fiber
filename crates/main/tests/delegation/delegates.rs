@@ -3605,6 +3605,106 @@ fn escalation_review_usage_can_follow_the_permission_decision() {
     }
 }
 
+/// A delegate receives the parent's per-run reviewer and block limit:
+/// its own reviewer blocks the second call after the first is allowed, and
+/// a headless run ends with `blocked` at the session limit
+/// (`docs/permissions.md`, "What happens on a block" and "Headless").
+#[test]
+fn a_delegate_inherits_the_run_layer_reviewer_and_block_limit() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    support::write_json(
+        &setup.root.path().join("reviewer.json"),
+        &json!({"steps": [
+            {"text": "allow"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"}
+        ]}),
+    );
+    let parent = ProviderServer::start_responding({
+        let spawned = AtomicBool::new(false);
+        move |_request: &Request| {
+            if spawned.swap(true, Ordering::SeqCst) {
+                support::hello()
+            } else {
+                support::stream(&[spawn_call("fiber:pb/m")])
+            }
+        }
+    })
+    .unwrap();
+    let detached_call = |id| {
+        support::stream(&[function_call(
+            id,
+            "shell",
+            &json!({"command": "true", "detach": true}),
+        )])
+    };
+    let child = ProviderServer::start([
+        detached_call("call_detach_1"),
+        detached_call("call_detach_2"),
+        detached_call("call_detach_3"),
+    ])
+    .unwrap();
+    providers(&setup, &parent, &child);
+    support::write_json(&setup.home().join("config.json"), &json!({"model": "pa/m"}));
+
+    let running = Running::spawn(
+        &setup,
+        &[
+            "ask",
+            "-c",
+            "reviewer.model=scripted/reviewer.json",
+            "-c",
+            "reviewer.block_limits.session=2",
+            "scan the tree",
+        ],
+    );
+    let (status, lines, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+
+    let delegate = one(&lines, "delegate_started");
+    let child_id = delegate["delegate_session_id"].as_str().unwrap();
+    let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
+    let decisions: Vec<_> = child_lines
+        .iter()
+        .filter(|line| line["kind"] == "permission_resolved")
+        .map(|line| {
+            json!({
+                "decision": line["payload"]["decision"],
+                "decided_by": line["payload"]["decided_by"],
+                "reviewer_model": line["payload"]["reviewer"]["model"],
+            })
+        })
+        .collect();
+    let ended = child_lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .expect("the child turn ends");
+    // One allowed call followed by two blocks is the scripted request order
+    // (`docs/testing/fakes.md`, "Model calls"); two blocks reaches the
+    // per-run session limit (`docs/configuration.md`, "Keys").
+    assert_eq!(
+        json!({
+            "decisions": decisions,
+            "outcome": ended["payload"]["outcome"],
+            "error_code": ended["payload"]["error"]["code"],
+            "error_message": ended["payload"]["error"]["message"],
+        }),
+        json!({
+            "decisions": [
+                {"decision": "allow", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+            ],
+            "outcome": "failed",
+            "error_code": "blocked",
+            "error_message": "The reviewer blocked 2 calls and no person can answer.",
+        })
+    );
+}
+
 #[test]
 fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
     let setup = support::Setup::new();

@@ -591,6 +591,14 @@ impl App {
             return None;
         }
         self.outbox.settled(id);
+        if self
+            .home
+            .opening_retry
+            .as_ref()
+            .is_some_and(|(opening_id, _, _, _)| opening_id == id)
+        {
+            self.home.opening_retry = None;
+        }
         if accepted {
             self.home.subs.accept(session.clone(), level);
             // A hub-line accept answers the read-only retry: live
