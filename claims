@@ -169,3 +169,10 @@ crates/loop/tests/switch.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010
 crates/main/tests/screens/journeys.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
 crates/main/tests/screens/snapshots/	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
 docs/tui.md	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/cli/src/prune/sessions.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/cli/src/prune.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/cli/src/prune/hub.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/cli/src/prune/sessions_tests.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/cli/src/prune_tests.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/main/tests/commands/prune.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/main/tests/hub_daemon/hub_prune.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
