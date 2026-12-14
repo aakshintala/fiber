@@ -708,6 +708,7 @@ fn the_classification_of_a_status_at_the_edges_of_2xx() {
         let head = Head {
             status,
             content_type: None,
+            content_encoding: None,
             location: None,
             content_length: None,
         };
@@ -753,6 +754,7 @@ fn only_a_redirect_status_with_a_location_redirects() {
         let head = Head {
             status,
             content_type: None,
+            content_encoding: None,
             location: location.map(str::to_owned),
             content_length: None,
         };
@@ -2255,6 +2257,7 @@ fn html_head() -> Head {
     Head {
         status: 200,
         content_type: Some("text/html".to_owned()),
+        content_encoding: None,
         location: None,
         content_length: None,
     }
