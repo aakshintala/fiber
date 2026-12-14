@@ -504,7 +504,7 @@ fn archive_update_all_first_party_members_use_the_release_without_git() {
                 .unwrap(),
             notes
         );
-        let progress = format!("fiber: updated {name}");
+        let progress = format!("fiber: installed {name}");
         assert_eq!(
             run.stderr.lines().filter(|line| *line == progress).count(),
             1,

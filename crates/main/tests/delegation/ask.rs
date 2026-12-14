@@ -1479,7 +1479,7 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     assert_eq!(listed.raw, [format!("{name} 0.0.0 local")]);
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
-    assert_eq!(updated.stderr, format!("fiber: updated {name}\n"));
+    assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
     let relisted = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(relisted.code, Some(0), "stderr: {}", relisted.stderr);
     assert_eq!(relisted.raw, [format!("{name} 0.0.0 local")]);
@@ -1539,7 +1539,7 @@ fn extension_update_all_updates_every_requested_extension() {
         assert_eq!(
             run.stderr
                 .lines()
-                .filter(|line| *line == format!("fiber: updated {name}"))
+                .filter(|line| *line == format!("fiber: installed {name}"))
                 .count(),
             1,
             "{name}: {}",

@@ -1395,7 +1395,7 @@ fn update_all_updates_each_requested_extension_in_order() {
     assert_eq!(got.unwrap(), 0);
     assert_eq!(
         err,
-        format!("fiber: updated {NAME_A}\nfiber: updated {NAME_B}\n")
+        format!("fiber: installed {NAME_A}\nfiber: installed {NAME_B}\n")
     );
 }
 
@@ -1447,7 +1447,7 @@ fn update_all_moves_a_dependency_and_leaves_it_unrequested() {
     assert_eq!(got.unwrap(), 0);
     assert_eq!(
         err,
-        format!("fiber: updated {NAME_A}\nfiber: updated {NAME_B}\n")
+        format!("fiber: installed {NAME_A}\nfiber: installed {NAME_B}\n")
     );
     let listed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
     assert!(listed.damaged.is_empty());
@@ -1528,7 +1528,7 @@ fn update_all_names_each_damaged_directory_once() {
     assert_eq!(got.unwrap(), 0);
     assert_eq!(
         err,
-        format!("fiber: {BROKEN_SKIPPED}\nfiber: updated {NAME_A}\n")
+        format!("fiber: {BROKEN_SKIPPED}\nfiber: installed {NAME_A}\n")
     );
 }
 
@@ -1761,7 +1761,7 @@ fn run_case(case: &str) {
         "update-one" | "update-all" => {
             assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
             assert_eq!(stdout, "");
-            assert_eq!(stderr, format!("fiber: updated {NAME_A}\n"));
+            assert_eq!(stderr, format!("fiber: installed {NAME_A}\n"));
         }
         "reinstall" => {
             assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
@@ -2202,7 +2202,7 @@ fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_memb
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(
         err,
-        format!("fiber: updated {ARCHIVE_MEMORY}\n"),
+        format!("fiber: installed {ARCHIVE_MEMORY}\n"),
         "a headless named update reports its committed extension"
     );
     assert_eq!(
@@ -2266,7 +2266,7 @@ fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
 
     assert_eq!(result.unwrap(), 0, "{err}");
     for name in [ARCHIVE_MEMORY, ARCHIVE_EXPORT, NAME_A] {
-        let line = format!("fiber: updated {name}");
+        let line = format!("fiber: installed {name}");
         assert_eq!(
             err.lines().filter(|candidate| *candidate == line).count(),
             1,
@@ -2355,7 +2355,7 @@ fn extension_update_named_first_party_path_install_uses_its_recorded_path() {
     );
 
     assert_eq!(result.unwrap(), 0, "{err}");
-    assert_eq!(err, format!("fiber: updated {ARCHIVE_MEMORY}\n"));
+    assert_eq!(err, format!("fiber: installed {ARCHIVE_MEMORY}\n"));
     assert!(
         server.requests().is_empty(),
         "path updates do not fetch releases"
@@ -2389,7 +2389,7 @@ fn extension_update_all_keeps_first_party_path_installs_on_their_recorded_paths(
     for name in [ARCHIVE_MEMORY, ARCHIVE_EXPORT] {
         assert_eq!(
             err.lines()
-                .filter(|line| *line == format!("fiber: updated {name}"))
+                .filter(|line| *line == format!("fiber: installed {name}"))
                 .count(),
             1,
             "{err}"
@@ -2432,7 +2432,7 @@ fn archive_extension_update_named_third_party_keeps_the_git_path() {
     );
 
     assert_eq!(result.unwrap(), 0, "{err}");
-    assert_eq!(err, format!("fiber: updated {NAME_A}\n"));
+    assert_eq!(err, format!("fiber: installed {NAME_A}\n"));
     assert!(
         server.requests().is_empty(),
         "a third-party update uses Git only"

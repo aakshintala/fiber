@@ -299,7 +299,7 @@ fn update_from_channel(
         return Ok(1);
     }
     for name in staged.commit()? {
-        writeln!(err, "fiber: updated {name}").unwrap_or(());
+        writeln!(err, "fiber: installed {name}").unwrap_or(());
     }
     Ok(0)
 }
@@ -682,7 +682,7 @@ fn report_update(
     match result {
         Ok(Some(names)) => {
             for name in names {
-                writeln!(err, "fiber: updated {name}").unwrap_or(());
+                writeln!(err, "fiber: installed {name}").unwrap_or(());
             }
             Ok(0)
         }
