@@ -1257,6 +1257,44 @@ fn a_dated_model_prefers_its_exact_catalog_row_to_the_bare_alias() {
 }
 
 #[test]
+fn a_malformed_date_separator_does_not_resolve_to_the_bare_catalog_alias() {
+    let meta = super::CatalogMeta {
+        source: Some("openai".to_owned()),
+        ..Default::default()
+    };
+    let catalog = json!({"openai": {
+        "gpt-4.1": {"name": "Bare alias", "limit": {"context": 1047576}}
+    }});
+
+    for id in [
+        "gpt-4.1x2025-04-14",
+        "gpt-4.1-2025x04-14",
+        "gpt-4.1-2025-04x14",
+    ] {
+        let models: Vec<config::ModelData> = serde_json::from_value(json!([{
+            "id": id,
+            "protocol": "openai-responses",
+            "base_url": "https://example.test"
+        }]))
+        .unwrap();
+        let merged = super::merge(models, &meta, &catalog);
+        let [model] = merged.as_slice() else {
+            panic!("the malformed dated model remains listed: {id}");
+        };
+
+        assert_eq!(model.id, id);
+        assert_eq!(
+            model.name, None,
+            "malformed suffix resolved via alias: {id}"
+        );
+        assert_eq!(
+            model.context_window, None,
+            "malformed suffix resolved via alias: {id}"
+        );
+    }
+}
+
+#[test]
 fn a_forced_catalog_refresh_creates_private_cache_state() {
     use std::os::unix::fs::PermissionsExt as _;
     use std::sync::Arc;
