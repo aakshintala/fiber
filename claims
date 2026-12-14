@@ -282,3 +282,4 @@ crates/hub/src/feed.rs:872-873	fiber-6155	plan	2026-12-14T06:22:29Z	roundhouse-7
 crates/hub/src/feed.rs:1014-1015	fiber-6155	plan	2026-12-14T06:22:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-record-crash-at-hub-start	
 crates/hub/src/feed_tests.rs:1256-1257	fiber-6155	plan	2026-12-14T06:22:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-record-crash-at-hub-start	
 docs/invocation.md:1148-1149	fiber-6155	plan	2026-12-14T06:22:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-record-crash-at-hub-start	
+crates/doors/src/isolation_tests.rs	fiber-6121	plan	2026-12-14T06:31:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
