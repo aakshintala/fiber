@@ -303,6 +303,82 @@ fn dry_run_prints_every_row_and_the_exact_total() {
 }
 
 #[test]
+fn dry_run_refuses_a_held_cascade_set_and_frees_zero_bytes_without_connecting() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", None, 0);
+    let fork = setup.session("s_00000000000000b2", Some("s_00000000000000a1"), 0);
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+    let mut hub = FakeHub::accept_all();
+    let (out, err, got) = run_prune(
+        &setup,
+        &mut hub,
+        &args(Some("30d"), true, true, false),
+        false,
+        false,
+        &mut Unread,
+    );
+    got.unwrap();
+    let age = age_days(0);
+    assert_eq!(
+        out,
+        format!(
+            "session  s_00000000000000a1  {age}d  refused: its cascade set is held\nsession  s_00000000000000b2  {age}d  refused: its cascade set is held\nwould free 0 B\n"
+        )
+    );
+    assert_eq!(err, "");
+    assert_eq!(hub.connects, 0);
+    drop(held);
+}
+
+#[test]
+fn a_real_run_reports_each_refused_member_without_connecting() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", None, 0);
+    let fork = setup.session("s_00000000000000b2", Some("s_00000000000000a1"), 0);
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+    let mut hub = FakeHub::accept_all();
+    let (out, err, got) = run_prune(
+        &setup,
+        &mut hub,
+        &args(Some("30d"), true, false, true),
+        true,
+        false,
+        &mut Unread,
+    );
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(
+            failure,
+            CliError::PruneFailed {
+                code: ErrorCode::SessionHeld,
+                failed: 2,
+                total: 2,
+            }
+        ),
+        "{failure:?}"
+    );
+    let age = age_days(0);
+    assert_eq!(
+        out,
+        format!(
+            "session  s_00000000000000a1  {age}d  refused: its cascade set is held\nsession  s_00000000000000b2  {age}d  refused: its cascade set is held\nfreed 0 B\n"
+        )
+    );
+    assert_eq!(
+        err,
+        "fiber: session s_00000000000000a1 could not be deleted: its cascade set is held by another process.\nfiber: session s_00000000000000b2 could not be deleted: its cascade set is held by another process.\n"
+    );
+    assert_eq!(hub.connects, 0);
+    drop(held);
+}
+
+#[test]
 fn dry_run_names_blockers_and_cycles_in_singular_and_plural() {
     // One young fork blocks with `continues it`.
     let single = Setup::new();
@@ -337,25 +413,25 @@ fn dry_run_names_blockers_and_cycles_in_singular_and_plural() {
         (
             &single,
             format!(
-                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000b2 continues it\nfreed 0 B\n"
+                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000b2 continues it\nwould free 0 B\n"
             ),
         ),
         (
             &plural,
             format!(
-                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000b2, s_00000000000000c3 continue it\nfreed 0 B\n"
+                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000b2, s_00000000000000c3 continue it\nwould free 0 B\n"
             ),
         ),
         (
             &alone,
             format!(
-                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000a1 continues itself\nfreed 0 B\n"
+                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000a1 continues itself\nwould free 0 B\n"
             ),
         ),
         (
             &pair,
             format!(
-                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000a1, s_00000000000000b2 continue each other\nsession  s_00000000000000b2  {age}d  skipped: s_00000000000000a1, s_00000000000000b2 continue each other\nfreed 0 B\n"
+                "session  s_00000000000000a1  {age}d  skipped: s_00000000000000a1, s_00000000000000b2 continue each other\nsession  s_00000000000000b2  {age}d  skipped: s_00000000000000a1, s_00000000000000b2 continue each other\nwould free 0 B\n"
             ),
         ),
     ] {
@@ -732,6 +808,24 @@ fn nothing_to_delete_prints_freed_0_b_and_asks_nothing() {
     );
     got.unwrap();
     assert!(out.contains("freed 0 B"), "{out}");
+    assert_eq!(err, "");
+    assert_eq!(hub.connects, 0);
+}
+
+#[test]
+fn an_empty_dry_run_says_would_free_zero_bytes() {
+    let setup = Setup::new();
+    let mut hub = FakeHub::accept_all();
+    let (out, err, got) = run_prune(
+        &setup,
+        &mut hub,
+        &args(Some("30d"), false, true, false),
+        false,
+        false,
+        &mut Unread,
+    );
+    got.unwrap();
+    assert_eq!(out, "would free 0 B\n");
     assert_eq!(err, "");
     assert_eq!(hub.connects, 0);
 }
@@ -1312,6 +1406,123 @@ fn select_for_hub_lists_every_project_with_matching_lines_and_bytes() {
             format!("log  old.log  31d  {}", format_size(10)),
         ]
     );
+}
+
+#[test]
+fn select_for_hub_lists_refused_members_without_delete_items() {
+    let setup = Setup::new();
+    project_session(&setup.home(), "alpha", "s_00000000000000a1", None);
+    let fork = project_session(
+        &setup.home(),
+        "beta",
+        "s_00000000000000b2",
+        Some("s_00000000000000a1"),
+    );
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+
+    let selection = select_for_hub(
+        &setup.home(),
+        Some(Duration::from_secs(30 * 24 * 60 * 60)),
+        true,
+        false,
+        wall(),
+        clock().as_ref(),
+    );
+
+    let age = age_days(0);
+    assert_eq!(selection.sessions.len(), 0);
+    assert_eq!(selection.would_free, 0);
+    assert_eq!(
+        selection.lines,
+        [
+            format!("session  s_00000000000000a1  {age}d  refused: its cascade set is held"),
+            format!("session  s_00000000000000b2  {age}d  refused: its cascade set is held"),
+        ]
+    );
+    drop(held);
+}
+
+#[test]
+fn remove_for_hub_preserves_a_hold_only_change_and_skips_refused_roots() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let setup = Setup::new();
+    let root = project_session(&setup.home(), "alpha", "s_00000000000000a1", None);
+    let fork = project_session(
+        &setup.home(),
+        "beta",
+        "s_00000000000000b2",
+        Some("s_00000000000000a1"),
+    );
+    let preview = select_for_hub(
+        &setup.home(),
+        Some(Duration::from_secs(30 * 24 * 60 * 60)),
+        true,
+        false,
+        wall(),
+        clock().as_ref(),
+    );
+    assert_eq!(preview.sessions.len(), 1);
+    let sessions = preview
+        .sessions
+        .iter()
+        .map(|session| (session.id.clone(), session.expect.clone()))
+        .collect::<BTreeMap<_, _>>();
+    let want = HubPruneWant {
+        sessions,
+        worktrees: BTreeSet::new(),
+        pinned: BTreeSet::new(),
+        diagnostics: BTreeSet::new(),
+    };
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+    let mut calls = Vec::new();
+    let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
+        calls.push((id.as_str().to_owned(), cascade, expect.cloned()));
+        Ok(())
+    };
+    let failure = (
+        "session s_00000000000000a1".to_owned(),
+        ErrorCode::SessionHeld,
+        "its cascade set is held by another process.".to_owned(),
+    );
+
+    let some = remove_for_hub(
+        &setup.home(),
+        Some(&want),
+        Some(Duration::from_secs(30 * 24 * 60 * 60)),
+        true,
+        false,
+        clock().as_ref(),
+        &mut delete,
+    )
+    .unwrap();
+    assert_eq!(some.failures.as_slice(), std::slice::from_ref(&failure));
+    assert_eq!(some.total, 1);
+    assert!(root.join("events.jsonl").is_file());
+    assert!(fork.join("events.jsonl").is_file());
+
+    let none = remove_for_hub(
+        &setup.home(),
+        None,
+        Some(Duration::from_secs(30 * 24 * 60 * 60)),
+        true,
+        false,
+        clock().as_ref(),
+        &mut delete,
+    )
+    .unwrap();
+    assert_eq!(none.failures, [failure]);
+    assert_eq!(none.total, 1);
+    assert!(root.join("events.jsonl").is_file());
+    assert!(fork.join("events.jsonl").is_file());
+    drop(delete);
+    assert!(calls.is_empty(), "the refused root never reaches delete");
+    drop(held);
 }
 
 #[test]

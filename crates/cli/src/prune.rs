@@ -309,7 +309,12 @@ fn prune_run(
         .iter()
         .any(|row| matches!(row, pinned::PinnedRow::Removable { .. }));
     let has_diagnostics = !logs.is_empty() || !crashes.is_empty();
-    if !has_sessions && !has_worktrees && !has_pinned && !has_diagnostics {
+    if !has_sessions
+        && selected.refused.is_empty()
+        && !has_worktrees
+        && !has_pinned
+        && !has_diagnostics
+    {
         print_rows(
             out,
             &selected.rows,
@@ -319,7 +324,12 @@ fn prune_run(
             &crashes,
             now,
         )?;
-        write_line(out, &format!("freed {}", format_size(0)))?;
+        let total = if args.dry_run {
+            format!("would free {}", format_size(0))
+        } else {
+            format!("freed {}", format_size(0))
+        };
+        write_line(out, &total)?;
         return Ok(());
     }
     let would_free = session_listed_bytes(&selected.rows)
@@ -371,6 +381,7 @@ fn prune_run(
     let other_total = removed_worktrees.total + removed_pinned.total;
     drop(planned);
     if !has_sessions {
+        failures.extend(refused_failures(&selected.rows));
         return finish(
             out,
             ask.err,
@@ -762,6 +773,7 @@ fn reconcile(
             }
         }
     }
+    failures.extend(refused_failures(&selected.rows));
     finish(
         out,
         err,
@@ -771,6 +783,24 @@ fn reconcile(
         diag_total,
         other_total,
     )
+}
+
+/// One local refusal failure for each member of a refused cascade set.
+fn refused_failures(rows: &[sessions::SessionRow]) -> Vec<(String, ErrorCode, String)> {
+    rows.iter()
+        .filter_map(|row| match row {
+            sessions::SessionRow::Refused { id, .. } => Some((
+                format!("session {}", id.as_str()),
+                ErrorCode::SessionHeld,
+                "its cascade set is held by another process.".to_owned(),
+            )),
+            sessions::SessionRow::Deletable { .. }
+            | sessions::SessionRow::Blocked { .. }
+            | sessions::SessionRow::Cycle { .. }
+            | sessions::SessionRow::Unreadable { .. }
+            | sessions::SessionRow::Continues { .. } => None,
+        })
+        .collect()
 }
 
 /// Prints `freed`, and when any deletion failed the per-row stderr lines
@@ -800,7 +830,9 @@ fn finish(
         .filter(|row| {
             matches!(
                 row,
-                sessions::SessionRow::Deletable { .. } | sessions::SessionRow::Continues { .. }
+                sessions::SessionRow::Deletable { .. }
+                    | sessions::SessionRow::Continues { .. }
+                    | sessions::SessionRow::Refused { .. }
             )
         })
         .count()

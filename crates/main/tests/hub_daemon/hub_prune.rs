@@ -288,6 +288,74 @@ fn prune_dry_run_prints_the_hub_list_and_frees_nothing() {
 }
 
 #[test]
+fn prune_on_a_hub_refuses_a_held_cascade_set_for_run_and_dry_run() {
+    let world = world(true);
+    let root = hub_session(&world.a.home(), "p", ROOT, None);
+    let fork = hub_session(&world.a.home(), "p", FORK, Some(ROOT));
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+
+    let dry = client(
+        &world,
+        &[
+            "sessions",
+            "prune",
+            "--hub",
+            "box",
+            "--older-than",
+            "30d",
+            "--cascade",
+            "--dry-run",
+        ],
+    );
+    succeeds(&dry);
+    let dry_out = String::from_utf8_lossy(&dry.stdout);
+    for id in [ROOT, FORK] {
+        assert!(
+            dry_out.lines().any(|line| {
+                line.starts_with(&format!("session  {id}  "))
+                    && line.ends_with("  refused: its cascade set is held")
+            }),
+            "{dry_out}"
+        );
+    }
+    assert!(dry_out.contains("would free 0 B"), "{dry_out}");
+
+    let run = client(
+        &world,
+        &[
+            "sessions",
+            "prune",
+            "--hub",
+            "box",
+            "--older-than",
+            "30d",
+            "--cascade",
+            "--yes",
+        ],
+    );
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let run_err = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(
+        run_err.trim_end(),
+        format!(
+            "fiber: session {ROOT} could not be deleted: its cascade set is held by another process.\nfiber: 1 of 1 could not be deleted"
+        )
+    );
+    assert!(root.join("events.jsonl").is_file(), "the root remains");
+    assert!(fork.join("events.jsonl").is_file(), "the fork remains");
+    drop(held);
+    reap(world);
+}
+
+#[test]
 fn prune_confirms_the_exact_returned_items() {
     // Without `--yes` the command first asks for the dry run, prints it and
     // asks, then sends those items back as `expect`
