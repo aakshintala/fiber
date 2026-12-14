@@ -270,6 +270,57 @@ fn html_comes_back_as_markdown() {
 }
 
 #[test]
+fn web_fetch_decodes_gzip_and_deflate_before_content_type_handling() {
+    const HTML: &[u8] = b"<h1>Encoded</h1><p>decoded body</p>";
+    // Static gzip and zlib-wrapped deflate bodies for HTML above.
+    let responses = [
+        (
+            "gzip",
+            vec![
+                0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xb3, 0xc9, 0x30, 0xb4,
+                0x73, 0xcd, 0x4b, 0xce, 0x4f, 0x49, 0x4d, 0xb1, 0xd1, 0x07, 0xb2, 0x6d, 0x0a, 0xec,
+                0x52, 0x52, 0xc1, 0x5c, 0x85, 0xa4, 0xfc, 0x94, 0x4a, 0x1b, 0xfd, 0x02, 0x3b, 0x00,
+                0xb8, 0x1f, 0x6c, 0x14, 0x23, 0x00, 0x00, 0x00,
+            ],
+        ),
+        (
+            "deflate",
+            vec![
+                0x78, 0x9c, 0xb3, 0xc9, 0x30, 0xb4, 0x73, 0xcd, 0x4b, 0xce, 0x4f, 0x49, 0x4d, 0xb1,
+                0xd1, 0x07, 0xb2, 0x6d, 0x0a, 0xec, 0x52, 0x52, 0xc1, 0x5c, 0x85, 0xa4, 0xfc, 0x94,
+                0x4a, 0x1b, 0xfd, 0x02, 0x3b, 0x00, 0xce, 0x2c, 0x0b, 0xa1,
+            ],
+        ),
+    ];
+    for (encoding, bytes) in responses {
+        let response = ok("text/html; charset=utf-8", bytes).header("content-encoding", encoding);
+        let server = serve([response]);
+        let rig = Rig::new();
+        let url = format!("{}/", server.url());
+        let output = rig.fetch(&url);
+        assert_eq!(
+            code(&output),
+            None,
+            "{encoding}: {}",
+            fakes::text_of(&output)
+        );
+        let text = fakes::text_of(&output);
+        assert!(
+            text.contains("\n\n# Encoded\n\ndecoded body\n"),
+            "{encoding}: {text}"
+        );
+        let path = text
+            .lines()
+            .next()
+            .unwrap()
+            .rsplit_once("; raw page at ")
+            .unwrap()
+            .1;
+        assert_eq!(fs::read(path).unwrap(), HTML, "{encoding}");
+    }
+}
+
+#[test]
 fn an_html_page_is_saved_raw_byte_for_byte() {
     // Bytes that are not valid UTF-8 survive in the saved page.
     let body: Vec<u8> = b"<p>a\xffb</p>".to_vec();
@@ -657,6 +708,7 @@ fn the_classification_of_a_status_at_the_edges_of_2xx() {
         let head = Head {
             status,
             content_type: None,
+            content_encoding: None,
             location: None,
             content_length: None,
         };
@@ -702,6 +754,7 @@ fn only_a_redirect_status_with_a_location_redirects() {
         let head = Head {
             status,
             content_type: None,
+            content_encoding: None,
             location: location.map(str::to_owned),
             content_length: None,
         };
@@ -2204,6 +2257,7 @@ fn html_head() -> Head {
     Head {
         status: 200,
         content_type: Some("text/html".to_owned()),
+        content_encoding: None,
         location: None,
         content_length: None,
     }
