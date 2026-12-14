@@ -1857,16 +1857,21 @@ mod window {
     use std::path::PathBuf;
 
     use contract::events::{
-        AskStep, CompactionCompleted, CompactionStarted, CompactionTrigger, DecidedBy, Decision,
-        Empty, Environment, Event, FiberExited, FiberStarted, Grant, InputItem, JobCompleted,
-        JobStarted, Note, OpeningMessage, Outcome, PermissionRequested, PermissionResolved,
+        AskStep, CacheLifetime, CompactionCompleted, CompactionStarted, CompactionTrigger,
+        DecidedBy, Decision, Empty, Environment, Event, EventKind, FiberExited, FiberStarted,
+        Grant, InputItem, JobCompleted, JobStarted, Note, OpeningMessage, Outcome,
+        PermissionRequested, PermissionResolved, PreambleBuilt, PreambleReason, ReasoningCompleted,
         ReviewerRef, RuleScope, SessionStarted, StandingRule, TextCompleted, TurnStarted,
         UsageRecorded, Variables, VariablesSource,
     };
+    use contract::provider::Input;
     use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender, Tokens, Usage};
     use contract::{ActionId, Envelope, ErrorCode, GenerationId, JobId, RequestId, SessionId};
 
+    use serde_json::json;
+
     use crate::compaction::Carry;
+    use crate::conversation::rebuild_and_sent;
     use crate::resume::{Resumed, resumed, suspended};
     use crate::reviewer::{PendingAsks, render_reviewed};
 
@@ -2263,6 +2268,107 @@ mod window {
         }
         assert_eq!(folded.reviewed, reviewed);
         folded
+    }
+
+    fn preamble(system_prompt: &str, reason: PreambleReason) -> Event {
+        Event::PreambleBuilt(PreambleBuilt {
+            reason,
+            model: MODEL.into(),
+            context_window: 200_000,
+            trigger_at: None,
+            budget: None,
+            thinking: Some("high".into()),
+            tool_choice: "auto".into(),
+            cache_lifetime: CacheLifetime::OneHour,
+            credential: Some("work".into()),
+            system_prompt: system_prompt.into(),
+            tools: Vec::new(),
+            replaced: Vec::new(),
+        })
+    }
+
+    fn signed_reasoning() -> Event {
+        Event::ReasoningCompleted(ReasoningCompleted {
+            text: "private thought".into(),
+            provider_item: Some(json!({
+                "type": "thinking",
+                "thinking": "private thought",
+                "signature": "opaque"
+            })),
+        })
+    }
+
+    /// Replays the window selected by compaction, whose seed owns the
+    /// preamble built before its first `turn_started` line.
+    fn compaction_seeded_conversation(next_system_prompt: &str) -> Vec<Input> {
+        let session = Session::new();
+        session.write(&preamble("system A", PreambleReason::Start), None, None);
+        let start = session.write(&turn("compact"), Some("t_compact"), None);
+        compaction(&session, "t_compact", "a_note", Outcome::Completed);
+        session.write(&reply(), Some("t_compact"), Some("a_reasoning"));
+        session.write(&signed_reasoning(), Some("t_compact"), Some("a_reasoning"));
+        session.write(
+            &text("assistant words"),
+            Some("t_compact"),
+            Some("a_reasoning"),
+        );
+        session.write(
+            &preamble(next_system_prompt, PreambleReason::Resume),
+            None,
+            None,
+        );
+
+        let folded = resumed(&session.dir()).unwrap();
+        assert_eq!(folded.window, (0, start));
+        let lines = session.lines();
+        let window_start = usize::try_from(folded.window.1).unwrap();
+        assert_eq!(lines[window_start].kind(), EventKind::TurnStarted);
+        assert!(
+            lines[..window_start]
+                .iter()
+                .any(|line| line.kind() == EventKind::PreambleBuilt)
+        );
+
+        rebuild_and_sent(&lines[window_start..], MODEL, &HashSet::new(), folded.seed)
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn a_compaction_seed_drops_reasoning_when_the_next_preamble_changes() {
+        let conversation = compaction_seeded_conversation("system B");
+
+        assert!(
+            conversation
+                .iter()
+                .all(|input| !matches!(input, Input::Reasoning { .. })),
+            "{conversation:?}"
+        );
+        assert!(conversation.iter().any(
+            |input| matches!(input, Input::Assistant { text, .. } if text == "assistant words")
+        ));
+    }
+
+    #[test]
+    fn a_compaction_seed_keeps_reasoning_when_the_next_preamble_is_identical() {
+        let conversation = compaction_seeded_conversation("system A");
+        let expected = json!({
+            "type": "thinking",
+            "thinking": "private thought",
+            "signature": "opaque"
+        });
+
+        assert!(
+            conversation.iter().any(|input| matches!(
+                input,
+                Input::Reasoning {
+                    model,
+                    text,
+                    provider_item: Some(provider_item)
+                } if model == MODEL && text == "private thought" && provider_item == &expected
+            )),
+            "{conversation:?}"
+        );
     }
 
     #[test]
