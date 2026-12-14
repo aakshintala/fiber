@@ -344,19 +344,30 @@ fn model_lists_composition_parity() {
 }
 
 #[test]
-fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
+fn models_dev_deprecated_undated_hides_dated_snapshot() {
     let setup = Setup::new("fiber-models-dev-deprecated");
     setup.install_data(
         "acme-ext",
         "acme",
-        &["retired", "active", "unknown"],
+        &[
+            "retired",
+            "active",
+            "unknown",
+            "gpt-4o",
+            "gpt-4o-2024-08-06",
+            "gpt-4o-2024-08-6",
+            "gpt-4o2024-08-06",
+            "gpt-4o-2024x08-06",
+            "gpt-4o-2024-08x06",
+            "gpt-4o-2024-08-0x",
+        ],
         &json!({}),
     );
     add_models_dev_metadata(&setup, "acme-ext", "acme");
     setup.write_config(&json!({"model_lists":{"refresh_after":"60s"}}));
     fakes::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"active":{"status":"active"},"gpt-4o":{"status":"deprecated"},"gpt-4o-2024-08-06":{"status":"active"}}}}"#,
     )
     .unwrap();
     let clock = fakes::clock::FakeClock::new();
@@ -365,7 +376,9 @@ fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
     let fetch = catalog_fetch(json!({
         "acme": {"models": {
             "retired": {"status": "deprecated"},
-            "active": {"status": "active"}
+            "active": {"status": "active"},
+            "gpt-4o": {"status": "deprecated"},
+            "gpt-4o-2024-08-06": {"status": "active"}
         }}
     }))
     .0;
@@ -383,12 +396,38 @@ fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
         .unwrap();
         let listed = listed(result);
         assert!(
-            !listed.models.iter().any(|model| model == "acme/retired"),
+            !listed
+                .models
+                .iter()
+                .any(|model| { ["acme/retired", "acme/gpt-4o"].contains(&model.as_str()) }),
             "read {read:?} returned {:?}",
+            listed.models
+        );
+        assert!(
+            !listed
+                .models
+                .iter()
+                .any(|model| model == "acme/gpt-4o-2024-08-06"),
+            "read {read:?} returned the dated snapshot despite an active exact row: {:?}",
             listed.models
         );
         assert!(listed.models.iter().any(|model| model == "acme/active"));
         assert!(listed.models.iter().any(|model| model == "acme/unknown"));
+        for id in [
+            "gpt-4o-2024-08-6",
+            "gpt-4o2024-08-06",
+            "gpt-4o-2024x08-06",
+            "gpt-4o-2024-08x06",
+            "gpt-4o-2024-08-0x",
+        ] {
+            assert!(
+                listed
+                    .models
+                    .iter()
+                    .any(|model| model == &format!("acme/{id}")),
+                "read {read:?} omitted non-snapshot id {id}"
+            );
+        }
     }
 }
 

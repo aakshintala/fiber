@@ -2152,15 +2152,18 @@ shown by session views.
   with the step's summary. The default is the start of the latest turn that is
   not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
-  that may have changed files, and that none of it is undone. It lists every
-  job that still runs, all of which stop.
+  that may have changed files, and that none of it is undone. It lists every job
+  that still runs, all of which stop, and under "Not stopped by rewind (detached)"
+  every detached job the session started, which rewind leaves alone; Fiber does
+  not know whether those still run.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
   controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
-  ⟲ line names the new session and says what was not restored and which jobs
-  stopped. A rewound session keeps the point session's latest name at or before
-  the fork point, or the rewound session's latest name when the point has none.
+  ⟲ line names the new session, says what was not restored and lists only the
+  jobs that actually stopped. When none stopped, it omits the `jobs stopped:` segment. A
+  rewound session keeps the point session's latest name at or before the fork
+  point, or the rewound session's latest name when the point has none.
   The new session waits for a prompt.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without

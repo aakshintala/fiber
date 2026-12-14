@@ -786,15 +786,15 @@ pub(crate) fn fold_line(
     {
         let jobs = stopped_jobs_from_rewind_note(&rewind.note);
         let jobs = if jobs.is_empty() {
-            "none".to_owned()
+            String::new()
         } else {
-            jobs.join(", ")
+            format!(" · jobs stopped: {}", jobs.join(", "))
         };
         crash::place(
             turns,
             fold,
             crash::Aside::Line(Line::raw(format!(
-                "⟲ {} · nothing restored · jobs stopped: {jobs}",
+                "⟲ {} · nothing restored{jobs}",
                 envelope.session_id.0
             ))),
         );

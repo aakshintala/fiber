@@ -1757,13 +1757,14 @@ earlier point. A person starts one from the terminal, a driver with the
 - **A compaction is inherited by position.** A compaction completed in the old
   session at or before the point applies to the new session. One after it does
   not.
-- **Jobs stop.** Every job still running when the session is rewound stops,
-  whether it started before the point or after it. A job is a child of the
-  process that started it (`docs/tools.md`, "Background jobs"), and the new
-  session runs in a new process, so it starts with no jobs. Stopping is the
-  normal job stop, so a job ends `cancelled`, or `failed` with
-  `indeterminate`; the note lists both as stopped, so the model can start
-  again any it still needs.
+- **Jobs stop.** Every non-detached job still running when the session is
+  rewound stops, whether it started before the point or after it. A job is a
+  child of the process that started it (`docs/tools.md`, "Background jobs"),
+  and the new session runs in a new process, so it starts with no jobs of its
+  own. Detached jobs keep running through a rewind (`docs/tools.md`, "Background
+  jobs"); only an explicit `jobs stop` stops them. A stopped job ends
+  `cancelled`, or `failed` with `indeterminate`; the note lists both as stopped,
+  so the model can start again any it still needs.
 - **It starts with a provisional child name.** When the effective source name
   exists, the child writes `session_named` with `by: fork` and `fork of <root
   name>`, after stripping any existing `fork of ` prefixes. The source name is
@@ -1775,15 +1776,16 @@ earlier point. A person starts one from the terminal, a driver with the
   point it continues from, including one just after the person's input or
   after a step.
 - **The old session is closed first.** While the process still holds the old
-  session's lock, each job still running ends as the normal stop ends it,
-  `cancelled` or `failed` with `indeterminate`, before `rewound`, and the
-  note lists both as stopped. The summary's model call, when there is one,
-  is made on the old session, in a turn of its own whose input is the
-  `rewind` command, and its `usage_recorded` goes in the old session's
-  log. Then it writes `rewound`, naming the new session, the point and
-  the summary. `rewound` is the last line the process writes
-  to that log, and it closes the process boundary there as `fiber_exited`
-  does. Only then does the new session start.
+  session's lock, each non-detached job still running ends as a normal stop
+  does: `cancelled` or `failed` with `indeterminate`. The process writes those
+  completions before `rewound`, and the note lists only those jobs as stopped.
+  Detached jobs keep running and do not appear in that list. The summary's
+  model call, when there is one, is made on the old session, in a turn of its
+  own whose input is the `rewind` command, and its `usage_recorded` goes in the
+  old session's log. Then it writes `rewound`, naming the new session, the
+  point and the summary. `rewound` is the last line the process writes to that
+  log, and it closes the process boundary there as `fiber_exited` does. Only
+  then does the new session start.
 - **Only the holder rewinds.** The process that rewinds a session must hold
   it, or open it and take its lock when no process holds it, so it can close
   the session properly. Rewinding a session another process holds is refused,

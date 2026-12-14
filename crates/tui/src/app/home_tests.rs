@@ -637,6 +637,31 @@ fn home_screen_header_counts_follow_the_state_order() {
 }
 
 #[test]
+fn a_recent_crashed_row_counts_in_the_header() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [crashed("s_aaaaaaaaaaaaaaaa", "dead work")]}),
+    ));
+
+    let screen = app.home_screen().unwrap();
+    assert_eq!(
+        screen
+            .header
+            .counts
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["1 crashed"]
+    );
+    assert!(screen.list.iter().any(|line| matches!(
+        line,
+        ListLine::Exited { id, .. } if id == "s_aaaaaaaaaaaaaaaa"
+    )));
+}
+
+#[test]
 fn home_screen_header_says_no_sessions_yet_without_live_rows() {
     let mut app = home_with(80, 24, launch());
     let (_, recent) = linked(&mut app);

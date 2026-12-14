@@ -315,6 +315,7 @@ pub(super) fn render(
     cursor: &Cursor,
     send: &Send,
     jobs: &[String],
+    detached: &[String],
     list: List,
 ) -> Frame {
     let turns = fold.turns();
@@ -407,7 +408,7 @@ pub(super) fn render(
     } else if turns.is_empty() {
         below.push("No turns to rewind.".to_owned());
     } else {
-        below.extend(detail(cursor.point(), fold, jobs));
+        below.extend(detail(cursor.point(), fold, jobs, detached));
     }
     Frame {
         footer_action: true,
@@ -477,25 +478,39 @@ fn action_row(send: &Send, has_turns: bool) -> (String, Ink) {
 
 /// The detail under the rows: the chosen point's files Fiber's tools
 /// wrote since and calls that may have changed files, that none of it
-/// is undone, and every job that stops. With no chosen point the view
-/// says what to pick.
-fn detail(point: Option<(SessionId, u64)>, fold: &Fold, jobs: &[String]) -> Vec<String> {
-    let Some((session, seq)) = point else {
-        return vec!["Select a step boundary to rewind.".to_owned()];
+/// is undone, every job that stops, and detached jobs started in the session
+/// that Rewind does not stop. With no chosen point the view says what to pick
+/// and can still name detached jobs.
+fn detail(
+    point: Option<(SessionId, u64)>,
+    fold: &Fold,
+    jobs: &[String],
+    detached: &[String],
+) -> Vec<String> {
+    let mut details = if let Some((session, seq)) = point {
+        let model = fold.detail_model(&session, seq);
+        vec![
+            format!(
+                "Files written since the point: {}",
+                or_none(&model.writes.join(", "))
+            ),
+            format!(
+                "Calls that may have changed files: {}",
+                or_none(&model.executes.join(", "))
+            ),
+            "None of it is undone.".to_owned(),
+            format!("Jobs that stop: {}", or_none(&jobs.join(", "))),
+        ]
+    } else {
+        vec!["Select a step boundary to rewind.".to_owned()]
     };
-    let model = fold.detail_model(&session, seq);
-    vec![
-        format!(
-            "Files written since the point: {}",
-            or_none(&model.writes.join(", "))
-        ),
-        format!(
-            "Calls that may have changed files: {}",
-            or_none(&model.executes.join(", "))
-        ),
-        "None of it is undone.".to_owned(),
-        format!("Jobs that stop: {}", or_none(&jobs.join(", "))),
-    ]
+    if !detached.is_empty() {
+        details.push(format!(
+            "Not stopped by rewind (detached): {}",
+            detached.join(", ")
+        ));
+    }
+    details
 }
 
 /// An empty list reads as none.

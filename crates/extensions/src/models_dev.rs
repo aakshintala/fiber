@@ -510,6 +510,10 @@ pub fn spawn_if_due(
     }
 }
 
+pub(crate) fn retain_by_name(models: Vec<ModelData>) -> Vec<ModelData> {
+    retain_capable_models(models, &[], &CatalogMeta::default(), &Value::Null)
+}
+
 /// Merge the cached catalog into rows before provider admission validates them.
 pub fn merge_admission(
     home: &Path,
@@ -519,7 +523,7 @@ pub fn merge_admission(
     enabled: bool,
 ) -> Vec<ModelData> {
     let Some(metadata) = provider_metadata(extension_dir, provider) else {
-        return cautious(models);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let catalog = load_catalog(home, enabled, &models, &meta);
@@ -560,13 +564,14 @@ pub(crate) fn merge_admission_prepared(
     catalog: Option<&Value>,
 ) -> Vec<ModelData> {
     let Some(metadata) = metadata else {
-        return cautious(models);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let empty = Value::Object(Default::default());
     let catalog = catalog.unwrap_or(&empty);
     retain_capable_models(
         enrich(models, &metadata.generated, &meta, catalog),
+        &metadata.generated,
         &meta,
         catalog,
     )
@@ -574,6 +579,7 @@ pub(crate) fn merge_admission_prepared(
 
 fn retain_capable_models(
     models: Vec<ModelData>,
+    generated: &[ModelData],
     meta: &CatalogMeta,
     catalog: &Value,
 ) -> Vec<ModelData> {
@@ -582,17 +588,49 @@ fn retain_capable_models(
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
             let Some(entry) = catalog_entry(catalog, &source, &id) else {
-                return true;
+                let generated = generated.iter().any(|known| known.id == model.id);
+                return generated || !is_non_chat_model(&model.id);
             };
-            let outputs_text = entry
+            let output = entry
                 .get("modalities")
                 .and_then(|modalities| modalities.get("output"))
-                .and_then(Value::as_array)
-                .is_none_or(|output| output.iter().any(|kind| kind == "text"));
-            let calls_tools = entry.get("tool_call").and_then(Value::as_bool) != Some(false);
-            outputs_text && calls_tools
+                .and_then(Value::as_array);
+            let calls_tools = entry.get("tool_call").and_then(Value::as_bool);
+            let outputs_text =
+                output.is_some_and(|output| output.iter().any(|kind| kind == "text"));
+            if output.is_some() && !outputs_text || calls_tools == Some(false) {
+                return false;
+            }
+            let complete = output.is_some() && calls_tools.is_some();
+            complete || !is_non_chat_model(&model.id)
         })
         .collect()
+}
+
+const NON_CHAT_MODEL_MARKERS: &[&str] = &[
+    "tts",
+    "whisper",
+    "transcribe",
+    "realtime",
+    "audio",
+    "image",
+    "moderation",
+    "lyria",
+    "deep-research",
+    "nano-banana",
+    "embedding",
+    "embed",
+    "rerank",
+];
+
+fn is_non_chat_model(id: &str) -> bool {
+    if id == "sam-3.1" {
+        return true;
+    }
+    let id = id.to_ascii_lowercase();
+    NON_CHAT_MODEL_MARKERS
+        .iter()
+        .any(|marker| id.contains(marker))
 }
 
 fn generated_models(file: &Value) -> Vec<ModelData> {
@@ -1108,16 +1146,17 @@ pub fn apply(
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, meta);
-                if catalog_entry(projected, &source, &id)
-                    .and_then(|entry| entry.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("deprecated")
-                {
+                if catalog_status(projected, &source, &id) == Some("deprecated") {
                     applied.deprecated.insert(format!("{name}/{}", model.id));
                 }
             }
         }
-        data.models = enrich(data.models, &metadata.generated, meta, projected);
+        data.models = retain_capable_models(
+            enrich(data.models, &metadata.generated, meta, projected),
+            &metadata.generated,
+            meta,
+            projected,
+        );
         updates.push((name, data.models));
     }
     for (name, models) in updates {
@@ -1297,6 +1336,27 @@ fn canonical_catalog_id(id: &str) -> Option<&str> {
             .enumerate()
             .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
     .then_some(base)
+}
+
+// A deprecated undated row applies to dated snapshots, even when a snapshot has its own row.
+fn catalog_status<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a str> {
+    let entry = catalog_entry(catalog, source, id)?;
+    let status = status_of(entry);
+    if status == Some("deprecated") {
+        return status;
+    }
+    if catalog.get(source)?.get(id).is_some() {
+        return canonical_catalog_id(id)
+            .and_then(|base| catalog.get(source).and_then(|models| models.get(base)))
+            .and_then(status_of)
+            .filter(|status| *status == "deprecated")
+            .or(status);
+    }
+    status
+}
+
+fn status_of(entry: &Value) -> Option<&str> {
+    entry.get("status").and_then(Value::as_str)
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.
