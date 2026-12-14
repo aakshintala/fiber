@@ -542,3 +542,30 @@ fn quota_view_fetch_registers_its_tag_and_the_answer_settles_it() {
     assert_eq!(app.outbox.waiting(&id), None);
     assert!(!app.panel_state.quota.fetching());
 }
+
+#[test]
+fn closing_on_a_turn_end_quota_query_is_no_answer() {
+    use crate::app::Waiting;
+    let mut app = attached();
+    let id = first(&mut app);
+    let line = session_line(
+        "command_rejected",
+        json!({"command_id": id, "code": "closing", "message": "The session is closing."}),
+    );
+    assert!(
+        queries(app.on_line(line)).is_empty(),
+        "a closing query is not retried"
+    );
+    assert_eq!(app.outbox.waiting(&id), None, "its tag settles");
+    assert!(
+        matches!(app.panel_state.quota.ask, super::Ask::Idle),
+        "no answer leaves the query idle, not refused"
+    );
+    assert_eq!(app.notice(), None);
+    // The next turn end asks again, as after any answer.
+    app.on_line(live(SESSION, json!({"state": "streaming"})));
+    assert_eq!(
+        queries(app.on_line(live(SESSION, json!({"state": "idle"})))).len(),
+        1
+    );
+}

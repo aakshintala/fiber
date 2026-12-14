@@ -2600,3 +2600,62 @@ fn delegate_fold_resume_clears_the_open_run_and_spares_another_view() {
         "the resumed-away run holds no figures of its own"
     );
 }
+
+/// A session `command_rejected` for `id` from `session` with `closing`.
+fn session_closing(session: &str, id: &str) -> Line {
+    Line::Session(crate::app::testkit::envelope_with_metadata(
+        EventKind::CommandRejected,
+        contract::SessionId(session.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        json!({"command_id": id, "code": "closing", "message": "The session is closing."})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    ))
+}
+
+/// The branch queries among `lines`.
+fn shells(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .filter(|line| {
+            serde_json::from_str::<Value>(line).is_ok_and(|line| line["command"] == "shell")
+        })
+        .count()
+}
+
+#[test]
+fn closing_on_a_turn_end_branch_query_is_no_answer() {
+    use crate::app::Waiting;
+    use crate::app::panel::Branch;
+    let mut app = home();
+    let out = opened(&mut app);
+    let first = branch_query(&ack(&mut app, &out));
+    assert!(answer(&mut app, &first, "main\n").is_empty());
+    app.on_line(live(SESSION, json!({"state": "streaming"})));
+    let id = branch_query(&app.on_line(live(SESSION, json!({"state": "idle"}))));
+    // A second turn end while the query flies is held for after it.
+    app.on_line(live(SESSION, json!({"state": "streaming"})));
+    assert_eq!(
+        shells(&app.on_line(live(SESSION, json!({"state": "idle"})))),
+        0
+    );
+
+    let after = app.on_line(session_closing(SESSION, &id));
+    assert_eq!(
+        shells(&after),
+        0,
+        "a closing query is not retried: {after:?}"
+    );
+    assert_eq!(app.outbox.waiting(&id), None, "its tag settles");
+    assert!(app.panel_state.asked.is_none());
+    assert_eq!(
+        app.panel_state().branch(),
+        Some(&Branch::Named("main".to_owned())),
+        "no answer keeps the last branch"
+    );
+    assert_eq!(app.notice(), None);
+}

@@ -1696,3 +1696,61 @@ fn unreadable_exited_row() -> App {
     app.focus = Some(crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)));
     app
 }
+
+/// Opens the stop question for the live row of `session`.
+fn stop_question_for(app: &mut App, session: &str) {
+    let key = app
+        .home
+        .sessions
+        .live()
+        .iter()
+        .find(|row| row.id.0 == session)
+        .map(|row| row.key)
+        .unwrap_or_else(|| panic!("{session} is live"));
+    assert_eq!(app.ask_stop(key), Effect::None);
+    assert!(app.stop_question().is_some(), "the stop question is open");
+}
+
+#[test]
+fn session_left_exited_closes_the_stop_question_for_that_session() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert_eq!(
+        app.stop_question(),
+        None,
+        "the gone session's question closes"
+    );
+    assert!(!app.quit_open());
+}
+
+#[test]
+fn session_left_for_another_session_keeps_the_stop_question() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
+    assert!(
+        app.stop_question().is_some(),
+        "another session's exit keeps it"
+    );
+}
+
+#[test]
+fn session_left_keeps_an_open_close_all_question() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    assert_eq!(slash(&mut app, "/close all"), Effect::None);
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert_eq!(
+        app.close_all_question(),
+        Some((2, 2, 0, 0)),
+        "the close-all question never live-updates"
+    );
+}

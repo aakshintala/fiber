@@ -7255,3 +7255,149 @@ mod shell_parent_refusal_tests {
         }
     }
 }
+
+/// A relay whose kept `close` (with `now` when `now`) the session
+/// accepts, after which the session logs `fiber_exited` and ends its
+/// connection: the hub saw the close accepted, then the exit.
+fn closed_then_exited(now: bool) -> Ended {
+    let mut ended = Ended::start("turn_completed", true, &["c_close"], &[]);
+    lock(&ended.kept)[0].1 = json!({"id": "c_close", "command": "close", "args": {"now": now}})
+        .as_object()
+        .unwrap()
+        .clone();
+    ended.say(json!({"kind": "command_accepted", "payload": {"command_id": "c_close"}}));
+    let ack = ended.line();
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    assert_eq!(ack["payload"]["command_id"], "c_close", "{ack}");
+    ended.log_exit();
+    ended.close_session();
+    ended
+}
+
+/// An exited relay whose session never accepted a `close`.
+fn exited_unmarked() -> Ended {
+    let mut ended = Ended::start("turn_completed", true, &[], &[]);
+    ended.log_exit();
+    ended.close_session();
+    ended
+}
+
+impl Ended {
+    /// The session's log gains its final `fiber_exited`.
+    fn log_exit(&self) {
+        use std::io::Write;
+        let path = self
+            .dir
+            .join("projects")
+            .join("-p")
+            .join("sessions")
+            .join(END_SID)
+            .join("events.jsonl");
+        let mut log = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(
+            log,
+            "{{\"kind\":\"fiber_exited\",\"seq\":2,\"session_id\":\"{END_SID}\",\"payload\":{{}}}}"
+        )
+        .unwrap();
+    }
+
+    /// Routes a new client command `command` with `args` as `id`, as the
+    /// connection does for a line it read.
+    fn route_new(&self, id: &str, command: &str, args: Value) {
+        let line = json!({"id": id, "command": command, "args": args})
+            .as_object()
+            .unwrap()
+            .clone();
+        route(
+            &CommandId(id.to_owned()),
+            END_SID,
+            line,
+            &self.hub,
+            &self.client_writer,
+            &self.relays,
+            None,
+            false,
+            None,
+        );
+    }
+}
+
+#[test]
+fn accepted_close_with_now_refuses_a_post_exit_quota_and_a_prompt_resumes() {
+    let mut ended = closed_then_exited(true);
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert!(
+        ended.starter.resumed().is_empty(),
+        "a passive query resumes nothing"
+    );
+
+    ended.route_new(
+        "c_p",
+        "prompt",
+        json!({"content": [{"type": "text", "text": "hi"}]}),
+    );
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_p", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 1, "the prompt resumes it");
+
+    // The resume cleared the mark: once the resumed process ends on its
+    // own, any command resumes it again.
+    assert!(
+        ended
+            .starter
+            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN),
+        "the resumed session ends"
+    );
+    ended.route_new("c_q2", "quota", json!({"fetch": false}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q2", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 2, "the mark cleared");
+}
+
+#[test]
+fn accepted_close_without_now_marks_the_session_closed() {
+    let mut ended = closed_then_exited(false);
+    ended.route_new(
+        "c_s",
+        "shell",
+        json!({"command": "git status", "send": false}),
+    );
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert!(ended.starter.resumed().is_empty());
+}
+
+#[test]
+fn closed_session_resumes_for_a_full_subscribe() {
+    let mut ended = closed_then_exited(true);
+    ended.route_new("c_sub", "subscribe", json!({"level": "summary"}));
+    let line = ended.line();
+    assert_eq!(
+        line["payload"]["code"], "closing",
+        "a summary subscribe: {line}"
+    );
+    assert!(ended.starter.resumed().is_empty());
+
+    ended.route_new("c_full", "subscribe", json!({"level": "full"}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_full", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 1, "a full subscribe resumes");
+}
+
+#[test]
+fn unmarked_exit_resumes_for_any_command() {
+    let mut ended = exited_unmarked();
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 1);
+}

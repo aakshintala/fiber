@@ -8956,3 +8956,43 @@ fn read_only_archived_row_stays_archived_out_of_the_feed() {
         "the archived row draws nowhere: {text}"
     );
 }
+
+/// A linked home attached to `s_aaaaaaaaaaaaaaaa` with `/delete`'s question
+/// open over it; `s_bbbbbbbbbbbbbbbb` is live beside it.
+fn attached_delete_question() -> App {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(status("s_bbbbbbbbbbbbbbbb"));
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "/delete".chars() {
+        assert_eq!(app.on_key(Key::Char(ch), now), Effect::None);
+    }
+    let lines = crate::app::testkit::sent(app.on_key(Key::Enter, now));
+    assert_eq!(lines.len(), 1, "`/delete` asks the hub for its set");
+    let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
+    app.on_line(accepted(
+        &id,
+        json!({"sessions": ["s_aaaaaaaaaaaaaaaa"], "held": ["s_aaaaaaaaaaaaaaaa"]}),
+    ));
+    assert!(app.home_question_open(), "the delete question is open");
+    app
+}
+
+#[test]
+fn session_left_exit_closes_the_attached_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert!(
+        !app.home_question_open(),
+        "the gone session's question closes"
+    );
+}
+
+#[test]
+fn session_left_exit_of_another_session_keeps_the_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
+    assert!(app.home_question_open(), "another session's exit keeps it");
+}

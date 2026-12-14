@@ -1384,3 +1384,45 @@ fn a_flushed_held_start_leaves_no_registry_entry_once_answered() {
     app.disconnected();
     assert_eq!(app.outbox.hub_id(&start), None);
 }
+
+/// The feed's `session_left` for `session`, ended `how`.
+fn left(session: &str, how: &str) -> Line {
+    hub(
+        "session_left",
+        json!({"session_id": session, "how": how, "project": "-w"}),
+    )
+}
+
+/// An app attached to `S_A` whose feed folds `line` before the link drops.
+fn dropped_after(line: Line) -> App {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, line);
+    app.disconnected();
+    app
+}
+
+#[test]
+fn session_left_exited_for_the_attached_session_is_an_explicit_stop() {
+    let mut app = dropped_after(left(S_A, "exited"));
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+}
+
+#[test]
+fn session_left_crashed_keeps_the_ordinary_reconnect() {
+    let mut app = dropped_after(left(S_A, "crashed"));
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+}
+
+#[test]
+fn session_left_exited_for_another_session_keeps_the_ordinary_reconnect() {
+    let mut app = dropped_after(left(S_B, "exited"));
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+}

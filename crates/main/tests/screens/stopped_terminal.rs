@@ -81,6 +81,39 @@ fn assert_exited(setup: &Setup, id: &str) {
     );
 }
 
+/// Waits for this run's hub to stop: its socket goes and its `hub serve`
+/// process exits.
+fn reap_hub(setup: &Setup, what: &str) {
+    support::pty::until_hub_exits(setup.deadline, &setup.hub_socket(), &setup.home(), what);
+}
+
+/// Stops whatever runs and reaps the hub: `fiber stop` must find the
+/// resumed session and the hub it started.
+fn stop_and_reap(setup: &Setup, what: &str) {
+    stop_fiber(setup);
+    reap_hub(setup, what);
+}
+
+/// No process start follows the session's first `fiber_exited`: nothing
+/// resumed it after the stop.
+fn assert_not_resumed(setup: &Setup, id: &str) {
+    let events = fs::read_to_string(support::session_dir(setup, id).join("events.jsonl")).unwrap();
+    let lines = support::complete_lines(&events);
+    let exit = lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_exited")
+        .unwrap_or_else(|| panic!("{id} logged its exit: {lines:?}"));
+    let resumed: Vec<&Value> = lines
+        .iter()
+        .skip(exit)
+        .filter(|line| line["kind"] == "fiber_started")
+        .collect();
+    assert!(
+        resumed.is_empty(),
+        "nothing resumed {id} after its exit: {resumed:?}"
+    );
+}
+
 /// Waits until the same session has written its next process-start line.
 fn wait_for_process_runs(setup: &Setup, id: &str, count: usize) {
     let path = support::session_dir(setup, id).join("events.jsonl");
@@ -223,6 +256,19 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
     assert_eq!(second_output.status.code(), Some(0));
     let first_output = first.wait();
     assert_eq!(first_output.status.code(), Some(0));
+
+    // Nothing is left to stop: a session the terminals resumed after Close
+    // all would be counted here. The hub may already have idled out.
+    let output = support::run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout == "Stopped 0 sessions and the hub.\n" || stdout == "Nothing running.\n",
+        "no session survived Close all: {stdout}"
+    );
+    reap_hub(&setup, "the idle hub to stop");
+    assert_not_resumed(&setup, &first_id);
+    assert_not_resumed(&setup, &second_id);
 }
 
 /// An active turn, its conversation and a draft survive `fiber stop`. Enter
@@ -284,6 +330,8 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         "the session stays exited"
     );
     assert_exited(&setup, &id);
+    reap_hub(&setup, "the stopped hub to exit");
+    assert_not_resumed(&setup, &id);
 
     let prompt = run.write(b"\r");
     wait_for_process_runs(&setup, &id, 2);
@@ -304,10 +352,12 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         UnixStream::connect(setup.session_socket(&id)).is_ok(),
         "the prompt resumes the same session"
     );
+    stop_and_reap(&setup, "the replacement hub to exit");
 }
 
-/// An open delete question closes with the stopped hub and does not trigger
-/// an automatic resume.
+/// `/delete`'s question open over the attached session closes when
+/// `fiber stop` ends that session, the stopped banner shows over the
+/// conversation, and nothing resumes it.
 #[test]
 fn fiber_stop_with_a_delete_question_does_not_retry() {
     let setup = Setup::new();
@@ -324,26 +374,18 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
         grid.contents.contains("Finished.") && grid.contents.contains("completed")
     });
 
-    let home = run.write(b"/home\r");
-    run.wait_screen(home, "the home session list", |grid| {
-        grid.contents.contains("first") && grid.contents.contains("1 live")
-    });
-    let focus = run.write(b"\x1b[D");
-    run.wait_screen(focus, "the focused live session row", |grid| {
-        grid.contents.contains("Delete stop")
-    });
-    let delete = run.write(b"\x1b[3~");
-    run.wait_screen(delete, "the stop question", |grid| {
-        grid.contents.contains("Stop ") && grid.contents.contains("Enter")
+    let delete = run.write(b"/delete\r");
+    run.wait_screen(delete, "the delete question over the session", |grid| {
+        grid.contents.contains("permanently") && grid.contents.contains("Esc keep")
     });
 
     stop_fiber(&setup);
-    let stopped = run.wait_screen(delete, "the stop banner over the conversation", |grid| {
+    run.wait_screen(delete, "the stop banner over the conversation", |grid| {
         grid.contents.contains(STOPPED)
             && grid.contents.contains("Finished.")
-            && !grid.contents.contains("Stop ")
+            && !grid.contents.contains("permanently")
     });
-    assert!(stopped.contents.contains(STOPPED));
+    reap_hub(&setup, "the stopped hub to exit");
     assert!(
         UnixStream::connect(setup.hub_socket()).is_err(),
         "the hub stays stopped"
@@ -353,6 +395,7 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
         "the session stays exited"
     );
     assert_exited(&setup, &id);
+    assert_not_resumed(&setup, &id);
 }
 
 /// An approval stays closed after `fiber stop` and returns only when a prompt
@@ -384,6 +427,8 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         "the session stays exited"
     );
     assert_exited(&setup, &id);
+    reap_hub(&setup, "the stopped hub to exit");
+    assert_not_resumed(&setup, &id);
 
     let resume = run.write(b"resume\r");
     wait_for_process_runs(&setup, &id, 2);
@@ -399,4 +444,5 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         UnixStream::connect(setup.session_socket(&id)).is_ok(),
         "the prompt resumes the same session"
     );
+    stop_and_reap(&setup, "the replacement hub to exit");
 }

@@ -2810,3 +2810,81 @@ fn slot_form_wrong_shapes_fall_back_with_one_cached_notice() {
         assert_eq!(app.notices.lines().len(), 1, "{shape:?}");
     }
 }
+
+/// An attached app holding one approval from `S_A`, shown, and one from
+/// `S_B`, waiting behind it.
+fn two_session_approvals() -> App {
+    let mut app = crate::app::testkit::attached(80, 40);
+    app.on_line(crate::app::testkit::hello());
+    for (session, action, id) in [(S_A, "a_1", "r_1"), (S_B, "a_2", "r_2")] {
+        app.on_line(Line::Session(call(
+            session,
+            action,
+            "shell",
+            json!({"command": "npm test"}),
+        )));
+        app.on_line(Line::Session(request(
+            session,
+            action,
+            id,
+            json!({"step": "review"}),
+        )));
+    }
+    app
+}
+
+/// The open panel's header text, or `None` when the panel is closed.
+fn app_header(app: &App) -> Option<String> {
+    app.panel().and_then(|panel| panel.lines.first().cloned())
+}
+
+/// `session`'s final process line.
+fn fiber_exited(session: &str) -> Line {
+    Line::Session(envelope(
+        session,
+        "fiber_exited",
+        json!({"exit_code": 0, "usage": contract::shapes::Usage::default()}),
+        "a_x",
+    ))
+}
+
+/// The feed's `session_left` for `session`, ended `how`.
+fn session_left(session: &str, how: &str) -> Line {
+    Line::Hub(contract::HubLine {
+        kind: contract::HubEventKind::SessionLeft,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: json!({"session_id": session, "how": how, "project": "-w"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    })
+}
+
+#[test]
+fn session_exit_by_fiber_exited_retires_only_that_sessions_requests() {
+    let mut app = two_session_approvals();
+    let before = app_header(&app).expect("the panel is open");
+    assert!(
+        before.contains(S_A) && before.contains("1 of 2"),
+        "{before}"
+    );
+
+    app.on_line(fiber_exited(S_A));
+    let after = app_header(&app).expect("the other session's request stays");
+    assert!(after.contains(S_B) && after.contains("1 of 1"), "{after}");
+
+    app.on_line(fiber_exited(S_B));
+    assert_eq!(app_header(&app), None, "the panel closes with the last one");
+}
+
+#[test]
+fn session_exit_by_session_left_retires_only_that_sessions_requests() {
+    let mut app = two_session_approvals();
+    app.on_line(session_left(S_B, "exited"));
+    let after = app_header(&app).expect("the shown request stays");
+    assert!(after.contains(S_A) && after.contains("1 of 1"), "{after}");
+
+    app.on_line(session_left(S_A, "exited"));
+    assert_eq!(app_header(&app), None, "the panel closes with the last one");
+}
