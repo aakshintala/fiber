@@ -2149,8 +2149,9 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   with the step's summary. The default is the start of the latest turn that is
   not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
-  that may have changed files, and that none of it is undone. It lists every
-  job that still runs, all of which stop.
+  that may have changed files, and that none of it is undone. It lists every job
+  that still runs. Non-detached jobs stop; a detached job keeps running
+  (`docs/tools.md`, "Background jobs") and is listed as left running.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
   controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.

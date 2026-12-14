@@ -503,22 +503,15 @@ impl App {
         ))
     }
 
-    /// Every job that stops with the rewind: the running jobs beside
-    /// the running delegates, a delegate listed like other jobs.
+    /// Every non-detached job that stops with the rewind, plus the running
+    /// delegates, which are listed like other jobs.
     pub(in crate::app) fn rewind_stopping(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .panel_state
-            .running_jobs()
-            .into_iter()
-            .map(|(_, description)| description.to_owned())
-            .collect();
-        out.extend(
-            self.panel_state
-                .running_delegates()
-                .into_iter()
-                .map(|(_, description)| description.to_owned()),
-        );
-        out
+        self.panel_state.rewind_jobs().0
+    }
+
+    /// Detached jobs the rewind leaves running, for the screen only.
+    pub(in crate::app) fn rewind_detached(&self) -> Vec<String> {
+        self.panel_state.rewind_jobs().1
     }
 
     /// Handles the open rewind view's keys: moving, opening turns,

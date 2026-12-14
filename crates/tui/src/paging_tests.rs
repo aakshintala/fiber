@@ -4405,7 +4405,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
             pages.page_text_open(at).is_some_and(|(rows, _)| {
                 texts(&rows)
                     .iter()
-                    .any(|line| line.contains("jobs stopped:"))
+                    .any(|line| line.contains("⟲ s_ccc · nothing restored"))
             })
         })
         .expect("a page contains the rewind line");
@@ -4419,7 +4419,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&before.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the live stop line drops the broken run: {before:?}"
     );
 
@@ -4430,7 +4430,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&after.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the reloaded stop line drops the broken run: {after:?}"
     );
     assert!(

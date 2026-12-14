@@ -281,8 +281,15 @@ impl Rewind {
 }
 
 /// The rewind view's frame for the session view screen.
-pub(crate) fn frame(state: &Rewind, jobs: &[String], list: List) -> Frame {
-    view::render(&state.fold, &state.cursor, &state.send, jobs, list)
+pub(crate) fn frame(state: &Rewind, jobs: &[String], detached: &[String], list: List) -> Frame {
+    view::render(
+        &state.fold,
+        &state.cursor,
+        &state.send,
+        jobs,
+        detached,
+        list,
+    )
 }
 
 #[cfg(test)]

@@ -299,6 +299,41 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
 }
 
 #[test]
+fn a_detached_job_cancelled_before_rewind_is_not_reported_as_stopped() {
+    let mut app = crashed();
+    feed_durable(
+        &mut app,
+        "job_started",
+        10_000,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
+    feed_durable(
+        &mut app,
+        "job_completed",
+        11_000,
+        json!({"job_id": "j_detached", "status": "cancelled"}),
+    );
+    rewound(&mut app, 60_000);
+    let lines = texts(&app);
+
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("jobs stopped:")),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("sleep 300")),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn the_rewound_line_lists_only_cancelled_and_indeterminate_stops() {
     let mut app = app();
     // Five jobs still running when the session is rewound: a cancelled
