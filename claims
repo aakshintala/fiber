@@ -349,3 +349,15 @@ crates/main/tests/main_journeys.rs:418-419	fiber-6131	plan	2026-12-14T11:58:52Z	
 crates/main/tests/providers/login.rs:262-263	fiber-6131	plan	2026-12-14T11:58:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 crates/main/tests/providers/login.rs:1982-1983	fiber-6131	plan	2026-12-14T11:58:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 docs/user/login.md:26-27	fiber-6131	plan	2026-12-14T11:58:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/tui/src/app/panel.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/rewind/send.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/session_views.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/rewind.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/rewind/view.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/turn/crash.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/turn.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/rewind_tests.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/app/session_view_slots_tests.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/turn/crash_tests.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/tui/src/paging_tests.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+docs/tui.md	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
