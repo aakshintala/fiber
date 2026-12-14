@@ -156,6 +156,20 @@ impl App {
         Effect::None
     }
 
+    /// The attached session `id` exited: a stop or delete question about
+    /// it closes, so it cannot cover the stopped view (`docs/tui.md`, "A
+    /// dropped connection"). A question about another session stays until
+    /// Enter, which then sends nothing and closes it; the close-all
+    /// question never live-updates.
+    pub(in crate::app) fn retire_gone_prompt(&mut self, id: &SessionId) {
+        if matches!(
+            self.home.questions.prompt(),
+            Some(Prompt::Stop { id: asked, .. } | Prompt::Delete { id: asked, .. }) if asked == id
+        ) {
+            self.close_prompt();
+        }
+    }
+
     /// Enter in the stop question: `close` with `now` for its session,
     /// with a `summary` subscribe first where this connection holds
     /// nothing, then the question closes and the rail's focus drops. With

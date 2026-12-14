@@ -1141,6 +1141,13 @@ impl PanelState {
         std::mem::replace(&mut self.again, false)
     }
 
+    /// The branch query got `closing`, no answer: it clears with the row
+    /// as it was, and a turn end held while it flew sends nothing.
+    fn unanswer_branch(&mut self) {
+        self.asked = None;
+        self.again = false;
+    }
+
     /// Folds a `session_status` into the turn baseline: the first status
     /// after attach only sets it; a later settled status after a busy one
     /// ends a turn. Returns whether this status ends a turn.
@@ -1335,9 +1342,14 @@ impl App {
                         && rejected.command_id.as_ref().is_some_and(|id| {
                             self.panel_state.asked.as_deref() == Some(id.0.as_str())
                         })
-                        && self.panel_state.refuse_branch()
                     {
-                        send.extend(self.branch_query());
+                        // A session closed through the hub answers
+                        // `closing`: no answer, and no query goes again.
+                        if rejected.code == contract::ErrorCode::Closing {
+                            self.panel_state.unanswer_branch();
+                        } else if self.panel_state.refuse_branch() {
+                            send.extend(self.branch_query());
+                        }
                     }
                 }
             },
@@ -1379,7 +1391,16 @@ impl App {
 
     /// A hub `command_rejected` for the branch query leaves the row out,
     /// with no notice, and clears the query so the next turn end sends.
-    pub(super) fn panel_refused(&mut self, id: &str) -> Vec<String> {
+    /// A `closing` one is no answer: the queries clear and nothing is
+    /// sent again.
+    pub(super) fn panel_refused(&mut self, id: &str, closing: bool) -> Vec<String> {
+        if closing {
+            self.panel_state.quota.unanswered(id);
+            if self.panel_state.asked.as_deref() == Some(id) {
+                self.panel_state.unanswer_branch();
+            }
+            return Vec::new();
+        }
         self.panel_state.quota.refuse(id);
         if self.panel_state.asked.as_deref() == Some(id) && self.panel_state.refuse_branch() {
             return self.branch_query().into_iter().collect();

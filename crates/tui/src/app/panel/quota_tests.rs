@@ -545,7 +545,6 @@ fn quota_view_fetch_registers_its_tag_and_the_answer_settles_it() {
 
 #[test]
 fn closing_on_a_turn_end_quota_query_is_no_answer() {
-    use crate::app::Waiting;
     let mut app = attached();
     let id = first(&mut app);
     let line = session_line(

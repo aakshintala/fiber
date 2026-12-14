@@ -2629,7 +2629,6 @@ fn shells(lines: &[String]) -> usize {
 
 #[test]
 fn closing_on_a_turn_end_branch_query_is_no_answer() {
-    use crate::app::Waiting;
     use crate::app::panel::Branch;
     let mut app = home();
     let out = opened(&mut app);

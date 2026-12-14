@@ -1426,3 +1426,20 @@ fn session_left_exited_for_another_session_keeps_the_ordinary_reconnect() {
     assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
     assert_eq!(app.banner(), banner(1));
 }
+
+#[test]
+fn explicit_stop_ignores_an_exit_the_opening_fold_replays() {
+    let mut app = home();
+    linked(&mut app);
+    let lines = started(&mut app, S_A);
+    // The subscribe's boundary: lines up to seq 5 are the log's replay.
+    fold(&mut app, lasted(S_A, &id_of(&lines[0]), 5));
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+    assert_eq!(
+        app.next_retry(),
+        Some(Duration::from_millis(500)),
+        "an earlier run's exit is not this stop"
+    );
+    assert_eq!(app.banner(), banner(1));
+}

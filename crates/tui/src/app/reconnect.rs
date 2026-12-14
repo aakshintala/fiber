@@ -58,6 +58,14 @@ impl App {
         self.reconnect.prompt_resume_pending = false;
     }
 
+    /// The attached session started a process again: its last exit no
+    /// longer stops this terminal.
+    pub(super) fn note_started(&mut self) {
+        self.reconnect.stopped = false;
+        self.reconnect.prompt_requested = false;
+        self.reconnect.prompt_resume_pending = false;
+    }
+
     /// Whether one prompt may grant the stopped session an immediate
     /// connection attempt.
     pub(super) fn request_stopped_resume(&mut self) -> bool {

@@ -13,7 +13,7 @@ use batch::batchable;
 use hub::Connection;
 use kitty_writer::{Item, KittyWriter, TtyLock};
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
@@ -72,35 +72,6 @@ impl ExitCause {
 type LoopResult = Result<Option<i32>, ExitCause>;
 
 const CODE_FIELD: &str = "code";
-
-/// The close commands that must reach their sessions before this terminal exits.
-fn close_ids(lines: &[Sent]) -> BTreeSet<String> {
-    lines
-        .iter()
-        .filter_map(|sent| {
-            let line = serde_json::from_str::<serde_json::Value>(&sent.line).ok()?;
-            if line.get("command").and_then(serde_json::Value::as_str) == Some("close") {
-                Some(sent.id.0.clone())
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-fn close_ack_id(line: &Line) -> Option<String> {
-    let Line::Session(envelope) = line else {
-        return None;
-    };
-    if envelope.kind() != contract::events::EventKind::CommandAccepted {
-        return None;
-    }
-    envelope
-        .payload
-        .get("command_id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
-}
 
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
     ExitCause::new(
@@ -454,7 +425,6 @@ pub(crate) fn run_with(
         kitty_failed: Arc::new(AtomicBool::new(false)),
         handover_retained: Vec::new(),
         pending_resume: false,
-        exit_after_close: None,
         tty,
         on_attach,
         clock,
@@ -616,9 +586,6 @@ struct Loop<B: Backend> {
     /// Set after a successful resume: the first post-resume frame sends
     /// Resume after its draw.
     pending_resume: bool,
-    /// The close commands whose acknowledgements keep the quit overlay's
-    /// session relays alive until they accept their stops.
-    exit_after_close: Option<BTreeSet<String>>,
     /// The tty, for its size on resize.
     tty: File,
     on_attach: OnAttach,
@@ -1006,12 +973,9 @@ impl<B: Backend> Loop<B> {
 
     /// Sends tracked lines during an input route, before that input's
     /// settlement: a failure settles by each carried id.
-    fn send_tracked_inner(&mut self, lines: &[Sent]) -> Vec<Sent> {
+    fn send_tracked_inner(&mut self, lines: &[Sent]) {
         if let Some(unsent) = self.hub.send_tracked(lines, &mut self.app) {
             self.app.write_failed_tracked_inner(&unsent);
-            unsent
-        } else {
-            Vec::new()
         }
     }
 
@@ -1107,22 +1071,14 @@ impl<B: Backend> Loop<B> {
                 }
                 Effect::OpenLink(url) => self.open_link(url),
                 Effect::Send(lines) => self.send_inner(&lines),
-                Effect::SendTracked(lines) => {
-                    self.send_tracked_inner(&lines);
-                }
+                Effect::SendTracked(lines) => self.send_tracked_inner(&lines),
                 Effect::Quit => return Ok(Some(0)),
                 Effect::ExitTracked(lines) => {
-                    // The quit question waits for each `close` to be
-                    // accepted before the client drops its session relays.
-                    let mut closing = close_ids(&lines);
-                    let unsent = self.send_tracked_inner(&lines);
-                    for sent in unsent {
-                        closing.remove(&sent.id.0);
-                    }
-                    if closing.is_empty() {
-                        return Ok(Some(0));
-                    }
-                    self.exit_after_close = Some(closing);
+                    // The quit question's tracked closes go out, then
+                    // the terminal quits, failure or not: a close never
+                    // written keeps its resume line.
+                    self.send_tracked_inner(&lines);
+                    return Ok(Some(0));
                 }
                 Effect::ListFiles => self.list_files(),
                 Effect::ReadImage(ticket) => {
@@ -1300,7 +1256,6 @@ impl<B: Backend> Loop<B> {
                 return self.handle_events_inner(events);
             }
             Input::Hub(line) => {
-                let close_ack = close_ack_id(&line);
                 let steer_answer = self.steer_answer(&line);
                 let queue_fold = if let Line::Session(envelope) = &line
                     && envelope.kind() == contract::events::EventKind::SteeringQueue
@@ -1332,13 +1287,6 @@ impl<B: Backend> Loop<B> {
                     );
                 }
                 self.send_inner(&lines);
-                if let Some(id) = close_ack
-                    && let Some(pending) = &mut self.exit_after_close
-                    && pending.remove(&id)
-                    && pending.is_empty()
-                {
-                    return Ok(Some(0));
-                }
             }
             Input::Connected(stream, hello) => {
                 self.hub.store(stream);

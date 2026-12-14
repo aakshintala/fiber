@@ -1712,18 +1712,32 @@ fn stop_question_for(app: &mut App, session: &str) {
 }
 
 #[test]
-fn session_left_exited_closes_the_stop_question_for_that_session() {
+fn session_left_exited_closes_the_stop_question_for_the_attached_session() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
     app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
     assert_eq!(
         app.stop_question(),
         None,
-        "the gone session's question closes"
+        "the stopped view shows uncovered"
     );
     assert!(!app.quit_open());
+}
+
+#[test]
+fn session_left_exited_keeps_the_stop_question_for_a_session_not_attached() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert!(
+        app.stop_question().is_some(),
+        "Enter closes it, sending nothing"
+    );
 }
 
 #[test]
@@ -1732,6 +1746,7 @@ fn session_left_for_another_session_keeps_the_stop_question() {
     linked(&mut app);
     working(&mut app, "s_aaaaaaaaaaaaaaaa");
     working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
     app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
     assert!(
@@ -1746,6 +1761,7 @@ fn session_left_keeps_an_open_close_all_question() {
     linked(&mut app);
     working(&mut app, "s_aaaaaaaaaaaaaaaa");
     working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     assert_eq!(slash(&mut app, "/close all"), Effect::None);
     app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
     assert_eq!(

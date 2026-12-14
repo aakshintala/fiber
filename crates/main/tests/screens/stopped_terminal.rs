@@ -432,10 +432,11 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
 
     let resume = run.write(b"resume\r");
     wait_for_process_runs(&setup, &id, 2);
-    let reopened = run.wait_screen(resume, "the approval after the explicit prompt", |grid| {
-        grid.contents.contains("Approval 1 of 1 · run it") && grid.contents.contains("resume")
+    // The prompt stays a draft, under the approval the resumed session
+    // raises again.
+    run.wait_screen(resume, "the approval after the explicit prompt", |grid| {
+        grid.contents.contains("Approval 1 of 1 · run it")
     });
-    assert!(reopened.contents.contains("run it"));
     assert!(
         UnixStream::connect(setup.hub_socket()).is_ok(),
         "the prompt starts the hub"

@@ -8996,3 +8996,17 @@ fn session_left_exit_of_another_session_keeps_the_delete_question() {
     app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
     assert!(app.home_question_open(), "another session's exit keeps it");
 }
+
+#[test]
+fn session_left_exit_by_the_attached_fiber_exited_closes_the_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "fiber_exited",
+        json!({"exit_code": 0, "usage": contract::shapes::Usage::default()}),
+    )));
+    assert!(
+        !app.home_question_open(),
+        "the attached session's own exit closes its question"
+    );
+}
