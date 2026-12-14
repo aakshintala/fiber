@@ -246,7 +246,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
     ("hub remove", &[], &["-h", "--help"]),
     ("hub install", &[], &["--port", "-h", "--help"]),
     ("hub uninstall", &[], &["-h", "--help"]),
-    ("hub status", &[], &["--json", "-h", "--help"]),
+    ("hub status", &[], &["--hub", "--json", "-h", "--help"]),
     ("hub refresh", &[], &["--hub", "-h", "--help"]),
     ("hub pair", &[], &["--address", "--hub", "-h", "--help"]),
     ("hub token", &["list", "revoke"], &["-h", "--help"]),

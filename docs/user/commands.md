@@ -62,7 +62,7 @@ The hub:
   hub remove <name>                    Remove a hub from this client's list
   hub install [--port <port>]          Register the hub as a login service
   hub uninstall                        Remove the hub's login service; running sessions carry on
-  hub status [--json]                  Print the hub's state: running, version, port, clients, devices, installed
+  hub status [--hub <name>] [--json]  Report the local or selected hub's status
   hub refresh                          Rebuild the hub's environment for the sessions it starts from now on
   hub pair <device> [--address <url>]  Print a pairing code for a device of that name
   hub token list                       List paired devices: name, when paired, last connection
@@ -702,7 +702,7 @@ Commands:
   remove     Remove a hub from this client's list
   install    Register the hub as a login service
   uninstall  Remove the hub's login service; running sessions carry on
-  status     Print the hub's state: running, version, port, clients, devices, installed
+  status     Report the local or selected hub's status
   refresh    Rebuild the hub's environment for the sessions it starts from now on
   pair       Print a pairing code for a device of that name
   token      Manage paired devices
@@ -767,13 +767,14 @@ Options:
 ## fiber hub status
 
 ```text
-Print the hub's state: running, version, port, clients, devices, installed
+Report the local or selected hub's status
 
 Usage: fiber hub status [OPTIONS]
 
 Options:
-      --json  Print one JSON object
-  -h, --help  Print help
+      --hub <name>  Use a hub from this client's list; host details are local to the hub
+      --json        Print one JSON object
+  -h, --help        Print help
 ```
 
 ## fiber hub refresh
