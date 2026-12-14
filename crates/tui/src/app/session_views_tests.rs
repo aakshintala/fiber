@@ -9,7 +9,7 @@ use crate::app::testkit::{
     SESSION, attached, long_turns, now, sent, session_line, session_line_in_turn,
 };
 use crate::app::{App, Effect, SessionView};
-use crate::changed_files_view::{diff_command, numstat_command, ranked};
+use crate::changed_files_view::{NEEDS_GIT, diff_command, numstat_command, ranked};
 use crate::editor::OpenFile;
 use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
@@ -22,10 +22,9 @@ use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
-const GIT_NEEDED: &str = "Git and a repository are needed to show Changed files.";
 
 fn assert_git_needed(shown: &str) {
-    assert_eq!(shown.matches(GIT_NEEDED).count(), 1, "{shown}");
+    assert_eq!(shown.matches(NEEDS_GIT).count(), 1, "{shown}");
 }
 
 fn home_attached(width: u16, height: u16) -> App {
@@ -1571,7 +1570,7 @@ fn a_failed_numstat_answer_keeps_card_figures_without_a_git_notice() {
     ));
 
     let shown = screen(&app, 120, 35).0;
-    assert!(!shown.contains(GIT_NEEDED), "{shown}");
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
 }
@@ -1597,7 +1596,7 @@ fn a_failed_tracking_answer_restores_card_figures_without_a_git_notice() {
     ));
 
     let shown = screen(&app, 120, 35).0;
-    assert!(!shown.contains(GIT_NEEDED), "{shown}");
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("+5"), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
@@ -1618,11 +1617,11 @@ fn a_failed_diff_shows_the_error_then_restores_card_figures() {
 
     let shown = screen(&app, 120, 35).0;
     assert!(shown.contains("The diff could not be read."), "{shown}");
-    assert!(!shown.contains(GIT_NEEDED), "{shown}");
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
     assert!(!shown.contains("fatal: not a git repository"), "{shown}");
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(!shown.contains(GIT_NEEDED), "{shown}");
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
     assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     assert!(!shown.contains("+5"), "{shown}");
 }
@@ -1635,10 +1634,7 @@ fn changed_files_no_git_shows_plain_line_and_card_figures() {
     let effect = app.open_session_view(SessionView::ChangedFiles);
     let shown = screen(&app, 120, 35).0;
 
-    assert!(
-        shown.contains("Git and a repository are needed to show Changed files."),
-        "{shown}"
-    );
+    assert!(shown.contains(NEEDS_GIT), "{shown}");
     assert_eq!(
         effect,
         Effect::None,

@@ -1178,10 +1178,10 @@ install still running.
     when the view opens, and, for a path git does not track, its line count
     as added. Until that answers, the rows show the Changed files card's
     figures, which sum Fiber's own edits (`docs/tools.md`, "write" and
-    "edit"). If git is unavailable, a git query fails, or the workspace is
-    not a repository, the view shows one plain line: "Git and a repository
-    are needed to show Changed files." Its rows keep the Changed files
-    card's figures.
+    "edit"). If the pre-send check finds git unavailable or the workspace
+    is not a repository, the view shows one plain line: "Git and a
+    repository are needed to show Changed files." It sends no git queries,
+    and its rows keep the Changed files card's figures.
   - **Hunks:** under the chosen file's row, its path bold, then "Open in
     editor ›" in `secondary`, right-aligned, then its hunks in the diff
     format an opened edit uses ("Tool groups and the ledger"), with git's
