@@ -1663,10 +1663,11 @@ listings and JSON use that same value.
 - When cleaning exceeds 80 scalar values, Fiber keeps a whitespace boundary
   when one is available and adds `…` within the limit. A single long word is
   cut to fit.
-- A fork, rewind or moved child starts with `fork of <source name>` when the
-  source has a name. Fiber uses the selected-point name, or the continuation's
-  latest name when the point has none. It strips repeated `fork of ` prefixes
-  and cleans the complete child name.
+- A fork, rewind or moved child starts with `fork of <source name>`. Fiber uses
+  the selected-point name when it is non-null, or the continuation's latest
+  non-null name when the point has none. If neither exists, it uses the
+  continuation's cleaned first-prompt name. It strips repeated `fork of `
+  prefixes and cleans the complete child name.
 - A person name pins the session. While it is pinned, `name_session` fails
   with `name_pinned` and the message "the person named this session". Clearing
   the person's name unpins it. A model name can replace the fork name.

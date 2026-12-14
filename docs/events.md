@@ -363,6 +363,10 @@ the envelope's `ts`.
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 
+A fork, rewind or moved child starts with the source name when one exists. The
+child's first lines after `session_started` include the source name with a
+provisional `fork of ` prefix when there is one.
+
 #### `workspace_identified`
 
 Durable. A new session writes this event after `session_started` from a
@@ -1760,11 +1764,13 @@ earlier point. A person starts one from the terminal, a driver with the
   normal job stop, so a job ends `cancelled`, or `failed` with
   `indeterminate`; the note lists both as stopped, so the model can start
   again any it still needs.
-- **It starts with a provisional child name.** When the source has a name, the
-  child writes `session_named` with `by: fork` and `fork of <root name>`, after
-  stripping any existing `fork of ` prefixes. The name does not pin: the
-  child's first prompt becomes its fallback unless the child sets a person or
-  model name (`docs/tools.md`, "Naming the session").
+- **It starts with a provisional child name.** When the effective source name
+  exists, the child writes `session_named` with `by: fork` and `fork of <root
+  name>`, after stripping any existing `fork of ` prefixes. The source name is
+  the selected-point name, the continuation's latest name, or the cleaned
+  first-prompt fallback (`docs/tools.md`, "Naming the session"). The name does
+  not pin: the child's first prompt becomes its fallback unless the child sets
+  a person or model name.
 - **It never starts a turn.** The new session waits for a prompt, whichever
   point it continues from, including one just after the person's input or
   after a step.
@@ -1806,11 +1812,13 @@ there. A person moves with `/cd <path>` in the terminal, a driver with the
   history readers open that project's session directory directly. When it is
   absent, the parent is in the child's project. A missing parent fails closed;
   readers do not scan other projects.
-- **It starts with a provisional child name.** When the source has a name, the
-  child writes `session_named` with `by: fork` and `fork of <root name>`, after
-  stripping any existing `fork of ` prefixes. The name does not pin: the
-  child's first prompt becomes its fallback unless the child sets a person or
-  model name, as for a rewind (`docs/tools.md`, "Naming the session").
+- **It starts with a provisional child name.** When the effective source name
+  exists, the child writes `session_named` with `by: fork` and `fork of <root
+  name>`, after stripping any existing `fork of ` prefixes. The source name is
+  the selected-point name, the continuation's latest name, or the cleaned
+  first-prompt fallback (`docs/tools.md`, "Naming the session"). The name does
+  not pin: the child's first prompt becomes its fallback unless the child sets
+  a person or model name.
 - **It continues from the latest point, with no summary.** The new session
   shares the old session's history up to that point, as a rewind does
   (`GLOSSARY.md`, "Rewind").

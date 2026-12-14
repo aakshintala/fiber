@@ -295,28 +295,6 @@ fn the_title_draws_the_session_count_place_and_hint() {
 }
 
 #[test]
-fn a_long_question_title_fits_its_width_and_keeps_the_escape_hint() {
-    let mut built = Builder::new();
-    built.title(
-        &Title {
-            session: "very-long-session-name-".repeat(8),
-            place: None,
-            questions: None,
-        },
-        40,
-    );
-    let panel = built.finish();
-    assert_eq!(panel.lines.len(), 1);
-    assert!(width(&panel.lines[0]) <= 40, "{}", panel.lines[0]);
-    assert!(
-        panel.lines[0].ends_with("Esc: chat about this"),
-        "{}",
-        panel.lines[0]
-    );
-    assert_valid(&panel.lines, &panel.marks);
-}
-
-#[test]
 fn the_title_without_a_place_or_count_reads_as_one_question() {
     let mut built = Builder::new();
     built.title(

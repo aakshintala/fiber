@@ -54,6 +54,28 @@ pub struct Rewound {
     pub factory: Option<ToolSearchFactory>,
 }
 
+impl Rewound {
+    /// The source's effective name: its non-null name at the selected point,
+    /// its continuation's latest non-null name, or its cleaned first prompt.
+    pub fn effective_name(
+        point_dir: &Path,
+        point: Seq,
+        continuation_dir: &Path,
+    ) -> Option<SessionNamed> {
+        name_at_point(point_dir, point)
+            .filter(|named| named.name.is_some())
+            .or_else(|| latest_non_null_name(continuation_dir))
+            .or_else(|| {
+                crate::status::first_prompt(continuation_dir)
+                    .filter(|prompt| !prompt.is_empty())
+                    .map(|name| SessionNamed {
+                        name: Some(name),
+                        by: NamedBy::Model,
+                    })
+            })
+    }
+}
+
 /// How a session continues another's history from a point.
 pub enum Continuation {
     /// A person's rewind (`docs/events.md`, "Rewind").
@@ -62,8 +84,8 @@ pub enum Continuation {
         note: String,
         /// The old session's summary of the path after the point, when requested.
         summary: Option<String>,
-        /// The selected-point name or the rewound session's latest name;
-        /// Fiber stores it as a provisional child name.
+        /// The selected-point name, the continuation's latest non-null name,
+        /// or its cleaned first prompt; Fiber stores it as a provisional child name.
         name: Option<SessionNamed>,
     },
     /// A fork continues another session's history from a point. `None`
@@ -71,7 +93,7 @@ pub enum Continuation {
     Fork {
         /// The delegate parent, absent for a hub-started fork.
         parent: Option<Parent>,
-        /// The source name selected for this point, before the child prefix.
+        /// The effective source name before the child prefix.
         name: Option<SessionNamed>,
     },
 }
@@ -79,8 +101,8 @@ pub enum Continuation {
 impl Loop {
     /// Starts a rewind or fork with the old log folded through `start.from`.
     /// A rewind carries its note, summary and selected source name; a fork
-    /// carries its parent and selected-point name. Both store a provisional
-    /// prefixed name when the source has one.
+    /// carries its parent and effective source name. Both store a provisional
+    /// prefixed name when the effective source has one.
     /// Both inherit the worktree, start without jobs, and continue the latest
     /// logged preamble verbatim. Its build is recorded in the child's own log
     /// for status and resume. Everything a new loop runs on rides
@@ -314,6 +336,18 @@ pub fn latest_name(dir: &Path) -> Option<SessionNamed> {
             return None;
         }
         serde_json::from_value(event.get("payload")?.clone()).ok()
+    })
+}
+
+fn latest_non_null_name(dir: &Path) -> Option<SessionNamed> {
+    log::last_line_where(dir, |line| {
+        let event: Value = serde_json::from_slice(line).ok()?;
+        if EventKind::from_name(event.get("kind")?.as_str()?) != EventKind::SessionNamed {
+            return None;
+        }
+        let named: SessionNamed = serde_json::from_value(event.get("payload")?.clone()).ok()?;
+        named.name.as_ref()?;
+        Some(named)
     })
 }
 

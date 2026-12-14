@@ -6,7 +6,7 @@
 //! from every site, once, in order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
@@ -430,8 +430,8 @@ impl Fold {
                     self.turns += 1;
                 }
                 if self.first_prompt.is_none() {
-                    if let Some(prompt) = prompt_of(&started.input) {
-                        self.first_prompt = Some(clean_name(&prompt));
+                    if let Some(prompt) = clean_first_prompt(&started.input) {
+                        self.first_prompt = Some(prompt);
                     } else if !self.turn_seen
                         && !started
                             .input
@@ -826,8 +826,34 @@ fn is_output_delta(kind: EventKind) -> bool {
     )
 }
 
-/// The text of a turn's first driver message, its text parts in order;
-/// `None` when the turn started with no driver message.
+/// The first cleaned driver prompt in `dir`, using the same selection as
+/// the status fold. An initial turn with no message has no prompt to name.
+pub(crate) fn first_prompt(dir: &Path) -> Option<String> {
+    let mut turn_seen = false;
+    for line in log::read(dir).ok()? {
+        if line.kind() != EventKind::TurnStarted {
+            continue;
+        }
+        let started: contract::events::TurnStarted =
+            serde_json::from_value(serde_json::Value::Object(line.payload)).ok()?;
+        if let Some(prompt) = clean_first_prompt(&started.input) {
+            return Some(prompt);
+        }
+        if !turn_seen
+            && !started
+                .input
+                .iter()
+                .any(|item| matches!(item, InputItem::Message { .. }))
+        {
+            return Some(String::new());
+        }
+        turn_seen = true;
+    }
+    None
+}
+
+/// The first driver's message in a turn, with its text parts in order;
+/// `None` when the turn has no driver message.
 fn prompt_of(input: &[InputItem]) -> Option<String> {
     let content = input.iter().find_map(|item| match item {
         InputItem::Message {
@@ -849,6 +875,12 @@ fn prompt_of(input: &[InputItem]) -> Option<String> {
             })
             .collect()
     })
+}
+
+/// The text of a turn's first driver message, cleaned for session status
+/// and child-name fallbacks.
+fn clean_first_prompt(input: &[InputItem]) -> Option<String> {
+    prompt_of(input).map(|prompt| clean_name(&prompt))
 }
 
 /// What a preamble built with that decides whether a resume kept the

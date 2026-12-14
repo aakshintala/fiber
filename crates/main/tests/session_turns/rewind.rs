@@ -1345,6 +1345,50 @@ fn a_rewind_starts_with_a_provisional_fork_name_that_yields_to_the_child_prompt(
 }
 
 #[test]
+fn a_rewind_uses_the_cleaned_first_prompt_when_the_source_has_no_name() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, old_sub) = hubbed.start("u1_start", "u1_sub", "one");
+    assert!(named_lines(&session_log(&setup, &old)).is_empty());
+    hubbed.close("u1_close_old", &old, Some(&old_sub));
+    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
+        panic!("waited until the deadline for the old session process to exit: {err}")
+    });
+
+    let client = hubbed.client();
+    client.send(&rewind("u1_rw", &old, json!({})));
+    let ack = until_ack(client, "the unnamed-source rewind acknowledgement", "u1_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    until(client, "the new session's extensions_loaded", |line| {
+        line["session_id"] == next && line["kind"] == "extensions_loaded"
+    });
+    let child_log = session_log(&setup, &next);
+    let named = named_lines(&child_log);
+    assert_eq!(named.len(), 1);
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of one", "by": "fork"})
+    );
+
+    hubbed.prompt("u1_p2", &next, "two");
+    let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
+    watcher.send(&command("u1_watch", None, "feed", json!({})));
+    let status = until(&watcher, "the child's first-prompt status", |line| {
+        line["kind"] == "session_status"
+            && line["session_id"] == next
+            && line["payload"]["name"] == "two"
+    });
+    assert_eq!(status.last().unwrap()["payload"]["name"], "two");
+    hubbed.close("u1_close_next", &next, None);
+    hubbed.finish();
+}
+
+#[test]
 fn a_rewind_to_an_ancestor_point_uses_the_latest_name_when_the_point_is_unnamed() {
     // The name is the rewound session's, not the point's session's: the
     // middle session is person-named "Mine" while the ancestor never
