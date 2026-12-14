@@ -28,6 +28,12 @@ pub trait PersonalSourceCheck: Send + Sync {
     /// Maps each directory in `dirs` discovery would already read to the
     /// `SKILL.md` path it logged; absent entries are not already read.
     fn check(&self, dirs: &[PathBuf]) -> BTreeMap<PathBuf, PathBuf>;
+
+    /// Whether `text` has a valid skill header under the shared loader rule.
+    /// Defaults to true for callers that only check already-read sources.
+    fn has_valid_skill_header(&self, _text: &str) -> bool {
+        true
+    }
 }
 
 impl<F> PersonalSourceCheck for F

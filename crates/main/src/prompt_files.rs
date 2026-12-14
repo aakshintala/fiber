@@ -3,6 +3,7 @@
 //! The docs line's place (`docs/system-prompt.md`, "The docs line"):
 //! the installed `docs/` tree, or the website when it is missing.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,6 +38,27 @@ pub(crate) fn agents_home(home_env: Option<OsString>) -> Option<PathBuf> {
         .filter(|home| home.is_absolute())
 }
 
+struct PersonalSkillCheck {
+    fiber_home: PathBuf,
+    agents_home: Option<PathBuf>,
+    clock: Arc<dyn contract::clock::Clock>,
+}
+
+impl contract::skills::PersonalSourceCheck for PersonalSkillCheck {
+    fn check(&self, dirs: &[PathBuf]) -> BTreeMap<PathBuf, PathBuf> {
+        r#loop::personal_source_paths(
+            &self.fiber_home,
+            self.agents_home.as_deref(),
+            dirs,
+            Arc::clone(&self.clock),
+        )
+    }
+
+    fn has_valid_skill_header(&self, text: &str) -> bool {
+        r#loop::valid_skill_header(text)
+    }
+}
+
 /// The already-read check the import runs
 /// (`docs/configuration.md`, "Importing"): discovery's own code over
 /// Fiber home and the person's home, so a skill discovery would load
@@ -47,13 +69,10 @@ pub(crate) fn personal_source_check(
     agents_home: Option<PathBuf>,
     clock: Arc<dyn contract::clock::Clock>,
 ) -> Arc<dyn contract::skills::PersonalSourceCheck> {
-    Arc::new(move |dirs: &[PathBuf]| {
-        r#loop::personal_source_paths(
-            &fiber_home,
-            agents_home.as_deref(),
-            dirs,
-            Arc::clone(&clock),
-        )
+    Arc::new(PersonalSkillCheck {
+        fiber_home,
+        agents_home,
+        clock,
     })
 }
 
