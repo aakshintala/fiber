@@ -236,6 +236,9 @@ pub struct Loop {
     /// `preamble_built` records. `None` until the first turn builds it
     /// (`docs/prompt-cache.md`, "The preamble").
     preamble: Option<Preamble>,
+    /// The preamble folded from the log, used once to compare the first
+    /// fresh build after a resume without suppressing that build.
+    preamble_baseline: Option<Preamble>,
     inbox: inbox::queue::Queue,
     /// The signal that cancels the running turn, armed while one runs.
     pub(crate) cancel: Arc<TurnCancel>,
@@ -804,6 +807,7 @@ impl Loop {
             skills,
             preamble_reason: reason,
             preamble: None,
+            preamble_baseline: None,
             inbox: inbox::queue::Queue::new(inbox),
             cancel: Arc::new(TurnCancel::default()),
             cache_key: root,

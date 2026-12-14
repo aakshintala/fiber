@@ -296,7 +296,10 @@ impl Preamble {
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
     /// executing calls only.
-    fn logged(built: &contract::events::PreambleBuilt, tools: Vec<ToolDefinition>) -> Self {
+    pub(crate) fn logged(
+        built: &contract::events::PreambleBuilt,
+        tools: Vec<ToolDefinition>,
+    ) -> Self {
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,

@@ -490,6 +490,24 @@ impl Rendered {
     }
 }
 
+/// Drops provider state whose signatures were bound to a superseded system
+/// prompt or tool list. Tool calls and results remain paired in the conversation.
+pub(crate) fn prune_for_preamble_change(conversation: &mut Vec<Input>, changed: bool) {
+    if changed {
+        conversation.retain_mut(|input| match input {
+            Input::Reasoning { .. } => false,
+            Input::Assistant { provider_item, .. } => {
+                *provider_item = None;
+                true
+            }
+            Input::User { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => true,
+        });
+    }
+}
+
 /// Adds what `event`, about `action`, puts in the conversation. `model` is
 /// the model reference in force, which produced any reasoning, text part or
 /// tool call.
@@ -523,19 +541,7 @@ pub(crate) fn render(
     } else {
         false
     };
-    if preamble_changed {
-        conversation.retain_mut(|input| match input {
-            Input::Reasoning { .. } => false,
-            Input::Assistant { provider_item, .. } => {
-                *provider_item = None;
-                true
-            }
-            Input::User { .. }
-            | Input::ToolCall { .. }
-            | Input::ToolResult { .. }
-            | Input::ToolSearchResult { .. } => true,
-        });
-    }
+    prune_for_preamble_change(conversation, preamble_changed);
     match event {
         Event::TurnStarted(started) => {
             if crate::reviewer::summary_turn(started) {
