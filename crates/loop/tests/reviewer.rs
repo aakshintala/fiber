@@ -2345,6 +2345,9 @@ fn close_taken_during_a_no_model_escalation_denies_later_calls_as_no_reviewer() 
         .filter(|l| l.kind() == EventKind::PermissionRequested)
         .collect();
     assert_eq!(requested.len(), 1);
+    let notice = line(&lines, "notice");
+    assert_eq!(notice.payload["code"], "no_model");
+    assert_eq!(notice.payload["message"], r#loop::NO_MODEL_MESSAGE);
     assert_eq!(
         requested[0].payload["escalation"],
         json!({
