@@ -1340,14 +1340,19 @@ fn canonical_catalog_id(id: &str) -> Option<&str> {
 
 // A deprecated undated row applies to dated snapshots, even when a snapshot has its own row.
 fn catalog_status<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a str> {
-    let exact = catalog_entry(catalog, source, id).and_then(status_of);
-    if exact == Some("deprecated") {
-        return exact;
+    let entry = catalog_entry(catalog, source, id)?;
+    let status = status_of(entry);
+    if status == Some("deprecated") {
+        return status;
     }
-    canonical_catalog_id(id)
-        .and_then(|base| catalog_entry(catalog, source, base).and_then(status_of))
-        .filter(|status| *status == "deprecated")
-        .or(exact)
+    if catalog.get(source)?.get(id).is_some() {
+        return canonical_catalog_id(id)
+            .and_then(|base| catalog.get(source).and_then(|models| models.get(base)))
+            .and_then(status_of)
+            .filter(|status| *status == "deprecated")
+            .or(status);
+    }
+    status
 }
 
 fn status_of(entry: &Value) -> Option<&str> {
