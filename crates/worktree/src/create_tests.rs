@@ -741,6 +741,34 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
 }
 
 #[test]
+fn recreate_failure_keeps_an_existing_branch_at_its_original_commit() {
+    fakes::within(
+        "worktree-recreate-existing-branch-failure",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-recreate-existing-branch-failure");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let path = home.path().join("wt");
+            let fail_after_add = |command: &mut Command| -> io::Result<Output> {
+                command.output()?;
+                Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"))
+            };
+
+            let error =
+                recreate(&home.path().join(".git"), &path, "fiber/y", &fail_after_add).unwrap_err();
+
+            assert!(
+                matches!(error, Error::Io { ref source, .. } if source.kind() == io::ErrorKind::Interrupted),
+                "the injected add failure is returned: {error:?}"
+            );
+            assert!(!exists(&path), "the failed worktree is rolled back");
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+        },
+    );
+}
+
+#[test]
 fn recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it() {
     fakes::within(
         "recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it",
