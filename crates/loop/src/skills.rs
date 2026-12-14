@@ -591,6 +591,11 @@ pub(crate) fn entry(skill: &SkillListed) -> String {
     format!("- {}: {} ({})", skill.name, skill.description, skill.path)
 }
 
+/// Whether `text` begins with a valid skill header under discovery's parser.
+pub fn valid_skill_header(text: &str) -> bool {
+    skill_header::parse(text).is_ok()
+}
+
 /// Which source skill directories discovery would already load from a
 /// personal source (`docs/configuration.md`, "Importing"): for each checked
 /// directory whose `SKILL.md` parses to a header whose name a valid

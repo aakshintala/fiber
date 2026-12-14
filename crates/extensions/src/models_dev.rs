@@ -182,7 +182,7 @@ fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, 
     models.iter().fold(BTreeMap::new(), |mut requested, model| {
         let (source, id) = resolve(&model.id, meta);
         let ids = requested.entry(source).or_default();
-        ids.insert(id.clone());
+        ids.insert(id.to_owned());
         if let Some(alias) = canonical_catalog_id(&id) {
             ids.insert(alias.to_owned());
         }
@@ -1282,45 +1282,60 @@ fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
 }
 
 fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
-    if let Some(source) = meta.source.as_ref() {
-        return (source.clone(), id.to_owned());
-    }
-    if let Some(source) = meta.source_aliases.get(id)
+    let (source, id) = if let Some(source) = meta.source.as_ref() {
+        (source.clone(), id.to_owned())
+    } else if let Some(source) = meta.source_aliases.get(id)
         && let Some(prefix) = meta.strip_prefix.as_deref()
     {
-        return (
+        (
             source.clone(),
             id.strip_prefix(prefix).unwrap_or(id).to_owned(),
-        );
-    }
-    if let Some(source) = meta.source_aliases.get(id) {
+        )
+    } else if let Some(source) = meta.source_aliases.get(id) {
         if meta.split_source {
-            return (
+            (
                 source.clone(),
                 id.split_once('/').map_or(id, |(_, tail)| tail).to_owned(),
-            );
+            )
+        } else {
+            (source.clone(), id.to_owned())
         }
-        return (source.clone(), id.to_owned());
-    }
-    if meta.split_source
+    } else if meta.split_source
         && let Some((source, tail)) = id.split_once('/')
     {
-        return (source.to_owned(), tail.to_owned());
-    }
-    let bare = meta
-        .strip_prefix
-        .as_deref()
-        .and_then(|prefix| id.strip_prefix(prefix))
-        .unwrap_or(id);
-    (String::new(), bare.to_owned())
+        (source.to_owned(), tail.to_owned())
+    } else {
+        let bare = meta
+            .strip_prefix
+            .as_deref()
+            .and_then(|prefix| id.strip_prefix(prefix))
+            .unwrap_or(id);
+        (String::new(), bare.to_owned())
+    };
+    (source, id)
 }
 
-// Prefer an exact catalog ID; use the undated row for a dated snapshot.
+// Prefer a source's exact discovered ID; models.dev's undated row is the fallback.
 fn catalog_entry<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a Value> {
     let models = catalog.get(source)?;
     models
         .get(id)
         .or_else(|| canonical_catalog_id(id).and_then(|alias| models.get(alias)))
+}
+
+fn canonical_catalog_id(id: &str) -> Option<&str> {
+    let suffix_start = id.len().checked_sub(11)?;
+    let base = id.get(..suffix_start)?;
+    let suffix = id.get(suffix_start..)?;
+    let bytes = suffix.as_bytes();
+    (bytes.first() == Some(&b'-')
+        && bytes.get(5) == Some(&b'-')
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
+    .then_some(base)
 }
 
 // A deprecated undated row applies to dated snapshots, even when a snapshot has its own row.
@@ -1337,22 +1352,6 @@ fn catalog_status<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a 
 
 fn status_of(entry: &Value) -> Option<&str> {
     entry.get("status").and_then(Value::as_str)
-}
-
-// The catalog gives dated snapshots suffixes such as `-2024-08-06`.
-fn canonical_catalog_id(id: &str) -> Option<&str> {
-    let suffix_start = id.len().checked_sub(11)?;
-    let base = id.get(..suffix_start)?;
-    let suffix = id.get(suffix_start..)?;
-    let bytes = suffix.as_bytes();
-    (bytes.first() == Some(&b'-')
-        && bytes.get(5) == Some(&b'-')
-        && bytes.get(8) == Some(&b'-')
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
-    .then_some(base)
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.

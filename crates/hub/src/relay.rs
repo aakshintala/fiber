@@ -2052,6 +2052,23 @@ fn relay(
                     drop(guard);
                     continue;
                 }
+                if ack
+                    .as_ref()
+                    .is_some_and(|ack| ack.verdict == Verdict::Closing)
+                    && !forward_missing_logged_exit(
+                        &session_id,
+                        &kept,
+                        accepted_full_last_seq,
+                        &mut last_forwarded_seq,
+                        hub,
+                        writer,
+                        relays,
+                        &order,
+                        epoch,
+                    )
+                {
+                    break;
+                }
                 // An acknowledgement for a command the relay no longer
                 // keeps was passed on to the resumed session, which
                 // answers it there: it is not forwarded again. Read before
@@ -2211,6 +2228,21 @@ fn relay(
             }
         }
     }
+    if ended
+        && !forward_missing_logged_exit(
+            &session_id,
+            &kept,
+            accepted_full_last_seq,
+            &mut last_forwarded_seq,
+            hub,
+            writer,
+            relays,
+            &order,
+            epoch,
+        )
+    {
+        ended = false;
+    }
     let mut failed_tail = false;
     if ended && !gone.load(Ordering::SeqCst) {
         match delegate_tail::replay_delegate_tail(
@@ -2287,6 +2319,48 @@ fn subscribe_level(line: &Map<String, Value>) -> Option<SubscribeLevel> {
         serde_json::from_value::<contract::commands::SubscribeArgs>(line.get("args")?.clone())
             .ok()?;
     Some(args.level)
+}
+
+/// For a pending `full` subscribe, sends its final logged exit event when
+/// neither the fold nor this live relay has already sent that sequence.
+/// The kept lock ends before the log lookup; the client write takes no hub
+/// state lock.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the exit event needs the relay's independent queue, sequence, stream and writer state"
+)]
+fn forward_missing_logged_exit(
+    session_id: &SessionId,
+    kept: &Kept,
+    accepted_full_last_seq: Option<u64>,
+    last_forwarded_seq: &mut Option<u64>,
+    hub: &Arc<Hub>,
+    writer: &Arc<Mutex<UnixStream>>,
+    relays: &Arc<Mutex<Relays>>,
+    order: &Arc<AckOrder>,
+    epoch: u64,
+) -> bool {
+    let full_subscribe_pending = lock(kept).iter().any(|(_, command, _)| {
+        command.get("command").and_then(Value::as_str) == Some("subscribe")
+            && subscribe_level(command) == Some(SubscribeLevel::Full)
+    });
+    if !full_subscribe_pending {
+        return true;
+    }
+    let Some((seq, mut line)) = crate::resume::last_fiber_exited_line(&hub.home, session_id) else {
+        return true;
+    };
+    if last_forwarded_seq.is_some_and(|forwarded| seq <= forwarded)
+        || accepted_full_last_seq.is_some_and(|folded| seq <= folded)
+    {
+        return true;
+    }
+    line.push(b'\n');
+    if crate::retire::forward(&line, None, writer, relays, hub, order, epoch).is_err() {
+        return false;
+    }
+    *last_forwarded_seq = Some(seq);
+    true
 }
 
 /// `line` as one JSON line.
