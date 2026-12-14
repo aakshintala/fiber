@@ -483,7 +483,8 @@ lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
 of the notes are empty, the terminal shows one notice naming the command. A
-call escalated for want of a reviewer model (`no_model`) is no block.
+A call escalated because no reviewer model is set (`no_model`) does not raise
+this notes-empty notice, but it still counts against the block budget.
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
