@@ -16,6 +16,7 @@ const ROLE: &str = "a model reference, or an object with `model`, the reference"
 const BOOL: &str = "true or false";
 const COUNT: &str = "a whole number of zero or more";
 const NUMBER: &str = "a number";
+const FRACTION: &str = "a number in (0, 1]";
 const LIST: &str = "a list of strings";
 const WARM_CAP: &str = "a whole number less than 12";
 
@@ -300,6 +301,102 @@ fn a_value_of_the_wrong_type_is_config_invalid_naming_the_file_and_key() {
             "{message}"
         );
     }
+}
+
+#[test]
+fn compaction_window_fraction_checks_both_aliases_at_both_bounds() {
+    let cases: [(&[&str], &str, Option<&str>); 2] = [
+        (
+            &["compaction", "window_fraction"],
+            "compaction.window_fraction",
+            None,
+        ),
+        (
+            &["models", "openai/example", "compaction", "window_fraction"],
+            "models.openai/example.compaction.window_fraction",
+            Some("openai/example"),
+        ),
+    ];
+    let mut accepted = Vec::new();
+    for (path, key, model) in cases {
+        for good in [json!(0.0001), json!(0.5), json!(0.9999), json!(1)] {
+            let setup = Setup::new();
+            setup.write(&setup.global(), &nest(path, good.clone()).to_string());
+            let config = setup.load(&[]).unwrap();
+            assert_eq!(
+                config.get("compaction.window_fraction", model),
+                Some((good, Source::Global(setup.global()))),
+                "{key}"
+            );
+        }
+
+        for bad in [
+            json!(0),
+            json!(-0.2),
+            json!(1.5),
+            json!(-0.0001),
+            json!(1.0001),
+        ] {
+            let setup = Setup::new();
+            setup.write(&setup.global(), &nest(path, bad.clone()).to_string());
+            match setup.load(&[]) {
+                Ok(_) => accepted.push((key, bad)),
+                Err(error) => {
+                    assert_eq!(error.code(), ErrorCode::ConfigInvalid, "{key}: {bad}");
+                    assert_eq!(
+                        error.to_string(),
+                        format!("{}: `{key}` must be {FRACTION}.", setup.global().display()),
+                        "{key}: {bad}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "accepted out-of-range values: {accepted:?}"
+    );
+}
+
+#[test]
+fn config_set_refuses_out_of_range_compaction_fractions_without_writing() {
+    let mut accepted = Vec::new();
+    for (existing, bad) in [
+        (None, json!(0)),
+        (Some(r#"{"model":"openai/example"}"#), json!(-0.2)),
+        (Some(r#"{"model":"openai/example"}"#), json!(1.5)),
+    ] {
+        let setup = Setup::new();
+        if let Some(contents) = existing {
+            setup.write(&setup.global(), contents);
+        }
+        let before = existing.map(str::to_owned);
+        match config::set(
+            &setup.home(),
+            &setup.workspace(),
+            &common::key(),
+            config::Layer::Global,
+            "compaction.window_fraction",
+            bad.clone(),
+        ) {
+            Ok(_) => accepted.push(bad),
+            Err(error) => {
+                assert_eq!(error.code(), ErrorCode::ConfigInvalid);
+                assert_eq!(
+                    error.to_string(),
+                    format!(
+                        "{}: `compaction.window_fraction` must be {FRACTION}.",
+                        setup.global().display()
+                    )
+                );
+                assert_eq!(std::fs::read_to_string(setup.global()).ok(), before);
+            }
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "config::set accepted out-of-range values: {accepted:?}"
+    );
 }
 
 #[test]
