@@ -504,6 +504,62 @@ fn an_argument_hint_that_is_not_a_string_gives_no_hint_and_the_skill_stays() {
 }
 
 #[test]
+fn recognized_values_with_flow_or_indicator_syntax_do_not_parse() {
+    let fields = [
+        ("name", "name: {}\ndescription: d"),
+        ("description", "name: n\ndescription: {}"),
+        (
+            "disable-model-invocation",
+            "name: n\ndescription: d\ndisable-model-invocation: {}",
+        ),
+        (
+            "argument-hint",
+            "name: n\ndescription: d\nargument-hint: {}",
+        ),
+    ];
+    let unsupported = [
+        "[unterminated",
+        "[item]",
+        "{key: value}",
+        "-",
+        "- item",
+        "?",
+        "? item",
+        ":",
+        ": item",
+        "&anchor",
+        "*alias",
+        "!tag value",
+        "|not-a-block",
+        "> not-a-block",
+        "%YAML 1.2",
+        "@reserved",
+        "`reserved",
+        ", item",
+        "] trailing",
+        "} trailing",
+    ];
+    for (key, field_lines) in fields {
+        for value in unsupported {
+            let text = header(&field_lines.replace("{}", value));
+            assert!(parse(&text).is_err(), "{key}: {value}");
+        }
+    }
+}
+
+#[test]
+fn plain_values_keep_indicator_characters_without_yaml_separation() {
+    assert_eq!(description("description: -word"), "-word");
+    assert_eq!(description("description: ?word"), "?word");
+    assert_eq!(description("description: :word"), ":word");
+    assert_eq!(description("description: words [one]"), "words [one]");
+    assert_eq!(
+        description("description: words {key: value}"),
+        "words {key: value}"
+    );
+}
+
+#[test]
 fn a_repeated_argument_hint_does_not_parse() {
     assert_eq!(
         invalid(&header(
