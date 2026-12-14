@@ -184,6 +184,46 @@ fn start_accepted_sends_subscribe_full() {
 }
 
 #[test]
+fn startup_subscribe_rejections_end_progress_only_for_the_matching_session() {
+    for name in ["closing", "session_not_found"] {
+        for (refused_session, should_end) in [(S_A, true), ("s_bbbbbbbbbbbbbbbb", false)] {
+            let clock = fakes::clock::FakeClock::new();
+            let now = clock.now();
+            let mut app = app();
+            app.set_now(now, 0);
+            let start_id = started(&mut app, now);
+            let subscribe = accept_start_lines(&mut app, &start_id, S_A)
+                .iter()
+                .map(|line| parse(line))
+                .find(|line| line["command"] == "subscribe")
+                .unwrap_or_else(|| panic!("the start did not send its subscribe"))["id"]
+                .as_str()
+                .expect("the startup subscribe id")
+                .to_owned();
+            let waiting = app
+                .outbox
+                .waiting(&subscribe)
+                .expect("the startup subscribe owns its wait");
+            assert!(app.outbox.startup_mcp.is_some());
+
+            app.rejected_session(
+                &subscribe,
+                contract::ErrorCode::from_name(name),
+                "the hub refused the startup subscribe".to_owned(),
+                Some(contract::SessionId(refused_session.to_owned())),
+                Some(waiting),
+            );
+
+            assert_eq!(
+                app.outbox.startup_mcp.is_none(),
+                should_end,
+                "{name} naming {refused_session} must match the subscribed session"
+            );
+        }
+    }
+}
+
+#[test]
 fn enter_idle_sends_prompt() {
     let clock = fakes::clock::FakeClock::new();
     let now = clock.now();

@@ -70,6 +70,14 @@ pub(crate) enum SessionRow {
         /// The index into the deletes that removes it.
         delete: usize,
     },
+    /// A member of a cascade set that was refused because a lock could not be
+    /// taken for one of its members.
+    Refused {
+        /// The session.
+        id: SessionId,
+        /// Whole days old, floored; `None` when the member's last line does not read.
+        age_days: Option<u64>,
+    },
 }
 
 /// What prune deletes and lists on the session side.
@@ -78,6 +86,16 @@ pub(crate) struct Selected {
     pub(crate) rows: Vec<SessionRow>,
     /// The hub calls, in send order.
     pub(crate) deletes: Vec<Delete>,
+    /// Cascade sets refused because a member's lock could not be taken.
+    pub(crate) refused: Vec<RefusedSet>,
+}
+
+/// A cascade root and the complete set of its members, including itself.
+pub(crate) struct RefusedSet {
+    /// The root that would have been sent with `cascade: true`.
+    pub(crate) root: SessionId,
+    /// The full cascade set, including `root`.
+    pub(crate) members: BTreeSet<SessionId>,
 }
 
 /// An old exited in-scope session with its age and size.
@@ -124,6 +142,7 @@ pub(crate) fn select_scoped(
         return Selected {
             rows: Vec::new(),
             deletes: Vec::new(),
+            refused: Vec::new(),
         };
     };
     let mut by_id: HashMap<SessionId, (PathBuf, Option<SessionId>)> = HashMap::new();
@@ -313,7 +332,11 @@ fn select_plain(
         rows.push(SessionRow::Unreadable { id: id.clone() });
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes }
+    Selected {
+        rows,
+        deletes,
+        refused: Vec::new(),
+    }
 }
 
 /// Selection with `--cascade`: the roots get one `cascade` delete each,
@@ -350,8 +373,43 @@ fn select_cascade(
     roots.sort_by(|a, b| a.id.cmp(&b.id));
     let mut rows = Vec::new();
     let mut deletes = Vec::new();
+    let mut refused = Vec::new();
     let mut listed: BTreeSet<SessionId> = BTreeSet::new();
     for root in &roots {
+        let empty = BTreeSet::new();
+        let set = depend_sets.get(&root.id).unwrap_or(&empty);
+        let mut members = BTreeSet::from([root.id.clone()]);
+        members.extend(set.iter().cloned());
+        let mut can_delete = true;
+        for member in &members {
+            if let Some((dir, _)) = by_id.get(member) {
+                match log::try_hold(dir) {
+                    Ok(log::Hold::Held(hold)) => drop(hold),
+                    Ok(log::Hold::Busy) | Err(_) => can_delete = false,
+                }
+            }
+        }
+        if !can_delete {
+            refused.push(RefusedSet {
+                root: root.id.clone(),
+                members: members.clone(),
+            });
+            for id in members {
+                if !listed.insert(id.clone()) {
+                    continue;
+                }
+                let age_days = if id == root.id {
+                    Some(root.age_days)
+                } else {
+                    by_id.get(&id).and_then(|(dir, _)| {
+                        log::last_ts(dir)
+                            .map(|ts| now_ms.saturating_sub(ts) / (24 * 60 * 60 * 1000))
+                    })
+                };
+                rows.push(SessionRow::Refused { id, age_days });
+            }
+            continue;
+        }
         let delete = deletes.len();
         deletes.push(Delete {
             id: root.id.clone(),
@@ -365,14 +423,11 @@ fn select_cascade(
             delete,
         });
         listed.insert(root.id.clone());
-        let empty = BTreeSet::new();
-        let set = depend_sets.get(&root.id).unwrap_or(&empty);
-        let members: Vec<SessionId> = set.iter().cloned().collect();
-        for member in members {
+        for member in set {
             if !listed.insert(member.clone()) {
                 continue;
             }
-            let Some((dir, forked)) = by_id.get(&member) else {
+            let Some((dir, forked)) = by_id.get(member) else {
                 continue;
             };
             let age_days =
@@ -403,7 +458,11 @@ fn select_cascade(
         }
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes }
+    Selected {
+        rows,
+        deletes,
+        refused,
+    }
 }
 
 /// Sorts session rows by id.
@@ -418,7 +477,8 @@ fn row_id(row: &SessionRow) -> &str {
         | SessionRow::Blocked { id, .. }
         | SessionRow::Cycle { id, .. }
         | SessionRow::Unreadable { id }
-        | SessionRow::Continues { id, .. } => id.as_str(),
+        | SessionRow::Continues { id, .. }
+        | SessionRow::Refused { id, .. } => id.as_str(),
     }
 }
 

@@ -19,3 +19,9 @@ fn the_blanket_check_forwards_the_closure_result() {
     };
     assert_eq!(check.check(std::slice::from_ref(&probed)), wanted);
 }
+
+#[test]
+fn the_header_predicate_defaults_to_true_for_closure_callers() {
+    let check = |_dirs: &[PathBuf]| BTreeMap::new();
+    assert!(check.has_valid_skill_header("plain text without front matter"));
+}

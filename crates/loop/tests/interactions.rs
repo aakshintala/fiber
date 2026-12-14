@@ -1395,6 +1395,7 @@ fn other_deliveries_are_admitted_while_a_call_waits() {
             support::STEP,
             &["steering_queue", "steering_applied"],
             &DONE[1..],
+            &["model_changed"],
         ]
         .concat(),
         &[],
@@ -1416,7 +1417,7 @@ fn other_deliveries_are_admitted_while_a_call_waits() {
     let next = session.lines();
     assert_eq!(
         next[0].kind(),
-        EventKind::ModelChanged,
+        EventKind::PreambleBuilt,
         "{:?}",
         kinds(&next)
     );

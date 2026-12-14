@@ -937,18 +937,33 @@ pub(crate) fn frame(
         } else {
             u128::from(sized.total) * 100 / u128::from(sized.window)
         };
-        let mut tail = format!(" · {percent}% of the {} window", compact(sized.window));
-        if let Compaction::At(point) = sized.trigger {
-            tail.push_str(&format!(" · automatic compaction at {}", compact(point)));
-        }
-        rows.push(indented(vec![
+        let mut summary = vec![
             (
                 format!("{} tokens", compact(sized.total)),
                 None,
                 Ink::Heading,
             ),
-            (tail, None, Ink::Muted),
-        ]));
+            (
+                format!(" · {percent}% of the {} window", compact(sized.window)),
+                None,
+                Ink::Muted,
+            ),
+        ];
+        if sized.total > sized.window {
+            summary.push((
+                " · over the window".to_owned(),
+                None,
+                Ink::Role(Role::Attention),
+            ));
+        }
+        if let Compaction::At(point) = sized.trigger {
+            summary.push((
+                format!(" · automatic compaction at {}", compact(point)),
+                None,
+                Ink::Muted,
+            ));
+        }
+        rows.push(indented(summary));
         let breakdown = categories(fold, rate, sized.total);
         let fill = breakdown.unwrap_or([
             (Category::SystemPrompt, 0),

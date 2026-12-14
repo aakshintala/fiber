@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::connection::Hub;
 use crate::fake::{FakeStarter, Handshake, failure};
+use crate::{Started, Starter};
 use fakes::Deadline;
 
 /// One named deadline per wait: `start` answers before it.
@@ -67,6 +68,93 @@ impl Temp {
         let workspace = self.dir.join("w");
         fs::create_dir_all(&workspace).unwrap();
         workspace.to_string_lossy().into_owned()
+    }
+}
+
+/// A starter that writes one exact final exit event before returning an
+/// already-exited process, as the session does before the hub reads its log.
+struct LoggedExitStarter {
+    home: PathBuf,
+    inner: FakeStarter,
+    raw: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl LoggedExitStarter {
+    fn new(home: &Path) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            inner: FakeStarter::exit_with(
+                home,
+                failure(
+                    ErrorCode::McpRequiredServerFailed,
+                    "The required MCP server failed to start.",
+                ),
+            ),
+            raw: Arc::new(std::sync::Mutex::new(None)),
+        }
+    }
+}
+
+impl Starter for LoggedExitStarter {
+    fn start(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        model: Option<&str>,
+        overrides: &[&str],
+        env: &[&str],
+        worktree: bool,
+        continues: Option<&SessionId>,
+        supervised: bool,
+    ) -> io::Result<Box<dyn Started>> {
+        let raw = format!(
+            r#"{{ "kind" : "fiber_exited", "seq" : 1, "session_id" : "{}", "ts" : 2, "schema_version" : 1, "payload" : {{ "exit_code" : 1, "usage" : {{ "tokens" : {{ "input" : 0, "cache_read" : 0, "cache_write" : {{}}, "output" : 0 }}, "cost" : 0.0, "subscription_cost" : 0.0 }}, "error" : {{ "code" : "mcp_required_server_failed", "message" : "The required MCP server failed to start." }} }} }}"#,
+            id.as_str()
+        );
+        let dir = self
+            .home
+            .join("projects")
+            .join("-w")
+            .join("sessions")
+            .join(id.as_str());
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            dir.join("events.jsonl"),
+            format!(
+                "{}\n{raw}\n",
+                crate::testkit::started_line(id.as_str(), &workspace.to_string_lossy(), None)
+            ),
+        )?;
+        *support::lock(&self.raw) = Some(raw);
+        Starter::start(
+            &self.inner,
+            id,
+            workspace,
+            model,
+            overrides,
+            env,
+            worktree,
+            continues,
+            supervised,
+        )
+    }
+
+    fn resume(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        credential: Option<&str>,
+    ) -> io::Result<Box<dyn Started>> {
+        Starter::resume(&self.inner, id, workspace, credential)
+    }
+
+    fn rewind(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+    ) -> io::Result<Box<dyn Started>> {
+        Starter::rewind(&self.inner, id, workspace, from)
     }
 }
 
@@ -161,6 +249,136 @@ const OLD: &str = "s_aaaaaaaaaaaaaaaa";
 /// A session id that is never the old session, for the self-naming check.
 fn other() -> SessionId {
     SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID")
+}
+
+#[test]
+fn a_start_forwards_the_logged_final_exit_before_its_rejection() {
+    let temp = Temp::new();
+    let starter = LoggedExitStarter::new(&temp.dir);
+    let raw = Arc::clone(&starter.raw);
+    let hub = temp.hub_with(starter);
+    let workspace = temp.workspace();
+    let (line_tx, line_rx) = mpsc::channel();
+
+    let outcome = run_with_pre_session_exit(
+        &hub,
+        &CommandId("c_start".to_owned()),
+        &workspace,
+        None,
+        &[],
+        &[],
+        false,
+        None,
+        None,
+        false,
+        Some(Box::new(move |line| {
+            line_tx.send(line).unwrap_or(());
+        })),
+    );
+
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the process exits before binding");
+    };
+    assert_eq!(refused.code, ErrorCode::McpRequiredServerFailed);
+    let expected = support::lock(&raw)
+        .clone()
+        .expect("the starter wrote the final log line");
+    let forwarded = Deadline::after(DEADLINE)
+        .recv(&line_rx)
+        .expect("the logged final event reaches the callback");
+    assert_eq!(
+        forwarded,
+        format!("{expected}\n"),
+        "the callback preserves the log bytes"
+    );
+}
+
+#[test]
+fn a_start_without_a_logged_exit_keeps_its_rejection_fallback() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::exit_with(
+        &temp.dir,
+        failure(ErrorCode::IoFailed, "the session exited without a log"),
+    ));
+    let workspace = temp.workspace();
+    let (line_tx, line_rx) = mpsc::channel();
+    let outcome = run_with_pre_session_exit(
+        &hub,
+        &CommandId("c_start".to_owned()),
+        &workspace,
+        None,
+        &[],
+        &[],
+        false,
+        None,
+        None,
+        false,
+        Some(Box::new(move |line| {
+            line_tx.send(line).unwrap_or(());
+        })),
+    );
+
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the process exits before binding");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert!(matches!(
+        line_rx.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ));
+}
+
+#[test]
+fn the_logged_exit_lookup_does_not_skip_a_final_other_or_malformed_line() {
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let session = SessionId::parse(OLD).expect("canonical session ID");
+    let session_dir = temp
+        .dir
+        .join("projects")
+        .join("-w")
+        .join("sessions")
+        .join(OLD);
+    fs::create_dir_all(&session_dir).unwrap();
+    let started = crate::testkit::started_line(OLD, &workspace, None);
+    let exit = json!({
+        "kind": "fiber_exited",
+        "seq": 1,
+        "session_id": OLD,
+        "ts": 2,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {},
+    });
+    let later = json!({
+        "kind": "turn_started",
+        "seq": 2,
+        "session_id": OLD,
+        "ts": 3,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {},
+    });
+
+    fs::write(
+        session_dir.join("events.jsonl"),
+        format!("{started}\n{exit}\n{later}\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::resume::last_fiber_exited_line(&temp.dir, &session),
+        None,
+        "a final other event must not reveal an earlier exit"
+    );
+
+    fs::write(
+        session_dir.join("events.jsonl"),
+        format!("{started}\n{exit}\n{{malformed}}\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::resume::last_fiber_exited_line(&temp.dir, &session),
+        None,
+        "a malformed final line must not reveal an earlier exit"
+    );
 }
 
 #[test]

@@ -2184,12 +2184,12 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
             });
             let group_mark =
                 run.click_where("the reads group row", |grid| grid.text_at("Read 255 files"));
-            let opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
+            let _opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
             // The opened group settles the same way: the past-range caption
             // together with the completed paint proves every call row drew and
             // the caption row's position is final. The helper finds the
             // caption in the frame it clicks, never on a grid read earlier.
-            let grid = run.wait_screen(opened_mark, "the settled past-range caption", |grid| {
+            let grid = run.wait_screen(group_mark, "the settled past-range caption", |grid| {
                 grid.contents.contains("completed")
                     && grid.rows.iter().any(|row| row.contains(&caption))
             });
