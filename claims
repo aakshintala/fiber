@@ -349,3 +349,7 @@ crates/main/tests/screens/terminal.rs:2357-2361	fiber-6189	plan	2026-12-14T18:08
 crates/main/tests/screens/terminal.rs:2363-2363	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2374-2374	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2385-2393	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/cli/src/model_lists.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/extensions/src/providers.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/extensions/src/providers/naming_tests.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/main/tests/screens/placeholders_picker.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
