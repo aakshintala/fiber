@@ -250,3 +250,4 @@ crates/tui/src/app/home/prompt/hooks_offer_tests.rs:1570-1571	fiber-6140	plan	20
 crates/tui/src/app/home/reset.rs:19-20	fiber-6140	plan	2026-12-14T00:49:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
 docs/extensions.md:1394-1394	fiber-6140	plan	2026-12-14T00:49:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6140-blocking-hook-fails-closed	
 crates/loop/src/rewind.rs	fiber-6124	grant	2026-12-14T00:55:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/tui/src/app.rs	fiber-6145	grant	2026-12-14T00:58:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
