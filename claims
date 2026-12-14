@@ -152,3 +152,9 @@ crates/tui/src/changed_files_view.rs:385-386	fiber-6100	plan	2026-12-14T02:59:23
 crates/tui/src/changed_files_view_tests.rs:95-96	fiber-6100	plan	2026-12-14T02:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 crates/tui/src/changed_files_view_tests.rs:1038-1039	fiber-6100	plan	2026-12-14T02:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 docs/tui.md:1178-1181	fiber-6100	plan	2026-12-14T02:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/cli/src/hub_service.rs	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
+crates/cli/src/hub_service_tests.rs	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
+crates/cli/src/hub_status.rs	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
+crates/cli/src/hub_status_tests.rs	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
+docs/invocation.md	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
+docs/user/hub-clients.md	fiber-6154	plan	2026-12-14T03:03:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6154-linux-linger-warning	
