@@ -546,6 +546,17 @@ impl SessionExtensions {
         restart: BTreeSet<String>,
         debug: Option<Arc<dyn DebugLog>>,
     ) -> Self {
+        // The first message is admitted before the process's first
+        // `session_start`; give hook entry scripts the current workspace
+        // before their VM loads.
+        let mut seed = seed;
+        seed.entry(config::full_name("hooks")).or_default().insert(
+            "hooks_workspace".into(),
+            (
+                Value::String(start.workspace.to_string_lossy().into_owned()),
+                contract::events::OnFork::AtPoint,
+            ),
+        );
         let session = Self::load_registry(
             home,
             config,
