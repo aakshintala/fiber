@@ -218,3 +218,7 @@ crates/tui/src/app/model_picker_tests.rs:3677-3678	fiber-6114	plan	2026-12-14T00
 crates/tui/src/app/model_picker_tests.rs:5090-5090	fiber-6114	plan	2026-12-14T00:21:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 crates/tui/src/app/model_picker_tests.rs:5094-5094	fiber-6114	plan	2026-12-14T00:21:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 docs/permissions.md:636-637	fiber-6114	plan	2026-12-14T00:21:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
+crates/loop/src/reviewer.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
+crates/loop/src/history.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
+docs/permissions.md	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
+crates/loop/tests/reviewer.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
