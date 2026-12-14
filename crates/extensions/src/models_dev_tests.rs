@@ -1208,3 +1208,44 @@ fn a_forced_catalog_refresh_creates_private_cache_state() {
         );
     }
 }
+
+#[test]
+fn enrich_keeps_package_fields_discovery_leaves_unset() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "claude-haiku-4-5",
+        "protocol": "anthropic-messages",
+        "base_url": "https://api.anthropic.com/v1"
+    }]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "claude-haiku-4-5",
+        "protocol": "anthropic-messages",
+        "base_url": "https://api.anthropic.com/v1",
+        "web_search": "web_search_20250305",
+        "deferred_tools": true,
+        "compat": {"thinking_budget": true},
+        "context_window": 200000
+    }]))
+    .unwrap();
+
+    let enriched = super::enrich(
+        discovered,
+        &generated,
+        &CatalogMeta::default(),
+        &Value::Null,
+    );
+    let [model] = enriched.as_slice() else {
+        panic!("the discovered model remains listed: {enriched:?}");
+    };
+
+    assert_eq!(model.web_search.as_deref(), Some("web_search_20250305"));
+    assert!(model.deferred_tools);
+    assert_eq!(
+        model.compat,
+        json!({"thinking_budget": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(model.context_window, Some(200_000));
+}
