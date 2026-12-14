@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use contract::ErrorCode;
+use ratatui::backend::TestBackend;
 use serde_json::{Value, json};
 
 use crate::app::commands::commands_testkit;
@@ -40,6 +41,11 @@ fn app_with_failed_session(failure: &StartFailure) -> (App, fakes::TempDir) {
     });
     fs::write(session_dir.join("events.jsonl"), format!("{exited}\n"))
         .expect("write the process's real start error to its session log");
+    fs::write(
+        home.path().join("recent.jsonl"),
+        format!("{}\n", json!({"session_id": SESSION, "project": "-w"})),
+    )
+    .expect("index the exited session's project");
 
     let mut app = App::new_with_home(PathBuf::from("/w"), Some(home.path().to_path_buf()));
     let mut launch = crate::app::testkit::launch();
@@ -167,6 +173,135 @@ fn required_stdio_failure_ends_connecting_and_keeps_the_prompt(failure: StartFai
     assert_eq!(retry.len(), 1);
     assert_eq!(retry[0]["command"], "prompt");
     assert_eq!(retry[0]["args"]["content"][0]["text"], "Reply ok.");
+}
+
+#[test]
+fn failed_start_screen_matches_snapshot() {
+    let failure = StartFailure {
+        code: "mcp_required_server_failed",
+        message: "The required MCP server `required-stdio` failed to start before its startup deadline.",
+    };
+    let (mut app, _home) = app_with_failed_session(&failure);
+    let start = commands_testkit::sent(commands_testkit::enter(&mut app, "Reply ok."));
+    let started = lines(app.on_line(commands_testkit::hub_line(
+        "command_accepted",
+        json!({
+            "command_id": start[0]["id"],
+            "result": {"session_id": SESSION},
+        }),
+    )));
+    let subscribe_id = command(&started, "subscribe")["id"]
+        .as_str()
+        .expect("the startup subscription id")
+        .to_owned();
+    let mcp_query_id = command(&started, "mcp_servers")["id"]
+        .as_str()
+        .expect("the startup MCP query id")
+        .to_owned();
+    let prompt_id = command(&started, "prompt")["id"]
+        .as_str()
+        .expect("the first prompt id")
+        .to_owned();
+    app.on_line(commands_testkit::session_line(
+        "command_accepted",
+        json!({
+            "command_id": mcp_query_id,
+            "result": {"servers": [{
+                "name": "required-stdio",
+                "layer": "project",
+                "state": "starting",
+                "reason": "",
+                "tools": 0,
+                "approved": true,
+                "auth_url": null,
+            }]},
+        }),
+    ));
+    app.on_line(commands_testkit::hub_line(
+        "command_rejected",
+        json!({
+            "command_id": subscribe_id,
+            "session_id": SESSION,
+            "code": "closing",
+            "message": "The session ended before answering",
+        }),
+    ));
+    app.on_line(commands_testkit::hub_line(
+        "command_rejected",
+        json!({
+            "command_id": prompt_id,
+            "code": "session_not_found",
+            "message": "No such session.",
+        }),
+    ));
+    assert_eq!(app.input().expand(), "Reply ok.");
+
+    let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+        .expect("create the test screen");
+    screen
+        .draw(&mut app, None)
+        .expect("draw the failed-start screen");
+    insta::assert_snapshot!(
+        "required_mcp_start_failed_80x24",
+        crate::view::text(screen.backend().buffer())
+    );
+}
+
+#[test]
+fn rejected_startup_query_ends_progress_and_ignores_a_late_answer() {
+    let (mut app, _home) = app_with_failed_session(&StartFailure {
+        code: "mcp_required_server_failed",
+        message: "required MCP server failed",
+    });
+    let start = commands_testkit::sent(commands_testkit::enter(&mut app, "Reply ok."));
+    let started = app.on_line(commands_testkit::hub_line(
+        "command_accepted",
+        json!({
+            "command_id": start[0]["id"],
+            "result": {"session_id": SESSION},
+        }),
+    ));
+    let query_id = command(&lines(started), "mcp_servers")["id"]
+        .as_str()
+        .expect("the startup MCP query id")
+        .to_owned();
+    assert!(
+        app.outbox.startup_mcp.is_some(),
+        "startup progress is armed while its first query waits"
+    );
+
+    app.on_line(commands_testkit::session_line(
+        "command_rejected",
+        json!({
+            "command_id": query_id,
+            "code": "session_not_found",
+            "message": "No such session.",
+        }),
+    ));
+    assert!(
+        app.working_line().is_none(),
+        "a rejected progress query ends startup"
+    );
+
+    app.on_line(commands_testkit::session_line(
+        "command_accepted",
+        json!({
+            "command_id": query_id,
+            "result": {"servers": [{
+                "name": "required-stdio",
+                "layer": "project",
+                "state": "starting",
+                "reason": "",
+                "tools": 0,
+                "approved": true,
+                "auth_url": null,
+            }]},
+        }),
+    ));
+    assert!(
+        app.working_line().is_none(),
+        "a late MCP answer cannot restart progress after the session ended"
+    );
 }
 
 #[test]

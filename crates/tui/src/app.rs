@@ -4,8 +4,9 @@
 //! repository ships").
 
 use std::collections::{BTreeSet, HashMap};
+use std::fs;
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -2176,6 +2177,36 @@ impl App {
             }
             self.outbox.settled(id);
         }
+        let startup_session = if matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound) {
+            match waiting.as_ref() {
+                Some(Waiting::Subscribe {
+                    session: subscribed,
+                    ..
+                }) if self.session() == Some(subscribed)
+                    && session.as_ref().is_none_or(|refused| refused == subscribed) =>
+                {
+                    Some(subscribed.clone())
+                }
+                _ if matches!(self.outbox.pending.get(id), Some((Kind::Prompt, _)))
+                    && let Some(attached) = self.session()
+                    && session.as_ref().is_none_or(|refused| refused == attached) =>
+                {
+                    Some(attached.clone())
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let startup_failure = startup_session.and_then(|session| {
+            let failure = self
+                .home_path
+                .as_deref()
+                .and_then(|home| pre_first_turn_failure(home, &session));
+            self.end_mcp_progress(&session);
+            failure
+        });
+        let (code, message) = startup_failure.unwrap_or((code, message));
         if let Some(session) = session.as_ref()
             && self
                 .outbox
@@ -2857,6 +2888,60 @@ pub(crate) fn text_of(parts: &[ContentPart]) -> String {
             ContentPart::Image { .. } | ContentPart::Pdf(_) | ContentPart::Unknown => None,
         })
         .collect()
+}
+
+/// Reads the error for an exited session that never began a turn. The
+/// recent index locates the project's log; the log remains the source of the
+/// failure itself (`docs/state.md`, "Sessions and resume").
+fn pre_first_turn_failure(home: &Path, session: &SessionId) -> Option<(ErrorCode, String)> {
+    if !contract::is_minted_session_id(session.as_str()) {
+        return None;
+    }
+    let recent = fs::read_to_string(home.join("recent.jsonl")).ok()?;
+    let project = recent.lines().rev().find_map(|line| {
+        let row: Value = serde_json::from_str(line).ok()?;
+        if row.get("session_id")?.as_str()? == session.as_str() {
+            row.get("project")?.as_str().map(str::to_owned)
+        } else {
+            None
+        }
+    })?;
+    let project_dir = fs::read_dir(home.join("projects"))
+        .ok()?
+        .filter_map(Result::ok)
+        .find_map(|entry| {
+            let name = entry.file_name();
+            (name.to_str() == Some(project.as_str())).then(|| entry.path())
+        })?;
+    let events = fs::read_to_string(
+        project_dir
+            .join("sessions")
+            .join(session.as_str())
+            .join("events.jsonl"),
+    )
+    .ok()?;
+    let mut turn_started = false;
+    let mut failure = None;
+    for line in events.lines() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match event.get("kind").and_then(Value::as_str) {
+            Some("turn_started") => turn_started = true,
+            Some("fiber_exited") => {
+                failure = event
+                    .get("payload")
+                    .and_then(|payload| payload.get("error"))
+                    .cloned()
+                    .and_then(|error| {
+                        serde_json::from_value::<contract::shapes::Failure>(error).ok()
+                    })
+                    .map(|failure| (failure.code, failure.message));
+            }
+            _ => {}
+        }
+    }
+    (!turn_started).then_some(failure).flatten()
 }
 
 /// The text of the notice for a `stream_closed` on the open session
