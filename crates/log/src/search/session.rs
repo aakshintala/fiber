@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use contract::session_search::{Hit, Label};
 use contract::tool::Cancel;
 use contract::{Envelope, SessionId};
+use grep_regex::RegexMatcher;
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
 use serde_json::Value;
 
@@ -66,6 +67,9 @@ pub(super) fn search(text: &Text, session: &Session<'_>, cancel: &dyn Cancel, ou
         Err(error) => return out.problem(unreadable(&path, &error)),
     };
     let mut log = session.log;
+    let Some(excluded) = source_actions(&raw, &path, log, cancel, out) else {
+        return;
+    };
     if let Err(error) = log.rewind() {
         return out.problem(unreadable(&path, &error));
     }
@@ -76,7 +80,7 @@ pub(super) fn search(text: &Text, session: &Session<'_>, cancel: &dyn Cancel, ou
         matched: &mut matched,
         cancel,
         out,
-        excluded: HashSet::new(),
+        excluded,
         named: None,
         first_prompt: None,
     };
@@ -231,6 +235,74 @@ impl Sink for First<'_> {
     }
 }
 
+/// Searches the selected log lines for source action ids of nested
+/// `session_search` requests before the main pass can emit their parent hits.
+/// The raw matcher already includes every such request by tool name.
+fn source_actions(
+    raw: &RegexMatcher,
+    path: &Path,
+    log: &File,
+    cancel: &dyn Cancel,
+    out: &mut Collect,
+) -> Option<HashSet<String>> {
+    let mut log = log;
+    if let Err(error) = log.rewind() {
+        out.problem(unreadable(path, &error));
+        return None;
+    }
+    let mut sources = SourceActions {
+        excluded: HashSet::new(),
+        cancel,
+    };
+    let searched = SearcherBuilder::new()
+        .line_number(true)
+        .build()
+        .search_reader(raw, Cancelling::new(log, cancel), &mut sources);
+    if let Err(error) = searched {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        out.problem(unreadable(path, &error));
+        return None;
+    }
+    (!cancel.is_cancelled()).then_some(sources.excluded)
+}
+
+/// The pre-pass that collects codemode (or other nested tool) source actions.
+struct SourceActions<'a> {
+    /// Parent action ids named by `ran_by.outer_action_id`.
+    excluded: HashSet<String>,
+    /// The call's signal.
+    cancel: &'a dyn Cancel,
+}
+
+impl Sink for SourceActions<'_> {
+    type Error = io::Error;
+
+    fn matched(&mut self, _: &Searcher, mat: &SinkMatch<'_>) -> Result<bool, io::Error> {
+        if self.cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let bytes = mat.bytes();
+        if !bytes.ends_with(b"\n") {
+            return Ok(true);
+        }
+        let Ok(line) = serde_json::from_slice::<Envelope>(bytes) else {
+            return Ok(true);
+        };
+        if fields::self_request(line.kind().name(), &line.payload)
+            && let Some(source) = line
+                .payload
+                .get("ran_by")
+                .and_then(|ran_by| ran_by.get("outer_action_id"))
+                .and_then(Value::as_str)
+        {
+            self.excluded.insert(source.to_owned());
+        }
+        Ok(true)
+    }
+}
+
 /// The sink of the raw pass over one log.
 struct Lines<'a, 'b> {
     /// The query.
@@ -245,8 +317,9 @@ struct Lines<'a, 'b> {
     cancel: &'a dyn Cancel,
     /// Where hits and problems go.
     out: &'b mut Collect,
-    /// The call ids of this log's `session_search` calls, seen on their
-    /// request lines. No line of such a call gives a hit.
+    /// The source action ids and `session_search` call ids never returned.
+    /// Source ids are collected before the pass; call ids are learned on their
+    /// request lines, so no line of either call gives a hit.
     excluded: HashSet<String>,
     /// The latest `session_named`'s name; `None` when it was cleared.
     named: Option<String>,
