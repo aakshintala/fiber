@@ -258,3 +258,5 @@ crates/tui/src/app/model_picker_tests.rs:5090-5090	fiber-6114	plan	2026-12-14T01
 crates/tui/src/app/model_picker_tests.rs:5094-5094	fiber-6114	plan	2026-12-14T01:28:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 docs/permissions.md:636-637	fiber-6114	plan	2026-12-14T01:28:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6114-reviewer-switch-refusal	
 crates/main/tests/session_turns/rewind.rs	fiber-6101	plan	2026-12-14T01:28:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
+crates/loop/src/history.rs	fiber-6124	plan	2026-12-14T01:39:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/src/compaction/carry.rs	fiber-6124	plan	2026-12-14T01:39:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
