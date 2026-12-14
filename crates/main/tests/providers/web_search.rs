@@ -707,3 +707,171 @@ fn hosted_search_surfaces_a_host_before_a_fetch_in_the_same_reply() {
     assert_eq!(site.requests_since(&site_mark).len(), 1);
     assert_eq!(site.requests()[0].path, "/doc");
 }
+
+#[test]
+fn web_search_offered_after_anthropic_discovery() {
+    discovered_package_search_is_sent(
+        "anthropic",
+        include_str!("../../../../providers/anthropic/providers/anthropic.json"),
+        "web_search_20250305",
+    );
+}
+
+#[test]
+fn web_search_offered_after_openai_discovery() {
+    discovered_package_search_is_sent(
+        "openai",
+        include_str!("../../../../providers/openai/providers/openai.json"),
+        "web_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_gemini_discovery() {
+    discovered_package_search_is_sent(
+        "gemini",
+        include_str!("../../../../providers/gemini/providers/gemini.json"),
+        "google_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_muse_discovery() {
+    discovered_package_search_is_sent(
+        "muse",
+        include_str!("../../../../providers/muse/providers/muse.json"),
+        "web_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_openrouter_discovery() {
+    discovered_package_search_is_sent(
+        "openrouter",
+        include_str!("../../../../providers/openrouter/providers/openrouter.json"),
+        "openrouter:web_search",
+    );
+}
+
+fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_type: &str) {
+    let package: Value = serde_json::from_str(raw_package).unwrap();
+    let model = package["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["web_search"].as_str() == Some(hosted_type))
+        .cloned()
+        .or_else(|| {
+            if provider != "openrouter" {
+                return None;
+            }
+            // OpenRouter has no static models; use its recorded dynamic row to
+            // exercise the hosted tool's request mapping.
+            let recording: Value = serde_json::from_str(include_str!(
+                "../../../../providers/openrouter/tests/models-from-the-recording.json"
+            ))
+            .unwrap();
+            let mut model = recording["returns"].as_array()?.first()?.clone();
+            model["web_search"] = json!(hosted_type);
+            Some(model)
+        })
+        .unwrap_or_else(|| panic!("{provider} has no {hosted_type} model"));
+    let id = model["id"].as_str().unwrap().to_owned();
+    let protocol = model["protocol"].as_str().unwrap().to_owned();
+
+    let setup = Setup::without_provider();
+    let server = ProviderServer::start([fakes::Response::status(
+        400,
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
+    )])
+    .unwrap();
+    let base_url = format!("{}/v1", server.url());
+    let mut model = model;
+    model["base_url"] = json!(base_url);
+
+    let source = setup.root.path().join("src");
+    let mut providers = serde_json::Map::new();
+    providers.insert(provider.to_owned(), json!([base_url]));
+    write_json(
+        &source.join("extension.json"),
+        &json!({
+            "name": "test-web-search",
+            "version": "v0.0.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "providers": providers
+        }),
+    );
+    write_json(
+        &source.join(format!("providers/{provider}.json")),
+        &json!({
+            "name": provider,
+            "credential": {"env": "FIBER_TEST_WEB_SEARCH_KEY"},
+            "models_dev": package["models_dev"],
+            "models": [model]
+        }),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+    // The cached bare row is the result of models(); package metadata is merged before the preamble is built.
+    config::write_model_cache(
+        &setup.home(),
+        provider,
+        &json!([{"id": id, "protocol": protocol, "base_url": base_url}]),
+    )
+    .unwrap();
+
+    let reference = format!("{provider}/{id}");
+    let run = run_fiber_with_search_key(&setup, &["ask", "--model", &reference, "hi"]);
+    assert_eq!(run.sent_tool("web_search")["name"], "web_search");
+
+    let requests = server.requests();
+    let request = requests
+        .first()
+        .unwrap_or_else(|| panic!("no {provider} model request"));
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let tools = body["tools"].as_array().unwrap();
+    let expected_tool = match hosted_type {
+        "web_search_20250305" => json!({"name": "web_search", "type": hosted_type}),
+        "web_search" => json!({"type": hosted_type}),
+        "google_search" => json!({"google_search": {}}),
+        "openrouter:web_search" => json!({
+            "type": hosted_type,
+            "parameters": {"max_results": 5, "max_uses": 5}
+        }),
+        other => panic!("unexpected hosted search type {other}"),
+    };
+    assert!(
+        tools.contains(&expected_tool),
+        "{provider} request lost hosted {hosted_type}: {body}"
+    );
+}
+
+#[track_caller]
+fn run_fiber_with_search_key(setup: &Setup, args: &[&str]) -> Run {
+    let mut command = setup.fiber(args);
+    command.env("FIBER_TEST_WEB_SEARCH_KEY", "test-key");
+    command.current_dir(setup.workspace());
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "`fiber` to exit"),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber` left a process in its group behind"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    run_from(output)
+}

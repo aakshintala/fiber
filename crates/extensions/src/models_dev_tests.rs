@@ -1353,3 +1353,102 @@ fn package_request_fields_survive_discovery() {
 
     assert_eq!(explicit.web_search.as_deref(), Some("discovery-search"));
 }
+
+#[test]
+fn package_web_search_survives_discovery_for_each_provider() {
+    let packages = [
+        (
+            "anthropic",
+            include_str!("../../../providers/anthropic/providers/anthropic.json"),
+        ),
+        (
+            "openai",
+            include_str!("../../../providers/openai/providers/openai.json"),
+        ),
+        (
+            "gemini",
+            include_str!("../../../providers/gemini/providers/gemini.json"),
+        ),
+        (
+            "muse",
+            include_str!("../../../providers/muse/providers/muse.json"),
+        ),
+    ];
+    let mut rows = packages
+        .into_iter()
+        .map(|(provider, raw)| {
+            let package: Value = serde_json::from_str(raw).unwrap();
+            let model = package["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|model| model["web_search"].as_str().is_some())
+                .unwrap_or_else(|| panic!("{provider} has no package web_search model"))
+                .clone();
+            assert!(
+                model["web_search"].as_str().is_some(),
+                "{provider} package row lacks hosted search: {model}"
+            );
+            (provider, model)
+        })
+        .collect::<Vec<_>>();
+
+    let openrouter_package: Value = serde_json::from_str(include_str!(
+        "../../../providers/openrouter/providers/openrouter.json"
+    ))
+    .unwrap();
+    let openrouter_model = openrouter_package["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["web_search"].as_str().is_some())
+        .cloned()
+        .or_else(|| {
+            // OpenRouter's package has no static model rows; shape its recorded
+            // discovered row with the hosted type its protocol maps.
+            let recording: Value = serde_json::from_str(include_str!(
+                "../../../providers/openrouter/tests/models-from-the-recording.json"
+            ))
+            .unwrap();
+            let mut model = recording["returns"].as_array()?.first()?.clone();
+            model["web_search"] = json!("openrouter:web_search");
+            Some(model)
+        })
+        .unwrap();
+    rows.push(("openrouter", openrouter_model));
+
+    let generated: Vec<config::ModelData> = rows
+        .iter()
+        .map(|(_, row)| serde_json::from_value(row.clone()).unwrap())
+        .collect();
+    let discovered: Vec<config::ModelData> = rows
+        .iter()
+        .map(|(_, row)| {
+            serde_json::from_value(json!({
+                "id": row["id"],
+                "protocol": row["protocol"],
+                "base_url": row["base_url"]
+            }))
+            .unwrap()
+        })
+        .collect();
+    let metadata = super::ProviderMetadata {
+        generated,
+        meta: Some(CatalogMeta::default()),
+    };
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), None);
+
+    for (provider, row) in rows {
+        let id = row["id"].as_str().unwrap();
+        let model = admitted
+            .iter()
+            .find(|model| model.id == id)
+            .unwrap_or_else(|| panic!("{provider}/{id} was not admitted"));
+        assert_eq!(
+            model.web_search.as_deref(),
+            row["web_search"].as_str(),
+            "{provider}/{id} lost its package web_search"
+        );
+    }
+}
