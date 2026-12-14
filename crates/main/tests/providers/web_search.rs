@@ -707,3 +707,107 @@ fn hosted_search_surfaces_a_host_before_a_fetch_in_the_same_reply() {
     assert_eq!(site.requests_since(&site_mark).len(), 1);
     assert_eq!(site.requests()[0].path, "/doc");
 }
+
+#[test]
+fn openrouter_discovery_sets_web_search_from_recorded_models() {
+    let setup = Setup::without_provider();
+    let completion = || {
+        let chunks = [
+            json!({"id": "chatcmpl-test", "object": "chat.completion.chunk", "choices": [
+                {"index": 0, "delta": {"role": "assistant", "content": "Hello."}}
+            ]}),
+            json!({"id": "chatcmpl-test", "object": "chat.completion.chunk", "choices": [
+                {"index": 0, "delta": {}, "finish_reason": "stop"}
+            ]}),
+            json!({"id": "chatcmpl-test", "choices": [], "usage": {
+                "prompt_tokens": 15, "completion_tokens": 9, "total_tokens": 24
+            }}),
+        ];
+        let mut body: String = chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect();
+        body.push_str("data: [DONE]\n\n");
+        fakes::Response::stream(body)
+    };
+    let server = support::package::openrouter_ask_server(vec![completion(), completion()]);
+    let source = setup.root.path().join("pkg-openrouter");
+    support::package::copy_package(
+        "openrouter",
+        &source,
+        "https://openrouter.ai",
+        &server.url(),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    config::store_credential(
+        &setup.home(),
+        "openrouter",
+        "default",
+        &config::Secret::new("test-openrouter-key".into()),
+    )
+    .unwrap();
+    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+
+    let cases = [
+        ("anthropic/claude-sonnet-5.5", true),
+        ("z-ai/glm-5.3-flash", false),
+    ];
+    let expected_tool = json!({
+        "type": "openrouter:web_search",
+        "parameters": {"max_results": 5, "max_uses": 5}
+    });
+    for (id, should_offer_search) in cases {
+        let reference = format!("openrouter/{id}");
+        let run = run_fiber(&setup, &["ask", "--model", &reference, "hi"]);
+        let preamble_tools = run.payload("preamble_built")["tools"].as_array().unwrap();
+        let preamble_has_search = preamble_tools
+            .iter()
+            .any(|tool| tool["name"] == "web_search");
+        assert_eq!(
+            preamble_has_search, should_offer_search,
+            "unexpected hosted-search preamble for openrouter/{id}"
+        );
+        if should_offer_search {
+            assert_eq!(
+                run.sent_tool("web_search")["definition"],
+                expected_tool,
+                "unexpected hosted-search definition for openrouter/{id}"
+            );
+        }
+    }
+
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.path == "/api/v1/models"),
+        "the OpenRouter models callback did not run: {requests:?}"
+    );
+    let chat_requests: Vec<_> = requests
+        .iter()
+        .filter(|request| request.path == "/api/v1/chat/completions")
+        .collect();
+    for (id, should_offer_search) in cases {
+        let body = chat_requests
+            .iter()
+            .find_map(|request| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                (body["model"].as_str() == Some(id)).then_some(body)
+            })
+            .unwrap_or_else(|| panic!("no OpenRouter request for {id}: {requests:?}"));
+        let request_has_search = body["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.contains(&expected_tool));
+        assert_eq!(
+            request_has_search, should_offer_search,
+            "unexpected hosted-search request for openrouter/{id}"
+        );
+    }
+}
