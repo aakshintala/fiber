@@ -141,8 +141,6 @@ crates/main/tests/extension_host/extension_update_all.rs:275-275	fiber-6105	plan
 crates/main/tests/extension_host/extension_update_all.rs:279-279	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:289-289	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:292-293	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
-.github/workflows/release.yml	fiber-6176	plan	2026-12-14T17:59:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-docs/ci.md	fiber-6176	plan	2026-12-14T17:59:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
 crates/main/tests/screens/terminal.rs:2329-2329	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2346-2349	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2352-2352	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
@@ -385,3 +383,9 @@ docs/performance.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:
 docs/ci.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 scripts/bug-red	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 scripts/check	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+.github/workflows/release.yml:970-973	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+.github/workflows/release.yml:1071-1072	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+.github/workflows/release.yml:1075-1075	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+.github/workflows/release.yml:1077-1078	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+.github/workflows/release.yml:1081-1111	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
+docs/ci.md:839-840	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
