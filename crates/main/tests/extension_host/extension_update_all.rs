@@ -94,13 +94,26 @@ struct Github {
     deadline: Deadline,
     key: String,
     value: String,
+    muse_name: String,
+    needs_muse_name: String,
+    opencode_name: String,
 }
 
 impl Github {
     #[track_caller]
     fn new(setup: &Setup) -> Self {
+        Self::with_owner(setup, "aakshintala")
+    }
+
+    #[track_caller]
+    fn third_party(setup: &Setup) -> Self {
+        Self::with_owner(setup, "example")
+    }
+
+    #[track_caller]
+    fn with_owner(setup: &Setup, owner: &str) -> Self {
         let base = setup.root.path().join("gh");
-        let repo = base.join("aakshintala/fiber");
+        let repo = base.join(owner).join("fiber");
         std::fs::create_dir_all(&repo).unwrap();
         git(setup.deadline, &repo, &["init", "--quiet"]);
         Self {
@@ -108,6 +121,9 @@ impl Github {
             deadline: setup.deadline,
             key: format!("url.file://{}/.insteadOf", base.display()),
             value: "https://github.com/".into(),
+            muse_name: format!("github.com/{owner}/fiber/providers/muse"),
+            needs_muse_name: format!("github.com/{owner}/fiber/providers/needs-muse"),
+            opencode_name: format!("github.com/{owner}/fiber/providers/opencode"),
         }
     }
 
@@ -122,9 +138,16 @@ impl Github {
     fn write_muse(&self, tag: &str) {
         let dir = self.repo.join("providers/muse");
         std::fs::create_dir_all(dir.join("providers")).unwrap();
-        for file in ["extension.json", "providers/muse.json"] {
-            std::fs::copy(package("muse").join(file), dir.join(file)).unwrap();
-        }
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(package("muse").join("extension.json")).unwrap())
+                .unwrap();
+        manifest["name"] = json!(self.muse_name);
+        std::fs::write(dir.join("extension.json"), manifest.to_string()).unwrap();
+        std::fs::copy(
+            package("muse").join("providers/muse.json"),
+            dir.join("providers/muse.json"),
+        )
+        .unwrap();
         std::fs::write(dir.join("NOTES.md"), format!("notes for {tag}\n")).unwrap();
     }
 
@@ -132,7 +155,8 @@ impl Github {
         let dir = self.repo.join("providers/needs-muse");
         std::fs::create_dir_all(dir.join("providers")).unwrap();
         let manifest = format!(
-            r#"{{"name":"{NEEDS_MUSE}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{MUSE}":"{muse_min}"}}}}"#
+            r#"{{"name":"{}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{}":"{muse_min}"}}}}"#,
+            self.needs_muse_name, self.muse_name,
         );
         std::fs::write(dir.join("extension.json"), manifest).unwrap();
         std::fs::write(dir.join("providers/.gitkeep"), "").unwrap();
@@ -142,11 +166,12 @@ impl Github {
     fn write_opencode(&self, tag: &str) {
         let dir = self.repo.join("providers/opencode");
         std::fs::create_dir_all(dir.join("providers")).unwrap();
-        std::fs::copy(
-            package("opencode").join("extension.json"),
-            dir.join("extension.json"),
+        let mut manifest: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(package("opencode").join("extension.json")).unwrap(),
         )
         .unwrap();
+        manifest["name"] = json!(self.opencode_name);
+        std::fs::write(dir.join("extension.json"), manifest.to_string()).unwrap();
         for entry in std::fs::read_dir(package("opencode").join("providers")).unwrap() {
             let entry = entry.unwrap();
             std::fs::copy(entry.path(), dir.join("providers").join(entry.file_name())).unwrap();
@@ -321,8 +346,16 @@ fn installed_record(setup: &Setup, short: &str) -> serde_json::Value {
 }
 
 /// The install record of the `muse` directory, as JSON.
-fn muse_record(setup: &Setup) -> serde_json::Value {
-    let text = std::fs::read_to_string(setup.home().join("extensions/muse/.fiber.json")).unwrap();
+fn muse_record(setup: &Setup, name: &str) -> serde_json::Value {
+    let slug = config::dir_name(name);
+    let text = std::fs::read_to_string(
+        setup
+            .home()
+            .join("extensions")
+            .join(slug)
+            .join(".fiber.json"),
+    )
+    .unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -340,9 +373,9 @@ fn muse_line(setup: &Setup) -> Option<String> {
 #[test]
 fn update_all_moves_a_dependency_to_its_newest_minor_and_floors_it() {
     let setup = Setup::new();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v1.2.0", "v1.0.0", "v0.9.0", "1.2");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     gh.release_muse("v1.5.0");
     let run = setup.fiber_with_env(&["extension", "update"], &gh.env());
@@ -351,7 +384,7 @@ fn update_all_moves_a_dependency_to_its_newest_minor_and_floors_it() {
     // floor, not just the installed version, is recorded.
     let line = muse_line(&setup).expect("muse is listed");
     assert!(line.contains(" v1.5.0 "), "{line}");
-    let record = muse_record(&setup);
+    let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
 }
@@ -359,18 +392,18 @@ fn update_all_moves_a_dependency_to_its_newest_minor_and_floors_it() {
 #[test]
 fn an_unrelated_install_keeps_the_floor() {
     let setup = Setup::new();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v1.2.0", "v1.0.0", "v0.9.0", "1.2");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     gh.release_muse("v1.5.0");
     let run = setup.fiber_with_env(&["extension", "update"], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let run = setup.fiber_with_env(&["extension", "install", "opencode"], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.opencode_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let line = muse_line(&setup).expect("muse is listed");
     assert!(line.contains(" v1.5.0 "), "{line}");
-    let record = muse_record(&setup);
+    let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
 }
@@ -378,39 +411,58 @@ fn an_unrelated_install_keeps_the_floor() {
 #[test]
 fn removing_the_last_dependent_removes_the_floor_with_it() {
     let setup = Setup::new();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v1.2.0", "v1.0.0", "v0.9.0", "1.2");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     gh.release_muse("v1.5.0");
     let run = setup.fiber_with_env(&["extension", "update"], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let removed = setup.extension_update_all_run(&["extension", "remove", NEEDS_MUSE, "--yes"]);
+    let removed =
+        setup.extension_update_all_run(&["extension", "remove", &gh.needs_muse_name, "--yes"]);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,
-        format!("fiber: removed {NEEDS_MUSE}\nfiber: removed {MUSE}\n")
+        format!(
+            "fiber: removed {}\nfiber: removed {}\n",
+            gh.needs_muse_name, gh.muse_name
+        )
     );
-    assert!(!setup.home().join("extensions/muse").exists());
-    assert!(!setup.home().join("extensions/muse/.fiber.json").exists());
+    let muse_slug = config::dir_name(&gh.muse_name);
+    assert!(!setup.home().join("extensions").join(&muse_slug).exists());
+    assert!(
+        !setup
+            .home()
+            .join("extensions")
+            .join(&muse_slug)
+            .join(".fiber.json")
+            .exists()
+    );
     // With the floor gone, a fresh install takes the lowest tag again,
     // with no floor.
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let line = muse_line(&setup).expect("muse is listed");
+    let line = muse_line(&setup).unwrap_or_else(|| {
+        panic!(
+            "muse is listed; listing: {:?}",
+            setup
+                .extension_update_all_run(&["extension", "list"])
+                .stdout
+        )
+    });
     assert!(line.contains(" v1.2.0 "), "{line}");
-    let record = muse_record(&setup);
+    let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record.get("floor"), None, "{record}");
 }
 
 #[test]
 fn update_all_stays_within_the_major_a_dependent_accepts() {
     let setup = Setup::new();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v1.2.0", "v1.0.0", "v0.9.0", "1.2");
     gh.release_muse("v1.5.0");
     gh.release_muse("v2.0.0");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let line = muse_line(&setup).expect("muse is listed");
     assert!(line.contains(" v1.2.0 "), "{line}");
@@ -420,7 +472,7 @@ fn update_all_stays_within_the_major_a_dependent_accepts() {
     // 1.x tag, floored there and still unrequested.
     let line = muse_line(&setup).expect("muse is listed");
     assert!(line.contains(" v1.5.0 "), "{line}");
-    let record = muse_record(&setup);
+    let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
 }

@@ -653,6 +653,9 @@ pub(crate) fn plan_extension_update<'c>(
         )?;
     } else {
         for have in &installed {
+            if !matches!(&have.provenance, Provenance::Git { .. }) {
+                continue;
+            }
             let Some(archive_member) = archive_members
                 .iter()
                 .find(|member| member.name == have.name)
@@ -1110,24 +1113,31 @@ impl Ctx<'_, '_> {
         if let Some(hit) = plan.damaged.iter().find(|hit| is_damaged(hit, dep)) {
             return Err(Error::Damaged(hit.clone()));
         }
-        if let (Some(installed), Some((archive_update, member))) = (
-            self.installed.iter().find(|member| member.name == dep),
-            self.archive_update.and_then(|archive_update| {
-                archive_update
-                    .members
-                    .iter()
-                    .find(|member| member.name == dep)
-                    .map(|member| (archive_update, member))
-            }),
-        ) {
-            self.stage_archive_member(
-                plan,
-                archive_update,
-                installed,
-                member,
-                AdoptRecord::Preserve,
-            )?;
-            return Ok(());
+        if let Some(installed) = self.installed.iter().find(|member| member.name == dep)
+            && let Some(archive_update) = self.archive_update
+        {
+            match &installed.provenance {
+                Provenance::Path(path) => {
+                    self.add_path(plan, path, Some(dep))?;
+                    return Ok(());
+                }
+                Provenance::Git { .. } => {
+                    if let Some(member) = archive_update
+                        .members
+                        .iter()
+                        .find(|member| member.name == dep)
+                    {
+                        self.stage_archive_member(
+                            plan,
+                            archive_update,
+                            installed,
+                            member,
+                            AdoptRecord::Preserve,
+                        )?;
+                        return Ok(());
+                    }
+                }
+            }
         }
         let (repo, _) = split(dep)?;
         let tag = pick(dep, wants, &self.origin.tags(repo, self.clock)?)?;

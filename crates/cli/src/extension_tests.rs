@@ -2049,7 +2049,7 @@ fn serve_extension_archive(version: &str, manifests: &[(&str, &str)]) -> fakes::
     .unwrap()
 }
 
-fn install_local_extension(setup: &Setup, short: &str, name: &str) {
+fn install_local_extension(setup: &Setup, short: &str, name: &str) -> PathBuf {
     let source = setup.source(
         short,
         &serde_json::json!({
@@ -2061,6 +2061,47 @@ fn install_local_extension(setup: &Setup, short: &str, name: &str) {
         &[],
     );
     install_fixture(&setup.home(), &source);
+    source
+}
+
+fn install_first_party_git_members(setup: &Setup, members: &[(&str, &str)]) {
+    const TAG: &str = "v0.1.0";
+    let repo = setup.root.path().join("first-party-repo");
+    fs::create_dir_all(&repo).unwrap();
+    for (short, name) in members {
+        write_file(
+            &repo.join("extensions").join(short).join("extension.json"),
+            &serde_json::json!({
+                "name": name,
+                "version": TAG,
+                "fiber": FIBER_VERSION,
+                "api": 1,
+            })
+            .to_string(),
+        );
+    }
+    fakes::git::git(&repo, &["init", "--quiet"]);
+    fakes::git::git(&repo, &["add", "."]);
+    fakes::git::git(&repo, &["commit", "--quiet", "-m", TAG]);
+    fakes::git::git(&repo, &["tag", TAG]);
+    let origin_repo = repo.clone();
+    let origin = Origin::new("git", move |name| {
+        assert_eq!(name, "github.com/aakshintala/fiber");
+        format!("file://{}", origin_repo.display())
+    });
+    let clock = fakes::clock::FakeClock::new();
+    for (_, name) in members {
+        extensions::plan(
+            &setup.home(),
+            &Request::Install((*name).to_owned()),
+            FIBER_VERSION,
+            &origin,
+            clock.as_ref(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+    }
 }
 
 fn install_git_extension(setup: &Setup) -> (PathBuf, Origin) {
@@ -2136,8 +2177,10 @@ fn run_release_extension_update(
 #[test]
 fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_member_alone() {
     let setup = Setup::new();
-    install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
-    install_local_extension(&setup, "export", ARCHIVE_EXPORT);
+    install_first_party_git_members(
+        &setup,
+        &[("memory", ARCHIVE_MEMORY), ("export", ARCHIVE_EXPORT)],
+    );
     let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
     let export = archive_extension_manifest(ARCHIVE_EXPORT, ARCHIVE_RELEASE);
     let server =
@@ -2204,8 +2247,10 @@ fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_memb
 #[test]
 fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
     let setup = Setup::new();
-    install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
-    install_local_extension(&setup, "export", ARCHIVE_EXPORT);
+    install_first_party_git_members(
+        &setup,
+        &[("memory", ARCHIVE_MEMORY), ("export", ARCHIVE_EXPORT)],
+    );
     let (git_source, git_origin) = install_git_extension(&setup);
     publish_git_extension(&git_source);
     let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
@@ -2259,7 +2304,7 @@ fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
 #[test]
 fn archive_extension_update_decline_keeps_the_installed_member_unchanged() {
     let setup = Setup::new();
-    install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
+    install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
     let before = fs::read(setup.home().join("extensions/memory/extension.json")).unwrap();
     let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
     let server = serve_extension_archive(ARCHIVE_RELEASE, &[("memory", &memory)]);
@@ -2286,6 +2331,83 @@ fn archive_extension_update_decline_keeps_the_installed_member_unchanged() {
         before,
         "declining happens before the archive member is committed"
     );
+}
+
+#[test]
+fn extension_update_named_first_party_path_install_uses_its_recorded_path() {
+    let setup = Setup::new();
+    let source = install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
+    let server =
+        fakes::ProviderServer::start([fakes::Response::status(500, "unexpected release fetch")])
+            .unwrap();
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let (err, result) = run_release_extension_update(
+        &setup.home(),
+        Some(ARCHIVE_MEMORY),
+        &bases,
+        &origin,
+        false,
+        &mut Unread,
+    );
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(err, format!("fiber: updated {ARCHIVE_MEMORY}\n"));
+    assert!(
+        server.requests().is_empty(),
+        "path updates do not fetch releases"
+    );
+    let item = extensions::list(&setup.home(), &fakes::clock::SystemClock)
+        .unwrap()
+        .installed
+        .into_iter()
+        .find(|item| item.name == ARCHIVE_MEMORY)
+        .unwrap();
+    assert_eq!(item.provenance, extensions::Provenance::Path(source));
+}
+
+#[test]
+fn extension_update_all_keeps_first_party_path_installs_on_their_recorded_paths() {
+    let setup = Setup::new();
+    let memory = install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
+    let export = install_local_extension(&setup, "export", ARCHIVE_EXPORT);
+    let server =
+        fakes::ProviderServer::start([fakes::Response::status(500, "unexpected release fetch")])
+            .unwrap();
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let (err, result) =
+        run_release_extension_update(&setup.home(), None, &bases, &origin, false, &mut Unread);
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    for name in [ARCHIVE_MEMORY, ARCHIVE_EXPORT] {
+        assert_eq!(
+            err.lines()
+                .filter(|line| *line == format!("fiber: updated {name}"))
+                .count(),
+            1,
+            "{err}"
+        );
+    }
+    assert!(
+        server.requests().is_empty(),
+        "path updates do not fetch releases"
+    );
+    let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    for (name, source) in [(ARCHIVE_MEMORY, memory), (ARCHIVE_EXPORT, export)] {
+        let item = listing
+            .installed
+            .iter()
+            .find(|item| item.name == name)
+            .unwrap();
+        assert_eq!(item.provenance, extensions::Provenance::Path(source));
+    }
 }
 
 #[test]

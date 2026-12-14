@@ -245,16 +245,20 @@ fn update_from_channel(
         clock,
     } = context;
     if let Some(name) = name {
-        if !first_party_archive_extension(name) {
+        let archive_member = first_party_archive_extension(name)
+            && extensions::list(home, clock)?.installed.iter().any(|item| {
+                item.name == config::full_name(name)
+                    && matches!(&item.provenance, Provenance::Git { .. })
+            });
+        if !archive_member {
             return update_named_git(home, name, fiber_version, origin, clock, io);
         }
     } else {
         let listing = extensions::list(home, clock)?;
-        if !listing
-            .installed
-            .iter()
-            .any(|item| first_party_archive_extension(&item.name))
-        {
+        if !listing.installed.iter().any(|item| {
+            first_party_archive_extension(&item.name)
+                && matches!(&item.provenance, Provenance::Git { .. })
+        }) {
             return update_all(home, fiber_version, origin, clock, io);
         }
     }

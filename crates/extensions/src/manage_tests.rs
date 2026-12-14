@@ -253,6 +253,38 @@ impl ArchiveFixture {
         fs::write(dir.join(".fiber.json"), record.to_string()).unwrap();
     }
 
+    fn install_path(&self, short: &str, name: &str, version: &str) -> PathBuf {
+        let source = self.root.path().join("sources").join(short);
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
+            source.join("extension.json"),
+            json!({
+                "name": name,
+                "version": version,
+                "fiber": "0.0.0",
+                "api": 1,
+                "depends": {},
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let dir = self.home.join("extensions").join(short);
+        fs::create_dir_all(&dir).unwrap();
+        fs::copy(source.join("extension.json"), dir.join("extension.json")).unwrap();
+        fs::write(
+            dir.join(".fiber.json"),
+            json!({
+                "name": name,
+                "version": version,
+                "requested": true,
+                "source": { "path": source },
+            })
+            .to_string(),
+        )
+        .unwrap();
+        source
+    }
+
     fn member(
         &self,
         short: &str,
@@ -363,6 +395,93 @@ fn archive_extension_update_named_stages_only_its_root_and_required_dependency()
     assert_eq!(dependency["requested"], false);
     assert_eq!(dependency["floor"], "v1.0.0");
     assert_eq!(fixture.record("unrelated")["version"], "v0.9.0");
+}
+
+#[test]
+fn archive_extension_update_named_keeps_a_path_dependency_on_its_recorded_path() {
+    let fixture = ArchiveFixture::new();
+    fixture.install(
+        "needs-muse",
+        NEEDS_MUSE,
+        "1.0.0",
+        true,
+        None,
+        dependencies(&[(MUSE, "1.5")]),
+    );
+    let source = fixture.install_path("muse", MUSE, "1.4.0");
+    fs::write(
+        source.join("extension.json"),
+        json!({
+            "name": MUSE,
+            "version": "1.5.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "depends": {},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let members = [
+        fixture.member(
+            "needs-muse",
+            NEEDS_MUSE,
+            "1.1.0",
+            dependencies(&[(MUSE, "1.5")]),
+            "archive root",
+        ),
+        fixture.member("muse", MUSE, "1.5.0", json!({}), "archive dependency"),
+    ];
+    let clock = fakes::clock::FakeClock::new();
+    let plan = plan_extension_update(
+        &fixture.home,
+        "1.5.0",
+        &fixture.origin(),
+        clock.as_ref(),
+        ArchiveUpdate {
+            members: &members,
+            release_version: "1.5.0",
+            release_commit: RELEASE_COMMIT,
+            name: Some(NEEDS_MUSE),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        plan.items().find(|item| item.name == MUSE).unwrap().version,
+        "1.5.0"
+    );
+    plan.commit().unwrap();
+    let record = fixture.record("muse");
+    assert_eq!(record["version"], "1.5.0");
+    assert_eq!(record["source"]["path"], source.to_string_lossy().as_ref());
+}
+
+#[test]
+fn archive_extension_update_all_keeps_first_party_path_members_on_their_recorded_path() {
+    let fixture = ArchiveFixture::new();
+    let name = "github.com/aakshintala/fiber/extensions/memory";
+    let source = fixture.install_path("memory", name, "1.4.0");
+    let members = [fixture.member("memory", name, "1.5.0", json!({}), "archive")];
+    let clock = fakes::clock::FakeClock::new();
+    let plan = plan_extension_update(
+        &fixture.home,
+        "1.5.0",
+        &fixture.origin(),
+        clock.as_ref(),
+        ArchiveUpdate {
+            members: &members,
+            release_version: "1.5.0",
+            release_commit: RELEASE_COMMIT,
+            name: None,
+        },
+    )
+    .unwrap();
+
+    assert_eq!(plan.items().next().unwrap().version, "1.4.0");
+    plan.commit().unwrap();
+    let record = fixture.record("memory");
+    assert_eq!(record["version"], "1.4.0");
+    assert_eq!(record["source"]["path"], source.to_string_lossy().as_ref());
 }
 
 #[test]
