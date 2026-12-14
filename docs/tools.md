@@ -1448,8 +1448,9 @@ backend.
 - The cap is the 16 KiB default ("Bounded results"). A cut keeps the start of
   the page, and the whole markdown is in the artifact.
 - Fiber decodes `gzip` and `deflate` response bodies before it handles the
-  content type. The 10 MiB download limit applies to decoded bytes; a larger
-  response fails with `too_large`.
+  content type. Other encodings, such as `br`, pass through undecoded. The
+  10 MiB download limit applies to decoded bytes; a larger response fails with
+  `too_large`.
 - Each request times out after 60 seconds, and the whole fetch, redirects
   included, after 5 minutes. Both fail with `timeout`.
 - An address that does not accept a connection within 15 seconds is skipped
