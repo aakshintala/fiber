@@ -86,7 +86,7 @@ fn a_placeholder_with_no_value_stays_silent_and_the_picker_counts_it() {
     // The count row proves the grouped read answered with the `fake`
     // group: the same read that raises per-model notices at launch,
     // so a valueless placeholder had its chance to raise one.
-    let counted_grid = run.wait_screen(__pty_mark_2, "the picker count row", |screen| {
+    run.wait_screen(__pty_mark_2, "the picker count row", |screen| {
         shows(screen, "1 model needs workspace: run `fiber login fake`")
             && !shows(screen, "model_unconfigured")
             && screen
@@ -94,27 +94,6 @@ fn a_placeholder_with_no_value_stays_silent_and_the_picker_counts_it() {
                 .iter()
                 .all(|row| !(row.contains("model_invalid") && row.contains("fake/alpha")))
     });
-    let counted = counted_grid.rows.clone();
-    assert!(
-        counted
-            .iter()
-            .any(|row| row.contains("1 model needs workspace: run `fiber login fake`")),
-        "the picker counts the left-out model: {counted:?}"
-    );
-    // Silence: the launch raised no notice for the valueless
-    // placeholder, and the model is not invalid either.
-    assert!(
-        counted
-            .iter()
-            .all(|row| !row.contains("model_unconfigured")),
-        "no launch notice for the valueless placeholder: {counted:?}"
-    );
-    assert!(
-        counted
-            .iter()
-            .all(|row| !(row.contains("model_invalid") && row.contains("fake/alpha"))),
-        "no model_invalid row carries it: {counted:?}"
-    );
     // Esc closes the picker at once with no query typed, and the quit
     // goes out at home.
     let __pty_mark_3 = run.write(b"\x1b[27u");
@@ -144,14 +123,12 @@ fn a_reviewer_model_marks_its_model_in_the_picker() {
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
     let _ready = run.ready();
     let opened = run.write(b"\x0c");
-    let picker = run.wait_screen(opened, "the reviewer mark on fake/m", |screen| {
-        screen.rows.iter().any(|row| row.contains("m [reviewer]"))
+    run.wait_screen(opened, "the reviewer mark on fake/m", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.trim().starts_with("› m [reviewer]"))
     });
-    assert!(
-        picker.rows.iter().any(|row| row.contains("m [reviewer]")),
-        "the rendered fake/m row has [reviewer]: {:?}",
-        picker.rows
-    );
 
     let closed = run.write(b"\x1b[27u");
     run.wait_screen(closed, "home again", |screen| {

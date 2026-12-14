@@ -678,6 +678,32 @@ fn roles_of_reads_exact_then_stripped() {
 }
 
 #[test]
+fn reviewer_model_marks_only_its_exact_plain_reference() {
+    let setup = Setup::new("fiber-model-list-reviewer");
+    setup.write_config(&json!({"reviewer": {"model": "acme/m1"}}));
+    let config = Config::load(config::Sources {
+        home: setup.home(),
+        workspace: setup.workspace(),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+
+    assert_eq!(roles_of(&config, "acme/m1"), ["reviewer"]);
+    assert!(roles_of(&config, "acme/m2").is_empty());
+
+    setup.write_config(&json!({"reviewer": {"model": "acme/m1:high"}}));
+    let suffixed = Config::load(config::Sources {
+        home: setup.home(),
+        workspace: setup.workspace(),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    assert!(roles_of(&suffixed, "acme/m1").is_empty());
+}
+
+#[test]
 fn a_cached_read_loads_no_extension() {
     let setup = Setup::new("fiber-model-list-no-load");
     setup.install_data("acme-ext", "acme", &["m1"], &json!({}));

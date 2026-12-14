@@ -372,8 +372,8 @@ fn refreshed(
 
 /// The role names marking `reference`: a role marks its model when its
 /// value, a string or an object's `model`, is `fiber:<reference>` exactly,
-/// or names it before a `:<level>` suffix. `reviewer.model` uses the plain
-/// reference, with or without a thinking suffix. Role names sorted.
+/// or names it before a `:<level>` suffix. The top-level `reviewer.model`
+/// marks only the exact plain reference. Role names sorted.
 pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
     let wanted = format!("fiber:{reference}");
     let merged = config.merged(None);
@@ -382,7 +382,7 @@ pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
         .get("reviewer")
         .and_then(|reviewer| reviewer.get("model"))
         .and_then(|model| model.as_str());
-    if reviewer_model.is_some_and(|model| Providers::split_thinking(model).0 == reference) {
+    if reviewer_model == Some(reference) {
         marked.push("reviewer".to_owned());
     }
     let Some(roles) = merged.get("roles").and_then(|roles| roles.as_object()) else {
