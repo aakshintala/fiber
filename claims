@@ -155,3 +155,10 @@ crates/main/tests/screens/main.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhous
 crates/main/tests/hub_daemon/hub_resume.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/tui/src/app/home/open.rs	fiber-6121	plan	2026-12-14T03:55:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
+crates/loop/src/compaction.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/loop/tests/compaction.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/extensions/src/models_dev.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/extensions/src/models_dev_tests.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+models_dev.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/tui/src/context_view.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/tui/src/context_view_tests.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
