@@ -412,3 +412,7 @@ providers/muse/providers/muse.lua:28-29	fiber-6110	plan	2026-12-14T18:40:12Z	rou
 providers/muse/tests/models-listed.json:29-29	fiber-6110	plan	2026-12-14T18:40:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:17-17	fiber-6110	plan	2026-12-14T18:40:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:24-24	fiber-6110	plan	2026-12-14T18:40:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/cli/src/config.rs	fiber-6111	grant	2026-12-14T18:52:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
+crates/cli/src/setup.rs	fiber-6111	grant	2026-12-14T18:52:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
+crates/cli/src/setup_tests.rs	fiber-6111	grant	2026-12-14T18:52:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
+crates/main/tests/commands/setup.rs	fiber-6111	grant	2026-12-14T18:52:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
