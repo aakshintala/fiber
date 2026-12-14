@@ -322,3 +322,5 @@ crates/main/src/cli.rs	fiber-6105	plan	2026-12-14T08:51:55Z	roundhouse-7010-plus
 crates/main/src/cli_tests.rs	fiber-6105	plan	2026-12-14T08:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/src/main.rs	fiber-6105	plan	2026-12-14T08:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs	fiber-6105	plan	2026-12-14T08:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
+crates/cli/src/error_tests.rs	fiber-6109	grant	2026-12-14T09:02:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+docs/tui.md	fiber-6109	grant	2026-12-14T09:02:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
