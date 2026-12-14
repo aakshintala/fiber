@@ -1620,7 +1620,11 @@ fn a_created_subdirectory_instruction_file_uses_the_32_kib_cap() {
         .iter()
         .filter_map(|input| match input {
             Input::User { text, .. } => Some(text.as_str()),
-            _ => None,
+            Input::Assistant { .. }
+            | Input::Reasoning { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => None,
         })
         .collect();
     let stub = user_messages
