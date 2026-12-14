@@ -5,7 +5,10 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use super::{Item, empty, retire};
+use serde_json::{Value, json};
+
+use super::{ArchiveMember, Item, empty, plan_extension_update, retire};
+use crate::git::Origin;
 use crate::install::{Provenance, Record};
 
 /// A file mode restored on drop, so a failure still leaves the tree
@@ -196,4 +199,214 @@ fn a_superseded_copy_that_cannot_be_removed_keeps_its_item() {
     drop(restore);
     drop(plan);
     assert!(!fresh.exists());
+}
+
+const MUSE: &str = "github.com/aakshintala/fiber/providers/muse";
+const NEEDS_MUSE: &str = "github.com/aakshintala/fiber/providers/needs-muse";
+const UNRELATED: &str = "github.com/acme/unrelated";
+const RELEASE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+struct ArchiveFixture {
+    root: fakes::TempDir,
+    home: PathBuf,
+}
+
+impl ArchiveFixture {
+    fn new() -> Self {
+        let root = fakes::TempDir::new("fiber-archive-update-manager");
+        let home = root.path().join("home");
+        Self { root, home }
+    }
+
+    fn install(
+        &self,
+        short: &str,
+        name: &str,
+        version: &str,
+        requested: bool,
+        floor: Option<&str>,
+        depends: Value,
+    ) {
+        let dir = self.home.join("extensions").join(short);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("extension.json"),
+            json!({
+                "name": name,
+                "version": version,
+                "fiber": "0.0.0",
+                "api": 1,
+                "depends": depends,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut record = json!({
+            "name": name,
+            "version": version,
+            "requested": requested,
+            "source": { "commit": RELEASE_COMMIT },
+        });
+        if let Some(floor) = floor {
+            record["floor"] = json!(floor);
+        }
+        fs::write(dir.join(".fiber.json"), record.to_string()).unwrap();
+    }
+
+    fn member(
+        &self,
+        short: &str,
+        name: &str,
+        version: &str,
+        depends: Value,
+        contents: &str,
+    ) -> ArchiveMember {
+        let source = self.root.path().join("archive").join(short);
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
+            source.join("extension.json"),
+            json!({
+                "name": name,
+                "version": version,
+                "fiber": "0.0.0",
+                "api": 1,
+                "depends": depends,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(source.join("NOTES.md"), contents).unwrap();
+        ArchiveMember {
+            short: short.to_owned(),
+            name: name.to_owned(),
+            source,
+        }
+    }
+
+    fn record(&self, short: &str) -> Value {
+        serde_json::from_slice(
+            &fs::read(self.home.join("extensions").join(short).join(".fiber.json")).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn origin(&self) -> Origin {
+        Origin::new("fiber-no-such-git-program", |repo| repo.to_owned())
+    }
+}
+
+fn dependencies(entries: &[(&str, &str)]) -> Value {
+    Value::Object(
+        entries
+            .iter()
+            .map(|(name, minimum)| ((*name).to_owned(), json!(minimum)))
+            .collect(),
+    )
+}
+
+#[test]
+fn archive_extension_update_named_stages_only_its_root_and_required_dependency() {
+    let fixture = ArchiveFixture::new();
+    fixture.install("muse", MUSE, "v1.2.0", false, Some("v1.0.0"), json!({}));
+    fixture.install(
+        "needs-muse",
+        NEEDS_MUSE,
+        "v1.0.0",
+        true,
+        Some("v0.8.0"),
+        dependencies(&[(MUSE, "1.2")]),
+    );
+    fixture.install("unrelated", UNRELATED, "v0.9.0", true, None, json!({}));
+    let members = [
+        fixture.member("muse", MUSE, "1.5.0", json!({}), "new muse"),
+        fixture.member(
+            "needs-muse",
+            NEEDS_MUSE,
+            "1.1.0",
+            dependencies(&[(MUSE, "1.5")]),
+            "new dependent",
+        ),
+        fixture.member(
+            "unrelated",
+            UNRELATED,
+            "1.0.0",
+            json!({}),
+            "unrelated archive",
+        ),
+    ];
+    let clock = fakes::clock::FakeClock::new();
+    let plan = plan_extension_update(
+        &fixture.home,
+        "1.5.0",
+        &fixture.origin(),
+        clock.as_ref(),
+        &members,
+        "1.5.0",
+        RELEASE_COMMIT,
+        Some(NEEDS_MUSE),
+    )
+    .unwrap();
+    let mut staged: Vec<_> = plan.items().map(|item| item.name.as_str()).collect();
+    staged.sort();
+    assert_eq!(staged, [MUSE, NEEDS_MUSE]);
+    let committed = plan.commit().unwrap();
+    assert_eq!(committed.len(), 2);
+
+    let root = fixture.record("needs-muse");
+    assert_eq!(root["version"], "1.5.0");
+    assert_eq!(root["requested"], true);
+    assert_eq!(root.get("floor"), None);
+    let dependency = fixture.record("muse");
+    assert_eq!(dependency["version"], "1.5.0");
+    assert_eq!(dependency["requested"], false);
+    assert_eq!(dependency["floor"], "v1.0.0");
+    assert_eq!(fixture.record("unrelated")["version"], "v0.9.0");
+}
+
+#[test]
+fn archive_extension_update_all_records_new_floors_for_unrequested_members() {
+    let fixture = ArchiveFixture::new();
+    fixture.install("muse", MUSE, "v1.2.0", false, Some("v1.0.0"), json!({}));
+    fixture.install(
+        "needs-muse",
+        NEEDS_MUSE,
+        "v1.0.0",
+        true,
+        None,
+        dependencies(&[(MUSE, "1.2")]),
+    );
+    let members = [
+        fixture.member("muse", MUSE, "1.5.0", json!({}), "new muse"),
+        fixture.member(
+            "needs-muse",
+            NEEDS_MUSE,
+            "1.5.0",
+            dependencies(&[(MUSE, "1.5")]),
+            "new dependent",
+        ),
+    ];
+    let clock = fakes::clock::FakeClock::new();
+    let plan = plan_extension_update(
+        &fixture.home,
+        "1.5.0",
+        &fixture.origin(),
+        clock.as_ref(),
+        &members,
+        "1.5.0",
+        RELEASE_COMMIT,
+        None,
+    )
+    .unwrap();
+    let mut staged: Vec<_> = plan.items().map(|item| item.name.as_str()).collect();
+    staged.sort();
+    assert_eq!(staged, [MUSE, NEEDS_MUSE]);
+    plan.commit().unwrap();
+
+    let dependency = fixture.record("muse");
+    assert_eq!(dependency["version"], "1.5.0");
+    assert_eq!(dependency["requested"], false);
+    assert_eq!(dependency["floor"], "v1.5.0");
+    let requested = fixture.record("needs-muse");
+    assert_eq!(requested["requested"], true);
+    assert_eq!(requested["floor"], "v1.5.0");
 }
