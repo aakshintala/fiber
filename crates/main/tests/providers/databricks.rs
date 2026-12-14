@@ -1599,10 +1599,17 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         .collect();
     let expected: Vec<String> = services
         .iter()
+        .filter(|(service, _)| *service != "gemini-nano-banana-2-1")
         .map(|(service, _)| format!("databricks/databricks-{service}"))
         .collect();
-    // The returned list has one entry per service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
+    // The returned list has one entry per chat service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
     assert_eq!(listed, expected);
+    assert!(
+        !listed
+            .iter()
+            .any(|model| model == "databricks/databricks-gemini-nano-banana-2-1"),
+        "filtered non-chat service appeared in fiber models"
+    );
 
     for (service, path) in services {
         let model = format!("databricks/databricks-{service}");

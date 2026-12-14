@@ -747,8 +747,7 @@ fn muse_catalog_non_chat_models_are_filtered_by_shared_admission() {
         "muse-spark-1.3": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-voice-transcribe-1.0": {"modalities":{"output":["audio"]},"tool_call":true},
-        "muse-image-1.0": {"modalities":{"output":["image"]},"tool_call":true},
-        "sam-3.1": {"modalities":{"output":["image"]},"tool_call":false}
+        "muse-image-1.0": {"modalities":{"output":["image"]},"tool_call":true}
     });
     fakes::write_models_dev(
         &setup.home(),
