@@ -281,6 +281,7 @@ impl Hub {
         shared.watcher_busy.remove(&index);
         if shared.keep_watcher_done != Some(id) {
             shared.calls.remove(&id);
+            shared.http_status.remove(&id);
         }
         drop(shared);
         self.notify();
@@ -293,6 +294,25 @@ impl Hub {
         let mut shared = self.lock();
         if !matches!(shared.phase, Phase::Ready(_)) {
             return;
+        }
+        if shared.calls.contains_key(&id) {
+            match &reply {
+                Reply::Http(Ok((status, _))) => {
+                    shared.http_status.insert(id, *status);
+                }
+                Reply::Http(Err(_)) => {
+                    shared.http_status.remove(&id);
+                }
+                Reply::Ask(_)
+                | Reply::Drive(_)
+                | Reply::Exec(_)
+                | Reply::Tool(_)
+                | Reply::Model(_)
+                | Reply::Delegate(_)
+                | Reply::Query(_)
+                | Reply::Lock(_)
+                | Reply::Slept => {}
+            }
         }
         shared.replies.push((id, reply));
         drop(shared);
@@ -535,6 +555,7 @@ impl Hub {
         let now = self.clock.now();
         let mut shared = self.lock();
         shared.calls.remove(&call_id);
+        shared.http_status.remove(&call_id);
         shared.timers.end_firing(timer_id, now);
     }
 }
@@ -553,6 +574,8 @@ pub(crate) struct Shared {
     pub(super) queue: VecDeque<Job>,
     /// Each waiting call's progress, by id.
     pub(super) calls: HashMap<u64, Progress>,
+    /// The last successful HTTP status delivered to each live call.
+    pub(super) http_status: HashMap<u64, u16>,
     /// Answers to what parked callbacks wait on, by call id.
     pub(super) replies: Vec<(u64, Reply)>,
     /// Every hook's timeout once the entry script returns, when
@@ -833,6 +856,7 @@ impl Shared {
     fn push_at(&mut self, target: Target, arg: Value, asked: Instant, held: bool) -> u64 {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
+        self.http_status.remove(&id);
         if matches!(&target, Target::Hook { .. }) {
             self.state.begin(id);
         }
@@ -1168,6 +1192,7 @@ impl Shared {
         self.phase = Phase::Stopped(reason);
         self.abandon = None;
         self.replies.clear();
+        self.http_status.clear();
         self.execs.values_mut().for_each(|admit| admit.stop_take());
         self.models.values().for_each(|cancel| cancel.end());
         // stop_declines_every_held_ask: one `Resolved` per held ask.
@@ -1205,6 +1230,7 @@ impl Shared {
     /// `host.model` call's cancel is set: its callback ended.
     fn forget(&mut self, id: u64) {
         self.calls.remove(&id);
+        self.http_status.remove(&id);
         self.cancelled.remove(&id);
         self.queue.retain(|job| job.id != id);
         self.end_model(id);

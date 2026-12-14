@@ -621,10 +621,25 @@ pub(crate) fn login(
                     .is_some_and(|data| data.credential_from.login() != Some(Login::Browser))
             {
                 host::hosts(io, &name)?;
-                post_store_reviewer(io, &name, &format!("fiber: {done} {}", stored.path))?;
+                post_store_reviewer(
+                    io,
+                    &name,
+                    Some(chosen_label(label, None)),
+                    &format!("fiber: {done} {}", stored.path),
+                )?;
             } else if !io.terminal && io.providers.get(&name).is_some() {
                 host::hosts(io, &name)?;
                 writeln!(io.err, "fiber: {done} {}", stored.path).map_err(CliError::Terminal)?;
+                let choices = reviewer::reviewer_models(
+                    home,
+                    providers,
+                    &name,
+                    Some(chosen_label(label, None)),
+                    Arc::clone(&io.clock),
+                )?;
+                for notice in &choices.notices {
+                    writeln!(io.err, "{notice}").map_err(CliError::Terminal)?;
+                }
             } else {
                 writeln!(io.err, "fiber: {done} {}", stored.path).map_err(CliError::Terminal)?;
             }
@@ -688,6 +703,7 @@ fn arm_sigint(stopped: Arc<AtomicBool>) -> Result<SigGuard, CliError> {
 fn post_store_reviewer(
     io: &mut LoginIo<'_>,
     name: &str,
+    key_login_label: Option<&str>,
     stored_line: &str,
 ) -> Result<(), CliError> {
     let stopped = Arc::new(AtomicBool::new(false));
@@ -697,7 +713,7 @@ fn post_store_reviewer(
     let providers = io.providers;
     let terminal = io.terminal;
     let clock = Arc::clone(&io.clock);
-    let discover = || reviewer_models(home, providers, name, Arc::clone(&clock));
+    let discover = || reviewer_models(home, providers, name, key_login_label, Arc::clone(&clock));
     reviewer_stage_armed(
         home, name, io.stdin, io.err, &discover, &stopped, terminal, &clock, None,
     )

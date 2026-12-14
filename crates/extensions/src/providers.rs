@@ -61,6 +61,13 @@ struct LeftOut {
     missing: Option<Unconfigured>,
 }
 
+/// The per-call inputs that vary between ordinary admission and login
+/// discovery.
+struct LuaAdmission<'a> {
+    home: Option<&'a Path>,
+    http_status: Option<&'a mut Option<u16>>,
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -1052,7 +1059,10 @@ impl Providers {
                         config,
                         run,
                         env,
-                        Some(extensions.home()),
+                        LuaAdmission {
+                            home: Some(extensions.home()),
+                            http_status: None,
+                        },
                     )
                     .into_iter()
                     .map(|discovery| discovery.notice),
@@ -1175,7 +1185,44 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<ProviderDiscoveryNotice> {
-        self.add_lua_inner(extension, provider, config, run, env, None)
+        self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            LuaAdmission {
+                home: None,
+                http_status: None,
+            },
+        )
+    }
+
+    /// Adds a provider for key-login discovery, retaining the status of a
+    /// failed `models()` callback's last `host.http` response. Other callers
+    /// keep the existing [`Providers::add_lua_detailed`] result.
+    #[doc(hidden)]
+    pub fn add_lua_for_login(
+        &mut self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> (Vec<ProviderDiscoveryNotice>, Option<u16>) {
+        let mut status = None;
+        let notices = self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            LuaAdmission {
+                home: None,
+                http_status: Some(&mut status),
+            },
+        );
+        (notices, status)
     }
 
     fn add_lua_inner(
@@ -1185,7 +1232,7 @@ impl Providers {
         config: &Config,
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
-        home: Option<&Path>,
+        admission: LuaAdmission<'_>,
     ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
         if provider_disabled(config, extension, &name) || self.clashed.contains(&name) {
@@ -1259,7 +1306,13 @@ impl Providers {
                 }
             }
         };
-        let mut models = match provider.models(&arg) {
+        let mut models = match if let Some(status) = admission.http_status {
+            let (models, captured_status) = provider.models_with_http_status(&arg);
+            *status = captured_status;
+            models
+        } else {
+            provider.models(&arg)
+        } {
             Ok(models) => models,
             Err(e) => {
                 // The programmatic record mirrors the notice below: the
@@ -1281,11 +1334,11 @@ impl Providers {
                 })];
             }
         };
-        let catalog = home.and_then(|home| {
+        let catalog = admission.home.and_then(|home| {
             self.extension_source_dir(extension)
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
-        let metadata = if home.is_none() {
+        let metadata = if admission.home.is_none() {
             crate::models_dev::provider_metadata(provider.dir(), &name)
         } else {
             None

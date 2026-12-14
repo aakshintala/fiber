@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use config::{Config, Sources, get_global, replace_global};
-use contract::clock::Clock;
+use contract::{ErrorCode, clock::Clock};
 use extensions::{Browser, Providers, login_provider};
 
 use crate::CliError;
@@ -123,11 +123,14 @@ fn redacted(provider: &str, owner: &str) -> String {
 /// otherwise, and every notice crossing the discovery seam is redacted. A
 /// malformed or unreadable configuration is an error, never permission to
 /// guess. Writes nothing except the provider's own model cache, which a
-/// successful uncached discovery updates as it returns.
+/// successful uncached discovery updates as it returns. `key_login_label`
+/// classifies only a failed `models()` callback's HTTP 401 as a rejected key;
+/// callback text and other HTTP statuses remain generic.
 pub fn reviewer_models(
     home: &Path,
     providers: &Providers,
     name: &str,
+    key_login_label: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<ReviewerModels, CliError> {
     let data = installed(providers, name)?.clone();
@@ -177,9 +180,24 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
-        std::env::var(name).ok()
-    });
+    let (discovery_notices, http_status) = if key_login_label.is_some() {
+        temp.add_lua_for_login(&owner, &lua, &config, &run, &|name| {
+            std::env::var(name).ok()
+        })
+    } else {
+        (
+            temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
+                std::env::var(name).ok()
+            }),
+            None,
+        )
+    };
+    if let (Some(label), Some(401)) = (key_login_label, http_status) {
+        return Err(CliError::Rejected {
+            code: ErrorCode::AuthenticationFailed,
+            message: format!("Rejected key for `{name}` under label `{label}`."),
+        });
+    }
     let had_invalid_models = discovery_notices
         .iter()
         .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);
