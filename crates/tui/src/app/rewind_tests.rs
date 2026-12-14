@@ -2115,6 +2115,95 @@ fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe()
 }
 
 #[test]
+fn rewind_with_inherited_full_still_downgrades_to_summary_before_raising() {
+    use contract::commands::SubscribeLevel;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let full = app.subscribe(&old, SubscribeLevel::Full);
+    let full: Value = serde_json::from_str(&full).unwrap_or_default();
+    assert_eq!(full["args"]["level"], "full");
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": full["id"]}),
+    ));
+    assert!(!app.subscribe_pending(&old));
+    assert_eq!(app.subscribed_level(&old), Some(SubscribeLevel::Full));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let rewind = send_rewind(&mut app, &clock);
+    let point = rewind[0]["args"]["seq"].as_u64().unwrap_or_default();
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(child_open.len(), 1);
+    assert_eq!(child_open[0]["command"], "subscribe");
+    assert_eq!(child_open[0]["args"]["level"], "summary");
+
+    let commands = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({"command_id": child_open[0]["id"]}),
+    )));
+    let commands: Vec<Value> = commands
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(commands[0]["command"], "commands");
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        commands.iter().map(Value::to_string).collect(),
+        SESSION,
+        point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+    assert_eq!(
+        app.subscribed_level(&SessionId(NEW.to_owned())),
+        Some(SubscribeLevel::Full)
+    );
+}
+
+#[test]
+fn rewind_does_not_inherit_a_pending_summary_subscription() {
+    use contract::commands::SubscribeLevel;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let pending = app.subscribe(&old, SubscribeLevel::Summary);
+    let pending: Value = serde_json::from_str(&pending).unwrap_or_default();
+    assert_eq!(pending["args"]["level"], "summary");
+    assert!(app.subscribe_pending(&old));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let rewind = send_rewind(&mut app, &clock);
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(child_open.len(), 1);
+    assert_eq!(child_open[0]["command"], "subscribe");
+    assert_eq!(child_open[0]["args"]["level"], "summary");
+}
+
+#[test]
 fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
