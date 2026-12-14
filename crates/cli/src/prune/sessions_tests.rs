@@ -8,6 +8,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -137,10 +138,13 @@ fn assert_refused(selected: &Selected, root: &str, members: &[&str]) {
             .members
             .iter()
             .map(|id| id.as_str())
-            .collect::<Vec<_>>(),
-        members
+            .collect::<BTreeSet<_>>(),
+        members.iter().copied().collect()
     );
-    assert_eq!(row_ids(&selected.rows), members);
+    assert_eq!(
+        row_ids(&selected.rows).into_iter().collect::<BTreeSet<_>>(),
+        members.iter().copied().collect()
+    );
     assert!(
         selected
             .rows

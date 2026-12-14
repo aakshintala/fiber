@@ -386,13 +386,11 @@ pub fn remove_for_hub(
             }
         }
     }
-    failures.extend(reselected.refused.iter().map(|refused| {
-        (
-            format!("session {}", refused.root.as_str()),
-            ErrorCode::SessionHeld,
-            "its cascade set is held by another process.".to_owned(),
-        )
-    }));
+    failures.extend(
+        reselected.refused.iter().map(|refused| {
+            super::cascade_held_failure(format!("session {}", refused.root.as_str()))
+        }),
+    );
     Ok(HubPruneRemoved {
         freed,
         failures,

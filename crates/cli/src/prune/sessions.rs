@@ -70,7 +70,8 @@ pub(crate) enum SessionRow {
         /// The index into the deletes that removes it.
         delete: usize,
     },
-    /// A member of a cascade set whose lock could not be taken.
+    /// A member of a cascade set that was refused because a lock could not be
+    /// taken for one of its members.
     Refused {
         /// The session.
         id: SessionId,
@@ -381,12 +382,11 @@ fn select_cascade(
         members.extend(set.iter().cloned());
         let mut can_delete = true;
         for member in &members {
-            match by_id.get(member) {
-                Some((dir, _)) => match log::try_hold(dir) {
+            if let Some((dir, _)) = by_id.get(member) {
+                match log::try_hold(dir) {
                     Ok(log::Hold::Held(hold)) => drop(hold),
                     Ok(log::Hold::Busy) | Err(_) => can_delete = false,
-                },
-                None => can_delete = false,
+                }
             }
         }
         if !can_delete {

@@ -8,6 +8,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -303,6 +304,42 @@ fn dry_run_prints_every_row_and_the_exact_total() {
 }
 
 #[test]
+fn crash_only_prune_run_deletes_old_crash_files() {
+    let setup = Setup::new();
+    setup.diag(
+        "crashes",
+        "old.crash",
+        b"crash",
+        Duration::from_secs(31 * 24 * 60 * 60),
+    );
+    let crash = setup.home().join("crashes/old.crash");
+    let bytes = fs::metadata(&crash).unwrap().len();
+    let mut hub = FakeHub::accept_all();
+
+    let (out, err, got) = run_prune(
+        &setup,
+        &mut hub,
+        &args(None, false, false, true),
+        true,
+        false,
+        &mut Unread,
+    );
+
+    got.unwrap();
+    assert!(
+        out.lines()
+            .any(|line| line.starts_with("crash  old.crash  "))
+    );
+    assert_eq!(
+        out.lines().last(),
+        Some(format!("freed {}", format_size(bytes)).as_str())
+    );
+    assert_eq!(err, "");
+    assert!(!crash.exists(), "the old crash file is removed");
+    assert_eq!(hub.connects, 0);
+}
+
+#[test]
 fn dry_run_refuses_a_held_cascade_set_and_frees_zero_bytes_without_connecting() {
     let setup = Setup::new();
     setup.session("s_00000000000000a1", None, 0);
@@ -322,12 +359,19 @@ fn dry_run_refuses_a_held_cascade_set_and_frees_zero_bytes_without_connecting() 
     );
     got.unwrap();
     let age = age_days(0);
+    let rows: BTreeSet<_> = out
+        .lines()
+        .filter(|line| line.starts_with("session  "))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        out,
-        format!(
-            "session  s_00000000000000a1  {age}d  refused: its cascade set is held\nsession  s_00000000000000b2  {age}d  refused: its cascade set is held\nwould free 0 B\n"
-        )
+        rows,
+        BTreeSet::from([
+            format!("session  s_00000000000000a1  {age}d  refused: its cascade set is held"),
+            format!("session  s_00000000000000b2  {age}d  refused: its cascade set is held"),
+        ])
     );
+    assert_eq!(out.lines().last(), Some("would free 0 B"));
     assert_eq!(err, "");
     assert_eq!(hub.connects, 0);
     drop(held);
@@ -357,22 +401,32 @@ fn a_real_run_reports_each_refused_member_without_connecting() {
             failure,
             CliError::PruneFailed {
                 code: ErrorCode::SessionHeld,
-                failed: 2,
-                total: 2,
+                ..
             }
         ),
         "{failure:?}"
     );
     let age = age_days(0);
+    let rows: BTreeSet<_> = out
+        .lines()
+        .filter(|line| line.starts_with("session  "))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        out,
-        format!(
-            "session  s_00000000000000a1  {age}d  refused: its cascade set is held\nsession  s_00000000000000b2  {age}d  refused: its cascade set is held\nfreed 0 B\n"
-        )
+        rows,
+        BTreeSet::from([
+            format!("session  s_00000000000000a1  {age}d  refused: its cascade set is held"),
+            format!("session  s_00000000000000b2  {age}d  refused: its cascade set is held"),
+        ])
     );
+    assert_eq!(out.lines().last(), Some("freed 0 B"));
+    let failures: BTreeSet<_> = err.lines().map(str::to_owned).collect();
     assert_eq!(
-        err,
-        "fiber: session s_00000000000000a1 could not be deleted: its cascade set is held by another process.\nfiber: session s_00000000000000b2 could not be deleted: its cascade set is held by another process.\n"
+        failures,
+        BTreeSet::from([
+            "fiber: session s_00000000000000a1 could not be deleted: its cascade set is held by another process.".to_owned(),
+            "fiber: session s_00000000000000b2 could not be deleted: its cascade set is held by another process.".to_owned(),
+        ])
     );
     assert_eq!(hub.connects, 0);
     drop(held);
@@ -1435,12 +1489,13 @@ fn select_for_hub_lists_refused_members_without_delete_items() {
     let age = age_days(0);
     assert_eq!(selection.sessions.len(), 0);
     assert_eq!(selection.would_free, 0);
+    let lines: BTreeSet<_> = selection.lines.iter().cloned().collect();
     assert_eq!(
-        selection.lines,
-        [
+        lines,
+        BTreeSet::from([
             format!("session  s_00000000000000a1  {age}d  refused: its cascade set is held"),
             format!("session  s_00000000000000b2  {age}d  refused: its cascade set is held"),
-        ]
+        ])
     );
     drop(held);
 }

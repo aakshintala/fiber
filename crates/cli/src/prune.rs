@@ -40,6 +40,14 @@ const PRUNE_PROMPT: &str = "prune? [y/N]";
 const PRUNE_NOBODY: &str =
     "`fiber sessions prune` has no terminal to ask on. Pass `--yes` to prune without asking.";
 
+fn cascade_held_failure(item: String) -> (String, ErrorCode, String) {
+    (
+        item,
+        ErrorCode::SessionHeld,
+        "its cascade set is held by another process.".to_owned(),
+    )
+}
+
 /// The projects a prune selection covers: one repository's project, or
 /// every project on the machine.
 #[derive(Debug, Clone, Copy)]
@@ -789,11 +797,9 @@ fn reconcile(
 fn refused_failures(rows: &[sessions::SessionRow]) -> Vec<(String, ErrorCode, String)> {
     rows.iter()
         .filter_map(|row| match row {
-            sessions::SessionRow::Refused { id, .. } => Some((
-                format!("session {}", id.as_str()),
-                ErrorCode::SessionHeld,
-                "its cascade set is held by another process.".to_owned(),
-            )),
+            sessions::SessionRow::Refused { id, .. } => {
+                Some(cascade_held_failure(format!("session {}", id.as_str())))
+            }
             sessions::SessionRow::Deletable { .. }
             | sessions::SessionRow::Blocked { .. }
             | sessions::SessionRow::Cycle { .. }

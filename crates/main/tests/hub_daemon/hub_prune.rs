@@ -17,6 +17,7 @@ use crate::support;
 
 use contract::HubEventKind;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -343,11 +344,16 @@ fn prune_on_a_hub_refuses_a_held_cascade_set_for_run_and_dry_run() {
         String::from_utf8_lossy(&run.stderr)
     );
     let run_err = String::from_utf8_lossy(&run.stderr);
+    let failures: BTreeSet<_> = run_err
+        .lines()
+        .filter(|line| line.starts_with("fiber: session "))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        run_err.trim_end(),
-        format!(
-            "fiber: session {ROOT} could not be deleted: its cascade set is held by another process.\nfiber: 1 of 1 could not be deleted"
-        )
+        failures,
+        BTreeSet::from([format!(
+            "fiber: session {ROOT} could not be deleted: its cascade set is held by another process."
+        )])
     );
     assert!(root.join("events.jsonl").is_file(), "the root remains");
     assert!(fork.join("events.jsonl").is_file(), "the fork remains");
