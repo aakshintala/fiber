@@ -275,3 +275,15 @@ crates/main/src/prompt_files.rs:50-56	fiber-6141	plan	2026-12-14T08:11:23Z	round
 crates/main/tests/commands/import.rs:347-348	fiber-6141	plan	2026-12-14T08:11:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
 docs/architecture.md:147-148	fiber-6141	plan	2026-12-14T08:11:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
 docs/configuration.md:777-777	fiber-6141	plan	2026-12-14T08:11:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
+crates/cli/src/login.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/cli/src/error.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/cli/src/login_tests.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/cli/src/setup_tests.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/src/model_list.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/src/configure/login_tests.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/tests/providers/login.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/tests/commands/setup.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/tests/screens/terminal.rs	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+docs/model-routing.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+docs/user/login.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+docs/invocation.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
