@@ -1578,7 +1578,7 @@ fn intercepting_a_tracked_start_keeps_its_typed_args() {
     assert_eq!(state.refused_id, id);
 }
 
-fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::SessionId, String, u64) {
+fn resume_before_missing_hooks(credential: Option<&str>) -> (App, contract::SessionId, String) {
     let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
     let mut app = home(fake());
     app.home.launch.open_at =
@@ -1608,7 +1608,11 @@ fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::Sessio
             level: contract::commands::SubscribeLevel::Summary,
         })
     );
+    (app, session, id)
+}
 
+fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::SessionId, String, u64) {
+    let (mut app, session, id) = resume_before_missing_hooks(credential);
     app.on_line(refused(&id, "extension_missing", MISSING));
 
     assert!(app.hooks_offer_open(), "resume refusal opens the offer");
@@ -1626,6 +1630,40 @@ fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::Sessio
         crate::install_worker::HooksJob::Install(_) => panic!("the offer queries first"),
     };
     (app, session, id, ticket)
+}
+
+#[test]
+fn a_resume_hooks_refusal_requires_both_opening_id_and_session_to_match() {
+    // The opening id is recorded, but the app is attached to another session.
+    let (mut app, session, id) = resume_before_missing_hooks(None);
+    let other = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    app.phase = Phase::Attached {
+        session: other.clone(),
+        busy: false,
+    };
+    assert_ne!(app.session(), Some(&session));
+    assert_eq!(app.session(), Some(&other));
+    app.on_line(refused(&id, "extension_missing", MISSING));
+    assert!(!app.hooks_offer_open());
+    assert_eq!(app.outbox.waiting(&id), None);
+    assert_eq!(
+        notices(&app),
+        [("extension_missing".to_owned(), MISSING.to_owned())]
+    );
+    assert!(app.take_hooks_job().is_none());
+
+    // The session matches, but the refusal id is not the opening subscribe id.
+    let (mut app, session, id) = resume_before_missing_hooks(None);
+    app.home.opening_retry.as_mut().unwrap().0 = "c_other-opening".to_owned();
+    assert_eq!(app.session(), Some(&session));
+    app.on_line(refused(&id, "extension_missing", MISSING));
+    assert!(!app.hooks_offer_open());
+    assert_eq!(app.outbox.waiting(&id), None);
+    assert_eq!(
+        notices(&app),
+        [("extension_missing".to_owned(), MISSING.to_owned())]
+    );
+    assert!(app.take_hooks_job().is_none());
 }
 
 #[test]
