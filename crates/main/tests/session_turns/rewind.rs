@@ -379,6 +379,7 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
         new_kinds,
         [
             "session_started",
+            "session_named",
             "preamble_built",
             "fiber_started",
             "extensions_loaded"
@@ -595,6 +596,7 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
         new_kinds,
         [
             "session_started",
+            "session_named",
             "preamble_built",
             "fiber_started",
             "extensions_loaded"

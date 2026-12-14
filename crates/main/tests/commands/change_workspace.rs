@@ -1167,6 +1167,10 @@ fn a_missing_required_extension_fails_the_start_and_a_fixed_target_retries() {
     assert_eq!(started["payload"]["forked_from"]["session_id"], old);
     assert_eq!(
         first_line(setup.deadline, &lines, None)["kind"],
+        "session_named"
+    );
+    assert_eq!(
+        first_line(setup.deadline, &lines, None)["kind"],
         "preamble_built"
     );
     // The retry boots fully before the log is read: startup prints its
