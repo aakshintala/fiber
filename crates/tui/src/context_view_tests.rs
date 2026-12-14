@@ -960,6 +960,28 @@ fn a_missing_trigger_says_automatic_compaction_is_off() {
 }
 
 #[test]
+fn context_over_window_notice_appears_only_above_the_window() {
+    let fold = ContextFold::default();
+    for (total, notice) in [(99, false), (100, false), (101, true)] {
+        let shown = text(
+            &fold,
+            Rate::default(),
+            Some(Sized {
+                total,
+                window: 100,
+                trigger: Compaction::Unknown,
+            }),
+            80,
+        );
+        assert!(
+            shown.contains(&format!("{total}% of the 100 window")),
+            "{shown}"
+        );
+        assert_eq!(shown.contains("over the window"), notice, "{shown}");
+    }
+}
+
+#[test]
 fn an_unknown_compaction_draws_the_window_with_no_marker_and_no_off_row() {
     // A continuation with no `preamble_built` of its own (see #3756):
     // the total draws against the inherited window, with no compaction

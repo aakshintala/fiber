@@ -938,6 +938,9 @@ pub(crate) fn frame(
             u128::from(sized.total) * 100 / u128::from(sized.window)
         };
         let mut tail = format!(" · {percent}% of the {} window", compact(sized.window));
+        if sized.total > sized.window {
+            tail.push_str(" · over the window");
+        }
         if let Compaction::At(point) = sized.trigger {
             tail.push_str(&format!(" · automatic compaction at {}", compact(point)));
         }
