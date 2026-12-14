@@ -425,6 +425,34 @@ fn clearing_the_last_hub_setting_removes_its_empty_parent_object() {
 }
 
 #[test]
+fn setting_global_hub_port_to_null_removes_it() {
+    let dirs = Layers::new();
+    set(
+        &dirs.home(),
+        &dirs.workspace(),
+        &dirs.project,
+        Layer::Global,
+        "hub.port",
+        json!(4040),
+    )
+    .unwrap();
+
+    set(
+        &dirs.home(),
+        &dirs.workspace(),
+        &dirs.project,
+        Layer::Global,
+        "hub.port",
+        Value::Null,
+    )
+    .unwrap();
+
+    assert_eq!(get_global(&dirs.home(), "hub.port").unwrap(), None);
+    let root: Value = serde_json::from_slice(&fs::read(dirs.file(Layer::Global)).unwrap()).unwrap();
+    assert_eq!(root, json!({}));
+}
+
+#[test]
 fn a_repository_file_that_is_a_link_is_refused() {
     let dirs = Layers::new();
     fs::create_dir_all(dirs.workspace().join(".fiber")).unwrap();

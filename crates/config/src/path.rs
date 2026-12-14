@@ -74,7 +74,7 @@ pub(crate) fn remove(root: &mut Value, path: &[String]) -> Option<Value> {
     let removed = parent.as_object_mut()?.remove(last)?;
     for (index, name) in parents.iter().enumerate().rev() {
         let mut ancestor = &mut *root;
-        for parent in &parents[..index] {
+        for parent in parents.iter().take(index) {
             ancestor = ancestor.get_mut(parent)?;
         }
         if matches!(ancestor.get(name), Some(Value::Object(map)) if map.is_empty()) {

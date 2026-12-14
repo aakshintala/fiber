@@ -96,10 +96,8 @@ fn run_get(
             key: key.to_owned(),
             source,
         })?;
-        write_line(
-            out,
-            &format!("{text} from {}", home.join("config.json").display()),
-        )?;
+        let source = config::Source::Global(config::global_config_file(home));
+        write_line(out, &format!("{text} from {source}"))?;
         return Ok(());
     }
     match config.get(key, None) {
@@ -231,11 +229,6 @@ fn run_set(
         }) {
             notices.extend(config.notices().iter().cloned());
         }
-    }
-    if layer == Layer::Global && key == "hub.port" && parsed.is_null() {
-        config::replace_global(home, key, None)?;
-        print_notices(err, &notices);
-        return Ok(home.join("config.json"));
     }
     // A repository-layer settings key resolves the approved-or-installed
     // directory the caller alone may resolve — the approved copy wins,
