@@ -381,3 +381,5 @@ crates/tui/src/app/home.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-
 crates/tui/src/view/rail_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/tui/src/view/snapshots/tui__view__rail__tests__rail_crashed_card_has_a_cross.snap	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/tui/src/app/home_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/main/tests/delegation/ask_worktree.rs	fiber-6121	grant	2026-12-14T13:49:14Z	box:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	6181
+docs/delegates.md	fiber-6121	grant	2026-12-14T13:49:14Z	box:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	6181
