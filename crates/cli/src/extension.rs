@@ -177,6 +177,14 @@ pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clo
     extension_update_with_bases(name, fiber_version, &ReleaseBases::production(), clock)
 }
 
+struct ExtensionUpdateContext<'a> {
+    fiber_version: &'a str,
+    channel: Channel,
+    bases: &'a ReleaseBases,
+    origin: &'a Origin,
+    clock: &'a dyn Clock,
+}
+
 /// The release-base-aware `fiber extension update` entry used by `main` for
 /// its hidden fixture URL. Production callers use [`extension_update`].
 pub fn extension_update_with_bases(
@@ -203,11 +211,13 @@ pub fn extension_update_with_bases(
             update_from_channel(
                 &home,
                 name,
-                fiber_version,
-                channel,
-                bases,
-                &Origin::github(),
-                clock,
+                ExtensionUpdateContext {
+                    fiber_version,
+                    channel,
+                    bases,
+                    origin: &Origin::github(),
+                    clock,
+                },
                 Io {
                     terminal,
                     input: &mut stdin.lock(),
@@ -224,13 +234,16 @@ pub fn extension_update_with_bases(
 fn update_from_channel(
     home: &Path,
     name: Option<&str>,
-    fiber_version: &str,
-    channel: Channel,
-    bases: &ReleaseBases,
-    origin: &Origin,
-    clock: &dyn Clock,
+    context: ExtensionUpdateContext<'_>,
     io: Io<'_>,
 ) -> Result<i32, CliError> {
+    let ExtensionUpdateContext {
+        fiber_version,
+        channel,
+        bases,
+        origin,
+        clock,
+    } = context;
     if let Some(name) = name {
         if !first_party_archive_extension(name) {
             return update_named_git(home, name, fiber_version, origin, clock, io);

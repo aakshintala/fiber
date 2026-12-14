@@ -20,7 +20,7 @@ use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use crate::update::{Channel, ReleaseBases};
 
-use super::{Io, install, list, remove, update_all};
+use super::{ExtensionUpdateContext, Io, install, list, remove, update_all};
 use crate::CliError;
 
 #[test]
@@ -2117,11 +2117,13 @@ fn run_release_extension_update(
     let got = super::update_from_channel(
         home,
         name,
-        FIBER_VERSION,
-        Channel::Stable,
-        bases,
-        origin,
-        clock.as_ref(),
+        ExtensionUpdateContext {
+            fiber_version: FIBER_VERSION,
+            channel: Channel::Stable,
+            bases,
+            origin,
+            clock: clock.as_ref(),
+        },
         Io {
             terminal,
             input,
