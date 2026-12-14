@@ -3792,11 +3792,43 @@ fn a_removed_workspace_with_a_gone_repository_replays_read_only_through_serve() 
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
-    let (_, repository) = temp.worktree_log(
-        false,
-        json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
+    let worktree = json!({
+        "path": workspace,
+        "branch": "fiber/s",
+        "repository": repository,
+    });
+    temp.write_lines(
+        SID,
+        &[
+            json!({
+                "kind": "session_started",
+                "seq": 0,
+                "session_id": SID,
+                "ts": 1,
+                "schema_version": 1,
+                "payload": {"workspace": workspace, "worktree": worktree},
+            })
+            .to_string(),
+            json!({
+                "kind": "fiber_started",
+                "seq": 1,
+                "session_id": SID,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {},
+            })
+            .to_string(),
+            json!({
+                "kind": "fiber_exited",
+                "seq": 2,
+                "session_id": SID,
+                "ts": 3,
+                "schema_version": 1,
+                "payload": {},
+            })
+            .to_string(),
+        ],
     );
-    temp.append("fiber_exited");
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let mut client = Client::connect(&hub);
@@ -3804,6 +3836,7 @@ fn a_removed_workspace_with_a_gone_repository_replays_read_only_through_serve() 
     let accepted = client.next("the missing-worktree replay");
     assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
     assert_eq!(accepted["payload"]["command_id"], "c_1", "{accepted}");
+    assert_eq!(accepted["payload"]["result"]["last_seq"], 2, "{accepted}");
     assert_eq!(
         accepted["payload"]["result"]["workspace_gone"].as_str(),
         Some(repository.to_string_lossy().as_ref()),
