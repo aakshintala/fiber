@@ -346,6 +346,127 @@ fn failed_run_writes_no_receipt_and_retry_completes() {
 }
 
 #[test]
+fn malformed_settings_can_be_corrected_and_retried() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        "{\"mcpServers\":",
+    );
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first
+            .stdout
+            .contains("left behind settings.json: does not parse as JSON"),
+        "stdout: {}",
+        first.stdout
+    );
+    let receipt_path = setup.home().join("import-claude-code.json");
+    assert!(
+        !receipt_path.exists(),
+        "a malformed settings file must not complete the import"
+    );
+
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        &json!({"mcpServers": {"retry": {"command": "retry-server"}}}).to_string(),
+    );
+    let retried = import(&setup, &["import", "claude-code"]);
+    assert_eq!(retried.code, Some(0), "stderr: {}", retried.stderr);
+    assert_eq!(retried.stdout, "imported server retry\n");
+    assert_eq!(
+        receipt(&setup.home(), "import-claude-code.json")["imported"]["mcp_servers"],
+        json!(["retry"])
+    );
+}
+
+#[test]
+fn identical_instructions_and_servers_are_absent_from_retry_report() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/CLAUDE.md",
+        "Shared instructions.\n",
+    );
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        &json!({"mcpServers": {"notes": {"command": "notes-server"}}}).to_string(),
+    );
+    write(setup.root.path(), "h/CLAUDE.md", "Shared instructions.\n");
+    write(
+        setup.root.path(),
+        "h/config.json",
+        &json!({"mcp": {"servers": {"notes": {"command": "notes-server"}}}}).to_string(),
+    );
+    let receipt_path = setup.home().join("import-claude-code.json");
+    assert!(!receipt_path.exists());
+
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.stdout, "");
+    let imported = receipt(&setup.home(), "import-claude-code.json")["imported"].clone();
+    assert_eq!(imported["instructions"], json!([]));
+    assert_eq!(imported["mcp_servers"], json!([]));
+}
+
+#[test]
+fn wrong_shaped_settings_name_the_shape_and_do_not_complete_import() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        r#"{"mcpServers":[1,2]}"#,
+    );
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.stdout
+            .contains("left behind settings.json mcpServers: is not an object"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("does not parse as JSON"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(!setup.home().join("import-claude-code.json").exists());
+}
+
+#[test]
+fn skill_without_front_matter_is_left_behind() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/skills/headerless/SKILL.md",
+        "Instructions without a front matter header.\n",
+    );
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.stdout
+            .contains("left behind skills/headerless/SKILL.md:"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("imported skill headerless"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !setup
+            .root
+            .path()
+            .join(".agents/skills/headerless/SKILL.md")
+            .exists()
+    );
+}
+
+#[test]
 fn unknown_source_is_refused_naming_the_two_sources() {
     let setup = Setup::new();
     let run = import(&setup, &["import", "vim"]);
