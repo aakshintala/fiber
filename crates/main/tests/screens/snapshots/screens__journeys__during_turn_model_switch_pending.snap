@@ -1,0 +1,37 @@
+---
+source: crates/main/tests/screens/journeys.rs
+expression: "fold_fixture_tmp(&grid_text(&pending_model.rows, pending_model.cursor,\npending_model.hide_cursor, &ids))"
+---
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+⋮                                                                                         ⋮
+⋮                                                                                         ⋮
+⋮                                                                                         ⋮
+
+
+                                                                                 ▄▄▄▄▄▄▄▄
+                                                                                  first
+                                                                                 ▀▀▀▀▀▀▀▀
+                                                                               you HH:MM
+
+   ⚠ switch_pending · fake/beta-2 · high applies when this turn ends                     ✕
+   * Working [elapsed] · Esc to interrupt
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+   ›
+  ───────────────────────────────────────────────────────────────────────────────────────
+  [workspace]/w │ auto fake/alpha-1 high  │  ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+cursor=(28,5)

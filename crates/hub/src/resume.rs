@@ -73,6 +73,27 @@ pub(crate) fn exited(home: &Path, session: &SessionId) -> bool {
         .is_some_and(|(_, dir)| exited_in(dir))
 }
 
+/// The final complete raw log line for `session`, when that line is a
+/// `fiber_exited` event. The reverse scan stops at the first complete line,
+/// including when it is malformed or another kind, so an earlier exit is
+/// never mistaken for the session's ending. The original bytes and sequence
+/// number let a client receive the logged event without re-serializing it.
+pub(crate) fn last_fiber_exited_line(home: &Path, session: &SessionId) -> Option<(u64, Vec<u8>)> {
+    let (_, dir) = crate::recent::lookup_logged(home, session)?;
+    log::last_line_where(&dir, |raw| {
+        let found = serde_json::from_slice::<Value>(raw).ok().and_then(|event| {
+            let kind = contract::events::EventKind::from_name(event.get("kind")?.as_str()?);
+            if kind != contract::events::EventKind::FiberExited {
+                return None;
+            }
+            Some((event.get("seq")?.as_u64()?, raw.to_vec()))
+        });
+        // `Some(None)` stops at the final complete line even if it cannot
+        // supply an exit event; searching farther back would be incorrect.
+        Some(found)
+    })?
+}
+
 /// The kind of the last line of `session`'s log, from one log lookup:
 /// `fiber_exited` is a clean exit, `rewound` a rewind, anything else a
 /// session that did not exit.
