@@ -40,6 +40,53 @@ use support::{Deadline, KillGroup, Output, Setup, spawn_watched};
 
 const KEY: &str = "sk-live-7f3a9c0d1e2b";
 
+fn install_function_provider(setup: &Setup, name: &str) -> String {
+    let dir = setup.home().join("extensions").join(name);
+    support::package::copy_package(name, &dir, "", "");
+    write_record(&dir);
+    let data: Value = serde_json::from_slice(
+        &fs::read(dir.join("providers").join(format!("{name}.json"))).unwrap(),
+    )
+    .unwrap();
+    data["credential_label"]["default"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn function_credential_login_is_refused_with_authentication_guidance() {
+    for name in ["bedrock", "vertex"] {
+        for device in [false, true] {
+            let setup = Setup::new_with_fl_root();
+            let guidance = install_function_provider(&setup, name);
+            let args = if device {
+                vec!["login", name, "--device"]
+            } else {
+                vec!["login", name]
+            };
+            let run = setup.login_run_with_input(&args, &format!("{KEY}\n"));
+
+            assert_eq!(run.code, Some(2), "{}", run.stderr);
+            assert!(run.stderr.contains(name), "{}", run.stderr);
+            assert!(run.stderr.contains(&guidance), "{}", run.stderr);
+            assert!(!run.stderr.contains("Key for"), "{}", run.stderr);
+            assert!(!run.stderr.contains(KEY), "{}", run.stderr);
+            assert_eq!(run.stdout, "");
+            assert!(
+                !setup.home().join("credentials").exists(),
+                "{} wrote a credential",
+                name
+            );
+            assert!(
+                !setup.home().join("config.json").exists(),
+                "{} wrote a global credential label",
+                name
+            );
+        }
+    }
+}
+
 #[test]
 fn login_and_last_label_logout_switch_only_that_providers_models() {
     let setup = Setup::new_with_fl_root();
