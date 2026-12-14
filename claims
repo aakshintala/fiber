@@ -427,3 +427,6 @@ crates/hub/src/relay/ack.rs	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/s
 crates/hub/src/retire.rs	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 crates/hub/src/relay_tests.rs	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/invocation.md	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/rewind.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
+crates/tui/src/app/rewind/view.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
+crates/tui/src/app/rewind_tests.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
