@@ -1913,12 +1913,9 @@ fn the_send_line_names_the_point_exactly() {
 }
 
 #[test]
-fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe() {
-    use std::sync::mpsc;
-
+fn rewind_with_summary_keeps_transferred_level_and_avoids_repeated_summary_subscribe() {
     use contract::commands::SubscribeLevel;
 
-    const HUB_WAIT: Duration = Duration::from_secs(10);
     const ALREADY: &str = "This connection is already subscribed at this level.";
 
     let clock = fakes::clock::FakeClock::new();
@@ -1928,7 +1925,6 @@ fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe()
     let old_subscribe: Value = serde_json::from_str(&old_subscribe).unwrap_or_default();
     assert_eq!(old_subscribe["command"], "subscribe");
     assert_eq!(old_subscribe["args"]["level"], "summary");
-    let hub_old_level = SubscribeLevel::Summary;
     assert!(
         app.on_line(session_line(
             "command_accepted",
@@ -1955,44 +1951,16 @@ fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe()
     assert_eq!(rewind[0]["command"], "rewind");
     assert_eq!(rewind[0]["args"]["summarise"], true);
 
-    let (request_tx, request_rx) = mpsc::channel::<Value>();
-    let (paused_tx, paused_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let (transferred_tx, transferred_rx) = mpsc::channel();
-    let transfer_level = hub_old_level;
-    let transferred_level = std::thread::scope(|scope| {
-        scope.spawn(move || {
-            let request = fakes::Deadline::after(HUB_WAIT)
-                .recv_or_fail(&request_rx, "the fake hub to receive the summary rewind");
-            assert_eq!(request["args"]["summarise"], true);
-            paused_tx
-                .send(())
-                .unwrap_or_else(|err| panic!("pause the child switch: {err}"));
-            fakes::Deadline::after(HUB_WAIT)
-                .recv_or_fail(&release_rx, "the test to release the child switch");
-            // The hub transfers its accepted old level before answering rewind.
-            transferred_tx
-                .send(transfer_level)
-                .unwrap_or_else(|err| panic!("transfer the accepted level: {err}"));
-        });
-        request_tx
-            .send(rewind[0].clone())
-            .unwrap_or_else(|err| panic!("send rewind to the fake hub: {err}"));
-        fakes::Deadline::after(HUB_WAIT)
-            .recv_or_fail(&paused_rx, "the fake hub to pause before the child switch");
-        assert!(
-            transferred_rx.try_recv().is_err(),
-            "the child switch stays paused until the test releases it"
-        );
-        release_tx
-            .send(())
-            .unwrap_or_else(|err| panic!("release the child switch: {err}"));
-        fakes::Deadline::after(HUB_WAIT)
-            .recv_or_fail(&transferred_rx, "the fake hub to transfer summary")
-    });
-    assert_eq!(transferred_level, SubscribeLevel::Summary);
+    // `hub::rewind::follow` transfers the accepted subscription before it
+    // forwards the rewind acknowledgement. The TUI sees no transfer event,
+    // so keep the old accepted level until folding that acknowledgement.
+    assert_eq!(
+        app.subscribed_level(&old),
+        Some(SubscribeLevel::Summary),
+        "the old accepted level supplied to the transfer is summary"
+    );
 
-    // Only after the transfer does the fake hub answer the rewind and open the child.
+    // The rewind acknowledgement now opens the child with the transferred level.
     let child_open = app.on_line(session_line(
         "command_accepted",
         json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
@@ -2007,31 +1975,15 @@ fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe()
         "the child open starts with one request"
     );
     let first = &child_open[0];
-    if first["command"] == "subscribe" {
-        // The fake hub refuses only the repeated initial summary subscribe. The
-        // later `full` raise is a separate level change and is never refused here.
-        assert_eq!(first["args"]["level"], "summary");
-        app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
-            NEW,
-            "command_rejected",
-            json!({
-                "command_id": first["id"],
-                "code": "invalid_arguments",
-                "message": ALREADY,
-            }),
-        )));
-        assert_eq!(app.notice(), Some(ALREADY));
-    } else {
-        assert_eq!(first["command"], "commands");
-        app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
-            NEW,
-            "command_accepted",
-            json!({
-                "command_id": first["id"],
-                "result": {"commands": []},
-            }),
-        )));
-    }
+    assert_eq!(first["command"], "commands");
+    app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({
+            "command_id": first["id"],
+            "result": {"commands": []},
+        }),
+    )));
 
     assert_eq!(
         app.session().map(|session| session.0.as_str()),
@@ -2040,7 +1992,9 @@ fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe()
     );
 
     let summary = "The path through the earlier work was summarized.";
-    let mut child_started = rewound_started(SESSION, rewind[0]["args"]["seq"].as_u64().unwrap());
+    let point = 3;
+    assert_eq!(rewind[0]["args"]["seq"], json!(point));
+    let mut child_started = rewound_started(SESSION, point);
     child_started["rewind"]["summary"] = json!(summary);
     assert_eq!(child_started["rewind"]["summary"], summary);
     assert!(
