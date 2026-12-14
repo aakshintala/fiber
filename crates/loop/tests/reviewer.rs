@@ -1091,6 +1091,103 @@ fn headless_no_reviewer_denial_above_consecutive_limit_fails_blocked() {
     assert!(tool.ran().is_empty());
 }
 
+/// An attended `no_model` escalation answered by a person does not count as
+/// a reviewer block, either live or after the session resumes.
+#[test]
+fn attended_no_model_escalation_does_not_count_against_block_budget() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let limits = || r#loop::BlockLimits {
+        consecutive: 100,
+        session: 2,
+    };
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.reviewer(no_reviewer(), limits()));
+
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    answered.join().unwrap();
+    let attended = session.lines();
+    let escalation = line(&attended, "permission_requested");
+    assert_eq!(
+        escalation.payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {"code": "no_model", "message": r#loop::NO_MODEL_MESSAGE},
+        })
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decided_by"],
+        "person"
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decision"],
+        "allow"
+    );
+
+    // A headless denial after the attended allow must be the first session
+    // block. This checks the live counter, which the allow already resets for
+    // consecutive blocks.
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let first_headless = session.lines();
+    assert_eq!(
+        line(&first_headless, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    // Resume folds the attended escalation again. A second headless denial
+    // reaches the limit only if that answered no_model escalation was not
+    // restored as a block.
+    session.resume(vec![tool.clone()]);
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let resumed = session.lines();
+    let end = resumed
+        .iter()
+        .rev()
+        .find(|line| line.kind() == EventKind::TurnCompleted)
+        .unwrap();
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 2 calls and no person can answer."
+    );
+}
+
 /// A reviewer that could not be set up denies with no `reviewer` object:
 /// no reviewer request was sent, so no model reference or stage exists to
 /// write, whatever the failure's code.

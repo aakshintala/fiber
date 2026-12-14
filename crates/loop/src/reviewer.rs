@@ -618,8 +618,13 @@ impl Loop {
         failure: Failure,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Decided, Error> {
-        self.consecutive += 1;
-        self.session_blocks += 1;
+        // A `no_model` failure is not a block when a person can answer.
+        // Other reviewer failures still count, and a headless `no_model`
+        // denial still consumes the block budget.
+        if failure.code != ErrorCode::NoModel || self.no_answer_possible() {
+            self.consecutive += 1;
+            self.session_blocks += 1;
+        }
         let reason = failure.message.clone();
         let escalation = Escalation::ReviewerFailed { error: failure };
         self.escalate(under, escalation, reason, reviewer)

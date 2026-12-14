@@ -482,9 +482,10 @@ person through `ask_user`, and calls `reviewer_notes_save` with their kept
 lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
-of the notes are empty, the terminal shows one notice naming the command. A
+of the notes are empty, the terminal shows one notice naming the command.
 A call escalated because no reviewer model is set (`no_model`) does not raise
-this notes-empty notice, but it still counts against the block budget.
+this notice; where no answer is possible it is a block like any other
+escalation ("Headless").
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
