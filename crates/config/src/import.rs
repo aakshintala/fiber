@@ -1407,13 +1407,10 @@ fn allocate_names(home: &Path, servers: &mut Vec<PlannedServer>) -> Result<(), C
     }
     servers.retain(|server| existing.get(&server.name) != Some(&server.value));
     for server in servers.iter_mut() {
-        match existing.get(&server.name) {
-            Some(_) => {
-                let free = suffixed(&taken_names, &server.name);
-                taken_names.insert(free.clone());
-                server.name = free;
-            }
-            None => {}
+        if existing.contains_key(&server.name) {
+            let free = suffixed(&taken_names, &server.name);
+            taken_names.insert(free.clone());
+            server.name = free;
         }
     }
     Ok(())
