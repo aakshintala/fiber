@@ -97,25 +97,47 @@ fn sandbox_overrides_follow_the_credential_for_spawn_fork_and_resume() {
         }),
         ..launched()
     };
+    let parent_run_layer = vec![
+        "model=parent/m".to_owned(),
+        "reviewer.model=scripted/reviewer.json".to_owned(),
+        "reviewer.block_limits.session=2".to_owned(),
+        "providers.fake.credential=\"parent\"".to_owned(),
+        "sandbox.enabled=false".to_owned(),
+        "malformed-parent-override".to_owned(),
+    ];
     for mut launch in [spawn, fork, resumed()] {
+        let is_spawn = matches!(&launch.start, jobs::Start::Fresh(jobs::Fresh::Spawn { .. }));
+        launch.run_layer = parent_run_layer.clone();
         launch.sandbox = super::sandbox_snapshot_reader(&sandbox_handle(true))().unwrap();
-        let argv: Vec<_> = launcher(std::path::Path::new("/bin/fiber"))(&launch)
-            .get_args()
-            .map(|arg| arg.to_str().unwrap().to_owned())
-            .collect();
+        let run_layer = parent_run_layer.clone();
+        let argv: Vec<_> = super::launcher_with_run_layer(
+            std::path::Path::new("/bin/fiber"),
+            Arc::new(move || run_layer.clone()),
+        )(&launch)
+        .get_args()
+        .map(|arg| arg.to_str().unwrap().to_owned())
+        .collect();
         let overrides: Vec<_> = argv
             .windows(2)
             .filter(|pair| pair[0] == "-c")
-            .map(|pair| pair[1].as_str())
+            .map(|pair| pair[1].clone())
             .collect();
         let mut expected = Vec::new();
-        if matches!(launch.start, jobs::Start::Fresh(jobs::Fresh::Spawn { .. })) {
-            expected.push("providers.fake.credential=\"personal\"");
+        if is_spawn {
+            expected.push("providers.fake.credential=\"personal\"".to_owned());
+            expected.extend([
+                "reviewer.model=scripted/reviewer.json".to_owned(),
+                "reviewer.block_limits.session=2".to_owned(),
+                "sandbox.enabled=false".to_owned(),
+                "malformed-parent-override".to_owned(),
+            ]);
+        } else {
+            expected.extend(parent_run_layer.iter().cloned());
         }
         expected.extend([
-            "sandbox.enabled=true",
-            "sandbox.allow_write=[\"/grant with spaces\"]",
-            "sandbox.deny_read=[\"/secret\"]",
+            "sandbox.enabled=true".to_owned(),
+            "sandbox.allow_write=[\"/grant with spaces\"]".to_owned(),
+            "sandbox.deny_read=[\"/secret\"]".to_owned(),
         ]);
         assert_eq!(overrides, expected);
     }
@@ -743,6 +765,7 @@ fn launched() -> jobs::Launched {
         prompt: "scan the tree".to_owned(),
         workspace: std::path::PathBuf::from("/w"),
         added: Vec::new(),
+        run_layer: Vec::new(),
         sandbox: Vec::new(),
         start: jobs::Start::Fresh(jobs::Fresh::Spawn {
             model: "fake/m:high".to_owned(),
@@ -957,6 +980,7 @@ fn worktree_creator_holds_the_baseline_lock_across_git_add() {
                     credential: Arc::new(|_| Ok(None)),
                 },
                 sandbox_handle(false),
+                Vec::new(),
             )
             .with_protection(protection)
             .wiring()
@@ -1200,6 +1224,7 @@ fn delegates_for(root: &fakes::TempDir, id: &str) -> super::Delegates {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
 }
 
@@ -1355,6 +1380,7 @@ fn tool_depth() -> u32 {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
     .tool()
     .wiring
@@ -1497,6 +1523,7 @@ fn resumed() -> jobs::Launched {
         prompt: "- also check Y".to_owned(),
         workspace: std::path::PathBuf::from("/w"),
         added: Vec::new(),
+        run_layer: Vec::new(),
         sandbox: Vec::new(),
         start: jobs::Start::Resume,
     }
@@ -2146,6 +2173,7 @@ fn message_rig() -> (super::Delegates, Arc<jobs::Registry>) {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     );
     (delegates, jobs)
 }
@@ -2646,6 +2674,7 @@ fn models_rig(catalogue: &str) -> super::Delegates {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
 }
 
@@ -2844,6 +2873,7 @@ fn service_rig(depth: u32) -> ServiceRig {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     );
     delegates.launch = launch;
     delegates.depth = depth;

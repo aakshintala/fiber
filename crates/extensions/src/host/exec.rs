@@ -190,6 +190,11 @@ pub(crate) fn run_git(
     deadline: Option<Instant>,
     cancel: mpsc::Receiver<()>,
 ) -> Result<Ran, Box<ExecError>> {
+    #[cfg(test)]
+    let probe = || true;
+    #[cfg(not(test))]
+    let probe = support::git::git_available;
+    require_git(req, probe)?;
     run_with(
         req,
         clock,
@@ -197,6 +202,20 @@ pub(crate) fn run_git(
         cancel,
         support::git::command(&req.program),
     )
+}
+
+fn require_git(req: &ExecRequest, probe: impl FnOnce() -> bool) -> Result<(), Box<ExecError>> {
+    if probe() {
+        Ok(())
+    } else {
+        Err(spawn_failed(
+            req,
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "git is unavailable because macOS developer tools are not installed",
+            ),
+        ))
+    }
 }
 
 /// [`run`] over a caller-built base command: `req`'s args, directory,

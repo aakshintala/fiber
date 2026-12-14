@@ -646,6 +646,7 @@ fn a_model_switch_rebuilds_the_delegate_resolver_around_the_new_model() {
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         })),
+        Vec::new(),
     ));
     switching.set_delegates(&delegates);
     // The tools the session installed before the switch: the loop keeps

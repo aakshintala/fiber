@@ -1443,6 +1443,7 @@ fn delegates() -> crate::delegates::Delegates {
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         })),
+        Vec::new(),
     )
 }
 

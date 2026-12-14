@@ -11,8 +11,15 @@
 
 mod support;
 
-use contract::events::{CacheLifetime, EventKind};
-use fakes::Scripted;
+use std::sync::{Arc, mpsc};
+use std::thread;
+
+use contract::events::{CacheLifetime, EventKind, TurnOutcome};
+use contract::provider::Input;
+use contract::shapes::Point;
+use fakes::{Deadline, Scripted, ScriptedProvider};
+use log::Log;
+use r#loop::{Continuation, Loop, Model, Permissions, PromptInputs, Rewound};
 use serde_json::Value;
 
 use support::{MODEL, Session, delivery, kinds};
@@ -811,4 +818,176 @@ fn budget_is_absent_when_none_is_set() {
         .find(|line| line.kind() == EventKind::PreambleBuilt)
         .unwrap();
     assert!(built.payload.get("budget").is_none());
+}
+
+fn assert_resume_drops_reasoning_and_keeps_words(
+    request: &contract::provider::ModelRequest,
+    expected_words: &str,
+) {
+    assert!(
+        request
+            .conversation
+            .iter()
+            .all(|input| !matches!(input, Input::Reasoning { .. })),
+        "resumed request included reasoning: {:?}",
+        request.conversation
+    );
+    assert!(
+        request
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::Assistant { text, .. } if text == expected_words)),
+        "resumed request lost assistant words: {:?}",
+        request.conversation
+    );
+}
+
+#[test]
+fn resume_from_tui_to_unattended_drops_reasoning_when_the_preamble_changes() {
+    const THOUGHT: &str = "TUI-side thought";
+    const WORDS: &str = "The assistant's words survive.";
+    let mut session = Session::new(
+        vec![
+            support::reasoning_reply(THOUGHT, WORDS),
+            Scripted::text("Done."),
+        ],
+        None,
+    )
+    .answerable(true);
+    session.inbox.send(delivery("first turn")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+    session.resume(Vec::new());
+    session.looped = session.looped.take().map(|looped| looped.answerable(false));
+    session.inbox.send(delivery("after resume")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+    let requests = session.requests();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0].system_prompt, requests[1].system_prompt);
+    assert_resume_drops_reasoning_and_keeps_words(&requests[1], WORDS);
+}
+
+#[test]
+fn resume_from_unattended_to_tui_drops_reasoning_when_the_preamble_changes() {
+    const THOUGHT: &str = "Unattended-side thought";
+    const WORDS: &str = "The assistant's words survive.";
+    let mut session = Session::new(
+        vec![
+            support::reasoning_reply(THOUGHT, WORDS),
+            Scripted::text("Done."),
+        ],
+        None,
+    )
+    .answerable(false);
+    session.inbox.send(delivery("first turn")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+    session.resume(Vec::new());
+    session.inbox.send(delivery("after resume")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+    let requests = session.requests();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0].system_prompt, requests[1].system_prompt);
+    assert_resume_drops_reasoning_and_keeps_words(&requests[1], WORDS);
+}
+
+#[test]
+fn a_forked_child_keeps_reasoning_with_its_inherited_preamble() {
+    const THOUGHT: &str = "Parent-side thought";
+    const WORDS: &str = "The assistant's words survive.";
+    let mut parent = Session::new(vec![support::reasoning_reply(THOUGHT, WORDS)], None);
+    parent.inbox.send(delivery("parent turn")).unwrap();
+    assert_eq!(parent.turn(), Some(TurnOutcome::Completed));
+    let parent_request = parent.requests().pop().unwrap();
+    let parent_lines = log::read(&parent.dir).unwrap();
+    let at = parent_lines.last().unwrap().seq.unwrap();
+    let parent_id = parent_lines.last().unwrap().session_id.clone();
+
+    let home = parent.dir.parent().unwrap().to_path_buf();
+    let child_log = Arc::new(
+        Log::create(
+            &home,
+            support::fixture_id("preamble-fork-child"),
+            parent.clock.clone(),
+        )
+        .unwrap(),
+    );
+    let child_dir = child_log.dir().to_path_buf();
+    let child_provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("Child done.")]));
+    let (inbox, rx) = mpsc::channel();
+    let mut prompt = PromptInputs::new(
+        home,
+        "/bin/sh".into(),
+        child_dir.join("events.jsonl").display().to_string(),
+        parent.clock.clone(),
+        fakes::CONTEXT_WINDOW,
+    );
+    prompt.credential = Some("work".into());
+    let child = Loop::rewound(
+        r#loop::Session {
+            log: child_log,
+            provider: child_provider.clone(),
+            model: Model {
+                reference: MODEL.into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: parent.workspace.display().to_string(),
+                credentials: parent.credentials.clone(),
+                credential_files: Vec::new(),
+                rules: parent.rules.clone(),
+            },
+        },
+        Rewound {
+            from: Point {
+                session_id: parent_id,
+                seq: at,
+                project: None,
+            },
+            worktree: None,
+            how: Continuation::Fork { parent: None },
+            factory: None,
+        },
+    )
+    .unwrap();
+    inbox.send(delivery("child turn")).unwrap();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let mut child = child;
+        let outcome = child.turn().unwrap();
+        done.send((child, outcome)).unwrap();
+    });
+    let (_child, outcome) = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("the forked child's turn completed before its deadline");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+
+    let child_requests = child_provider.requests();
+    assert_eq!(child_requests.len(), 1);
+    let child_request = &child_requests[0];
+    assert_eq!(child_request.system_prompt, parent_request.system_prompt);
+    assert!(
+        child_request.conversation.iter().any(|input| matches!(
+            input,
+            Input::Reasoning {
+                text,
+                provider_item: Some(_),
+                ..
+            } if text == THOUGHT
+        )),
+        "forked request lost reasoning: {:?}",
+        child_request.conversation
+    );
+    assert!(
+        child_request
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::Assistant { text, .. } if text == WORDS))
+    );
 }
