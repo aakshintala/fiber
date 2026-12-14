@@ -181,7 +181,11 @@ fn retained_rows(
 fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, BTreeSet<String>> {
     models.iter().fold(BTreeMap::new(), |mut requested, model| {
         let (source, id) = resolve(&model.id, meta);
-        requested.entry(source).or_default().insert(id);
+        let ids = requested.entry(source).or_default();
+        ids.insert(id.to_owned());
+        if let Some(alias) = canonical_catalog_id(&id) {
+            ids.insert(alias.to_owned());
+        }
         requested
     })
 }
@@ -577,7 +581,7 @@ fn retain_capable_models(
         .into_iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            let Some(entry) = catalog.get(&source).and_then(|provider| provider.get(&id)) else {
+            let Some(entry) = catalog_entry(catalog, &source, &id) else {
                 return true;
             };
             let outputs_text = entry
@@ -653,38 +657,71 @@ fn enrich(
 ) -> Vec<ModelData> {
     models
         .into_iter()
-        .map(|mut model| {
-            let table = generated.iter().find(|known| known.id == model.id);
-            let (source, id) = resolve(&model.id, meta);
-            let fetched = catalog.get(&source).and_then(|value| value.get(&id));
+        .map(|discovered| {
+            let table = generated.iter().find(|known| known.id == discovered.id);
+            let (source, id) = resolve(&discovered.id, meta);
+            let fetched = catalog_entry(catalog, &source, &id);
             if table.is_none() && fetched.is_none() {
-                return cautious_model(model);
+                return cautious_model(discovered);
             }
-            model.is_new = false;
-            if let Some(table) = table {
-                if model.name.is_none() {
-                    model.name.clone_from(&table.name);
+            let mut model = if let Some(table) = table {
+                let mut model = table.clone();
+                model.is_new = false;
+                // A discovered Some, non-empty, or true value wins; unset values keep the package value.
+                model.id = discovered.id;
+                model.protocol = discovered.protocol;
+                model.base_url = discovered.base_url;
+                if discovered.wire_model.is_some() {
+                    model.wire_model = discovered.wire_model;
                 }
-                if model.context_window.is_none_or(|value| value == 0) {
-                    model.context_window = table.context_window;
+                if discovered.name.is_some() {
+                    model.name = discovered.name;
                 }
-                if model.max_output_tokens.is_none_or(|value| value == 0) {
-                    model.max_output_tokens = table.max_output_tokens;
+                if !discovered.compat.is_empty() {
+                    model.compat = discovered.compat;
                 }
-                if model.input.is_empty() {
-                    model.input.clone_from(&table.input);
+                if discovered.deferred_tools {
+                    model.deferred_tools = true;
                 }
-                if model.compat.is_empty() {
-                    model.compat.clone_from(&table.compat);
+                if !discovered.extra_body.is_empty() {
+                    model.extra_body = discovered.extra_body;
                 }
-                if model.cost.is_none() {
-                    model.cost.clone_from(&table.cost);
+                if discovered.context_window.is_some_and(|value| value != 0) {
+                    model.context_window = discovered.context_window;
                 }
-                if model.thinking_levels.is_empty() {
-                    model.thinking_levels.clone_from(&table.thinking_levels);
-                    model.thinking_default = table.thinking_default;
+                if discovered.max_output_tokens.is_some_and(|value| value != 0) {
+                    model.max_output_tokens = discovered.max_output_tokens;
                 }
-            }
+                if !discovered.input.is_empty() {
+                    model.input = discovered.input;
+                }
+                if discovered.cost.is_some() {
+                    model.cost = discovered.cost;
+                }
+                if discovered.subscription {
+                    model.subscription = true;
+                }
+                if discovered.web_search.is_some() {
+                    model.web_search = discovered.web_search;
+                }
+                if !discovered.thinking_levels.is_empty() {
+                    model.thinking_levels = discovered.thinking_levels;
+                }
+                if discovered.thinking_default.is_some() {
+                    model.thinking_default = discovered.thinking_default;
+                }
+                if discovered.prompt_addendum.is_some() {
+                    model.prompt_addendum = discovered.prompt_addendum;
+                }
+                if discovered.omit_reason.is_some() {
+                    model.omit_reason = discovered.omit_reason;
+                }
+                model
+            } else {
+                let mut model = discovered;
+                model.is_new = false;
+                model
+            };
             if fetched.is_some()
                 && let Some(merged) = merge(vec![model.clone()], meta, catalog).into_iter().next()
             {
@@ -996,9 +1033,7 @@ fn count_matches(
         .iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            rows.get(&source)
-                .and_then(|source| source.get(&id))
-                .is_some()
+            catalog_entry(rows, &source, &id).is_some()
         })
         .count();
     MatchCount {
@@ -1073,9 +1108,7 @@ pub fn apply(
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, meta);
-                if projected
-                    .get(&source)
-                    .and_then(|provider| provider.get(&id))
+                if catalog_entry(projected, &source, &id)
                     .and_then(|entry| entry.get("status"))
                     .and_then(Value::as_str)
                     == Some("deprecated")
@@ -1103,7 +1136,7 @@ pub fn merge(models: Vec<ModelData>, meta: &CatalogMeta, catalog: &Value) -> Vec
         .into_iter()
         .map(|mut model| {
             let (source, id) = resolve(&model.id, meta);
-            let Some(fetched) = catalog.get(&source).and_then(|v| v.get(&id)) else {
+            let Some(fetched) = catalog_entry(catalog, &source, &id) else {
                 return model;
             };
             let pins = meta.pins.get(&model.id);
@@ -1210,37 +1243,60 @@ fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
 }
 
 fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
-    if let Some(source) = meta.source.as_ref() {
-        return (source.clone(), id.to_owned());
-    }
-    if let Some(source) = meta.source_aliases.get(id)
+    let (source, id) = if let Some(source) = meta.source.as_ref() {
+        (source.clone(), id.to_owned())
+    } else if let Some(source) = meta.source_aliases.get(id)
         && let Some(prefix) = meta.strip_prefix.as_deref()
     {
-        return (
+        (
             source.clone(),
             id.strip_prefix(prefix).unwrap_or(id).to_owned(),
-        );
-    }
-    if let Some(source) = meta.source_aliases.get(id) {
+        )
+    } else if let Some(source) = meta.source_aliases.get(id) {
         if meta.split_source {
-            return (
+            (
                 source.clone(),
                 id.split_once('/').map_or(id, |(_, tail)| tail).to_owned(),
-            );
+            )
+        } else {
+            (source.clone(), id.to_owned())
         }
-        return (source.clone(), id.to_owned());
-    }
-    if meta.split_source
+    } else if meta.split_source
         && let Some((source, tail)) = id.split_once('/')
     {
-        return (source.to_owned(), tail.to_owned());
-    }
-    let bare = meta
-        .strip_prefix
-        .as_deref()
-        .and_then(|prefix| id.strip_prefix(prefix))
-        .unwrap_or(id);
-    (String::new(), bare.to_owned())
+        (source.to_owned(), tail.to_owned())
+    } else {
+        let bare = meta
+            .strip_prefix
+            .as_deref()
+            .and_then(|prefix| id.strip_prefix(prefix))
+            .unwrap_or(id);
+        (String::new(), bare.to_owned())
+    };
+    (source, id)
+}
+
+// Prefer a source's exact discovered ID; models.dev's undated row is the fallback.
+fn catalog_entry<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a Value> {
+    let models = catalog.get(source)?;
+    models
+        .get(id)
+        .or_else(|| canonical_catalog_id(id).and_then(|alias| models.get(alias)))
+}
+
+fn canonical_catalog_id(id: &str) -> Option<&str> {
+    let suffix_start = id.len().checked_sub(11)?;
+    let base = id.get(..suffix_start)?;
+    let suffix = id.get(suffix_start..)?;
+    let bytes = suffix.as_bytes();
+    (bytes.first() == Some(&b'-')
+        && bytes.get(5) == Some(&b'-')
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
+    .then_some(base)
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.

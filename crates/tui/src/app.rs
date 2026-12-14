@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use contract::events::{
     ApprovalKind, CommandAccepted, CommandAcknowledgement, CommandRejected, CommandResult,
-    EventKind, Notice, Section, SessionNamed, SessionStatus, ShellCommand, ShellCommandDelta,
-    ShellCommandStarted, SteeringQueue, TurnStarted,
+    EventKind, FiberExited, Notice, Section, SessionNamed, SessionStatus, ShellCommand,
+    ShellCommandDelta, ShellCommandStarted, SteeringQueue, TurnStarted,
 };
 use contract::shapes::ContentPart;
 use contract::{CommandId, Envelope, ErrorCode, HubEventKind, HubLine, Seq, SessionId};
@@ -2176,6 +2176,30 @@ impl App {
             }
             self.outbox.settled(id);
         }
+        let startup_session = if matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound) {
+            match waiting.as_ref() {
+                Some(Waiting::Subscribe {
+                    session: subscribed,
+                    ..
+                }) if self.session() == Some(subscribed)
+                    && session.as_ref().is_none_or(|refused| refused == subscribed) =>
+                {
+                    Some(subscribed.clone())
+                }
+                _ if matches!(self.outbox.pending.get(id), Some((Kind::Prompt, _)))
+                    && let Some(attached) = self.session()
+                    && session.as_ref().is_none_or(|refused| refused == attached) =>
+                {
+                    Some(attached.clone())
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(session) = startup_session {
+            self.end_mcp_progress(&session);
+        }
         if let Some(session) = session.as_ref()
             && self
                 .outbox
@@ -2473,6 +2497,53 @@ impl App {
         // item-session and other-session exits below, which clear the
         // pending entry and return before `items_line`, do not leave it.
         let waiting = answer.and_then(|answer| answer.waiting.as_ref());
+        if envelope.kind() == EventKind::FiberExited
+            && self
+                .outbox
+                .startup_mcp
+                .as_ref()
+                .is_some_and(|progress| progress.session == envelope.session_id)
+            && let Some(exited) = read!(envelope, FiberExited)
+            && let Some(error) = exited.error
+        {
+            // The hub sends the durable exit before settling its pending
+            // subscribe or prompt. Treat that line as the authoritative
+            // first-turn failure, so the following generic rejection cannot
+            // replace its notice or consume the prompt.
+            let subscribe_ids: Vec<String> = self
+                .outbox
+                .tags()
+                .filter_map(|(id, waiting)| {
+                    if let Waiting::Subscribe { session, .. } = waiting
+                        && session == &envelope.session_id
+                    {
+                        Some(id.to_owned())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            for id in subscribe_ids {
+                self.outbox.settled(&id);
+                self.outbox.answered(&id);
+            }
+            let prompt_id = self
+                .outbox
+                .pending
+                .iter()
+                .find_map(|(id, (kind, _))| (*kind == Kind::Prompt).then(|| id.clone()));
+            if let Some(id) = prompt_id {
+                self.rejected_session(
+                    &id,
+                    error.code,
+                    error.message,
+                    Some(envelope.session_id.clone()),
+                    None,
+                );
+            } else {
+                self.notices.push(error.code, error.message);
+            }
+        }
         if matches!(
             envelope.kind(),
             EventKind::TurnStarted | EventKind::FiberExited

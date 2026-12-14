@@ -198,20 +198,21 @@ impl App {
         id: &str,
         result: Option<&contract::events::CommandResult>,
     ) {
-        let matches = self
+        let Some(session) = self
             .outbox
             .startup_mcp
             .as_ref()
-            .is_some_and(|progress| progress.request.as_deref() == Some(id));
-        if !matches {
-            return;
-        }
-        self.outbox.settled(id);
-        let Some(progress) = &mut self.outbox.startup_mcp else {
+            .filter(|progress| progress.request.as_deref() == Some(id))
+            .map(|progress| progress.session.clone())
+        else {
             return;
         };
         let Some(contract::events::CommandResult::McpServers { servers }) = result else {
-            self.outbox.startup_mcp = None;
+            self.end_mcp_progress(&session);
+            return;
+        };
+        self.outbox.settled(id);
+        let Some(progress) = &mut self.outbox.startup_mcp else {
             return;
         };
         progress.starting = Some(

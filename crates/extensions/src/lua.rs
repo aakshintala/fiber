@@ -745,6 +745,7 @@ impl LuaExtension {
                     let now = self.hub.clock().now();
                     match shared.judge(&self.name, id, &target, asked, now) {
                         (Next::Return(result), unsent) => {
+                            shared.http_status.remove(&id);
                             self.hub.notify();
                             drop(shared);
                             drop(unsent);
@@ -865,6 +866,30 @@ impl LuaExtension {
         )
     }
 
+    /// As [`LuaExtension::provider_call`], retaining the last HTTP response
+    /// status for this callback call only. Callers classify it only alongside
+    /// a failed callback; a callback that handles an HTTP error is still a
+    /// successful callback.
+    pub(crate) fn provider_call_with_http_status(
+        &self,
+        provider: &str,
+        function: &'static str,
+        arg: Value,
+    ) -> (Result<Value, Error>, Option<u16>) {
+        if let Err(error) = self.ensure_provider(provider) {
+            return (Err(error), None);
+        }
+        let (_, result, status) = self.call_with_id_and_http_status(
+            Target::Provider {
+                name: provider.to_owned(),
+                function,
+                credential: None,
+            },
+            arg,
+        );
+        (result, status)
+    }
+
     /// Runs `credential` of the provider `provider` for `pair`, passing the
     /// session's label and the stored credential's name, and returns what it
     /// returned, as JSON (`docs/model-routing.md`, "Keys, tokens and
@@ -934,11 +959,20 @@ impl LuaExtension {
     }
 
     fn call_with_id(&self, target: Target, arg: Value) -> (u64, Result<Value, Error>) {
+        let (id, result, _) = self.call_with_id_and_http_status(target, arg);
+        (id, result)
+    }
+
+    fn call_with_id_and_http_status(
+        &self,
+        target: Target,
+        arg: Value,
+    ) -> (u64, Result<Value, Error>, Option<u16>) {
         // When Fiber asks, before it waits for the hub (`docs/extensions.md`).
         let asked = self.hub.clock().now();
         let mut shared = self.hub.lock();
         if let Err(error) = self.start(&mut shared) {
-            return (0, Err(error));
+            return (0, Err(error), None);
         }
         let id = shared.push(target.clone(), arg, asked);
         // Only a change wakes the others: a waiter that notified on every
@@ -951,10 +985,11 @@ impl LuaExtension {
             let now = self.hub.clock().now();
             match shared.judge(&self.name, id, &target, asked, now) {
                 (Next::Return(result), unsent) => {
+                    let status = shared.http_status.remove(&id);
                     self.hub.notify();
                     drop(shared);
                     drop(unsent);
-                    return (id, result);
+                    return (id, result, status);
                 }
                 (Next::Sleep(until), unsent) => {
                     drop(unsent);
@@ -1004,6 +1039,7 @@ impl Queued {
             match shared.judge(&self.name, self.id, &self.target, self.asked, now) {
                 (Next::Return(result), unsent) => {
                     self.clear(&mut shared);
+                    shared.http_status.remove(&self.id);
                     self.hub.notify();
                     drop(shared);
                     self.ended.end();

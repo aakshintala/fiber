@@ -139,7 +139,7 @@ impl Setup {
 
     fn choices(&self, name: &str) -> ReviewerModels {
         let providers = self.providers();
-        reviewer_models(&self.home(), &providers, name, self.clock()).unwrap()
+        reviewer_models(&self.home(), &providers, name, None, self.clock()).unwrap()
     }
 
     fn global(&self) -> Value {
@@ -840,7 +840,7 @@ fn only_the_admitted_owners_endpoints_are_listed() {
         Some("bbb"),
         "owner bbb is retained"
     );
-    let choices = reviewer_models(&setup.home(), &providers, "p", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "p", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["m-b"]);
     assert_eq!(choices.notices.len(), 1);
     assert!(
@@ -890,7 +890,7 @@ fn only_the_requested_providers_callback_runs() {
     );
     setup.store("foo");
     let providers = setup.providers();
-    let choices = reviewer_models(&setup.home(), &providers, "foo", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "foo", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["live-m"]);
     assert!(
         server.await_requests(1, fakes::Deadline::after(WAIT)),
@@ -927,7 +927,7 @@ fn a_callback_reading_the_credential_leaks_neither_path_nor_secret() {
     let lua = models_lua("acme", &format!("error(host.fs.read(\"{path}\"))"));
     fs::write(setup.home().join("extensions/acme/providers/acme.lua"), lua).unwrap();
     let providers = setup.providers();
-    let choices = reviewer_models(&setup.home(), &providers, "acme", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "acme", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["data-m"], "the data list stands in");
     assert_eq!(choices.notices.len(), 1);
     let shown = format!("{:?}", choices);
@@ -948,7 +948,8 @@ fn a_malformed_configuration_is_an_error_not_a_guess() {
     let credential_before = fs::read(setup.home().join("credentials/acme/default")).unwrap();
     fs::write(setup.home().join("config.json"), "{no json").unwrap();
     let providers = setup.providers();
-    let failure = reviewer_models(&setup.home(), &providers, "acme", setup.clock()).unwrap_err();
+    let failure =
+        reviewer_models(&setup.home(), &providers, "acme", None, setup.clock()).unwrap_err();
     assert!(matches!(failure, CliError::Config(_)), "{failure:?}");
     assert_eq!(
         fs::read(setup.home().join("credentials/acme/default")).unwrap(),
@@ -962,7 +963,8 @@ fn an_unknown_provider_is_a_usage_error() {
     let setup = Setup::new();
     setup.install_data("acme", &["m1"]);
     let providers = setup.providers();
-    let failure = reviewer_models(&setup.home(), &providers, "nope", setup.clock()).unwrap_err();
+    let failure =
+        reviewer_models(&setup.home(), &providers, "nope", None, setup.clock()).unwrap_err();
     assert!(
         matches!(failure, CliError::ProviderNotInstalled { .. }),
         "{failure:?}"

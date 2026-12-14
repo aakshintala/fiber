@@ -86,6 +86,12 @@ fiber.provider("openrouter", {
             base_url = "https://openrouter.ai/api/v1",
             compat = { cache_key_field = "session_id" },
           }
+          if type(m.pricing) == "table"
+            and type(m.pricing.web_search) == "string"
+            and m.pricing.web_search ~= ""
+          then
+            entry.web_search = "openrouter:web_search"
+          end
           if type(m.name) == "string" and m.name ~= "" then
             entry.name = m.name
           end

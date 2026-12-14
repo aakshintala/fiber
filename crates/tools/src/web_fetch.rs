@@ -19,6 +19,7 @@ use contract::emit::Emit;
 use contract::provider::ToolDefinition;
 use contract::shapes::Effect;
 use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
+use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use ureq::http::Uri;
@@ -385,45 +386,77 @@ impl WebFetch {
         match (&head.location, redirect, head.status) {
             (Some(location), true, _) => Ok(Reply::Redirect(location.clone())),
             (_, _, 200..300) => {
-                let limit = MAX_BODY.saturating_add(1);
-                let kind = head
-                    .content_type
+                let content_length = head.content_length;
+                match head
+                    .content_encoding
                     .as_deref()
-                    .map_or(Kind::Unsupported, kind_of);
-                let mut sink = Sink {
-                    artifact: None,
-                    html: None,
-                    stopped,
-                };
-                match kind {
-                    Kind::Text => {
-                        let bytes = read_up_to(body, limit, head.content_length)?;
-                        return Ok(Reply::Page(head, Body::Text(bytes)));
+                    .map(str::trim)
+                    .map(str::to_ascii_lowercase)
+                    .as_deref()
+                {
+                    Some("gzip") => {
+                        let mut decoded = MultiGzDecoder::new(body);
+                        self.read_success(head, &mut decoded, None, stopped)
                     }
-                    Kind::Markdown => {
-                        sink.artifact = Some(self.artifact("html"));
-                        sink.html = Some(Html::new(head.content_type.as_deref()));
+                    Some("deflate") => {
+                        let mut decoded = ZlibDecoder::new(body);
+                        self.read_success(head, &mut decoded, None, stopped)
                     }
-                    Kind::Saved(extension) => sink.artifact = Some(self.artifact(extension)),
-                    Kind::Unsupported => {}
+                    // Unknown encodings remain raw, but still pass through the
+                    // decoded-body limit and the existing content-type handling.
+                    _ => self.read_success(head, body, content_length, stopped),
                 }
-                let length = download::copy(body, limit, &mut sink)?;
-                let page = match (sink.artifact, sink.html) {
-                    (Some(artifact), Some(html)) => Body::Html {
-                        artifact,
-                        html: Box::new(html),
-                        length,
-                    },
-                    (Some(artifact), None) => Body::Saved { artifact, length },
-                    (None, _) => Body::Unsupported { length },
-                };
-                Ok(Reply::Page(head, page))
             }
             _ => {
                 let bytes = read_up_to(body, ERROR_BODY, head.content_length)?;
                 Ok(Reply::Refused(head, bytes))
             }
         }
+    }
+
+    /// Reads a successful response through the existing content-type path.
+    /// Compressed bodies pass no wire-size hint, so only decoded output sizes
+    /// the text buffer.
+    fn read_success(
+        &self,
+        head: Head,
+        body: &mut dyn Read,
+        content_length: Option<u64>,
+        stopped: &dyn Fn() -> bool,
+    ) -> io::Result<Reply> {
+        let limit = MAX_BODY.saturating_add(1);
+        let kind = head
+            .content_type
+            .as_deref()
+            .map_or(Kind::Unsupported, kind_of);
+        let mut sink = Sink {
+            artifact: None,
+            html: None,
+            stopped,
+        };
+        match kind {
+            Kind::Text => {
+                let bytes = read_up_to(body, limit, content_length)?;
+                return Ok(Reply::Page(head, Body::Text(bytes)));
+            }
+            Kind::Markdown => {
+                sink.artifact = Some(self.artifact("html"));
+                sink.html = Some(Html::new(head.content_type.as_deref()));
+            }
+            Kind::Saved(extension) => sink.artifact = Some(self.artifact(extension)),
+            Kind::Unsupported => {}
+        }
+        let length = download::copy(body, limit, &mut sink)?;
+        let page = match (sink.artifact, sink.html) {
+            (Some(artifact), Some(html)) => Body::Html {
+                artifact,
+                html: Box::new(html),
+                length,
+            },
+            (Some(artifact), None) => Body::Saved { artifact, length },
+            (None, _) => Body::Unsupported { length },
+        };
+        Ok(Reply::Page(head, page))
     }
 }
 
