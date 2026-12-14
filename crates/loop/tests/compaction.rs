@@ -3359,14 +3359,12 @@ fn an_estimate_exactly_at_the_window_compacts_automatically() {
 fn automatic_compaction_off_refuses_an_over_window_request_before_a_model_call() {
     let prompt = "x";
     let window = first_request_estimate(prompt).saturating_sub(1);
-    let mut session = windowed(
-        vec![said("Done.", 50)],
-        CompactionSettings {
+    let mut session = Session::windowed(vec![said("Done.", 50)], Vec::new(), window)
+        .compaction(CompactionSettings {
             enabled: false,
             ..settings()
-        },
-        window,
-    );
+        })
+        .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, prompt);
     fakes::event_kinds::assert_kinds_multiset(

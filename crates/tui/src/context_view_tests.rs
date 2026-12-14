@@ -136,15 +136,19 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
     };
     let frame = frame(&fold, rate(), Some(sized), List::default(), 80);
     // The body is indented two columns: "268k tokens" bold, then the
-    // dim tail, and the bar leaves the indent's two columns.
+    // percentage and automatic-compaction text dim; the bar leaves the indent's two columns.
     assert_eq!(
         frame.rows[0][1],
         ("268k tokens".to_owned(), None, Ink::Heading)
     );
     assert_eq!(
         frame.rows[0][2],
+        (" · 26% of the 1M window".to_owned(), None, Ink::Muted)
+    );
+    assert_eq!(
+        frame.rows[0][3],
         (
-            " · 26% of the 1M window · automatic compaction at 400k".to_owned(),
+            " · automatic compaction at 400k".to_owned(),
             None,
             Ink::Muted
         )
@@ -962,22 +966,65 @@ fn a_missing_trigger_says_automatic_compaction_is_off() {
 #[test]
 fn context_over_window_notice_appears_only_above_the_window() {
     let fold = ContextFold::default();
+    let area = Rect::new(0, 0, 120, 24);
+    let segment = " · over the window";
+    let compaction = " · automatic compaction at 90";
     for (total, notice) in [(99, false), (100, false), (101, true)] {
-        let shown = text(
+        let view = frame(
             &fold,
             Rate::default(),
             Some(Sized {
                 total,
                 window: 100,
-                trigger: Compaction::Unknown,
+                trigger: Compaction::At(90),
             }),
-            80,
+            List::default(),
+            area.width,
         );
-        assert!(
-            shown.contains(&format!("{total}% of the 100 window")),
-            "{shown}"
-        );
-        assert_eq!(shown.contains("over the window"), notice, "{shown}");
+        let mut buffer = Buffer::empty(area);
+        render(&view, area, &mut buffer, &mut Vec::new());
+        let shown = (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        let (y, line) = shown
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains(&format!("{total}% of the 100 window")))
+            .expect("context percentage on the screen");
+        assert_eq!(line.contains(segment), notice, "{line}");
+        let assert_color = |span: &str, role: Role| {
+            let start = line.find(span).expect("context segment");
+            let x = u16::try_from(line[..start].chars().count()).unwrap();
+            assert_eq!(
+                line.chars()
+                    .skip(usize::from(x))
+                    .take(span.chars().count())
+                    .collect::<String>(),
+                span
+            );
+            for offset in 0..u16::try_from(span.chars().count()).unwrap() {
+                assert_eq!(
+                    buffer[(x + offset, u16::try_from(y).unwrap())].fg,
+                    role.color(),
+                    "{span} cell {offset}"
+                );
+            }
+        };
+        assert_color(&format!(" · {total}% of the 100 window"), Role::Muted);
+        assert_color(compaction, Role::Muted);
+        if notice {
+            let percentage_start = line
+                .find(&format!(" · {total}% of the 100 window"))
+                .expect("context percentage");
+            let segment_start = line.find(segment).expect("over-window segment");
+            let compaction_start = line.find(compaction).expect("automatic compaction segment");
+            assert!(percentage_start < segment_start && segment_start < compaction_start);
+            assert_color(segment, Role::Attention);
+        }
     }
 }
 
