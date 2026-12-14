@@ -140,8 +140,9 @@ pub(crate) fn read(
             {
                 return None;
             }
-            let (login, hint) = match &data.credential_from {
-                config::CredentialFrom::Stored { .. } => (true, String::new()),
+            let login = data.credential_from.advises_login();
+            let hint = match &data.credential_from {
+                config::CredentialFrom::Stored { .. } => String::new(),
                 config::CredentialFrom::Function(sources) => {
                     let hints = sources
                         .credential_env
@@ -154,7 +155,7 @@ pub(crate) fn read(
                             )
                         }))
                         .collect::<Vec<_>>();
-                    (false, hints.join(", "))
+                    hints.join(", ")
                 }
             };
             Some(tui::LoggedOutProvider {

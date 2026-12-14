@@ -537,6 +537,36 @@ fn store_refused_no_value_with_hint() {
 }
 
 #[test]
+fn store_refused_function_credential_without_hint() {
+    check(
+        CliError::StoreRefused {
+            refusal: Refusal::FunctionCredential {
+                name: "bedrock".to_owned(),
+                guidance: "the AWS CLI's default chain".to_owned(),
+            },
+            hint: false,
+        },
+        ErrorCode::Usage,
+        "`bedrock` authenticates with the AWS CLI's default chain; `fiber login` cannot store a key for it.",
+    );
+}
+
+#[test]
+fn store_refused_function_credential_with_hint() {
+    check(
+        CliError::StoreRefused {
+            refusal: Refusal::FunctionCredential {
+                name: "vertex".to_owned(),
+                guidance: "the active gcloud configuration".to_owned(),
+            },
+            hint: true,
+        },
+        ErrorCode::Usage,
+        "`vertex` authenticates with the active gcloud configuration; `fiber login` cannot store a key for it. Run `fiber --help` for usage.",
+    );
+}
+
+#[test]
 fn store_refused_as_only_without_hint() {
     check(
         CliError::StoreRefused {
