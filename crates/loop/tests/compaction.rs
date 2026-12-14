@@ -2782,6 +2782,52 @@ fn a_provider_overflow_with_automatic_compaction_off_fails_the_turn() {
 }
 
 #[test]
+fn a_context_at_window_minus_one_sends_with_automatic_compaction_off() {
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, _) = run(&mut session, "x");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 1);
+}
+
+#[test]
+fn a_context_at_the_window_sends_with_automatic_compaction_off() {
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, _) = run(&mut session, "12345");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 1);
+}
+
+#[test]
+fn a_context_at_window_plus_one_fails_before_a_model_call_with_automatic_compaction_off() {
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), 2)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "123456789");
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
+    assert!(
+        session.requests().is_empty(),
+        "an oversized request was sent"
+    );
+}
+
+#[test]
 fn an_overflow_in_the_step_of_a_failed_automatic_compaction_fails_the_turn() {
     // The automatic compaction at the step's start fails, then the step's
     // request overflows: one compaction per step.
