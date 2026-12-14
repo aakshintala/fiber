@@ -1029,11 +1029,7 @@ fn openrouter_discovery_sets_web_search_from_recorded_models() {
     });
     for (id, should_offer_search) in cases {
         let reference = format!("openrouter/{id}");
-        let run = run_fiber(
-            &setup,
-            &["ask", "--model", &reference, "hi"],
-            &[],
-        );
+        let run = run_fiber(&setup, &["ask", "--model", &reference, "hi"], &[]);
         let preamble_tools = run.payload("preamble_built")["tools"].as_array().unwrap();
         let preamble_has_search = preamble_tools
             .iter()
@@ -1150,11 +1146,7 @@ fn openrouter_discovery_sets_web_search_from_recorded_models() {
         "test/missing-pricing",
     ] {
         let reference = format!("openrouter/{id}");
-        let run = run_fiber(
-            &edge_setup,
-            &["ask", "--model", &reference, "hi"],
-            &[],
-        );
+        let run = run_fiber(&edge_setup, &["ask", "--model", &reference, "hi"], &[]);
         assert!(
             run.payload("preamble_built")["tools"]
                 .as_array()
