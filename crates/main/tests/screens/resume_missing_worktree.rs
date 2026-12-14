@@ -146,9 +146,15 @@ fn resume_missing_worktree_on_surviving_branch() {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    let grid = run.wait_screen_any("the restored worktree screen", |grid| {
-        !grid.contents.contains("Read only.") && grid.contents.contains("note.txt")
+    let grid = run.wait_screen_any("the restored worktree or existing-branch refusal", |grid| {
+        grid.contents.contains("already exists")
+            || (!grid.contents.contains("Read only.") && grid.contents.contains("note.txt"))
     });
+    assert!(
+        !grid.contents.contains("already exists"),
+        "the surviving branch can be resumed without an existing-branch refusal: {}",
+        grid.contents
+    );
     assert!(
         worktree.is_dir(),
         "resume recreates the worktree at its recorded path"
