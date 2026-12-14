@@ -962,6 +962,121 @@ fn during_a_turn_applies_after_turn_completed() {
     run_switch_case(&DURING_TURN_MODEL);
 }
 
+#[test]
+fn mid_turn_model_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("New.")]);
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![model(NEW_MODEL, None)],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_to(Arc::clone(&next), NEW_MODEL, Arc::clone(&recorded)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+    assert!(
+        next.requests().is_empty(),
+        "the first turn uses the old model"
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    assert_eq!(next.requests().len(), 1, "the next turn uses the new model");
+}
+
+#[test]
+fn mid_turn_thinking_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("Thinking.")]);
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![model(NEW_MODEL, Some("high"))],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_to(Arc::clone(&next), NEW_MODEL, Arc::clone(&recorded)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+    assert_eq!(changed[0].payload["after"]["thinking"], "high");
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    let requests = next.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].thinking, Some(ThinkingLevel::High));
+}
+
+#[test]
+fn mid_turn_credential_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("Credential.")]);
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![support::credential("home")],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_keeping_model(Arc::clone(&next), Arc::clone(&seen)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], MODEL);
+    assert_eq!(changed[0].payload["before"]["credential"], "work");
+    assert_eq!(changed[0].payload["after"]["credential"], "home");
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [(MODEL.to_owned(), Some("home".to_owned()))]
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    assert_eq!(next.requests().len(), 1);
+}
+
 const REJECTED_MODEL: Case = Case {
     name: "rejected_by_prepare_changes_nothing",
     switch: Switch::Model,

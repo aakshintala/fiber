@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 
-use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response};
+use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response, fingerprint};
 use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
@@ -710,6 +710,366 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     run.wait_screen(__pty_mark_12, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
+    let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
+}
+
+/// A scripted provider reply that calls the shell to create a second step
+/// in the same turn.
+fn shell_call_response() -> Response {
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_call_1", "call_id": "call_1", "name": "shell",
+            "arguments": json!({"command": "echo hi"}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}
+        }}),
+    ];
+    Response::stream(
+        events
+            .iter()
+            .map(|event| {
+                format!(
+                    "event: {}\ndata: {event}\n\n",
+                    event["type"].as_str().unwrap()
+                )
+            })
+            .collect::<String>(),
+    )
+}
+
+/// A model, thinking level and credential sent during separate turns apply
+/// before each turn ends, then shape the next request.
+#[test]
+fn during_turn_model_switch_applies() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        shell_call_response(),
+        reply("First answer."),
+        shell_call_response(),
+        reply("Model answer."),
+        shell_call_response(),
+        reply("Thinking answer."),
+        shell_call_response(),
+        reply("Credential answer."),
+    ])
+    .unwrap();
+    let source = setup.root.path().join("src");
+    write_json(
+        &source.join("extension.json"),
+        &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1,
+            "providers": {"fake": [format!("{}/v1", server.url())]}}),
+    );
+    write_json(
+        &source.join("providers/fake.json"),
+        &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+        "models": [
+            {"id": "alpha-1", "protocol": "openai-responses",
+             "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+             "thinking_levels": ["low", "high"], "thinking_default": "high"},
+            {"id": "beta-2", "protocol": "openai-responses",
+             "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+             "thinking_levels": ["low", "high"], "thinking_default": "high"}
+        ]}),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    for label in ["home", "work"] {
+        config::store_credential(
+            &setup.home(),
+            "fake",
+            label,
+            &config::Secret::new(format!("{label}-key\n")),
+        )
+        .unwrap();
+    }
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/alpha-1", "providers": {"fake": {"credential": "home"}},
+            "model_lists": {"models_dev": false}, "hub": {"idle_exit_ms": 200},
+            "tui": tui_off()}),
+    );
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "echo hi"})
+        ),
+    )
+    .unwrap();
+
+    server.hold();
+    let mut run = Run::spawn(
+        &setup,
+        120,
+        32,
+        &[],
+        &[
+            ("TERM", "xterm-256color"),
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+        ],
+    );
+    let __pty_mark_13 = run.ready();
+    let __pty_mark_14 = run.write(b"first\r");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first request is held"
+    );
+    run.wait_screen(__pty_mark_14, "the first turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+
+    let __pty_mark_15 = run.write(b"\x0c");
+    run.wait_screen(__pty_mark_15, "the model picker", |screen| {
+        shows(screen, "Type to search") && shows(screen, "alpha-1") && shows(screen, "beta-2")
+    });
+    let __pty_mark_16 = run.write(b"beta");
+    run.wait_screen(__pty_mark_16, "the beta model", |screen| {
+        shows(screen, "1 of 2 models") && shows(screen, "beta-2")
+    });
+    let __pty_mark_17 = run.write(b"\r");
+    let pending_model = run.wait_screen(__pty_mark_17, "the pending model notice", |screen| {
+        shows(screen, "switch_pending")
+            && shows(screen, "fake/beta-2 · high applies when this turn ends")
+    });
+    let ids: Vec<String> = Vec::new();
+    // settled: wait_screen checked the full frame containing the pending notice.
+    insta::assert_snapshot!(
+        "during_turn_model_switch_pending",
+        fold_fixture_tmp(&grid_text(
+            &pending_model.rows,
+            pending_model.cursor,
+            pending_model.hide_cursor,
+            &ids
+        ))
+    );
+    server.release_one();
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the first turn's second request is held"
+    );
+    run.wait_screen(__pty_mark_17, "the first turn's second request", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    run.wait_screen(__pty_mark_17, "the first answer", |screen| {
+        shows(screen, "First answer.")
+    });
+    let __pty_mark_18 = run.turn_finished(__pty_mark_17);
+    let after_model = run.wait_screen(__pty_mark_18, "the closed first turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    // settled: wait_screen checked the whole closed-turn frame before reading the footer.
+    let model_flipped_at_turn_end =
+        shows(&after_model, "beta-2") && !shows(&after_model, "switch_pending");
+    let model_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the model choice to be saved after the first turn",
+        setup.deadline,
+        move || {
+            fs::read(&model_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["model"] == "fake/beta-2")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_19 = run.write(b"second\r");
+    assert!(
+        server.await_requests(3, setup.deadline),
+        "the third request starts the model-switch turn"
+    );
+    run.wait_screen(__pty_mark_19, "the second turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    let __pty_mark_20 = run.write(b"/thinking low\r");
+    run.wait_screen(__pty_mark_20, "the pending thinking notice", |screen| {
+        shows(screen, "switch_pending") && shows(screen, "thinking low applies when this turn ends")
+    });
+    server.release_one();
+    assert!(
+        server.await_requests(4, setup.deadline),
+        "the second turn's second request is held"
+    );
+    run.wait_screen(
+        __pty_mark_20,
+        "the second turn's second request",
+        |screen| working_elapsed(&screen.contents),
+    );
+    server.release_one();
+    run.wait_screen(__pty_mark_20, "the model answer", |screen| {
+        shows(screen, "Model answer.")
+    });
+    let __pty_mark_21 = run.turn_finished(__pty_mark_20);
+    let after_thinking = run.wait_screen(__pty_mark_21, "the closed second turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    // settled: wait_screen checked the whole closed-turn frame before reading the footer.
+    let thinking_flipped_at_turn_end =
+        shows(&after_thinking, "thinking low") && !shows(&after_thinking, "switch_pending");
+    let thinking_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the thinking choice to be saved after the second turn",
+        setup.deadline,
+        move || {
+            fs::read(&thinking_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["models"]["fake/beta-2"]["thinking"] == "low")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_22 = run.write(b"third\r");
+    assert!(
+        server.await_requests(5, setup.deadline),
+        "the fifth request starts the thinking-switch turn"
+    );
+    run.wait_screen(__pty_mark_22, "the third turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    let __pty_mark_23 = run.write(b"/credential\r");
+    run.wait_screen(
+        __pty_mark_23,
+        "the credential picker during the third turn",
+        |screen| shows(screen, "Credentials") && shows(screen, "work"),
+    );
+    let __pty_mark_24 = run.write(b"\x1b[B");
+    let __pty_mark_25 = run.write(b"\r");
+    run.wait_screen(
+        __pty_mark_25,
+        "the credential cache rebuild notice",
+        |screen| shows(screen, "cache_rebuild"),
+    );
+    server.release_one();
+    assert!(
+        server.await_requests(6, setup.deadline),
+        "the third turn's second request is held"
+    );
+    run.wait_screen(__pty_mark_25, "the third turn's second request", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    run.wait_screen(__pty_mark_25, "the thinking answer", |screen| {
+        shows(screen, "Thinking answer.")
+    });
+    let __pty_mark_26 = run.turn_finished(__pty_mark_25);
+    run.wait_screen(__pty_mark_26, "the closed third turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    let credential_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the credential choice to be saved after the third turn",
+        setup.deadline,
+        move || {
+            fs::read(&credential_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["providers"]["fake"]["credential"] == "work")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_25 = run.write(b"fourth\r");
+    assert!(
+        server.await_requests(7, setup.deadline),
+        "the seventh request starts the credential-switch turn"
+    );
+    run.wait_screen(__pty_mark_25, "the fourth turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    assert!(
+        server.await_requests(8, setup.deadline),
+        "the fourth turn's second request is held"
+    );
+    run.wait_screen(
+        __pty_mark_25,
+        "the fourth turn's second request",
+        |screen| working_elapsed(&screen.contents),
+    );
+    server.release_one();
+    run.wait_screen(__pty_mark_25, "the credential answer", |screen| {
+        shows(screen, "Credential answer.")
+    });
+    let __pty_mark_26 = run.turn_finished(__pty_mark_25);
+    run.wait_screen(__pty_mark_26, "the closed fourth turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 8);
+    let model_request: Value = serde_json::from_slice(&requests[3].body).unwrap();
+    assert_eq!(model_request["model"], "beta-2");
+    let thinking_request: Value = serde_json::from_slice(&requests[5].body).unwrap();
+    assert_eq!(thinking_request["model"], "beta-2");
+    assert_eq!(thinking_request["reasoning"]["effort"], "low");
+    let credential_request: Value = serde_json::from_slice(&requests[7].body).unwrap();
+    assert_eq!(credential_request["model"], "beta-2");
+    assert_eq!(credential_request["reasoning"]["effort"], "low");
+    assert_eq!(
+        requests[7].header("authorization"),
+        Some(fingerprint("Bearer work-key").as_str())
+    );
+    assert!(
+        model_flipped_at_turn_end,
+        "the model footer changes as the first turn ends"
+    );
+    assert!(
+        thinking_flipped_at_turn_end,
+        "the thinking footer changes as the second turn ends"
+    );
+    let config: Value =
+        serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
+    assert_eq!(config["model"], "fake/beta-2");
+    assert_eq!(config["models"]["fake/beta-2"]["thinking"], "low");
+    assert_eq!(config["providers"]["fake"]["credential"], "work");
+
+    let id = only_session(&setup);
+    let log = fs::read_to_string(support::session_dir(&setup, &id).join("events.jsonl")).unwrap();
+    let events = support::complete_lines(&log);
+    let changes: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "model_changed")
+        .collect();
+    assert_eq!(changes.len(), 3);
+    assert_eq!(changes[0]["payload"]["after"]["model"], "fake/beta-2");
+    assert_eq!(changes[1]["payload"]["after"]["thinking"], "low");
+    assert_eq!(changes[2]["payload"]["after"]["credential"], "work");
+    let changed_positions: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| (event["kind"] == "model_changed").then_some(index))
+        .collect();
+    let completed_positions: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| (event["kind"] == "turn_completed").then_some(index))
+        .collect();
+    assert_eq!(completed_positions.len(), 4);
+    assert!(
+        changed_positions
+            .iter()
+            .zip(&completed_positions)
+            .all(|(changed, completed)| changed < completed),
+        "each switch applies before its turn_completed event"
+    );
+
+    let __pty_mark_27 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_27,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
