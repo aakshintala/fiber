@@ -13,7 +13,7 @@ use crate::Error;
 use crate::git::Origin;
 use crate::install::{Scratch, io, remove, remove_stale_dirs, unique_name};
 use crate::manage::{
-    AdoptRecord, Adopted, ArchiveMember, Plan, plan_extension_update, plan_updates,
+    AdoptRecord, Adopted, ArchiveMember, ArchiveUpdate, Plan, plan_extension_update, plan_updates,
 };
 use crate::prepare::{Observe, prepare_binary};
 use crate::release::{
@@ -437,10 +437,12 @@ pub fn stage_extensions_update_observed<'c>(
         &compatible,
         origin,
         clock,
-        &members,
-        &release.version,
-        &commit,
-        name,
+        ArchiveUpdate {
+            members: &members,
+            release_version: &release.version,
+            release_commit: &commit,
+            name,
+        },
     )?;
     prepare_extensions(&plan, observe)?;
     let adopted = plan

@@ -594,6 +594,18 @@ pub(crate) struct ArchiveMember {
     pub source: PathBuf,
 }
 
+/// The archive selection and requested scope for an extension update.
+pub(crate) struct ArchiveUpdate<'a> {
+    /// The checked members unpacked from the release archive.
+    pub(crate) members: &'a [ArchiveMember],
+    /// The release version used for compatibility and records.
+    pub(crate) release_version: &'a str,
+    /// The release tag's commit.
+    pub(crate) release_commit: &'a str,
+    /// The named root to update, or `None` to update all installed members.
+    pub(crate) name: Option<&'a str>,
+}
+
 /// Stages the archive path for `fiber extension update`: a named root and
 /// any dependencies that need an installed archive member, or every
 /// installed member for update-all. Other installed members keep their
@@ -603,11 +615,14 @@ pub(crate) fn plan_extension_update<'c>(
     fiber_version: &str,
     origin: &Origin,
     clock: &'c dyn Clock,
-    archive_members: &[ArchiveMember],
-    release_version: &str,
-    release_commit: &str,
-    name: Option<&str>,
+    archive: ArchiveUpdate<'_>,
 ) -> Result<Plan<'c>, Error> {
+    let ArchiveUpdate {
+        members: archive_members,
+        release_version,
+        release_commit,
+        name,
+    } = archive;
     let mut plan = empty(home, clock)?;
     let listing = read(home)?;
     plan.damaged = listing.damaged.clone();

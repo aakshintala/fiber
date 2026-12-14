@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{ArchiveMember, Item, empty, plan_extension_update, retire};
+use super::{ArchiveMember, ArchiveUpdate, Item, empty, plan_extension_update, retire};
 use crate::git::Origin;
 use crate::install::{Provenance, Record};
 
@@ -340,10 +340,12 @@ fn archive_extension_update_named_stages_only_its_root_and_required_dependency()
         "1.5.0",
         &fixture.origin(),
         clock.as_ref(),
-        &members,
-        "1.5.0",
-        RELEASE_COMMIT,
-        Some(NEEDS_MUSE),
+        ArchiveUpdate {
+            members: &members,
+            release_version: "1.5.0",
+            release_commit: RELEASE_COMMIT,
+            name: Some(NEEDS_MUSE),
+        },
     )
     .unwrap();
     let mut staged: Vec<_> = plan.items().map(|item| item.name.as_str()).collect();
@@ -391,10 +393,12 @@ fn archive_extension_update_all_records_new_floors_for_unrequested_members() {
         "1.5.0",
         &fixture.origin(),
         clock.as_ref(),
-        &members,
-        "1.5.0",
-        RELEASE_COMMIT,
-        None,
+        ArchiveUpdate {
+            members: &members,
+            release_version: "1.5.0",
+            release_commit: RELEASE_COMMIT,
+            name: None,
+        },
     )
     .unwrap();
     let mut staged: Vec<_> = plan.items().map(|item| item.name.as_str()).collect();
