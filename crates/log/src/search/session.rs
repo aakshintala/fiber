@@ -1,8 +1,8 @@
 //! One session's pass (`docs/tools.md`, "Searching past sessions"): its text
-//! artifacts first, then one raw pass over its log. The raw pass selects
-//! every line whose decoded text could match, the lines that name the
-//! session, and the lines that name a matched artifact; decoding the line
-//! decides every hit.
+//! artifacts first, then a source-action pre-pass, then the raw pass that
+//! emits hits. The raw pass selects every line whose decoded text could match,
+//! the lines that name the session, and the lines that name a matched artifact;
+//! decoding the line decides every hit.
 
 use std::collections::HashSet;
 use std::fs::File;
