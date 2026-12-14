@@ -218,6 +218,7 @@ impl Fixture {
             Arc::clone(&clock),
             parts.resolve.clone(),
             parts.sandbox.clone(),
+            Vec::new(),
         ));
         let tools: Mutex<Vec<(String, Arc<dyn contract::tool::Tool>)>> = Mutex::new(vec![
             (

@@ -220,6 +220,8 @@ pub struct Launched {
     /// "The tools"). Empty on a resume, whose own log already holds
     /// them.
     pub added: Vec<PathBuf>,
+    /// The parent's run-layer overrides captured at launch.
+    pub run_layer: Vec<String>,
     /// Effective sandbox configuration overrides captured at this launch.
     pub sandbox: Vec<String>,
     /// The parent's pre-created worktree, absent without isolation.
