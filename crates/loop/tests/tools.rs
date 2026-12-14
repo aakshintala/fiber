@@ -828,8 +828,13 @@ fn a_write_inside_the_workspace_runs_and_one_under_git_or_outside_does_not() {
     )
     .answerable(false);
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    let end = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::TurnCompleted)
+        .unwrap();
+    assert_eq!(end.payload["error"]["code"], "blocked");
     let statuses: Vec<&str> = completed(&lines)
         .iter()
         .map(|l| l.payload["status"].as_str().unwrap())

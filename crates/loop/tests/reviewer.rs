@@ -836,10 +836,7 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "no_model");
-    assert_eq!(
-        notices[0].payload["message"],
-        "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model."
-    );
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
     assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
     let resolved: Vec<&Envelope> = lines
         .iter()
@@ -861,6 +858,334 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
     }
     assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
     assert!(tool.ran().is_empty());
+}
+
+const HEADLESS_NO_MODEL_NOTICE: &str =
+    "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
+
+fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
+    let end = line(lines, "turn_completed");
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 3 calls and no person can answer."
+    );
+
+    let notices: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::Notice)
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].payload["code"], "no_model");
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
+
+    let resolved: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 3);
+    for line in resolved {
+        assert_eq!(line.payload["decision"], "deny");
+        assert_eq!(line.payload["decided_by"], "no_reviewer");
+    }
+    let denied = completed(lines);
+    assert_eq!(denied.len(), 3);
+    for line in denied {
+        assert_eq!(line.payload["status"], "denied");
+        assert_eq!(line.payload["reason"], "reviewer");
+    }
+}
+
+#[test]
+fn headless_no_reviewer_seq_denials_fail_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_parallel_denials_fail_blocked() {
+    let calls = [("shell", paris()), ("shell", paris()), ("shell", paris())];
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![calls_reply("", &calls), Scripted::text("Done.")],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "tool_call_requested",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "permission_resolved",
+            "permission_resolved",
+            "tool_call_completed",
+            "tool_call_completed",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 1);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_denial_above_consecutive_limit_fails_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Below the limit."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Above the limit."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 4,
+                session: 20,
+            },
+        )
+    });
+
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let below = session.lines();
+    let below_resolved: Vec<&Envelope> = below
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(below_resolved.len(), 3);
+    assert_eq!(
+        line(&below, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 3,
+                session: 20,
+            },
+        )
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let above = session.lines();
+    assert_eq!(line(&above, "turn_completed").payload["outcome"], "failed");
+    assert_eq!(
+        line(&above, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let above_resolved: Vec<&Envelope> = above
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(above_resolved.len(), 1);
+    assert_eq!(above_resolved[0].payload["decision"], "deny");
+    assert_eq!(above_resolved[0].payload["decided_by"], "no_reviewer");
+    assert!(tool.ran().is_empty());
+}
+
+/// An attended `no_model` escalation answered by a person does not count as
+/// a reviewer block, either live or after the session resumes.
+#[test]
+fn attended_no_model_escalation_does_not_count_against_block_budget() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let limits = || r#loop::BlockLimits {
+        consecutive: 100,
+        session: 2,
+    };
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.reviewer(no_reviewer(), limits()));
+
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    answered.join().unwrap();
+    let attended = session.lines();
+    let escalation = line(&attended, "permission_requested");
+    assert_eq!(
+        escalation.payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {"code": "no_model", "message": r#loop::NO_MODEL_MESSAGE},
+        })
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decided_by"],
+        "person"
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decision"],
+        "allow"
+    );
+
+    // A headless denial after the attended allow must be the first session
+    // block. This checks the live counter, which the allow already resets for
+    // consecutive blocks.
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let first_headless = session.lines();
+    assert_eq!(
+        line(&first_headless, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    // Resume folds the attended escalation again. A second headless denial
+    // reaches the limit only if that answered no_model escalation was not
+    // restored as a block.
+    session.resume(vec![tool.clone()]);
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let resumed = session.lines();
+    let end = resumed
+        .iter()
+        .rev()
+        .find(|line| line.kind() == EventKind::TurnCompleted)
+        .unwrap();
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 2 calls and no person can answer."
+    );
 }
 
 /// A reviewer that could not be set up denies with no `reviewer` object:
@@ -1850,8 +2175,12 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -1879,8 +2208,6 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -2117,6 +2444,9 @@ fn close_taken_during_a_no_model_escalation_denies_later_calls_as_no_reviewer() 
         .filter(|l| l.kind() == EventKind::PermissionRequested)
         .collect();
     assert_eq!(requested.len(), 1);
+    let notice = line(&lines, "notice");
+    assert_eq!(notice.payload["code"], "no_model");
+    assert_eq!(notice.payload["message"], r#loop::NO_MODEL_MESSAGE);
     assert_eq!(
         requested[0].payload["escalation"],
         json!({
@@ -2198,8 +2528,12 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -2225,8 +2559,6 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -2818,10 +3150,34 @@ fn a_headless_block_at_the_limit_logs_the_calls_declared_effects() {
             session: 20,
         },
     );
-    let lines = go(&mut session);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "usage_recorded",
+            "usage_recorded",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
     fakes::event_kinds::assert_kinds_multiset(
-        &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &kinds(&lines),
+        &expected,
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,

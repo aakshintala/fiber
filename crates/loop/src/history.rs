@@ -128,6 +128,7 @@ pub(crate) fn fold(segments: &[Segment]) -> Result<Resumed, Error> {
         delegate_sessions: HashMap::new(),
         summary: false,
     };
+    let mut no_model_escalations = HashSet::new();
     let mut end = 0;
     let Some(own) = segments.len().checked_sub(1) else {
         return Err(Error::NoSessionStarted);
@@ -150,7 +151,7 @@ pub(crate) fn fold(segments: &[Segment]) -> Result<Resumed, Error> {
                 {
                     break;
                 }
-                fold_line(&line, &mut resumed, &mut pass)?;
+                fold_line_with_no_model(&line, &mut resumed, &mut pass, &mut no_model_escalations)?;
                 // The point is inclusive (`docs/events.md`, "Rewind"):
                 // its own line is the last one read.
                 if segment
@@ -163,7 +164,7 @@ pub(crate) fn fold(segments: &[Segment]) -> Result<Resumed, Error> {
             }
         } else {
             for line in segment.lines(0)? {
-                fold_line(&line, &mut resumed, &mut pass)?;
+                fold_line_with_no_model(&line, &mut resumed, &mut pass, &mut no_model_escalations)?;
             }
         }
     }
@@ -279,6 +280,61 @@ fn review_escalation_id(payload: &serde_json::Map<String, Value>) -> Option<Requ
     }
 }
 
+/// Whether a raw review escalation carries the attended no-model failure.
+/// A person resolution removes this raise's provisional fold count, matching
+/// the live loop, which never counts an answerable `no_model` failure.
+fn attended_no_model_escalation(payload: &serde_json::Map<String, Value>) -> Option<RequestId> {
+    let id = review_escalation_id(payload)?;
+    let escalation = payload.get("escalation")?;
+    (escalation.get("cause").and_then(Value::as_str) == Some("reviewer_failed")
+        && escalation
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .and_then(Value::as_str)
+            == Some("no_model"))
+    .then_some(id)
+}
+
+/// The request id of a person-answerable resolution.
+fn person_answered_escalation(payload: &serde_json::Map<String, Value>) -> Option<RequestId> {
+    if payload.get("decided_by").and_then(Value::as_str) != Some("person")
+        || !matches!(
+            payload.get("decision").and_then(Value::as_str),
+            Some("allow" | "deny")
+        )
+    {
+        return None;
+    }
+    Some(RequestId(payload.get("request_id")?.as_str()?.to_owned()))
+}
+
+/// Folds a line and reconciles an attended no-model raise with the person
+/// answer that proves it did not count as a block.
+fn fold_line_with_no_model(
+    line: &Envelope,
+    resumed: &mut Resumed,
+    pass: &mut Pass,
+    no_model_escalations: &mut HashSet<RequestId>,
+) -> Result<(), Error> {
+    let raised = (line.is_durable() && line.kind() == EventKind::PermissionRequested)
+        .then(|| attended_no_model_escalation(&line.payload))
+        .flatten();
+    let answered = (line.is_durable() && line.kind() == EventKind::PermissionResolved)
+        .then(|| person_answered_escalation(&line.payload))
+        .flatten();
+    fold_line(line, resumed, pass)?;
+    if let Some(id) = raised {
+        no_model_escalations.insert(id);
+    }
+    if pass.own_segment
+        && let Some(id) = answered
+        && no_model_escalations.remove(&id)
+    {
+        resumed.session_blocks = resumed.session_blocks.saturating_sub(1);
+    }
+    Ok(())
+}
+
 /// Folds one line of segment `pass.index` into `resumed`: the workspace
 /// from the own segment's `session_started`, the model, the credential
 /// label and the thinking, the session-wide state, and the compaction
@@ -287,10 +343,11 @@ fn review_escalation_id(payload: &serde_json::Map<String, Value>) -> Option<Requ
 fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<(), Error> {
     let kind = line.kind();
     // A review escalation counts at its raise, once per id, in log order:
-    // every staged id is exactly one live-counted block, whether a person
-    // answered it, a cancel ended it or nothing settled it yet. A
-    // parent-segment raise only records its id; an own-segment raise of an
-    // uncounted id counts it.
+    // every staged id is provisionally counted, whether a person answers it,
+    // a cancel ends it or nothing settles it yet. The outer fold reconciles
+    // an attended `no_model` raise when a person answers. A parent-segment
+    // raise only records its id; an own-segment raise of an uncounted id
+    // counts it.
     if line.is_durable()
         && kind == EventKind::PermissionRequested
         && let Some(id) = review_escalation_id(&line.payload)
