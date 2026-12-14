@@ -27,8 +27,8 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
-use fakes::Deadline;
 use fakes::clock::FakeClock;
+use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
 
 use super::{
@@ -786,10 +786,6 @@ const CASE: &str = "FIBER_CLI_HUB_STATUS_CASE";
 /// How long the child may run before the test kills it and fails.
 const CHILD_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Bounds the child process that runs the loginctl probe under its 10-second limit.
-#[cfg(target_os = "linux")]
-const LINGER_CHILD_DEADLINE: Duration = Duration::from_secs(30);
-
 /// Runs the child case `case` with `vars` in its environment and returns
 /// its exit code.
 #[track_caller]
@@ -813,7 +809,7 @@ fn child_output(test: &str, case: &str, vars: &[(&str, &OsStr)]) -> std::process
     fakes::rerun_prepared(
         &format!("{test}::hub_status_exits_without_the_manager"),
         &[(CHILD, "1"), (CASE, case)],
-        Deadline::after(LINGER_CHILD_DEADLINE),
+        Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
         |command| {
             command.env_remove("XDG_CONFIG_HOME");
             for (key, value) in vars {
@@ -888,6 +884,7 @@ fn hub_status_exits_without_the_manager() {
     );
 }
 
+// debt: ceiling six Linux child processes per test; upgrade trigger: one isolated child can check both formats for all three answers.
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_hub_status_reports_the_linger_answer_in_text_and_json() {

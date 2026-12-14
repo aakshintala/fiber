@@ -21,7 +21,7 @@ use rustix::fd::{AsFd, BorrowedFd};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::hub_service::{linger, manager, system_run_bounded};
+use crate::hub_service::{linger, manager, manager_run};
 use crate::hub_unit::{Manager, name, unit_path};
 use crate::{CliError, finish, write_line};
 
@@ -64,8 +64,7 @@ pub fn hub_status(json: bool, clock: &dyn Clock) -> i32 {
             status.linger = match manager {
                 Manager::Launchd { .. } => None,
                 Manager::Systemd => {
-                    let run =
-                        |program: &str, args: &[String]| system_run_bounded(program, args, clock);
+                    let run = manager_run(clock);
                     linger(&run, &var)
                 }
             };

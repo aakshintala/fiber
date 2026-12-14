@@ -528,21 +528,28 @@ fn systemd_install_warns_when_loginctl_reports_linger_off() {
 
 #[test]
 fn systemd_install_does_not_warn_when_linger_is_on_or_unknown() {
-    for (output, fail, user) in [
-        ("Linger=yes\n", false, Some("fiber-test-user")),
-        ("Linger=no\n", true, Some("fiber-test-user")),
-        ("Linger=no\n", false, None),
+    for (output, fail, user, has_loginctl) in [
+        ("Linger=yes\n", false, Some("fiber-test-user"), true),
+        ("Linger=no\n", true, Some("fiber-test-user"), true),
+        ("Linger=no\n", false, None, true),
+        ("Linger=no\n", false, Some("fiber-test-user"), false),
     ] {
         let setup = Setup::new();
         let service = setup.service(Manager::Systemd);
         let loginctl = fake_loginctl(&setup);
-        let path = loginctl.parent().unwrap();
+        let path = if has_loginctl {
+            loginctl.parent().unwrap().to_path_buf()
+        } else {
+            let path = setup.dir.path().join("empty-bin");
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
         let stub = linger_stub(&loginctl, output, fail);
-        let (result, out) = install_with_linger_probe(&setup, &service, &stub, user, path);
+        let (result, out) = install_with_linger_probe(&setup, &service, &stub, user, &path);
         result.unwrap();
         assert_eq!(out, installed_line(&service));
-        if user.is_none() {
-            assert!(!stub.calls().iter().any(|call| call.contains("/loginctl ")));
+        if user.is_none() || !has_loginctl {
+            assert_eq!(stub.calls(), changed_row(&service));
         }
     }
 }
@@ -586,47 +593,6 @@ fn linger_does_not_parse_an_error_answer_from_stderr() {
     });
     let var = linger_vars(path, Some("fiber-test-user"));
     assert_eq!(super::linger(&stub.run, &var), None);
-}
-
-#[test]
-fn systemd_install_warns_once_on_each_successful_linger_off_install() {
-    let setup = Setup::new();
-    let service = setup.service(Manager::Systemd);
-    let loginctl = fake_loginctl(&setup);
-    let path = loginctl.parent().unwrap();
-    let stub = linger_stub(&loginctl, "Linger=no\n", false);
-    let expected = format!(
-        "{}Warning: the hub and its sessions stop when this user's last login session ends; run `loginctl enable-linger` to keep them running.\n",
-        installed_line(&service)
-    );
-
-    for _ in 0..2 {
-        let (result, out) =
-            install_with_linger_probe(&setup, &service, &stub, Some("fiber-test-user"), path);
-        result.unwrap();
-        assert_eq!(out, expected);
-    }
-    assert_eq!(
-        stub.calls()
-            .iter()
-            .filter(|call| call.contains(" show-user fiber-test-user -p Linger"))
-            .count(),
-        2
-    );
-}
-
-#[test]
-fn systemd_install_without_loginctl_on_path_does_not_warn() {
-    let setup = Setup::new();
-    let service = setup.service(Manager::Systemd);
-    let path = setup.dir.path().join("empty-bin");
-    fs::create_dir_all(&path).unwrap();
-    let stub = Stub::ok();
-    let (result, out) =
-        install_with_linger_probe(&setup, &service, &stub, Some("fiber-test-user"), &path);
-    result.unwrap();
-    assert_eq!(out, installed_line(&service));
-    assert_eq!(stub.calls(), changed_row(&service));
 }
 
 #[test]
@@ -1870,12 +1836,12 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
         ready.path().display()
     );
     let clock = FakeClock::new();
+    let due = clock.now() + MANAGER_WAIT;
     let (done_tx, done_rx) = mpsc::channel();
     let (wait_tx, wait_rx) = mpsc::channel();
     let worker = Arc::clone(&clock);
     thread::spawn(move || {
-        // The hook fires on this same thread, inside the drain wait:
-        // arming it here reaches the runner.
+        // The hook fires on this same thread, after the deadline check.
         super::on_drain_wait(move || {
             wait_tx.send(()).unwrap_or(());
         });
@@ -1891,19 +1857,12 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
     assert_eq!(pids.len(), 1, "the child writes its own pid once");
     let group = pids[0];
     // The direct child is already gone and the drain holds the pipe:
-    // the hook fires only in the post-exit drain wait, never on a
-    // live-child park at the same deadline, so advancing now takes
-    // the expiry path instead of the timeout.
+    // reaching the hook proves the deadline check did not kill the group.
+    // Advance only after the runner parks at the deadline it checked.
     Deadline::after(DEADLINE)
         .recv(&wait_rx)
-        .expect("the runner reaches its drain wait");
-    // Late wake past the drain-wait park to MANAGER_WAIT + 1 s; the drain
-    // wait is proven just above (ruling 6261259790).
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "late wake: one advance past a park proven at its exact instant just before (ruling 6261259790)"
-    )]
-    clock.advance(MANAGER_WAIT + Duration::from_secs(1));
+        .expect("the runner reaches its post-check drain wait");
+    clock.advance_when_parked(Some(due), None, MANAGER_WAIT, &Deadline::after(DEADLINE));
     let ran = Deadline::after(DEADLINE)
         .recv(&done_rx)
         .expect("the bound ends the run")

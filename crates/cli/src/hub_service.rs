@@ -50,7 +50,7 @@ pub(crate) struct Ran {
     pub(crate) stderr: String,
 }
 
-fn manager_run(clock: &dyn Clock) -> impl Fn(&str, &[String]) -> io::Result<Ran> + '_ {
+pub(crate) fn manager_run(clock: &dyn Clock) -> impl Fn(&str, &[String]) -> io::Result<Ran> + '_ {
     move |program, args| system_run_bounded(program, args, clock)
 }
 
@@ -97,11 +97,10 @@ pub(crate) fn system_run_bounded(
                 reason = "the reap runs for its side effect; after a failed drain spawn there is nothing to report past that error"
             )]
             let _ = child.wait();
-            drop(join_drained(vec![stdout], group, clock, deadline));
+            drop(join_drained(stdout, None, group, clock, deadline));
             return Err(error);
         }
     };
-    let drained = vec![stdout, stderr];
     let parker = Parker::new();
     loop {
         let status = match child.try_wait() {
@@ -115,14 +114,14 @@ pub(crate) fn system_run_bounded(
                     reason = "the reap and the drain joins run for their side effects; the wait's own error is what the caller sees"
                 )]
                 let _ = child.wait();
-                drop(join_drained(drained, group, clock, deadline));
+                drop(join_drained(stdout, Some(stderr), group, clock, deadline));
                 return Err(error);
             }
         };
         if let Some(status) = status {
             // A background descendant may still hold either pipe: both
             // drains join under the bound, killing what remains first.
-            let (stdout, stderr) = join_drained(drained, group, clock, deadline);
+            let (stdout, stderr) = join_drained(stdout, Some(stderr), group, clock, deadline);
             return Ok(Ran {
                 success: status.success(),
                 code: status.code(),
@@ -139,7 +138,7 @@ pub(crate) fn system_run_bounded(
                 reason = "the reap and the drain joins run for their side effects; the timeout is what the caller sees"
             )]
             let _ = child.wait();
-            drop(join_drained(drained, group, clock, deadline));
+            drop(join_drained(stdout, Some(stderr), group, clock, deadline));
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 format!("`{program}` did not finish in {} s", MANAGER_WAIT.as_secs()),
@@ -164,10 +163,10 @@ fn spawn_drain<R: Read + Send + 'static>(
 
 #[cfg(test)]
 thread_local! {
-    /// The drain test arms it, and `join_drained` runs it on its first
-    /// unfinished pass: the runner reached its post-exit drain wait,
-    /// not just any park at the bound. Test only: production has no
-    /// seam there.
+    /// The drain test arms it, and `join_drained` runs it after the deadline
+    /// check on its first unfinished pass: the runner reached its post-exit
+    /// drain wait without killing the group early. Test only: production has
+    /// no seam there.
     static DRAIN_WAIT: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
 }
@@ -184,36 +183,33 @@ pub(crate) fn on_drain_wait(hook: impl FnOnce() + 'static) {
 /// only until the bound, kill the remaining group, then join. Returns stdout
 /// and stderr in that order, or empty text when a drain thread failed.
 fn join_drained(
-    drained: Vec<thread::JoinHandle<String>>,
+    stdout: thread::JoinHandle<String>,
+    stderr: Option<thread::JoinHandle<String>>,
     group: u32,
     clock: &dyn Clock,
     deadline: Instant,
 ) -> (String, String) {
     let parker = Parker::new();
-    while drained.iter().any(|drain| !drain.is_finished()) {
-        // Tests only: the lingering-descendant case logs the drain
-        // wait, on this same thread.
-        #[cfg(test)]
-        DRAIN_WAIT.with(|slot| {
-            if let Some(hook) = slot.take() {
-                hook();
-            }
-        });
+    while !stdout.is_finished() || stderr.as_ref().is_some_and(|drain| !drain.is_finished()) {
         if clock.now() >= deadline {
             // A background descendant still holds a pipe: the kill
             // frees every end, so the joins below return at once.
             kill_group(group);
             break;
         }
+        // Tests only: the lingering-descendant case logs the drain wait
+        // after its deadline check and before parking. Production has no
+        // seam there.
+        #[cfg(test)]
+        DRAIN_WAIT.with(|slot| {
+            if let Some(hook) = slot.take() {
+                hook();
+            }
+        });
         parker.park_polled(clock, Some(deadline), Some(WATCH_SLICE), 0);
     }
-    let mut drained = drained.into_iter();
-    let stdout = drained
-        .next()
-        .map(|drain| drain.join().unwrap_or_default())
-        .unwrap_or_default();
-    let stderr = drained
-        .next()
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr
         .map(|drain| drain.join().unwrap_or_default())
         .unwrap_or_default();
     (stdout, stderr)
