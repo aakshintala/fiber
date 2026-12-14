@@ -1829,10 +1829,10 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
     let dir = fakes::TempDir::new("cli-manager-lingering");
     let ready = fakes::children::Ready::new(dir.path());
     // The direct child writes its pid, writes one stderr line, then exits
-    // at once, leaving a background sleep holding the pipe open past the
+    // at once, leaving a background sleep holding only stderr open past the
     // bound: without the drain's own deadline the join would never return.
     let script = format!(
-        "echo $$ > '{}'; echo lingering >&2; (sleep 60 &)",
+        "echo $$ > '{}'; echo lingering >&2; (sleep 60 >/dev/null &)",
         ready.path().display()
     );
     let clock = FakeClock::new();
@@ -1853,25 +1853,33 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
             ))
             .unwrap_or(());
     });
-    let pids = ready.wait(Deadline::after(DEADLINE));
+    let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
     assert_eq!(pids.len(), 1, "the child writes its own pid once");
     let group = pids[0];
-    // The direct child is already gone and the drain holds the pipe:
+    let watchdog = fakes::Watchdog::group(group);
+    // The direct child is already gone and stderr's drain remains open:
     // reaching the hook proves the deadline check did not kill the group.
     // Advance only after the runner parks at the deadline it checked.
-    Deadline::after(DEADLINE)
+    Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&wait_rx)
         .expect("the runner reaches its post-check drain wait");
-    clock.advance_when_parked(Some(due), None, MANAGER_WAIT, &Deadline::after(DEADLINE));
-    let ran = Deadline::after(DEADLINE)
+    clock.advance_when_parked(
+        Some(due),
+        None,
+        MANAGER_WAIT,
+        &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
+    );
+    let ran = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&done_rx)
         .expect("the bound ends the run")
         .unwrap();
     assert!(ran.success);
     assert_eq!(ran.code, Some(0));
+    assert!(ran.stdout.is_empty());
     assert_eq!(ran.stderr, "lingering\n");
     assert!(
-        fakes::group_empties(group, Deadline::after(DEADLINE)),
+        fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
         "the kill leaves no descendant behind"
     );
+    watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
 }

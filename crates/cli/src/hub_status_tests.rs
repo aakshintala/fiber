@@ -27,8 +27,10 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
+use fakes::Deadline;
+#[cfg(target_os = "linux")]
+use fakes::WHOLE_SUBSYSTEM_WITHIN;
 use fakes::clock::FakeClock;
-use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
 
 use super::{
