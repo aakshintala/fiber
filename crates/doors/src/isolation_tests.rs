@@ -1640,9 +1640,25 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
             let repo = repo("doors-recreate-branch");
             let branch = "fiber/x";
             git(repo.path(), &["branch", branch]);
-            let sha = git(repo.path(), &["rev-parse", branch]);
+            let base = git(repo.path(), &["rev-parse", branch]);
             let repository = repo.path().join(".git");
             let path = home.path().join("wt");
+            git(
+                repo.path(),
+                &["worktree", "add", "--quiet", path.to_str().unwrap(), branch],
+            );
+            fs::write(path.join("user.txt"), "user work\n").unwrap();
+            git(&path, &["add", "user.txt"]);
+            git(&path, &["commit", "--quiet", "-m", "user work"]);
+            let tip = git(&path, &["rev-parse", "HEAD"]);
+            assert_ne!(tip, base, "the surviving branch has a user commit");
+            fs::remove_dir_all(&path).unwrap();
+            let registrations = git(repo.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(path.to_str().unwrap()),
+                "the deleted directory still has a Git worktree registration"
+            );
+
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
             let made = match super::recreate(
                 &repository,
@@ -1661,11 +1677,13 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
 
             assert_eq!(made.path(), path);
             assert_eq!(made.worktree().branch, branch);
-            assert_eq!(git(repo.path(), &["rev-parse", branch]), sha);
-            assert!(path.join("file.txt").is_file());
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
+            assert!(path.join("user.txt").is_file());
             made.end();
-            assert!(!exists(&path), "the clean worktree is removed");
-            assert!(!branch_exists(repo.path(), branch));
+            assert!(exists(&path), "pre-existing user work keeps the worktree");
+            assert!(branch_exists(repo.path(), branch));
+            assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
+            assert!(lock_of(&path).is_file(), "the lock file stays");
         },
     );
 }

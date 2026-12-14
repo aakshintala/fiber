@@ -3540,7 +3540,18 @@ fn a_removed_worktree_with_its_repository_resumes_through_serve_without_read_onl
 
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
-    assert!(resumed(&hub).is_ok());
+    let mut client = Client::connect(&hub);
+    client.subscribe("c_1", "full");
+    let accepted = client.next("the recoverable worktree subscription");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+    assert_eq!(accepted["payload"]["command_id"], "c_1", "{accepted}");
+    assert!(
+        accepted["payload"]
+            .get("result")
+            .and_then(|result| result.get("workspace_gone"))
+            .is_none(),
+        "a recoverable worktree is subscribed, not replayed read-only: {accepted}"
+    );
     assert_eq!(starter.resumed(), [(sid(), repository)]);
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }

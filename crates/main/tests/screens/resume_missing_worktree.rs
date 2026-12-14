@@ -1,6 +1,7 @@
 //! Binary-level resume of a missing recorded worktree (`docs/tui.md`,
-//! "The session list"): the log opens read-only with Fork to continue,
-//! whether its branch survives or has been removed.
+//! "The session list"): restore it at its recorded path and surviving
+//! branch when its repository exists; open read-only only when it cannot
+//! be restored.
 
 #![allow(
     clippy::unwrap_used,
@@ -131,12 +132,16 @@ fn resume_missing_worktree_on_surviving_branch() {
     let branch_head = support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]);
 
     fs::remove_dir_all(&worktree).unwrap();
-    support::git(
+    assert!(!worktree.exists(), "the recorded worktree is gone");
+    let registrations = support::git(
         setup.deadline,
         &setup.workspace(),
-        &["worktree", "prune", "--expire", "now"],
+        &["worktree", "list", "--porcelain"],
     );
-    assert!(!worktree.exists(), "the recorded worktree is gone");
+    assert!(
+        registrations.contains(worktree.to_string_lossy().as_ref()),
+        "the deleted directory still has a Git worktree registration"
+    );
     assert!(branch_exists(&setup, &branch), "the branch still exists");
 
     let mut run = Run::spawn(
@@ -153,6 +158,11 @@ fn resume_missing_worktree_on_surviving_branch() {
     assert!(
         !grid.contents.contains("already exists"),
         "the surviving branch can be resumed without an existing-branch refusal: {}",
+        grid.contents
+    );
+    assert!(
+        !grid.contents.contains("Read only."),
+        "a worktree with an available repository is restored, not read-only: {}",
         grid.contents
     );
     assert!(

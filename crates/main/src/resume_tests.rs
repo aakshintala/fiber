@@ -592,7 +592,23 @@ fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
     let repository_path = repository.path().join(".git");
     let branch = "fiber/s_0123456789abcdef";
     fakes::git::git(repository.path(), &["branch", branch]);
+    fakes::git::git(
+        repository.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            worktree.to_str().unwrap(),
+            branch,
+        ],
+    );
     let branch_head = fakes::git::git(repository.path(), &["rev-parse", branch]);
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let registrations = fakes::git::git(repository.path(), &["worktree", "list", "--porcelain"]);
+    assert!(
+        registrations.contains(worktree.to_str().unwrap()),
+        "the deleted worktree directory remains registered with Git"
+    );
     let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
     let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
     let reads = Arc::new(crate::switch::Reads::default());

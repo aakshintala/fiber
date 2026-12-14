@@ -741,6 +741,43 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
 }
 
 #[test]
+fn recreate_clears_a_stale_registration_for_the_missing_destination() {
+    fakes::within(
+        "worktree-recreate-stale-registration",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-recreate-stale-registration");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let path = home.path().join("wt");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    path.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            fs::remove_dir_all(&path).unwrap();
+            let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(path.to_str().unwrap()),
+                "the deleted directory still has a Git worktree registration"
+            );
+
+            let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
+
+            assert_eq!(created.branch, "fiber/y");
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(path.join("file.txt").is_file());
+            assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
+        },
+    );
+}
+
+#[test]
 fn recreate_failure_keeps_an_existing_branch_at_its_original_commit() {
     fakes::within(
         "worktree-recreate-existing-branch-failure",
