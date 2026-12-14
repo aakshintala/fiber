@@ -200,8 +200,13 @@ fn shared_body(
         let registered_path = branch_worktree_path(&out.stdout, &head);
         let stale_registration = if let Some(registered) = registered_path.as_deref() {
             match (canonicalize_missing(path), canonicalize_missing(registered)) {
-                (Some(destination), Some(registered)) if destination == registered => {
-                    Some(registered)
+                (Some(destination), Some(canonical_registered))
+                    if destination == canonical_registered =>
+                {
+                    Some(canonical_registered)
+                }
+                (None, _) | (_, None) if path.as_os_str() == registered.as_os_str() => {
+                    Some(registered.to_owned())
                 }
                 _ => return Err(Error::Exists { path: head.into() }),
             }
