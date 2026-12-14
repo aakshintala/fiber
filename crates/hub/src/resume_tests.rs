@@ -4522,9 +4522,9 @@ fn a_present_workspace_is_not_readable_gone() {
 }
 
 #[test]
-fn a_worktree_whose_repository_exists_is_readable_gone() {
-    // A missing recorded worktree stays readable even when its repository
-    // exists; resuming it must not make a new worktree.
+fn a_worktree_whose_repository_exists_is_recoverable() {
+    // The missing worktree can be recreated from its existing repository,
+    // so it is resumed instead of replayed as read-only.
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -4534,10 +4534,7 @@ fn a_worktree_whose_repository_exists_is_readable_gone() {
     );
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
-    assert_eq!(
-        super::gone_readable(&temp.dir, &sid()),
-        Some((session_dir(&temp), workspace))
-    );
+    assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
 }
 
 #[test]
