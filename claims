@@ -181,8 +181,6 @@ providers/muse/providers/muse.lua:1-6	fiber-6110	plan	2026-12-14T11:32:04Z	round
 providers/muse/providers/muse.lua:28-29	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:17-17	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:24-24	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
-crates/main/tests/providers/web_search.rs:973-974	fiber-6169	plan	2026-12-14T11:41:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
-docs/model-routing.md:732-732	fiber-6169	plan	2026-12-14T11:41:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
 Cargo.lock:3450-3451	fiber-6144	plan	2026-12-14T11:48:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
 crates/log/src/search/session.rs:2-5	fiber-6144	plan	2026-12-14T11:48:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
 crates/log/src/search/session.rs:14-15	fiber-6144	plan	2026-12-14T11:48:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
@@ -372,3 +370,7 @@ docs/invocation.md:216-219	fiber-6109	plan	2026-12-14T12:33:35Z	roundhouse-7010-
 docs/model-routing.md:1325-1326	fiber-6109	plan	2026-12-14T12:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
 docs/tui.md:2984-2984	fiber-6109	plan	2026-12-14T12:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
 docs/user/login.md:5-5	fiber-6109	plan	2026-12-14T12:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/main/tests/providers/web_search.rs:973-974	fiber-6169	plan	2026-12-14T12:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
+docs/model-routing.md:689-689	fiber-6169	plan	2026-12-14T12:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
+docs/model-routing.md:732-732	fiber-6169	plan	2026-12-14T12:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
+docs/model-routing.md:997-997	fiber-6169	plan	2026-12-14T12:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
