@@ -498,7 +498,12 @@ impl FlowParser {
             }
             self.position += 1;
         }
-        let text = self.chars[start..self.position].iter().collect::<String>();
+        let text = self
+            .chars
+            .get(start..self.position)
+            .ok_or(Invalid::DoesNotParse)?
+            .iter()
+            .collect::<String>();
         let text = text.trim();
         if text.is_empty() || is_stray_indicator(text) {
             Err(Invalid::DoesNotParse)
