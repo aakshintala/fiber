@@ -71,7 +71,8 @@ fn named_status_routes_to_the_selected_probe_and_unreachable_is_still_a_status()
                     source: std::io::Error::new(std::io::ErrorKind::NotFound, "not found"),
                 })
             };
-            ::cli::hub_status_selected(&mut connect, json)
+            let clock = fakes::clock::FakeClock::new();
+            ::cli::hub_status_selected(&mut connect, json, &*clock)
         },
         |_| panic!("a named status must not use this machine's local status"),
     );

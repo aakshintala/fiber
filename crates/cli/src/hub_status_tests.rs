@@ -54,11 +54,6 @@ fn home() -> (fakes::TempDir, PathBuf) {
     (dir, home)
 }
 
-fn unused_tcp_port() -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    listener.local_addr().unwrap().port()
-}
-
 fn hub_line(kind: &str, payload: Value) -> String {
     let line = json!({
         "kind": kind, "ts": 1,
@@ -191,7 +186,7 @@ fn a_configured_port_is_not_reported_when_no_hub_is_listening() {
 #[test]
 fn a_running_hub_does_not_report_a_configured_unbound_port() {
     let (_dir, home) = home();
-    let port = unused_tcp_port();
+    let port = 1;
     config::replace_global(&home, "hub.port", Some(json!(port))).unwrap();
     let _hub = fake_hub(&home, |mut stream| {
         stream
@@ -269,7 +264,8 @@ fn selected_status_uses_remote_hello_and_reply_without_local_host_fields() {
     let mut connection = Some((stream, hello));
     let mut connect = || Ok(connection.take().expect("selected hub connects"));
 
-    let status = probe_selected(&mut connect);
+    let clock = FakeClock::new();
+    let status = probe_selected(&mut connect, &*clock);
     server.join().unwrap();
     let request: Value =
         serde_json::from_str(&Deadline::after(DEADLINE).recv(&got).unwrap()).unwrap();
@@ -317,7 +313,8 @@ fn selected_status_reports_an_unreachable_hub_with_its_reason() {
         )))
     };
 
-    let status = probe_selected(&mut connect);
+    let clock = FakeClock::new();
+    let status = probe_selected(&mut connect, &*clock);
 
     let json: Value = serde_json::from_str(&render_selected_json(&status).unwrap()).unwrap();
     assert_eq!(json["running"], false);
@@ -325,6 +322,129 @@ fn selected_status_reports_an_unreachable_hub_with_its_reason() {
     assert!(json.get("version").is_none());
     assert!(json.get("commit").is_none());
     assert_eq!(json["clients"], 0);
+}
+
+#[test]
+fn a_silent_selected_hub_fails_at_the_shared_deadline() {
+    let (stream, peer) = UnixStream::pair().unwrap();
+    let mut request_reader = BufReader::new(peer.try_clone().unwrap());
+    let (request_sent, request_received) = mpsc::channel();
+    let request = thread::spawn(move || {
+        let mut line = String::new();
+        request_reader.read_line(&mut line).unwrap();
+        request_sent.send(line).unwrap();
+    });
+    let hello: contract::HubLine = serde_json::from_str(&hub_line("hub_hello", json!({}))).unwrap();
+    let clock = Arc::new(FakeClock::new());
+    let origin = clock.origin();
+    let (wait, result, id) = selected_probe_signalled(stream, hello, &clock, ANSWER);
+
+    let request_value: Value = serde_json::from_str(
+        &Deadline::after(DEADLINE)
+            .recv(&request_received)
+            .expect("the selected status request arrives"),
+    )
+    .unwrap();
+    assert_eq!(request_value["command"], "status");
+    Deadline::after(DEADLINE)
+        .recv(&wait)
+        .expect("the silent selected peer is read under the deadline");
+    let due = origin + ANSWER;
+    clock.advance_when_parked(Some(due), Some(id), ANSWER, &Deadline::after(DEADLINE));
+
+    let status = Deadline::after(DEADLINE)
+        .recv(&result)
+        .expect("silent selected status returns at its deadline");
+    request.join().unwrap();
+    assert!(!status.running);
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("the hub did not answer status in 5 s")
+    );
+    assert_eq!(clock.now(), due);
+}
+
+#[test]
+fn a_chatty_selected_hub_cannot_extend_the_status_deadline() {
+    let (stream, mut peer) = UnixStream::pair().unwrap();
+    let mut request_reader = BufReader::new(peer.try_clone().unwrap());
+    let (request_sent, request_received) = mpsc::channel();
+    let request = thread::spawn(move || {
+        let mut line = String::new();
+        request_reader.read_line(&mut line).unwrap();
+        request_sent.send(line).unwrap();
+    });
+    let hello: contract::HubLine = serde_json::from_str(&hub_line("hub_hello", json!({}))).unwrap();
+    let clock = Arc::new(FakeClock::new());
+    let origin = clock.origin();
+    let (wait, result, id) = selected_probe_signalled(stream, hello, &clock, ANSWER);
+
+    let request_value: Value = serde_json::from_str(
+        &Deadline::after(DEADLINE)
+            .recv(&request_received)
+            .expect("the selected status request arrives"),
+    )
+    .unwrap();
+    assert_eq!(request_value["command"], "status");
+    let due = origin + ANSWER;
+    let step = Duration::from_secs(1);
+    let wall = Deadline::after(DEADLINE);
+    for _ in 0..ANSWER.as_secs() {
+        wall.recv(&wait)
+            .expect("the chatty selected peer is waiting for another line");
+        clock.advance_when_parked_then(Some(due), Some(id), step, &wall, || {
+            peer.write_all(hub_line("attention", json!({})).as_bytes())
+                .unwrap();
+        });
+    }
+
+    let status = wall
+        .recv(&result)
+        .expect("chatty selected status returns at its deadline");
+    request.join().unwrap();
+    assert!(!status.running);
+    assert_eq!(
+        status.reason.as_deref(),
+        Some("the hub did not answer status in 5 s")
+    );
+    assert_eq!(clock.now(), due);
+}
+
+/// Runs selected status on a worker so the test advances its injected clock
+/// only while the response read is parked.
+fn selected_probe_signalled(
+    stream: UnixStream,
+    hello: contract::HubLine,
+    clock: &Arc<FakeClock>,
+    within: Duration,
+) -> (
+    Receiver<()>,
+    Receiver<super::SelectedStatus>,
+    thread::ThreadId,
+) {
+    let (waits, wait) = mpsc::channel();
+    let (ids, id) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    let clock = Arc::clone(clock);
+    thread::spawn(move || {
+        ids.send(thread::current().id()).unwrap_or(());
+        let mut connection = Some((stream, hello));
+        let mut connect = || Ok(connection.take().expect("selected hub connects"));
+        let mut before_read = || {};
+        let mut before_wait = || waits.send(()).unwrap_or(());
+        done.send(super::probe_selected_with(
+            &mut connect,
+            &*clock,
+            within,
+            &mut before_read,
+            &mut before_wait,
+        ))
+        .unwrap_or(());
+    });
+    let id = Deadline::after(DEADLINE)
+        .recv(&id)
+        .expect("the selected status worker reports its thread");
+    (wait, result, id)
 }
 
 #[test]

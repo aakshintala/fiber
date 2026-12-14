@@ -29,7 +29,7 @@ pub(crate) fn run(command: cli::HubCommands, process: &crate::startup::Process) 
             json,
             |name, json| {
                 client_command(Some(name), &process.exe, clock, |connect| {
-                    ::cli::hub_status_selected(connect, json)
+                    ::cli::hub_status_selected(connect, json, clock)
                 })
             },
             |json| ::cli::hub_status(json, clock),

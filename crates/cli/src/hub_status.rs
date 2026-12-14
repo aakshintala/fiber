@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -106,8 +106,9 @@ pub fn hub_status(json: bool, clock: &dyn Clock) -> i32 {
 pub fn hub_status_selected(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
     json: bool,
+    clock: &dyn Clock,
 ) -> i32 {
-    let status = probe_selected(connect);
+    let status = probe_selected(connect, clock);
     let rendered = if json {
         render_selected_json(&status)
     } else {
@@ -117,9 +118,24 @@ pub fn hub_status_selected(
 }
 
 /// Queries a selected hub using only `hub_hello` and the existing status
-/// reply. A connection or reply failure is a stopped status with its reason.
+/// reply. The request write and every response read share one absolute
+/// deadline on `clock`; a connection or reply failure is a stopped status
+/// with its reason.
 pub(crate) fn probe_selected(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
+    clock: &dyn Clock,
+) -> SelectedStatus {
+    probe_selected_with(connect, clock, STATUS_WITHIN, &mut || {}, &mut || {})
+}
+
+/// [`probe_selected`] with an injected deadline and hooks for deterministic
+/// deadline tests.
+fn probe_selected_with(
+    connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
+    clock: &dyn Clock,
+    answer_within: Duration,
+    before_read: &mut dyn FnMut(),
+    before_wait: &mut dyn FnMut(),
 ) -> SelectedStatus {
     let (stream, hello) = match connect() {
         Ok(connection) => connection,
@@ -139,17 +155,20 @@ pub(crate) fn probe_selected(
         .get("fiber_commit")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let mut reader = BufReader::new(stream);
-    if let Err(error) = reader.get_ref().set_read_timeout(Some(STATUS_WITHIN)) {
-        return stopped_selected(error.to_string());
-    }
-    let result =
-        crate::sessions::request_value(&mut reader, STATUS_ID, HubCommand::Status(NoArgs {}));
-    let clients = match result {
-        Ok(result) => result.get("clients").and_then(Value::as_u64),
+    let deadline = clock.now() + answer_within;
+    let result = match exchange_with(
+        &stream,
+        deadline,
+        answer_within,
+        clock,
+        selected_answer,
+        before_read,
+        before_wait,
+    ) {
+        Ok(result) => result,
         Err(error) => return stopped_selected(error.to_string()),
     };
-    let Some(clients) = clients else {
+    let Some(clients) = result.get("clients").and_then(Value::as_u64) else {
         return stopped_selected("the selected hub's status reply has no client count".to_owned());
     };
     SelectedStatus {
@@ -160,6 +179,16 @@ pub(crate) fn probe_selected(
         local_only: SELECTED_LOCAL_ONLY,
         reason: None,
     }
+}
+
+fn selected_answer(line: &[u8]) -> Result<Option<Value>, CliError> {
+    let Ok(line) = serde_json::from_slice::<HubLine>(line) else {
+        return Ok(None);
+    };
+    let Some(result) = crate::sessions::answer_of(&line, STATUS_ID, "status") else {
+        return Ok(None);
+    };
+    result.map_err(CliError::Forwarded).map(Some)
 }
 
 fn stopped_selected(reason: String) -> SelectedStatus {
@@ -409,13 +438,35 @@ fn ask(
 /// answer, failing once `deadline` passes on `clock`. It leaves the
 /// stream's mode alone; `ask` restores blocking after.
 fn exchange(
-    mut stream: &UnixStream,
+    stream: &UnixStream,
     deadline: Instant,
     within: Duration,
     clock: &dyn Clock,
     before_read: &mut dyn FnMut(),
     before_wait: &mut dyn FnMut(),
 ) -> Result<Reply, CliError> {
+    exchange_with(
+        stream,
+        deadline,
+        within,
+        clock,
+        answer,
+        before_read,
+        before_wait,
+    )
+}
+
+/// [`exchange`] with a caller-specific interpretation of matching answer
+/// lines; the deadline, non-blocking write and all reads stay shared.
+fn exchange_with<T>(
+    mut stream: &UnixStream,
+    deadline: Instant,
+    within: Duration,
+    clock: &dyn Clock,
+    mut answer_line: impl FnMut(&[u8]) -> Result<Option<T>, CliError>,
+    before_read: &mut dyn FnMut(),
+    before_wait: &mut dyn FnMut(),
+) -> Result<T, CliError> {
     let lost = |e: io::Error| CliError::Hub(doors::Error::Local(e));
     let late = || CliError::HubStatusLate {
         seconds: within.as_secs_f64(),
@@ -482,7 +533,7 @@ fn exchange(
         }
         while let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = pending.drain(..=end).collect();
-            if let Some(reply) = answer(&line)? {
+            if let Some(reply) = answer_line(&line)? {
                 return Ok(reply);
             }
         }
