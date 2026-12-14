@@ -149,3 +149,5 @@ crates/tui/src/changed_files_view.rs:385-386	fiber-6100	plan	2026-12-14T02:36:11
 crates/tui/src/changed_files_view_tests.rs:95-96	fiber-6100	plan	2026-12-14T02:36:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 crates/tui/src/changed_files_view_tests.rs:1038-1039	fiber-6100	plan	2026-12-14T02:36:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
 docs/tui.md:1178-1181	fiber-6100	plan	2026-12-14T02:36:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6100-git-placeholder-diff	
+crates/hub/src/feed.rs	fiber-6155	grant	2026-12-14T02:53:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-record-crash-at-hub-start	
+crates/hub/src/feed_tests.rs	fiber-6155	grant	2026-12-14T02:53:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-record-crash-at-hub-start	
