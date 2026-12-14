@@ -1091,9 +1091,10 @@ fn finish_rewind_attach(
     parent: &str,
     point: u64,
     ancestors: Vec<Vec<Envelope>>,
-) {
+) -> Value {
     use std::collections::VecDeque;
 
+    let child_started = rewound_started(parent, point);
     let mut pending = VecDeque::from(commands);
     for _ in 0..8 {
         let Some(line) = pending.pop_front() else {
@@ -1128,7 +1129,7 @@ fn finish_rewind_attach(
             0,
             None,
             None,
-            rewound_started(parent, point),
+            child_started.clone(),
         )]);
         let mut ancestors = VecDeque::from(ancestors);
         while app.tail_next().is_some() {
@@ -1150,6 +1151,7 @@ fn finish_rewind_attach(
             )));
         }
     }
+    child_started
 }
 
 fn rendered_screen(app: &crate::app::App) -> String {
@@ -4203,5 +4205,139 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
             .map(|x| buffer[(action.x + x, action.y)].symbol())
             .collect::<String>(),
         "Rewin"
+    );
+}
+
+/// Choosing a turn fixes the point while focus moves through later turns
+/// and onto the summary and Rewind controls (`docs/tui.md`, "Rewind").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn rewinding_from_turn_two_survives_moving_to_the_button() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 24);
+
+    let mut history = segment_a();
+    history.extend([
+        history_line(
+            SESSION,
+            "turn_started",
+            7,
+            Some("t_3"),
+            None,
+            message_input("third"),
+        ),
+        history_line(SESSION, "step_started", 8, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            9,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            10,
+            Some("t_4"),
+            None,
+            message_input("fourth"),
+        ),
+        history_line(SESSION, "step_started", 11, Some("t_4"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            12,
+            Some("t_4"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], history.clone());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert_eq!(asked["command"], "history");
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let turn_two = rows(&app)
+        .iter()
+        .position(|row| row == "before: second")
+        .expect("turn two is listed");
+    goto(&mut app, &clock, turn_two);
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    let checkbox = app.rewind.row_count() - 2;
+    goto(&mut app, &clock, checkbox);
+    assert_eq!(rows(&app)[checkbox], CHECK);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert_eq!(rows(&app)[checkbox], CHECKED);
+    app.on_key(crate::keys::Key::Down, clock.now());
+    let action = app.rewind.row_count() - 1;
+    assert_eq!(
+        app.session_view_screen(80)
+            .expect("the view is open")
+            .list
+            .selected(),
+        action
+    );
+    let rewind = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(rewind.len(), 1);
+    let point = rewind[0]["args"]["seq"]
+        .as_u64()
+        .expect("the rewind sends a point");
+
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        13,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let parent_history_len = usize::try_from(point)
+        .expect("the fixture seq fits usize")
+        .checked_add(1)
+        .expect("the fixture includes the point");
+    let child_started = finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        point,
+        vec![
+            history.iter().take(parent_history_len).cloned().collect(),
+            segment_b(),
+        ],
+    );
+
+    let screen = rendered_screen(&app);
+    let observed = json!({
+        "command": rewind[0]["command"],
+        "args": rewind[0]["args"],
+        "forked_from_seq": child_started["forked_from"]["seq"],
+        "turn_one_visible": screen.contains("first"),
+        "rewind_markers": screen.matches('⟲').count(),
+        "cut_turns_visible": [
+            screen.contains("second"),
+            screen.contains("third"),
+            screen.contains("fourth"),
+        ],
+    });
+    assert_eq!(
+        observed,
+        json!({
+            "command": "rewind",
+            "args": {"seq": 3, "summarise": true},
+            "forked_from_seq": 3,
+            "turn_one_visible": true,
+            "rewind_markers": 1,
+            "cut_turns_visible": [false, false, false],
+        })
     );
 }
