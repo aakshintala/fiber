@@ -910,6 +910,49 @@ fn stage_update_uses_the_release_archive_for_first_party_without_git() {
 }
 
 #[test]
+fn archive_extension_update_removes_a_stale_directory_for_its_matching_member() {
+    let mut setup = Setup::new();
+    setup.member(MEMORY, "0.1.0");
+    setup.install(MEMORY);
+    setup.tag_release();
+
+    let home = setup.home();
+    let stale = config::extensions_dir(&home).join("legacy-memory-copy");
+    fs::create_dir_all(&stale).unwrap();
+    fs::write(stale.join("extension.json"), manifest(MEMORY, "0.1.0")).unwrap();
+    assert!(stale.exists());
+
+    let release_manifest = manifest(MEMORY, RELEASE);
+    let server = serve(
+        b"marker",
+        b"new docs",
+        &[("memory", &release_manifest)],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_extensions_update_observed(
+        &home,
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        Some(MEMORY),
+        &observe,
+    )
+    .unwrap();
+
+    assert_eq!(staged.commit().unwrap(), vec![MEMORY.to_owned()]);
+    assert_eq!(setup.record("memory")["version"], RELEASE);
+    assert!(
+        !stale.exists(),
+        "the old directory for this member is removed"
+    );
+}
+
+#[test]
 fn archive_extension_update_all_stages_two_installed_first_party_members_without_git() {
     let mut setup = Setup::new();
     install_archive_dependency_pair(&mut setup);

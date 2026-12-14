@@ -20,7 +20,9 @@ use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use crate::update::{Channel, ReleaseBases};
 
-use super::{ExtensionUpdateContext, Io, install, list, remove, update_all};
+use super::{
+    ExtensionUpdateContext, Io, first_party_archive_extension, install, list, remove, update_all,
+};
 use crate::CliError;
 
 #[test]
@@ -2334,6 +2336,14 @@ fn archive_extension_update_decline_keeps_the_installed_member_unchanged() {
 }
 
 #[test]
+fn first_party_archive_extension_rejects_unregistered_first_party_prefix_names() {
+    assert!(first_party_archive_extension("memory"));
+    assert!(!first_party_archive_extension(
+        "github.com/aakshintala/fiber/extensions/notashort"
+    ));
+}
+
+#[test]
 fn extension_update_named_first_party_path_install_uses_its_recorded_path() {
     let setup = Setup::new();
     let source = install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
@@ -2366,7 +2376,10 @@ fn extension_update_named_first_party_path_install_uses_its_recorded_path() {
         .into_iter()
         .find(|item| item.name == ARCHIVE_MEMORY)
         .unwrap();
-    assert_eq!(item.provenance, extensions::Provenance::Path(source));
+    assert_eq!(
+        item.provenance,
+        extensions::Provenance::Path(fs::canonicalize(source).unwrap())
+    );
 }
 
 #[test]
@@ -2406,7 +2419,10 @@ fn extension_update_all_keeps_first_party_path_installs_on_their_recorded_paths(
             .iter()
             .find(|item| item.name == name)
             .unwrap();
-        assert_eq!(item.provenance, extensions::Provenance::Path(source));
+        assert_eq!(
+            item.provenance,
+            extensions::Provenance::Path(fs::canonicalize(source).unwrap())
+        );
     }
 }
 

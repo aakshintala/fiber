@@ -383,6 +383,10 @@ fn archive_extension_update_named_stages_only_its_root_and_required_dependency()
     let mut staged: Vec<_> = plan.items().map(|item| item.name.as_str()).collect();
     staged.sort();
     assert_eq!(staged, [MUSE, NEEDS_MUSE]);
+    assert!(
+        plan.fresh_names().next().is_none(),
+        "both the named root and its required dependency are already installed"
+    );
     let committed = plan.commit().unwrap();
     assert_eq!(committed.len(), 2);
 
@@ -453,7 +457,11 @@ fn archive_extension_update_named_keeps_a_path_dependency_on_its_recorded_path()
     plan.commit().unwrap();
     let record = fixture.record("muse");
     assert_eq!(record["version"], "1.5.0");
-    assert_eq!(record["source"]["path"], source.to_string_lossy().as_ref());
+    let canonical_source = fs::canonicalize(&source).unwrap();
+    assert_eq!(
+        record["source"]["path"],
+        canonical_source.to_string_lossy().as_ref()
+    );
 }
 
 #[test]
@@ -481,7 +489,11 @@ fn archive_extension_update_all_keeps_first_party_path_members_on_their_recorded
     plan.commit().unwrap();
     let record = fixture.record("memory");
     assert_eq!(record["version"], "1.4.0");
-    assert_eq!(record["source"]["path"], source.to_string_lossy().as_ref());
+    let canonical_source = fs::canonicalize(&source).unwrap();
+    assert_eq!(
+        record["source"]["path"],
+        canonical_source.to_string_lossy().as_ref()
+    );
 }
 
 #[test]
