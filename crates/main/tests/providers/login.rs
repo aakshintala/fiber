@@ -1373,7 +1373,12 @@ fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
 #[test]
 fn anthropic_login_preselects_its_vendor_default_for_enter() {
     let setup = Setup::new_with_fl_root();
-    install_package(&setup, "anthropic");
+    let server = ProviderServer::start([Response::status(
+        200,
+        r#"{"data":[{"id":"claude-sonnet-5-5"}],"has_more":false}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, "anthropic", &server);
     let mut run = setup.on_terminal(&["login", "anthropic"]);
     run.screen.wait_for("Key for anthropic: ");
     run.screen.type_text(&format!("{KEY}\n"));
