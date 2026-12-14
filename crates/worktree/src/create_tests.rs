@@ -740,6 +740,7 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn recreate_clears_a_stale_registration_for_the_missing_destination() {
     fakes::within(
@@ -749,7 +750,12 @@ fn recreate_clears_a_stale_registration_for_the_missing_destination() {
             let home = repo("worktree-recreate-stale-registration");
             git(home.path(), &["branch", "fiber/y"]);
             let sha = git(home.path(), &["rev-parse", "fiber/y"]);
-            let path = home.path().join("wt");
+            let real_parent = home.path().join("real");
+            fs::create_dir(&real_parent).unwrap();
+            let alias_parent = home.path().join("alias");
+            std::os::unix::fs::symlink(&real_parent, &alias_parent).unwrap();
+            let path = alias_parent.join("wt");
+            let registered_path = fs::canonicalize(&real_parent).unwrap().join("wt");
             git(
                 home.path(),
                 &[
@@ -763,13 +769,14 @@ fn recreate_clears_a_stale_registration_for_the_missing_destination() {
             fs::remove_dir_all(&path).unwrap();
             let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
             assert!(
-                registrations.contains(path.to_str().unwrap()),
+                registrations.contains(registered_path.to_str().unwrap()),
                 "the deleted directory still has a Git worktree registration"
             );
 
             let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
 
             assert_eq!(created.branch, "fiber/y");
+            assert_eq!(created.path, registered_path);
             assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
             assert!(path.join("file.txt").is_file());
             assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");

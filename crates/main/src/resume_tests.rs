@@ -603,10 +603,11 @@ fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
         ],
     );
     let branch_head = fakes::git::git(repository.path(), &["rev-parse", branch]);
+    let registered_path = std::fs::canonicalize(&worktree).unwrap();
     std::fs::remove_dir_all(&worktree).unwrap();
     let registrations = fakes::git::git(repository.path(), &["worktree", "list", "--porcelain"]);
     assert!(
-        registrations.contains(worktree.to_str().unwrap()),
+        registrations.contains(registered_path.to_str().unwrap()),
         "the deleted worktree directory remains registered with Git"
     );
     let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
