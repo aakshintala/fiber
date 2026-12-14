@@ -362,6 +362,10 @@ impl App {
     }
 
     fn changed_files_git_available(&self) -> bool {
+        #[cfg(test)]
+        if let Some(available) = self.session_views.git_available {
+            return available;
+        }
         let Some(session) = self.session() else {
             return false;
         };
@@ -373,7 +377,7 @@ impl App {
         }
         #[cfg(test)]
         {
-            self.session_views.git_available.unwrap_or(true)
+            true
         }
         #[cfg(not(test))]
         {
@@ -382,7 +386,7 @@ impl App {
     }
 
     #[cfg(test)]
-    pub(super) fn set_git_available_for_test(&mut self, available: bool) {
+    pub(crate) fn set_git_available_for_test(&mut self, available: bool) {
         self.session_views.git_available = Some(available);
     }
 

@@ -93,6 +93,8 @@ fn app_with_files() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(80, 24);
+    // The view tests its frames independently from session-status chrome.
+    app.set_git_available_for_test(true);
     app.on_line(Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,
         ts: 0,
