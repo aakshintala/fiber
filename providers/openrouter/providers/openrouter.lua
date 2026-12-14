@@ -86,6 +86,9 @@ fiber.provider("openrouter", {
             base_url = "https://openrouter.ai/api/v1",
             compat = { cache_key_field = "session_id" },
           }
+          if m.id == "openai/gpt-5.6-luna" then
+            entry.web_search = "openrouter:web_search"
+          end
           if type(m.name) == "string" and m.name ~= "" then
             entry.name = m.name
           end

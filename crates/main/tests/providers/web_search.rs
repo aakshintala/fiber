@@ -20,7 +20,7 @@ use std::process::Output;
 use std::sync::mpsc;
 use std::thread;
 
-use fakes::{ProviderServer, Watchdog};
+use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{
     Run, Setup, function_call, hello_single_delta as hello, outputs_sent, stream, write_json,
@@ -88,8 +88,9 @@ impl Run {
 /// Runs `fiber` with `args` in the workspace, in its own process group,
 /// and waits for it under the test's deadline.
 #[track_caller]
-fn run_fiber(setup: &Setup, args: &[&str]) -> Run {
+fn run_fiber(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Run {
     let mut command = setup.fiber(args);
+    command.envs(env.iter().copied());
     command.current_dir(setup.workspace());
     let child = command.spawn().unwrap();
     let group = child.id();
@@ -111,7 +112,7 @@ fn run_fiber(setup: &Setup, args: &[&str]) -> Run {
 /// Runs `fiber ask <prompt>` and asserts it exits 0.
 #[track_caller]
 fn ask(setup: &Setup, prompt: &str) -> Run {
-    let run = run_fiber(setup, &["ask", prompt]);
+    let run = run_fiber(setup, &["ask", prompt], &[]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     run
 }
@@ -607,7 +608,7 @@ fn a_resumed_session_lists_the_backend_search() {
     assert_session_order(&first_kinds);
     let id = first.session_id().to_owned();
 
-    let second = run_fiber(&setup, &["ask", "--resume", &id, "two"]);
+    let second = run_fiber(&setup, &["ask", "--resume", &id, "two"], &[]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     let second_kinds = second.kinds();
     support::assert_kinds_multiset(&second_kinds, &resumed_hello_kinds(), &[], None, COUNT_DOC);
@@ -746,10 +747,86 @@ fn web_search_offered_after_muse_discovery() {
 
 #[test]
 fn web_search_offered_after_openrouter_discovery() {
-    discovered_package_search_is_sent(
+    openrouter_discovered_search_is_sent();
+}
+
+fn openrouter_discovered_search_is_sent() {
+    let setup = Setup::without_provider();
+    let id = "openai/gpt-5.6-luna";
+    let listing = json!({
+        "data": [{
+            "id": id,
+            "name": "OpenAI GPT-5.6 Luna",
+            "context_length": 128000,
+            "top_provider": {"max_completion_tokens": 8192},
+            "architecture": {"input_modalities": ["text"]},
+            "supported_parameters": ["tools"]
+        }]
+    });
+    let server = ProviderServer::start([
+        Response::status(200, listing.to_string()),
+        Response::status(
+            400,
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
+        ),
+    ])
+    .unwrap();
+    let source = setup.root.path().join("pkg-openrouter");
+    support::package::copy_package(
         "openrouter",
-        include_str!("../../../../providers/openrouter/providers/openrouter.json"),
-        "openrouter:web_search",
+        &source,
+        "https://openrouter.ai",
+        &server.url(),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+
+    let listed = support::run_to_exit(
+        setup.deadline,
+        "`fiber models --json` to exit",
+        setup.fiber(&["models", "--json"]),
+    );
+    assert_eq!(
+        listed.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let reference = format!("openrouter/{id}");
+    let run = run_fiber(
+        &setup,
+        &["ask", "--model", &reference, "hi"],
+        &[("OPENROUTER_API_KEY", "test-key")],
+    );
+    assert_eq!(run.sent_tool("web_search")["name"], "web_search");
+
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.path == "/api/v1/models"),
+        "the OpenRouter models callback did not run: {requests:?}"
+    );
+    let request = requests
+        .iter()
+        .find(|request| request.path == "/api/v1/chat/completions")
+        .unwrap_or_else(|| panic!("no OpenRouter model request: {requests:?}"));
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let tools = body["tools"].as_array().unwrap();
+    let expected_tool = json!({
+        "type": "openrouter:web_search",
+        "parameters": {"max_results": 5, "max_uses": 5}
+    });
+    assert!(
+        tools.contains(&expected_tool),
+        "OpenRouter request lost hosted search: {body}"
     );
 }
 
@@ -761,20 +838,6 @@ fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_t
         .iter()
         .find(|model| model["web_search"].as_str() == Some(hosted_type))
         .cloned()
-        .or_else(|| {
-            if provider != "openrouter" {
-                return None;
-            }
-            // OpenRouter has no static models; use its recorded dynamic row to
-            // exercise the hosted tool's request mapping.
-            let recording: Value = serde_json::from_str(include_str!(
-                "../../../../providers/openrouter/tests/models-from-the-recording.json"
-            ))
-            .unwrap();
-            let mut model = recording["returns"].as_array()?.first()?.clone();
-            model["web_search"] = json!(hosted_type);
-            Some(model)
-        })
         .unwrap_or_else(|| panic!("{provider} has no {hosted_type} model"));
     let id = model["id"].as_str().unwrap().to_owned();
     let protocol = model["protocol"].as_str().unwrap().to_owned();
@@ -829,7 +892,11 @@ fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_t
     .unwrap();
 
     let reference = format!("{provider}/{id}");
-    let run = run_fiber_with_search_key(&setup, &["ask", "--model", &reference, "hi"]);
+    let run = run_fiber(
+        &setup,
+        &["ask", "--model", &reference, "hi"],
+        &[("FIBER_TEST_WEB_SEARCH_KEY", "test-key")],
+    );
     assert_eq!(run.sent_tool("web_search")["name"], "web_search");
 
     let requests = server.requests();
@@ -852,26 +919,4 @@ fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_t
         tools.contains(&expected_tool),
         "{provider} request lost hosted {hosted_type}: {body}"
     );
-}
-
-#[track_caller]
-fn run_fiber_with_search_key(setup: &Setup, args: &[&str]) -> Run {
-    let mut command = setup.fiber(args);
-    command.env("FIBER_TEST_WEB_SEARCH_KEY", "test-key");
-    command.current_dir(setup.workspace());
-    let child = command.spawn().unwrap();
-    let group = child.id();
-    let watchdog = Watchdog::group(group);
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
-    let output = match setup.deadline.recv(&finished) {
-        Ok(output) => output.unwrap(),
-        Err(_) => support::expired(setup.deadline, group, &finished, "`fiber` to exit"),
-    };
-    assert!(
-        !fakes::group_alive(group),
-        "`fiber` left a process in its group behind"
-    );
-    watchdog.stand_down(setup.deadline.cleanup_phase());
-    run_from(output)
 }

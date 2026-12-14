@@ -681,10 +681,10 @@ fn enrich(
                 if !model.extra_body.is_empty() {
                     merged.extra_body = model.extra_body;
                 }
-                if model.context_window.is_some() {
+                if model.context_window.is_some_and(|value| value != 0) {
                     merged.context_window = model.context_window;
                 }
-                if model.max_output_tokens.is_some() {
+                if model.max_output_tokens.is_some_and(|value| value != 0) {
                     merged.max_output_tokens = model.max_output_tokens;
                 }
                 if !model.input.is_empty() {

@@ -1270,6 +1270,12 @@ fn package_request_fields_survive_discovery() {
             "protocol": "openai-responses",
             "base_url": "https://api.openai.com/v1",
             "web_search": "discovery-search"
+        },
+        {
+            "id": "callback-subscription",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "subscription": true
         }
     ]))
     .unwrap();
@@ -1300,6 +1306,11 @@ fn package_request_fields_survive_discovery() {
             "protocol": "openai-responses",
             "base_url": "https://api.openai.com/v1",
             "web_search": "package-search"
+        },
+        {
+            "id": "callback-subscription",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1"
         }
     ]))
     .unwrap();
@@ -1309,7 +1320,7 @@ fn package_request_fields_survive_discovery() {
     };
 
     let admitted = super::merge_admission_prepared(discovered, Some(&metadata), None);
-    let [package, openrouter, explicit] = admitted.as_slice() else {
+    let [package, openrouter, explicit, subscription] = admitted.as_slice() else {
         panic!("all discovered models remain listed: {admitted:?}");
     };
 
@@ -1352,10 +1363,11 @@ fn package_request_fields_survive_discovery() {
     );
 
     assert_eq!(explicit.web_search.as_deref(), Some("discovery-search"));
+    assert!(subscription.subscription);
 }
 
 #[test]
-fn package_web_search_survives_discovery_for_each_provider() {
+fn package_web_search_survives_discovery_for_package_rows() {
     let packages = [
         (
             "anthropic",
@@ -1374,7 +1386,7 @@ fn package_web_search_survives_discovery_for_each_provider() {
             include_str!("../../../providers/muse/providers/muse.json"),
         ),
     ];
-    let mut rows = packages
+    let rows = packages
         .into_iter()
         .map(|(provider, raw)| {
             let package: Value = serde_json::from_str(raw).unwrap();
@@ -1392,30 +1404,6 @@ fn package_web_search_survives_discovery_for_each_provider() {
             (provider, model)
         })
         .collect::<Vec<_>>();
-
-    let openrouter_package: Value = serde_json::from_str(include_str!(
-        "../../../providers/openrouter/providers/openrouter.json"
-    ))
-    .unwrap();
-    let openrouter_model = openrouter_package["models"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|model| model["web_search"].as_str().is_some())
-        .cloned()
-        .or_else(|| {
-            // OpenRouter's package has no static model rows; shape its recorded
-            // discovered row with the hosted type its protocol maps.
-            let recording: Value = serde_json::from_str(include_str!(
-                "../../../providers/openrouter/tests/models-from-the-recording.json"
-            ))
-            .unwrap();
-            let mut model = recording["returns"].as_array()?.first()?.clone();
-            model["web_search"] = json!("openrouter:web_search");
-            Some(model)
-        })
-        .unwrap();
-    rows.push(("openrouter", openrouter_model));
 
     let generated: Vec<config::ModelData> = rows
         .iter()
