@@ -381,3 +381,10 @@ docs/user/commands.md:770-770	fiber-6149	plan	2026-12-14T22:16:30Z	roundhouse-70
 docs/user/commands.md:775-776	fiber-6149	plan	2026-12-14T22:16:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 docs/user/hub-clients.md:10-11	fiber-6149	plan	2026-12-14T22:16:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 docs/system-prompt.md	fiber-6126	grant	2026-12-14T22:30:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
+xtask/src/models_dev_table.rs	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+xtask/src/models_dev_tests.rs	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+providers/databricks/providers/databricks.lua	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+xtask/tests/models-dev.json	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+providers/anthropic/providers/anthropic.json	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+providers/openai/providers/openai.json	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
+providers/databricks/thinking.lua	fiber-6197	plan	2026-12-14T22:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
