@@ -176,3 +176,4 @@ crates/cli/src/prune/sessions_tests.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roun
 crates/cli/src/prune_tests.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
 crates/main/tests/commands/prune.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
 crates/main/tests/hub_daemon/hub_prune.rs	fiber-6143	plan	2026-12-14T03:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6143-prune-cascade-held-set	
+crates/main/tests/providers/web_search.rs	fiber-6129	grant	2026-12-14T04:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
