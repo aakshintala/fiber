@@ -287,3 +287,13 @@ crates/main/tests/screens/terminal.rs	fiber-6109	plan	2026-12-14T08:13:58Z	round
 docs/model-routing.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
 docs/user/login.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
 docs/invocation.md	fiber-6109	plan	2026-12-14T08:13:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6109-login-skips-ambient-credential-providers	
+crates/extensions/src/lua/hub.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/extensions/src/lua.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/extensions/src/lua_provider.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/extensions/src/providers.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/extensions/src/providers/models_arg_tests.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/cli/src/login/reviewer.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/cli/src/login.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/main/tests/providers/login.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/main/tests/main_journeys.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+docs/user/login.md	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
