@@ -472,38 +472,6 @@ impl Screen {
         self.seen[mark..].to_owned()
     }
 
-    /// Waits for the first of `texts` to appear after the last match, and
-    /// returns that text. Every wait stays under the run's deadline.
-    #[track_caller]
-    fn wait_for_one_of(&mut self, texts: &[&str]) -> String {
-        let mark = self.consumed;
-        loop {
-            if let Some((at, text)) = texts
-                .iter()
-                .filter_map(|text| self.seen[mark..].find(text).map(|at| (at, *text)))
-                .min_by_key(|(at, _)| *at)
-            {
-                self.consumed = mark + at + text.len();
-                return text.to_owned();
-            }
-            match self.deadline.recv(&self.chunks) {
-                Ok(chunk) => self.seen.push_str(&chunk),
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    panic!(
-                        "the terminal ended before any of {texts:?}: {:?}",
-                        &self.seen[mark..]
-                    )
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    panic!(
-                        "waited until the deadline for any of {texts:?}: {:?}",
-                        &self.seen[mark..]
-                    )
-                }
-            }
-        }
-    }
-
     /// Types `text` on a thread bounded by the test's [`Deadline`].
     #[track_caller]
     fn type_text(&mut self, text: &str) {
@@ -2072,16 +2040,7 @@ fn assert_login_rejected_key(provider: &str, terminal: bool) {
         let mut run = setup.on_terminal_all_output(&args);
         run.screen.wait_for(&format!("Key for {provider}: "));
         run.screen.type_text(&format!("{KEY}\n"));
-        let result = run
-            .screen
-            .wait_for_one_of(&["Rejected key", "Reviewer, by number or name: "]);
-        if result == "Reviewer, by number or name: " {
-            // Before the fix, a generic discovery error keeps the existing
-            // fallback model list and asks for a reviewer. Let that path
-            // finish so the regression fails at the rejected-key contract.
-            run.screen.type_text("1\n");
-            run.screen.wait_for("fiber: reviewer ");
-        }
+        run.screen.wait_for("Rejected key");
         let code = run.finish().code();
         (code, String::new(), run.screen.seen.clone())
     } else {

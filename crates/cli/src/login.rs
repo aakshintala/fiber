@@ -621,10 +621,10 @@ pub(crate) fn login(
                     .is_some_and(|data| data.credential_from.login() != Some(Login::Browser))
             {
                 host::hosts(io, &name)?;
-                post_store_key_reviewer(
+                post_store_reviewer(
                     io,
                     &name,
-                    chosen_label(label, None),
+                    Some(chosen_label(label, None)),
                     &format!("fiber: {done} {}", stored.path),
                 )?;
             } else if !io.terminal && io.providers.get(&name).is_some() {
@@ -701,25 +701,6 @@ fn arm_sigint(stopped: Arc<AtomicBool>) -> Result<SigGuard, CliError> {
 /// keeps the credential and names the key with a non-zero exit. Only the
 /// prompt reads the terminal; discovery and the save never do.
 fn post_store_reviewer(
-    io: &mut LoginIo<'_>,
-    name: &str,
-    stored_line: &str,
-) -> Result<(), CliError> {
-    post_store_reviewer_inner(io, name, None, stored_line)
-}
-
-/// Asks the key-login reviewer stage to classify a failed HTTP 401 as a
-/// rejected key, using the label that login stored.
-fn post_store_key_reviewer(
-    io: &mut LoginIo<'_>,
-    name: &str,
-    label: &str,
-    stored_line: &str,
-) -> Result<(), CliError> {
-    post_store_reviewer_inner(io, name, Some(label), stored_line)
-}
-
-fn post_store_reviewer_inner(
     io: &mut LoginIo<'_>,
     name: &str,
     key_login_label: Option<&str>,

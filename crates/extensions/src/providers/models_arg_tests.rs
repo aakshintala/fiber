@@ -253,72 +253,34 @@ fn login_discovery_http_status_is_call_scoped() {
         BTreeMap::from([("p".to_owned(), vec![server.url()])]),
     );
     let no_env = |_name: &str| None;
-    let (
-        first_notices,
-        first_status,
-        second_notices,
-        second_status,
-        third_notices,
-        third_status,
-        fourth_notices,
-        fourth_status,
-        fifth_notices,
-        fifth_status,
-        request_count,
-    ) = fakes::within(
+    let cases = [
+        (Some(401), 1),
+        (Some(500), 1),
+        (None, 1),
+        (None, 1),
+        (None, 0),
+    ];
+    let (observed, request_count) = fakes::within(
         "providers.login_discovery_http_status",
         Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         move || {
             let run = &fakes::children::grouped_output;
-            let (first_notices, first_status) =
-                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
-            let (second_notices, second_status) =
-                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
-            let (third_notices, third_status) =
-                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
-            let (fourth_notices, fourth_status) =
-                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
-            let (fifth_notices, fifth_status) =
-                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
-            (
-                first_notices,
-                first_status,
-                second_notices,
-                second_status,
-                third_notices,
-                third_status,
-                fourth_notices,
-                fourth_status,
-                fifth_notices,
-                fifth_status,
-                server.requests().len(),
-            )
+            let observed = cases
+                .iter()
+                .map(|_| providers.add_lua_for_login("ext", &provider, &config, run, &no_env))
+                .collect::<Vec<_>>();
+            (observed, server.requests().len())
         },
     );
 
-    assert_eq!(first_status, Some(401));
-    assert_eq!(first_notices.len(), 1, "{first_notices:?}");
-    assert_eq!(second_status, Some(500));
-    assert_eq!(second_notices.len(), 1, "{second_notices:?}");
-    assert_ne!(
-        second_notices[0].notice.code,
-        ErrorCode::AuthenticationFailed
-    );
-    assert!(
-        third_status.is_none(),
-        "a transport failure clears the last response status"
-    );
-    assert_eq!(third_notices.len(), 1, "{third_notices:?}");
-    assert!(
-        fourth_status.is_none(),
-        "a call without HTTP inherits no status"
-    );
-    assert_eq!(fourth_notices.len(), 1, "{fourth_notices:?}");
-    assert!(fifth_notices.is_empty(), "{fifth_notices:?}");
-    assert!(
-        fifth_status.is_none(),
-        "a successful callback that handles HTTP 401 is not rejected"
-    );
+    for ((notices, status), (expected_status, expected_notices)) in observed.into_iter().zip(cases)
+    {
+        assert_eq!(status, expected_status);
+        assert_eq!(notices.len(), expected_notices, "{notices:?}");
+        if expected_status == Some(500) {
+            assert_ne!(notices[0].notice.code, ErrorCode::AuthenticationFailed);
+        }
+    }
     assert_eq!(request_count, 5);
 }
 
