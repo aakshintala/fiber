@@ -585,6 +585,44 @@ fn run_rejects_bad_thinking_before_any_setup_step() {
 }
 
 #[test]
+fn run_accepts_thinking_with_explicit_model_before_a_global_model_is_stored() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    assert_eq!(config::get_global(&setup.home(), "model").unwrap(), None);
+    let flags = SetupFlags {
+        model: Some("fake/m".to_owned()),
+        thinking: Some("high".to_owned()),
+        ..Default::default()
+    };
+    let clock = test_clock();
+    let locks = test_locks();
+
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &clock,
+        &locks,
+        &fakes::children::grouped_output,
+    );
+
+    assert!(
+        matches!(result, Ok(0)),
+        "unexpected setup result: {result:?}"
+    );
+    assert_eq!(
+        config::get_global(&setup.home(), "model").unwrap(),
+        Some(json!("fake/m"))
+    );
+    assert_eq!(
+        config::get_global(&setup.home(), "models.\"fake/m\".thinking").unwrap(),
+        Some(json!("high"))
+    );
+}
+
+#[test]
 fn write_model_rejects_bad_thinking_before_writing_model() {
     let setup = Setup::new();
     setup.write_config(&json!({"model": "fake/old"}));
