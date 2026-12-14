@@ -1255,6 +1255,60 @@ fn a_stale_socket_costs_one_directory_lookup_across_three_scans() {
 }
 
 #[test]
+fn a_dead_socket_at_start_is_recorded_crashed() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let with_status = temp.session(1, "p", "turn_completed");
+    let payload = status("n", "/w", "idle", None);
+    let line = status_line(&with_status, &payload);
+    let dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((with_status.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        dir.join("events.jsonl"),
+        format!("{{\"kind\":\"session_started\"}}\n{line}{{\"kind\":\"turn_completed\"}}\n"),
+    )
+    .unwrap();
+    let without_status = temp.session(2, "p", "turn_completed");
+    let sockets = [&with_status, &without_status].map(|id| temp.dir.join("run").join(id));
+    for socket in &sockets {
+        drop(UnixListener::bind(socket).unwrap());
+    }
+
+    let mut sub = Sub::new(&feed);
+    start(&feed, &clock);
+    assert_keepers_empty(&mut sub);
+
+    let rows = temp.rows();
+    assert_eq!(rows.len(), 2, "each refusing socket gets one recent row");
+    let row = rows
+        .iter()
+        .find(|row| row["session_id"] == with_status)
+        .expect("the session with a status has a recent row");
+    assert_eq!(row["how"], "crashed");
+    assert_eq!(row["project"], "p");
+    assert_eq!(row["workspace"], "/w");
+    assert_eq!(row["name"], "n");
+    assert_eq!(row["ts"], WALL);
+    assert_eq!(row["status"]["state"], "idle");
+    let row = rows
+        .iter()
+        .find(|row| row["session_id"] == without_status)
+        .expect("the session without a status still has a recent row");
+    assert_eq!(row["how"], "crashed");
+    assert!(row.get("status").is_none());
+    assert_eq!(entry_of(&feed, &with_status), Some("crashed"));
+    assert_eq!(entry_of(&feed, &without_status), None);
+    sub.left(&with_status, "crashed");
+    assert!(sockets.iter().all(|socket| !socket.exists()));
+    stop_within(&feed);
+}
+
+#[test]
 fn a_followed_session_looks_up_its_directory_once() {
     let temp = Temp::new();
     let (feed, _) = new_feed(&temp.dir);
