@@ -3788,7 +3788,7 @@ fn a_lookup_error_other_than_not_found_keeps_the_workspace() {
 }
 
 #[test]
-fn a_removed_workspace_with_a_gone_repository_is_refused_through_serve() {
+fn a_removed_workspace_with_a_gone_repository_replays_read_only_through_serve() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3796,23 +3796,23 @@ fn a_removed_workspace_with_a_gone_repository_is_refused_through_serve() {
         false,
         json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
     );
+    temp.append("fiber_exited");
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let mut client = Client::connect(&hub);
     client.send("c_1", "subscribe");
-    let rejected = client.next("the missing-worktree refusal");
-    assert_eq!(rejected["kind"], "command_rejected", "{rejected}");
-    assert_eq!(rejected["payload"]["code"], "io_failed", "{rejected}");
-    assert_eq!(rejected["payload"]["command_id"], "c_1", "{rejected}");
+    let accepted = client.next("the missing-worktree replay");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+    assert_eq!(accepted["payload"]["command_id"], "c_1", "{accepted}");
     assert_eq!(
-        rejected["payload"]["message"],
-        format!(
-            "Session {SID} could not resume: {} no longer exists",
-            repository.display()
-        ),
-        "{rejected}"
+        accepted["payload"]["result"]["workspace_gone"].as_str(),
+        Some(repository.to_string_lossy().as_ref()),
+        "{accepted}"
     );
-    assert!(starter.resumed().is_empty(), "no process starts");
+    assert!(
+        starter.resumed().is_empty(),
+        "read-only replay starts no process"
+    );
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
