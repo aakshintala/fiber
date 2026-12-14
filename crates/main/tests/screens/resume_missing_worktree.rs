@@ -174,6 +174,18 @@ fn resume_missing_worktree_on_surviving_branch() {
     run.wait_screen(quit, "the terminal's resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
+    // This resume hub persists after the terminal child exits. Stop the
+    // test-owned process and unlink its stale socket so `Run::wait` can
+    // report the child's exit without waiting for that hub.
+    stop_resume_hub(&setup);
+    let hub_socket = setup.home().join("run").join("hub");
+    if let Err(error) = fs::remove_file(&hub_socket) {
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::NotFound,
+            "the stopped hub socket can be cleaned up: {error}"
+        );
+    }
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
