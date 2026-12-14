@@ -649,9 +649,9 @@ fn copy_dir(source: &Path, target: &Path) {
 }
 
 /// `fiber import` lands the same files and left-behind list the driver
-/// command answers: the session imports into the setup's home first,
-/// then the binary imports into a second Fiber home seeded with the same
-/// provider harness, both reading the same fake person home.
+/// command answers: both import paths start from the same pre-import config,
+/// then the session imports into the setup's home and the binary imports
+/// into the second Fiber home, both reading the same fake person home.
 #[test]
 fn fiber_import_matches_the_driver_command() {
     let setup = Setup::new();
@@ -665,10 +665,6 @@ fn fiber_import_matches_the_driver_command() {
     // reaches the loop; the fake server sees no request.
     let provider = ProviderServer::start_with_fallback([], hello()).unwrap();
     setup.provider(&provider);
-    let driven = Driven::start(&setup);
-    let claude_result = driven.import(Some("claude-code"));
-    let codex_result = driven.import(Some("codex"));
-    driven.finish();
     let binary_home = setup.root.path().join("binary-home");
     fs::create_dir_all(&binary_home).unwrap();
     fs::set_permissions(
@@ -676,11 +672,16 @@ fn fiber_import_matches_the_driver_command() {
         <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
     )
     .unwrap();
+    let driven = Driven::start(&setup);
+    // Snapshot config after startup setup, but before either import mutates it.
     fs::copy(
         setup.home().join("config.json"),
         binary_home.join("config.json"),
     )
     .unwrap();
+    let claude_result = driven.import(Some("claude-code"));
+    let codex_result = driven.import(Some("codex"));
+    driven.finish();
     copy_dir(
         &setup.home().join("extensions"),
         &binary_home.join("extensions"),
