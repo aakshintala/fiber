@@ -71,10 +71,14 @@ fn read_servers(
     source: ImportSource,
     source_home: &Path,
     budget: &mut Budget,
-) -> (Vec<RawServer>, Vec<LeftBehind>) {
+) -> (Vec<RawServer>, Vec<LeftBehind>, bool) {
     match source {
         ImportSource::ClaudeCode => read_claude_servers(&source_home.join("settings.json"), budget),
-        ImportSource::Codex => read_codex_servers(&source_home.join("config.toml"), budget),
+        ImportSource::Codex => {
+            let (servers, left_behind) =
+                read_codex_servers(&source_home.join("config.toml"), budget);
+            (servers, left_behind, true)
+        }
     }
 }
 
@@ -167,7 +171,9 @@ pub fn import_source(
     let mut planned = classify(home, source_home, source, check)?;
     write_all(skills_dir, home, &mut planned)?;
     let report = planned.report();
-    write_receipt(&receipt_file, source, clock, &report)?;
+    if planned.receipt_eligible {
+        write_receipt(&receipt_file, source, clock, &report)?;
+    }
     Ok(report)
 }
 
@@ -199,6 +205,7 @@ struct Planned {
     instructions: Vec<PlannedFile>,
     servers: Vec<PlannedServer>,
     left_behind: Vec<LeftBehind>,
+    receipt_eligible: bool,
 }
 
 /// One imported file with its final directory name, source path and bytes.
@@ -281,7 +288,8 @@ fn classify(
         &mut left_behind,
         &mut budget,
     )?;
-    let (raw_servers, mut server_left) = read_servers(source, source_home, &mut budget);
+    let (raw_servers, mut server_left, receipt_eligible) =
+        read_servers(source, source_home, &mut budget);
     left_behind.append(&mut server_left);
     let mut servers = Vec::new();
     for raw in raw_servers {
@@ -294,6 +302,7 @@ fn classify(
         instructions,
         servers,
         left_behind,
+        receipt_eligible,
     })
 }
 
@@ -333,11 +342,20 @@ fn read_skills(
         }
         let item = format!("skills/{name}/SKILL.md");
         match read_source(&entry.join("SKILL.md"), &item, budget, left_behind)? {
-            SourceFile::Read(bytes) => skills.push(PlannedFile {
-                name: name.clone(),
-                source_item: item,
-                bytes,
-            }),
+            SourceFile::Read(bytes) => {
+                if check.has_valid_skill_header(&String::from_utf8_lossy(&bytes)) {
+                    skills.push(PlannedFile {
+                        name: name.clone(),
+                        source_item: item,
+                        bytes,
+                    });
+                } else {
+                    left_behind.push(LeftBehind {
+                        item,
+                        reason: "has an invalid skill header".into(),
+                    });
+                }
+            }
             SourceFile::Missing => left_behind.push(LeftBehind {
                 item,
                 reason: "holds no SKILL.md".into(),
@@ -464,15 +482,11 @@ fn read_instruction(
             source_item: name.to_owned(),
             bytes,
         }),
-        Some(current) if current == bytes => instructions.push(PlannedFile {
-            name: name.to_owned(),
-            source_item: name.to_owned(),
-            bytes,
-        }),
-        Some(_) => left_behind.push(LeftBehind {
+        Some(current) if current != bytes => left_behind.push(LeftBehind {
             item: name.to_owned(),
             reason: format!("{name} already exists in Fiber home"),
         }),
+        Some(_) => {}
     }
     Ok(())
 }
@@ -689,21 +703,24 @@ enum RawValue {
 }
 
 /// Reads Claude Code's `settings.json` `mcpServers` object.
-fn read_claude_servers(file: &Path, budget: &mut Budget) -> (Vec<RawServer>, Vec<LeftBehind>) {
+fn read_claude_servers(
+    file: &Path,
+    budget: &mut Budget,
+) -> (Vec<RawServer>, Vec<LeftBehind>, bool) {
     let mut left_behind = Vec::new();
     let bytes = match read_source(file, "settings.json", budget, &mut left_behind) {
         Ok(SourceFile::Read(bytes)) => bytes,
         // Missing reads as no servers; an over-cap file already
         // reported itself.
         Ok(SourceFile::Missing) | Ok(SourceFile::Skipped) => {
-            return (Vec::new(), left_behind);
+            return (Vec::new(), left_behind, true);
         }
         Err(e) => {
             left_behind.push(LeftBehind {
                 item: "settings.json".into(),
                 reason: format!("cannot be read: {e}"),
             });
-            return (Vec::new(), left_behind);
+            return (Vec::new(), left_behind, false);
         }
     };
     let value: Value = match serde_json::from_slice(&bytes) {
@@ -713,7 +730,7 @@ fn read_claude_servers(file: &Path, budget: &mut Budget) -> (Vec<RawServer>, Vec
                 item: "settings.json".into(),
                 reason: "does not parse as JSON".into(),
             });
-            return (Vec::new(), left_behind);
+            return (Vec::new(), left_behind, false);
         }
     };
     let Value::Object(top) = value else {
@@ -721,7 +738,7 @@ fn read_claude_servers(file: &Path, budget: &mut Budget) -> (Vec<RawServer>, Vec
             item: "settings.json".into(),
             reason: "is not a JSON object".into(),
         });
-        return (Vec::new(), left_behind);
+        return (Vec::new(), left_behind, false);
     };
     for key in top.keys() {
         if key != "mcpServers" {
@@ -732,14 +749,14 @@ fn read_claude_servers(file: &Path, budget: &mut Budget) -> (Vec<RawServer>, Vec
         }
     }
     let Some(servers) = top.get("mcpServers") else {
-        return (Vec::new(), left_behind);
+        return (Vec::new(), left_behind, true);
     };
     let Value::Object(entries) = servers else {
         left_behind.push(LeftBehind {
             item: "settings.json mcpServers".into(),
             reason: "is not an object".into(),
         });
-        return (Vec::new(), left_behind);
+        return (Vec::new(), left_behind, false);
     };
     let mut raw = Vec::new();
     for (name, entry) in entries {
@@ -766,7 +783,7 @@ fn read_claude_servers(file: &Path, budget: &mut Budget) -> (Vec<RawServer>, Vec
         }
         raw.push(server);
     }
-    (raw, left_behind)
+    (raw, left_behind, true)
 }
 
 /// One JSON field as a raw value: strings, booleans, string lists and
@@ -1371,8 +1388,8 @@ fn parse_toml_string(text: &str) -> Option<String> {
 }
 
 /// Gives colliding server names a `-2`, `-3` suffix. Identical server
-/// entries keep their existing names and are skipped at write time.
-fn allocate_names(home: &Path, servers: &mut [PlannedServer]) -> Result<(), ConfigError> {
+/// entries leave the plan so they are absent from the import report.
+fn allocate_names(home: &Path, servers: &mut Vec<PlannedServer>) -> Result<(), ConfigError> {
     let existing: BTreeMap<String, Value> = match get_global(home, "mcp.servers")? {
         Some(Value::Object(map)) => map.into_iter().collect(),
         Some(_) => {
@@ -1388,15 +1405,12 @@ fn allocate_names(home: &Path, servers: &mut [PlannedServer]) -> Result<(), Conf
     for server in servers.iter() {
         taken_names.insert(server.name.clone());
     }
+    servers.retain(|server| existing.get(&server.name) != Some(&server.value));
     for server in servers.iter_mut() {
-        match existing.get(&server.name) {
-            Some(current) if *current == server.value => {}
-            Some(_) => {
-                let free = suffixed(&taken_names, &server.name);
-                taken_names.insert(free.clone());
-                server.name = free;
-            }
-            None => {}
+        if existing.contains_key(&server.name) {
+            let free = suffixed(&taken_names, &server.name);
+            taken_names.insert(free.clone());
+            server.name = free;
         }
     }
     Ok(())
@@ -1621,6 +1635,18 @@ mod tests {
 
     use super::*;
     use crate::write::atomic::{Stage, fail_at, fail_nth};
+
+    struct RejectSkillHeaders;
+
+    impl PersonalSourceCheck for RejectSkillHeaders {
+        fn check(&self, _dirs: &[PathBuf]) -> BTreeMap<PathBuf, PathBuf> {
+            BTreeMap::new()
+        }
+
+        fn has_valid_skill_header(&self, _text: &str) -> bool {
+            false
+        }
+    }
 
     /// One Fiber home beside one source home.
     struct Fixture {
@@ -2070,7 +2096,7 @@ mod tests {
     }
 
     #[test]
-    fn identical_skill_bytes_are_left_behind_but_other_items_import() {
+    fn identical_skill_bytes_are_left_behind_and_identical_values_are_skipped() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
         fs::create_dir_all(fixture.home()).unwrap();
@@ -2097,13 +2123,39 @@ mod tests {
         .unwrap();
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
         assert!(report.imported.skills.is_empty());
-        assert_eq!(report.imported.instructions, ["CLAUDE.md"]);
-        assert_eq!(report.imported.mcp_servers, ["notes", "remote"]);
+        assert!(report.imported.instructions.is_empty());
+        assert!(reason_for(&report, "CLAUDE.md").is_empty());
+        assert!(report.imported.mcp_servers.is_empty());
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),
             occupied_skill_reason(&fixture.skills_dir().join("review"))
         );
         assert!(!fixture.skills_dir().join("review-2").exists());
+    }
+
+    #[test]
+    fn an_invalid_skill_header_is_left_behind_by_the_injected_check() {
+        let fixture = Fixture::new();
+        fixture.write_source(
+            "skills/headerless/SKILL.md",
+            "Instructions without a front matter header.\n",
+        );
+        let report = import_source(
+            &fixture.home(),
+            &fixture.source(),
+            &fixture.skills_dir(),
+            ImportSource::ClaudeCode,
+            &RejectSkillHeaders,
+            fixture.clock.as_ref(),
+        )
+        .unwrap();
+
+        assert!(report.imported.skills.is_empty());
+        assert_eq!(
+            reason_for(&report, "skills/headerless/SKILL.md"),
+            "has an invalid skill header"
+        );
+        assert!(!fixture.skills_dir().join("headerless/SKILL.md").exists());
     }
 
     #[test]
@@ -2171,7 +2223,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_json_that_does_not_parse_leaves_its_servers_behind() {
+    fn settings_json_that_does_not_parse_leaves_its_servers_behind_and_can_retry() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
         fs::write(fixture.source().join("settings.json"), "{oops").unwrap();
@@ -2181,24 +2233,37 @@ mod tests {
             reason_for(&report, "settings.json"),
             "does not parse as JSON"
         );
-        // Everything else still lands, and the receipt records the run.
+        // Everything else still lands, but an incomplete settings read earns no receipt.
         assert_eq!(report.imported.skills, ["review"]);
-        assert!(fixture.home().join("import-claude-code.json").exists());
+        let receipt = fixture.home().join("import-claude-code.json");
+        assert!(!receipt.exists());
+
+        fixture.write_source(
+            "settings.json",
+            &json!({"mcpServers": {"retry": {"command": "retry-server"}}}).to_string(),
+        );
+        let retried = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert_eq!(retried.imported.mcp_servers, ["retry"]);
+        assert!(receipt.exists());
     }
 
     #[test]
-    fn settings_json_shapes_outside_the_map_are_left_behind() {
-        for (body, item) in [
-            ("[]", "settings.json"),
-            ("{\"mcpServers\": []}", "settings.json mcpServers"),
-            ("{\"mcpServers\": {\"bad\": []}}", "mcpServers bad"),
+    fn settings_json_shapes_outside_the_map_only_leave_item_level_errors_receipted() {
+        for (body, item, receipt_expected) in [
+            ("[]", "settings.json", false),
+            ("{\"mcpServers\": []}", "settings.json mcpServers", false),
+            ("{\"mcpServers\": {\"bad\": []}}", "mcpServers bad", true),
         ] {
             let fixture = Fixture::new();
             fixture.write_source("settings.json", body);
             let report = fixture.run(ImportSource::ClaudeCode).unwrap();
             assert!(report.imported.mcp_servers.is_empty(), "{body}");
             assert!(!reason_for(&report, item).is_empty(), "{body}");
-            assert!(fixture.home().join("import-claude-code.json").exists());
+            assert_eq!(
+                fixture.home().join("import-claude-code.json").exists(),
+                receipt_expected,
+                "{body}"
+            );
         }
     }
 
@@ -2555,6 +2620,7 @@ mod tests {
             instructions: Vec::new(),
             servers: Vec::new(),
             left_behind: Vec::new(),
+            receipt_eligible: true,
         };
 
         write_all(&fixture.skills_dir(), &fixture.home(), &mut planned).unwrap();
@@ -2669,6 +2735,7 @@ mod tests {
             }],
             servers: Vec::new(),
             left_behind: Vec::new(),
+            receipt_eligible: true,
         };
         fs::create_dir_all(fixture.home()).unwrap();
         fs::write(fixture.home().join("CLAUDE.md"), "changed\n").unwrap();
@@ -2701,6 +2768,7 @@ mod tests {
             instructions: Vec::new(),
             servers: Vec::new(),
             left_behind: Vec::new(),
+            receipt_eligible: true,
         };
 
         let error = write_all(&skills_dir, tmp.path(), &mut planned).unwrap_err();

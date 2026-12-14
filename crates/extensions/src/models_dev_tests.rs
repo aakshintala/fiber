@@ -1208,3 +1208,236 @@ fn a_forced_catalog_refresh_creates_private_cache_state() {
         );
     }
 }
+
+#[test]
+fn enrich_keeps_package_fields_discovery_leaves_unset() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "claude-haiku-4-5",
+        "protocol": "anthropic-messages",
+        "base_url": "https://api.anthropic.com/v1"
+    }]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "claude-haiku-4-5",
+        "protocol": "anthropic-messages",
+        "base_url": "https://api.anthropic.com/v1",
+        "web_search": "web_search_20250305",
+        "deferred_tools": true,
+        "compat": {"thinking_budget": true},
+        "context_window": 200000
+    }]))
+    .unwrap();
+
+    let enriched = super::enrich(
+        discovered,
+        &generated,
+        &CatalogMeta::default(),
+        &Value::Null,
+    );
+    let [model] = enriched.as_slice() else {
+        panic!("the discovered model remains listed: {enriched:?}");
+    };
+
+    assert!(!model.is_new);
+    assert_eq!(model.web_search.as_deref(), Some("web_search_20250305"));
+    assert!(model.deferred_tools);
+    assert_eq!(
+        model.compat,
+        json!({"thinking_budget": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(model.context_window, Some(200_000));
+}
+
+#[test]
+fn package_request_fields_survive_discovery() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "package-fields",
+            "protocol": "anthropic-messages",
+            "base_url": "https://api.anthropic.com/v1"
+        },
+        {
+            "id": "openrouter/model",
+            "protocol": "openai-completions",
+            "base_url": "https://openrouter.ai/api/v1",
+            "compat": {"cache_key_field": "session_id", "reasoning_object": true},
+            "context_window": 32768
+        },
+        {
+            "id": "explicit-search",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "web_search": "discovery-search"
+        },
+        {
+            "id": "callback-subscription",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "subscription": true
+        }
+    ]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "package-fields",
+            "wire_model": "package-wire-model",
+            "protocol": "anthropic-messages",
+            "base_url": "https://api.anthropic.com/v1",
+            "compat": {"thinking_budget": true},
+            "deferred_tools": true,
+            "extra_body": {"store": false},
+            "context_window": 200000,
+            "web_search": "web_search_20250305",
+            "thinking_levels": ["low", "high"],
+            "thinking_default": "high"
+        },
+        {
+            "id": "openrouter/model",
+            "protocol": "openai-completions",
+            "base_url": "https://openrouter.ai/api/v1",
+            "compat": {"cache_key_field": "session_id"},
+            "context_window": 16384,
+            "web_search": "openrouter:web_search"
+        },
+        {
+            "id": "explicit-search",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "web_search": "package-search"
+        },
+        {
+            "id": "callback-subscription",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1"
+        }
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: generated.clone(),
+        meta: Some(CatalogMeta::default()),
+    };
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), None);
+    let [package, openrouter, explicit, subscription] = admitted.as_slice() else {
+        panic!("all discovered models remain listed: {admitted:?}");
+    };
+
+    assert_eq!(package.protocol, config::Protocol::AnthropicMessages);
+    assert_eq!(package.base_url, "https://api.anthropic.com/v1");
+    assert_eq!(package.wire_model.as_deref(), Some("package-wire-model"));
+    assert_eq!(package.web_search.as_deref(), Some("web_search_20250305"));
+    assert!(package.deferred_tools);
+    assert_eq!(
+        package.compat,
+        json!({"thinking_budget": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        package.extra_body,
+        json!({"store": false}).as_object().unwrap().clone()
+    );
+    assert_eq!(
+        package.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(
+        package.thinking_default,
+        Some(contract::ThinkingLevel::High)
+    );
+
+    assert_eq!(openrouter.context_window, Some(32768));
+    assert_eq!(
+        openrouter.web_search.as_deref(),
+        Some("openrouter:web_search")
+    );
+    assert_eq!(
+        openrouter.compat,
+        json!({"cache_key_field": "session_id", "reasoning_object": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+
+    assert_eq!(explicit.web_search.as_deref(), Some("discovery-search"));
+    assert!(subscription.subscription);
+}
+
+#[test]
+fn package_web_search_survives_discovery_for_package_rows() {
+    let packages = [
+        (
+            "anthropic",
+            include_str!("../../../providers/anthropic/providers/anthropic.json"),
+        ),
+        (
+            "openai",
+            include_str!("../../../providers/openai/providers/openai.json"),
+        ),
+        (
+            "gemini",
+            include_str!("../../../providers/gemini/providers/gemini.json"),
+        ),
+        (
+            "muse",
+            include_str!("../../../providers/muse/providers/muse.json"),
+        ),
+    ];
+    let rows = packages
+        .into_iter()
+        .map(|(provider, raw)| {
+            let package: Value = serde_json::from_str(raw).unwrap();
+            let model = package["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|model| model["web_search"].as_str().is_some())
+                .unwrap_or_else(|| panic!("{provider} has no package web_search model"))
+                .clone();
+            assert!(
+                model["web_search"].as_str().is_some(),
+                "{provider} package row lacks hosted search: {model}"
+            );
+            (provider, model)
+        })
+        .collect::<Vec<_>>();
+
+    let generated: Vec<config::ModelData> = rows
+        .iter()
+        .map(|(_, row)| serde_json::from_value(row.clone()).unwrap())
+        .collect();
+    let discovered: Vec<config::ModelData> = rows
+        .iter()
+        .map(|(_, row)| {
+            serde_json::from_value(json!({
+                "id": row["id"],
+                "protocol": row["protocol"],
+                "base_url": row["base_url"]
+            }))
+            .unwrap()
+        })
+        .collect();
+    let metadata = super::ProviderMetadata {
+        generated,
+        meta: Some(CatalogMeta::default()),
+    };
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), None);
+
+    for (provider, row) in rows {
+        let id = row["id"].as_str().unwrap();
+        let model = admitted
+            .iter()
+            .find(|model| model.id == id)
+            .unwrap_or_else(|| panic!("{provider}/{id} was not admitted"));
+        assert_eq!(
+            model.web_search.as_deref(),
+            row["web_search"].as_str(),
+            "{provider}/{id} lost its package web_search"
+        );
+    }
+}

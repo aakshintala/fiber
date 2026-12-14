@@ -20,7 +20,7 @@ use std::process::Output;
 use std::sync::mpsc;
 use std::thread;
 
-use fakes::{ProviderServer, Watchdog};
+use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{
     Run, Setup, function_call, hello_single_delta as hello, outputs_sent, stream, write_json,
@@ -88,8 +88,9 @@ impl Run {
 /// Runs `fiber` with `args` in the workspace, in its own process group,
 /// and waits for it under the test's deadline.
 #[track_caller]
-fn run_fiber(setup: &Setup, args: &[&str]) -> Run {
+fn run_fiber(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Run {
     let mut command = setup.fiber(args);
+    command.envs(env.iter().copied());
     command.current_dir(setup.workspace());
     let child = command.spawn().unwrap();
     let group = child.id();
@@ -111,7 +112,7 @@ fn run_fiber(setup: &Setup, args: &[&str]) -> Run {
 /// Runs `fiber ask <prompt>` and asserts it exits 0.
 #[track_caller]
 fn ask(setup: &Setup, prompt: &str) -> Run {
-    let run = run_fiber(setup, &["ask", prompt]);
+    let run = run_fiber(setup, &["ask", prompt], &[]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     run
 }
@@ -607,7 +608,7 @@ fn a_resumed_session_lists_the_backend_search() {
     assert_session_order(&first_kinds);
     let id = first.session_id().to_owned();
 
-    let second = run_fiber(&setup, &["ask", "--resume", &id, "two"]);
+    let second = run_fiber(&setup, &["ask", "--resume", &id, "two"], &[]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     let second_kinds = second.kinds();
     support::assert_kinds_multiset(&second_kinds, &resumed_hello_kinds(), &[], None, COUNT_DOC);
@@ -709,6 +710,269 @@ fn hosted_search_surfaces_a_host_before_a_fetch_in_the_same_reply() {
 }
 
 #[test]
+fn web_search_offered_after_anthropic_discovery() {
+    discovered_package_search_is_sent(
+        "anthropic",
+        include_str!("../../../../providers/anthropic/providers/anthropic.json"),
+        "web_search_20250305",
+    );
+}
+
+#[test]
+fn web_search_offered_after_openai_discovery() {
+    discovered_package_search_is_sent(
+        "openai",
+        include_str!("../../../../providers/openai/providers/openai.json"),
+        "web_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_gemini_discovery() {
+    discovered_package_search_is_sent(
+        "gemini",
+        include_str!("../../../../providers/gemini/providers/gemini.json"),
+        "google_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_muse_discovery() {
+    discovered_package_search_is_sent(
+        "muse",
+        include_str!("../../../../providers/muse/providers/muse.json"),
+        "web_search",
+    );
+}
+
+#[test]
+fn web_search_offered_after_openrouter_discovery() {
+    openrouter_discovered_search_is_sent();
+}
+
+fn openrouter_discovered_search_is_sent() {
+    let setup = Setup::without_provider();
+    let searchable_id = "anthropic/claude-sonnet-5.5";
+    let unmarked_id = "z-ai/glm-5.3-flash";
+    let empty_price_id = "tencent/hy-mt2-7b";
+    let listing = json!({
+        "data": [
+            {
+                "id": searchable_id,
+                "name": "Anthropic: Claude Sonnet 5.5",
+                "context_length": 1000000,
+                "top_provider": {"max_completion_tokens": 128000},
+                "architecture": {"input_modalities": ["text", "image"]},
+                "pricing": {
+                    "prompt": "0.000002",
+                    "completion": "0.00001",
+                    "web_search": "0.01"
+                },
+                "supported_parameters": ["tools"]
+            },
+            {
+                "id": unmarked_id,
+                "name": "Z.ai: GLM 5.3 Flash",
+                "supported_parameters": ["tools"],
+                "pricing": {"prompt": "0.00000015", "completion": "0.0000005"}
+            },
+            {
+                "id": empty_price_id,
+                "name": "Tencent: Hy-MT2-7B",
+                "supported_parameters": ["tools"],
+                "pricing": {"web_search": ""}
+            }
+        ]
+    });
+    let rejected = Response::status(
+        400,
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
+    );
+    let server = ProviderServer::start([
+        Response::status(200, listing.to_string()),
+        rejected.clone(),
+        rejected.clone(),
+        rejected,
+    ])
+    .unwrap();
+    let source = setup.root.path().join("pkg-openrouter");
+    support::package::copy_package(
+        "openrouter",
+        &source,
+        "https://openrouter.ai",
+        &server.url(),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+
+    let listed = support::run_to_exit(
+        setup.deadline,
+        "`fiber models --json` to exit",
+        setup.fiber(&["models", "--json"]),
+    );
+    assert_eq!(
+        listed.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let search_cases = [
+        (searchable_id, true),
+        (unmarked_id, false),
+        (empty_price_id, false),
+    ];
+    for (id, should_offer_search) in search_cases {
+        let reference = format!("openrouter/{id}");
+        let run = run_fiber(
+            &setup,
+            &["ask", "--model", &reference, "hi"],
+            &[("OPENROUTER_API_KEY", "test-key")],
+        );
+        let tools = run.payload("preamble_built")["tools"].as_array().unwrap();
+        let offered = tools.iter().any(|tool| tool["name"] == "web_search");
+        assert_eq!(
+            offered, should_offer_search,
+            "unexpected hosted-search offer for openrouter/{id}"
+        );
+    }
+
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.path == "/api/v1/models"),
+        "the OpenRouter models callback did not run: {requests:?}"
+    );
+    let model_requests: Vec<_> = requests
+        .iter()
+        .filter(|request| request.path == "/api/v1/chat/completions")
+        .collect();
+    let expected_tool = json!({
+        "type": "openrouter:web_search",
+        "parameters": {"max_results": 5, "max_uses": 5}
+    });
+    for (id, should_offer_search) in search_cases {
+        let bodies = model_requests
+            .iter()
+            .filter_map(|request| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                (body["model"].as_str() == Some(id)).then_some(body)
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !bodies.is_empty(),
+            "no OpenRouter request for {id}: {requests:?}"
+        );
+        for body in bodies {
+            let tools = body["tools"].as_array().unwrap();
+            assert_eq!(
+                tools.contains(&expected_tool),
+                should_offer_search,
+                "unexpected hosted-search request for openrouter/{id}"
+            );
+        }
+    }
+}
+
+fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_type: &str) {
+    let package: Value = serde_json::from_str(raw_package).unwrap();
+    let model = package["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["web_search"].as_str() == Some(hosted_type))
+        .cloned()
+        .unwrap_or_else(|| panic!("{provider} has no {hosted_type} model"));
+    let id = model["id"].as_str().unwrap().to_owned();
+    let protocol = model["protocol"].as_str().unwrap().to_owned();
+
+    let setup = Setup::without_provider();
+    let server = ProviderServer::start([fakes::Response::status(
+        400,
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
+    )])
+    .unwrap();
+    let base_url = format!("{}/v1", server.url());
+    let mut model = model;
+    model["base_url"] = json!(base_url);
+
+    let source = setup.root.path().join("src");
+    let mut providers = serde_json::Map::new();
+    providers.insert(provider.to_owned(), json!([base_url]));
+    write_json(
+        &source.join("extension.json"),
+        &json!({
+            "name": "test-web-search",
+            "version": "v0.0.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "providers": providers
+        }),
+    );
+    write_json(
+        &source.join(format!("providers/{provider}.json")),
+        &json!({
+            "name": provider,
+            "credential": {"env": "FIBER_TEST_WEB_SEARCH_KEY"},
+            "models_dev": package["models_dev"],
+            "models": [model]
+        }),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+    // The cached bare row is the result of models(); package metadata is merged before the preamble is built.
+    config::write_model_cache(
+        &setup.home(),
+        provider,
+        &json!([{"id": id, "protocol": protocol, "base_url": base_url}]),
+    )
+    .unwrap();
+
+    let reference = format!("{provider}/{id}");
+    let run = run_fiber(
+        &setup,
+        &["ask", "--model", &reference, "hi"],
+        &[("FIBER_TEST_WEB_SEARCH_KEY", "test-key")],
+    );
+    assert_eq!(run.sent_tool("web_search")["name"], "web_search");
+
+    let requests = server.requests();
+    let request = requests
+        .first()
+        .unwrap_or_else(|| panic!("no {provider} model request"));
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let tools = body["tools"].as_array().unwrap();
+    let expected_tool = match hosted_type {
+        "web_search_20250305" => json!({"name": "web_search", "type": hosted_type}),
+        "web_search" => json!({"type": hosted_type}),
+        "google_search" => json!({"google_search": {}}),
+        "openrouter:web_search" => json!({
+            "type": hosted_type,
+            "parameters": {"max_results": 5, "max_uses": 5}
+        }),
+        other => panic!("unexpected hosted search type {other}"),
+    };
+    assert!(
+        tools.contains(&expected_tool),
+        "{provider} request lost hosted {hosted_type}: {body}"
+    );
+}
+
+#[test]
 fn openrouter_discovery_sets_web_search_from_recorded_models() {
     let setup = Setup::without_provider();
     let completion = || {
@@ -765,7 +1029,11 @@ fn openrouter_discovery_sets_web_search_from_recorded_models() {
     });
     for (id, should_offer_search) in cases {
         let reference = format!("openrouter/{id}");
-        let run = run_fiber(&setup, &["ask", "--model", &reference, "hi"]);
+        let run = run_fiber(
+            &setup,
+            &["ask", "--model", &reference, "hi"],
+            &[],
+        );
         let preamble_tools = run.payload("preamble_built")["tools"].as_array().unwrap();
         let preamble_has_search = preamble_tools
             .iter()
@@ -882,7 +1150,11 @@ fn openrouter_discovery_sets_web_search_from_recorded_models() {
         "test/missing-pricing",
     ] {
         let reference = format!("openrouter/{id}");
-        let run = run_fiber(&edge_setup, &["ask", "--model", &reference, "hi"]);
+        let run = run_fiber(
+            &edge_setup,
+            &["ask", "--model", &reference, "hi"],
+            &[],
+        );
         assert!(
             run.payload("preamble_built")["tools"]
                 .as_array()
