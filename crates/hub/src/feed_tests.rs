@@ -1309,6 +1309,47 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
 }
 
 #[test]
+fn a_keeper_refusal_at_start_is_not_recorded_or_published_as_crashed() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+    let payload = status("n", "/w", "idle", None);
+    let line = status_line(&id, &payload);
+    let dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        dir.join("events.jsonl"),
+        format!("{{\"kind\":\"session_started\"}}\n{line}{{\"kind\":\"turn_completed\"}}\n"),
+    )
+    .unwrap();
+    let _held = log::try_hold(&dir).unwrap();
+    fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    start(&feed, &clock);
+
+    // A fresh snapshot contains only its closing keepers line: no crash
+    // status or `session_left` was recorded for the keeper-held socket.
+    let mut sub = Sub::new(&feed);
+    let line = sub.next("the keeper-only feed snapshot");
+    assert_eq!(line["kind"], "keepers");
+    assert_eq!(line["payload"], json!({"keepers": []}));
+    assert!(
+        temp.rows().is_empty(),
+        "a keeper refusal adds no recent row"
+    );
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(socket.exists(), "a keeper refusal keeps its socket");
+    stop_within(&feed);
+}
+
+#[test]
 fn a_refusing_socket_found_after_start_is_kept_for_retry() {
     use std::os::unix::net::UnixListener;
 
