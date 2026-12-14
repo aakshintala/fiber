@@ -108,7 +108,7 @@ pub(super) fn reviewer_models(
     clock: Arc<dyn Clock>,
 ) -> Result<tui::ReviewerModels, ConfigureError> {
     let providers = cli::providers_in(home).map_err(|e| super::from_failure(Failure::from(e)))?;
-    cli::reviewer_models(home, &providers, name, clock)
+    cli::reviewer_models(home, &providers, name, None, clock)
         .map(|choices| tui::ReviewerModels {
             models: choices.models,
             selected: choices.selected,

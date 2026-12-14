@@ -123,30 +123,10 @@ fn redacted(provider: &str, owner: &str) -> String {
 /// otherwise, and every notice crossing the discovery seam is redacted. A
 /// malformed or unreadable configuration is an error, never permission to
 /// guess. Writes nothing except the provider's own model cache, which a
-/// successful uncached discovery updates as it returns.
-pub fn reviewer_models(
-    home: &Path,
-    providers: &Providers,
-    name: &str,
-    clock: Arc<dyn Clock>,
-) -> Result<ReviewerModels, CliError> {
-    reviewer_models_inner(home, providers, name, None, clock)
-}
-
-/// As [`reviewer_models`], classifying only a failed `models()` callback's
-/// HTTP 401 as a rejected key. `label` is the label just stored by key login;
+/// successful uncached discovery updates as it returns. `key_login_label`
+/// classifies only a failed `models()` callback's HTTP 401 as a rejected key;
 /// callback text and other HTTP statuses remain generic.
-pub(crate) fn reviewer_models_for_login(
-    home: &Path,
-    providers: &Providers,
-    name: &str,
-    label: &str,
-    clock: Arc<dyn Clock>,
-) -> Result<ReviewerModels, CliError> {
-    reviewer_models_inner(home, providers, name, Some(label), clock)
-}
-
-fn reviewer_models_inner(
+pub fn reviewer_models(
     home: &Path,
     providers: &Providers,
     name: &str,
