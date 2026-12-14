@@ -58,9 +58,10 @@ pub enum Continuation {
 impl Loop {
     /// Starts a rewind or fork with the old log folded through `start.from`.
     /// A rewind carries its note, summary and name; a fork carries its parent.
-    /// Both inherit the worktree, start without jobs and send the latest
-    /// logged preamble verbatim, without writing a new `preamble_built`.
-    /// Everything a new loop runs on rides [`crate::Session`].
+    /// Both inherit the worktree, start without jobs, and continue the latest
+    /// logged preamble verbatim. Its build is recorded in the child's own log
+    /// for status and resume. Everything a new loop runs on rides
+    /// [`crate::Session`].
     pub fn rewound(session: Session, start: Rewound) -> Result<Self, Error> {
         let worktree = start.worktree.clone();
         Self::rewound_with_worktree(session, start, worktree)
@@ -131,6 +132,9 @@ impl Loop {
                 .values()
                 .map(|(_, _, definition)| definition.clone())
                 .collect();
+            rewound
+                .log
+                .append(&Event::PreambleBuilt(built.clone()), None, None)?;
             rewound.preamble = Some(Preamble::logged(&built, tools));
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first

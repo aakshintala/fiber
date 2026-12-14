@@ -1584,15 +1584,12 @@ fn a_rewound_session_loads_nothing() {
         .into_iter()
         .map(|line| line.kind())
         .collect();
-    assert!(
-        !kinds.contains(&EventKind::PreambleBuilt),
-        "no build in this process: {kinds:?}"
-    );
-    // The inherited build runs with no new preamble.
+    // The inherited build is recorded; no late extension is loaded.
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(kinds.iter().cloned())),
         &([
             EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
             EventKind::TurnStarted,
             EventKind::StepStarted,
             EventKind::AssistantMessageStarted,
@@ -1623,9 +1620,8 @@ fn a_switch_before_the_first_prompt_loads_nothing() {
     let (calls, _) = counter();
     let (rewound, tx, provider, dir) =
         start_rewound(&parent, vec![Scripted::text("three-done")], &calls);
-    // A switch while idle rebuilds the preamble, without the load: a
-    // switch to the same settings would write nothing, so this one names
-    // another model.
+    // The inherited preamble is retained; switching to another model while
+    // idle writes a second build, without loading late tools.
     let b_provider = Arc::clone(&provider);
     let prepare: r#loop::Prepare = Arc::new(move |args, _, _| {
         Ok(r#loop::Prepared {
@@ -1667,12 +1663,13 @@ fn a_switch_before_the_first_prompt_loads_nothing() {
         .collect();
     assert!(
         kinds.contains(&EventKind::PreambleBuilt),
-        "the switch rebuilds: {kinds:?}"
+        "the inherited and switched preambles are recorded: {kinds:?}"
     );
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(kinds.iter().cloned())),
         &([
             EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,

@@ -12,6 +12,7 @@ mod extension_harness;
 #[path = "../support/mod.rs"]
 mod support;
 
+mod anthropic;
 mod bedrock;
 mod cache_countdown;
 mod codex;

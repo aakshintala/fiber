@@ -942,7 +942,7 @@ impl Providers {
     ) -> Vec<Notice> {
         combine_model_invalid(
             provider,
-            self.admit_detailed(provider, extension, models, catalog),
+            self.admit_detailed(provider, extension, models, catalog, None),
         )
     }
 
@@ -952,6 +952,7 @@ impl Providers {
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
+        metadata: Option<&crate::models_dev::ProviderMetadata>,
     ) -> Vec<ProviderDiscoveryNotice> {
         if let Some((home, extension_dir, enabled)) = catalog {
             *models = crate::models_dev::merge_admission(
@@ -960,6 +961,15 @@ impl Providers {
                 provider,
                 std::mem::take(models),
                 enabled,
+            );
+        } else if let Some(metadata) = metadata {
+            // Login's temporary registry has no home for catalog admission.
+            // Its callbacks omit fields such as `context_window`, so restore
+            // package metadata before validating the returned models.
+            *models = crate::models_dev::merge_admission_prepared(
+                std::mem::take(models),
+                Some(metadata),
+                None,
             );
         }
         let mut notices: Vec<_> = leave_out_omitted(provider, extension, models)
@@ -1275,7 +1285,13 @@ impl Providers {
             self.extension_source_dir(extension)
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
-        let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
+        let metadata = if home.is_none() {
+            crate::models_dev::provider_metadata(provider.dir(), &name)
+        } else {
+            None
+        };
+        let admitted =
+            self.admit_detailed(&name, extension, &mut models, catalog, metadata.as_ref());
         let combined = combine_model_invalid(&name, admitted.clone());
         let has_invalid = combined
             .iter()
