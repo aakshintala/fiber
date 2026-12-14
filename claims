@@ -430,3 +430,5 @@ docs/invocation.md	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/
 crates/tui/src/app/rewind.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
 crates/tui/src/app/rewind/view.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
 crates/tui/src/app/rewind_tests.rs	fiber-6101	plan	2026-12-14T23:06:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
+crates/tui/src/app/rewind/view.rs	fiber-6182	plan	2026-12-14T23:23:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+crates/contract/src/commands.rs	fiber-6182	plan	2026-12-14T23:23:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
