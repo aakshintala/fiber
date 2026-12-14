@@ -769,7 +769,11 @@ bound has passed. Commands keep their order across that resume ("What the hub
 speaks"). A command read after `close` still gets `closing`, except a `close`
 with `now`, which is accepted and upgrades the close. A line that arrives
 after the session stopped reading is re-routed after the clean exit, as the
-relayed-command table says, and a direct client reads end of file.
+relayed-command table says, and a direct client reads end of file. Once a
+session has accepted a `close` the hub relayed, with or without `now`, the hub
+resumes it after its `fiber_exited` only for a `prompt` or a `full`
+`subscribe` and rejects any other command for it `closing`; the hub keeps that
+mark in memory only and forgets it when the session resumes.
 
 What the client receives for a command the session left unanswered depends
 only on how the session ended, as the tables under "What the hub speaks" say;

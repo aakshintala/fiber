@@ -126,6 +126,11 @@ pub(crate) struct Hub {
     /// only the threads starting that same session, never a resume, which
     /// takes the shared gate instead (`docs/invocation.md`, "Lifecycle").
     pub(crate) starting: Mutex<HashMap<SessionId, StartSlot>>,
+    /// Sessions whose relayed `close` was accepted, until one resumes:
+    /// after its `fiber_exited` only a `prompt` or a `full` `subscribe`
+    /// resumes such a session (`docs/invocation.md`, "Lifecycle"). Held in
+    /// memory only; never held with another lock.
+    closed: Mutex<HashSet<SessionId>>,
     /// Tests only: a one-shot pause run before `hub_hello` is sent. It
     /// parks a connection between its attention registration and its
     /// `hub_hello`, the window the waiting-attention delivery test needs.
@@ -392,6 +397,23 @@ pub(crate) enum Idle {
 }
 
 impl Hub {
+    /// Marks `session` closed: the session accepted a `close` the hub
+    /// relayed.
+    pub(crate) fn mark_closed(&self, session: SessionId) {
+        lock(&self.closed).insert(session);
+    }
+
+    /// Whether `session`'s relayed `close` was accepted and no resume
+    /// followed.
+    pub(crate) fn closed(&self, session: &SessionId) -> bool {
+        lock(&self.closed).contains(session)
+    }
+
+    /// Forgets the mark: `session` resumed.
+    pub(crate) fn reopened(&self, session: &SessionId) {
+        lock(&self.closed).remove(session);
+    }
+
     /// Opens the hub in `home`: the diagnostic log, pruned, before the
     /// caller writes `hub_started`. The open count starts at 0, so the idle
     /// timer starts now.
@@ -439,6 +461,7 @@ impl Hub {
             }),
             rejoins: crate::rejoin::Connections::default(),
             starting: Mutex::new(HashMap::new()),
+            closed: Mutex::new(HashSet::new()),
             #[cfg(test)]
             before_hello: Mutex::new(None),
             #[cfg(test)]

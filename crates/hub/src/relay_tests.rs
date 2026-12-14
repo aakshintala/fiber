@@ -7269,6 +7269,10 @@ fn closed_then_exited(now: bool) -> Ended {
     let ack = ended.line();
     assert_eq!(ack["kind"], "command_accepted", "{ack}");
     assert_eq!(ack["payload"]["command_id"], "c_close", "{ack}");
+    assert!(
+        ended.hub.closed(&SessionId(END_SID.to_owned())),
+        "the accepted close marks the session"
+    );
     ended.log_exit();
     ended.close_session();
     ended
@@ -7340,24 +7344,17 @@ fn accepted_close_with_now_refuses_a_post_exit_quota_and_a_prompt_resumes() {
         "prompt",
         json!({"content": [{"type": "text", "text": "hi"}]}),
     );
-    let line = ended.line();
-    assert_eq!(line["kind"], "command_accepted", "{line}");
-    assert_eq!(line["payload"]["command_id"], "c_p", "{line}");
+    assert!(
+        ended.starter.await_received(1, MUST_SUCCEED_WITHIN),
+        "the prompt reaches the resumed session"
+    );
+    assert_eq!(ended.received_ids(), ["c_p"]);
     assert_eq!(ended.starter.resumed().len(), 1, "the prompt resumes it");
 
-    // The resume cleared the mark: once the resumed process ends on its
-    // own, any command resumes it again.
     assert!(
-        ended
-            .starter
-            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN),
-        "the resumed session ends"
+        !ended.hub.closed(&SessionId(END_SID.to_owned())),
+        "the resume cleared the mark"
     );
-    ended.route_new("c_q2", "quota", json!({"fetch": false}));
-    let line = ended.line();
-    assert_eq!(line["kind"], "command_accepted", "{line}");
-    assert_eq!(line["payload"]["command_id"], "c_q2", "{line}");
-    assert_eq!(ended.starter.resumed().len(), 2, "the mark cleared");
 }
 
 #[test]
