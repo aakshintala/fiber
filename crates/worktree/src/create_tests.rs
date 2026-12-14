@@ -744,7 +744,7 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
 fn recreate_clears_a_stale_registration_for_the_missing_destination() {
     fakes::within(
         "worktree-recreate-stale-registration",
-        Deadline::after(BUDGET),
+        Deadline::after(Duration::from_secs(40)),
         || {
             let home = repo("worktree-recreate-stale-registration");
             git(home.path(), &["branch", "fiber/y"]);
@@ -781,7 +781,7 @@ fn recreate_clears_a_stale_registration_for_the_missing_destination() {
 fn recreate_failure_keeps_an_existing_branch_at_its_original_commit() {
     fakes::within(
         "worktree-recreate-existing-branch-failure",
-        Deadline::after(BUDGET),
+        Deadline::after(Duration::from_secs(40)),
         || {
             let home = repo("worktree-recreate-existing-branch-failure");
             git(home.path(), &["branch", "fiber/y"]);
@@ -809,7 +809,7 @@ fn recreate_failure_keeps_an_existing_branch_at_its_original_commit() {
 fn recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it() {
     fakes::within(
         "recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it",
-        Deadline::after(BUDGET),
+        Deadline::after(Duration::from_secs(40)),
         || {
             let home = repo("worktree-recreate-branch-in-use");
             git(home.path(), &["branch", "fiber/y"]);
