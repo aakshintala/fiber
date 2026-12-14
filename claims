@@ -297,3 +297,10 @@ crates/cli/src/login.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plu
 crates/main/tests/providers/login.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 crates/main/tests/main_journeys.rs	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 docs/user/login.md	fiber-6131	plan	2026-12-14T08:14:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
+crates/extensions/src/models_dev.rs	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/extensions/src/providers.rs	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/extensions/tests/models.rs	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+providers/openai/tests/models-listed.json	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+providers/muse/providers/muse.lua	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/cli/src/model_lists_tests.rs	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+docs/model-routing.md	fiber-6110	plan	2026-12-14T08:20:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
