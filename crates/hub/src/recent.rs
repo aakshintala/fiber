@@ -44,7 +44,7 @@ pub struct RecentRow {
     pub project: String,
     /// The workspace path.
     pub workspace: String,
-    /// The session's name, or `""` when it never had a status.
+    /// The session's name or first prompt, or `""` when neither exists.
     pub name: String,
     /// How it ended.
     pub how: Left,

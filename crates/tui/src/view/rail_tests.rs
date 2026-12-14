@@ -1438,9 +1438,39 @@ fn targets_cover_each_card_its_cross_and_plus() {
 
 #[test]
 fn rail_crashed_card_has_a_cross() {
-    let mut app = two(20.0, json!({"name": "deploy", "spend": spend(2.0)}));
+    let mut app = app(20.0);
+    app.on_line(status(A, json!({})));
+    let start: Vec<Value> = app
+        .on_line(hello())
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
+        .collect();
+    let feed = start
+        .iter()
+        .find(|line| line["command"] == "feed")
+        .and_then(|line| line["id"].as_str())
+        .unwrap_or_else(|| panic!("a feed"));
+    let recent = start
+        .iter()
+        .find(|line| line["command"] == "recent" && line.get("args") == Some(&json!({})))
+        .and_then(|line| line["id"].as_str())
+        .unwrap_or_else(|| panic!("an unscoped recent"));
+    assert!(app.on_line(accepted(feed, json!({}))).is_empty());
+    assert!(
+        app.on_line(accepted(
+            recent,
+            json!({"sessions": [{
+                "session_id": B,
+                "ts": 0,
+                "project": "-w",
+                "workspace": "/Users/you/work/fiber",
+                "name": "deploy",
+                "how": "crashed"
+            }]}),
+        ))
+        .is_empty()
+    );
     app.on_line(status(C, json!({})));
-    app.on_line(left(B, "crashed"));
     insta::assert_snapshot!("rail_crashed_card_has_a_cross", text(&rail(&app)));
 }
 
