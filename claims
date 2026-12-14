@@ -427,3 +427,5 @@ providers/muse/providers/muse.lua:1-6	fiber-6110	plan	2026-12-14T15:00:28Z	round
 providers/muse/providers/muse.lua:28-29	fiber-6110	plan	2026-12-14T15:00:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:17-17	fiber-6110	plan	2026-12-14T15:00:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:24-24	fiber-6110	plan	2026-12-14T15:00:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/tui/src/snapshots/tui__view__home__tests__home_with_live_and_exited_rows.snap	fiber-6155	plan	2026-12-14T15:16:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
+crates/tui/src/snapshots/tui__view__home__tests__home_with_an_archived_session_shows_only_ordinary_rows.snap	fiber-6155	plan	2026-12-14T15:16:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
