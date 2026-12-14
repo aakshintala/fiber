@@ -365,3 +365,7 @@ crates/main/tests/providers/login.rs:1982-1983	fiber-6131	plan	2026-12-14T13:23:
 docs/user/login.md:26-27	fiber-6131	plan	2026-12-14T13:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 crates/loop/src/turn.rs	fiber-6124	grant	2026-12-14T13:26:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
 crates/loop/tests/reload.rs	fiber-6124	grant	2026-12-14T13:26:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
+crates/config/src/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
+crates/config/src/keys_tests.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
+crates/config/tests/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
+docs/configuration.md	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
