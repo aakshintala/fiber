@@ -1181,10 +1181,10 @@ fn merge_takes_a_catalog_price_that_lists_only_input_or_only_output() {
 }
 
 #[test]
-fn dated_openai_gpt_4_1_mini_resolves_to_catalog_window() {
+fn dated_openai_models_resolve_to_their_bare_catalog_rows() {
     let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "gpt-4.1-mini-2025-04-14", "protocol": "openai-responses", "base_url": "https://example.test"},
-        {"id": "gpt-4.1-mini", "protocol": "openai-responses", "base_url": "https://example.test"}
+        {"id": "gpt-4o-mini-2024-07-18", "protocol": "openai-responses", "base_url": "https://example.test"},
+        {"id": "gpt-4.1-2025-04-14", "protocol": "openai-responses", "base_url": "https://example.test"}
     ]))
     .unwrap();
     let package: Value = serde_json::from_str(include_str!(
@@ -1206,14 +1206,54 @@ fn dated_openai_gpt_4_1_mini_resolves_to_catalog_window() {
     .unwrap();
 
     let admitted = super::merge_admission_prepared(models, Some(&metadata), prepared.rows(0));
+    let [mini, gpt_41] = admitted.as_slice() else {
+        panic!("both dated OpenAI models remain admitted: {admitted:?}");
+    };
 
+    assert_eq!(mini.id, "gpt-4o-mini-2024-07-18");
+    assert_eq!(mini.context_window, Some(128_000));
+    assert_eq!(mini.max_output_tokens, Some(16_384));
+    assert_eq!(mini.name.as_deref(), Some("GPT-4o mini"));
     assert_eq!(
-        admitted
-            .iter()
-            .map(|model| model.context_window)
-            .collect::<Vec<_>>(),
-        [Some(1_047_576), Some(1_047_576)]
+        mini.cost.as_ref().map(|cost| (cost.input, cost.output)),
+        Some((0.15, 0.6))
     );
+    assert!(!mini.is_new);
+
+    assert_eq!(gpt_41.id, "gpt-4.1-2025-04-14");
+    assert_eq!(gpt_41.context_window, Some(1_047_576));
+    assert_eq!(gpt_41.max_output_tokens, Some(32_768));
+    assert_eq!(gpt_41.name.as_deref(), Some("GPT-4.1"));
+    assert_eq!(
+        gpt_41.cost.as_ref().map(|cost| (cost.input, cost.output)),
+        Some((2.0, 8.0))
+    );
+    assert!(!gpt_41.is_new);
+}
+
+#[test]
+fn a_dated_model_prefers_its_exact_catalog_row_to_the_bare_alias() {
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "gpt-4.1-2025-04-14",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test"
+    }]))
+    .unwrap();
+    let meta = super::CatalogMeta {
+        source: Some("openai".to_owned()),
+        ..Default::default()
+    };
+    let catalog = json!({"openai": {
+        "gpt-4.1-2025-04-14": {"name": "Exact row", "limit": {"context": 900000}},
+        "gpt-4.1": {"name": "Bare alias", "limit": {"context": 1047576}}
+    }});
+
+    let merged = super::merge(models, &meta, &catalog);
+    let [model] = merged.as_slice() else {
+        panic!("the dated model remains listed");
+    };
+    assert_eq!(model.name.as_deref(), Some("Exact row"));
+    assert_eq!(model.context_window, Some(900_000));
 }
 
 #[test]

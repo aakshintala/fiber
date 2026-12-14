@@ -3356,20 +3356,22 @@ fn an_estimate_exactly_at_the_window_compacts_automatically() {
 }
 
 #[test]
-fn automatic_compaction_off_skips_the_size_check() {
+fn automatic_compaction_off_refuses_an_over_window_request_before_a_model_call() {
+    let prompt = "x";
+    let window = first_request_estimate(prompt).saturating_sub(1);
     let mut session = windowed(
-        vec![called(WINDOW), said("Done.", 50)],
+        vec![said("Done.", 50)],
         CompactionSettings {
             enabled: false,
-            ..beyond_the_window()
+            ..settings()
         },
-        WINDOW,
+        window,
     );
 
-    let (_, lines) = run(&mut session, "hi");
+    let (outcome, lines) = run(&mut session, prompt);
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[OPENING, STEP, CALL_BODY, STEP, REPLY, ENDED].concat(),
+        &[OPENING, STEP, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -3380,7 +3382,12 @@ fn automatic_compaction_off_skips_the_size_check() {
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    assert_eq!(session.requests().len(), 2);
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
+    assert!(
+        session.requests().is_empty(),
+        "an oversized request was sent"
+    );
 }
 
 #[test]

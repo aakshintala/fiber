@@ -1048,8 +1048,8 @@ fn a_call_that_crosses_the_budget_completes_and_the_next_is_refused() {
 fn subscription_spend_never_reaches_the_budget() {
     let mut session = budgeted(
         vec![
-            tool_of("gen_1", 5_000_000),
-            reply_of("Done.", "gen_2", 5_000_000),
+            tool_of("gen_1", 500_000),
+            reply_of("Done.", "gen_2", 500_000),
         ],
         None,
         per_token(true),
@@ -1084,8 +1084,8 @@ fn a_model_with_no_cost_never_reaches_the_budget() {
 fn an_unset_budget_never_refuses() {
     let mut session = budgeted(
         vec![
-            tool_of("gen_1", 5_000_000),
-            reply_of("Done.", "gen_2", 5_000_000),
+            tool_of("gen_1", 500_000),
+            reply_of("Done.", "gen_2", 500_000),
         ],
         None,
         per_token(false),
