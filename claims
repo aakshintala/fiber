@@ -393,3 +393,14 @@ docs/user/hub-clients.md	fiber-6149	plan	2026-12-14T10:41:01Z	roundhouse-7010-pl
 docs/configuration.md	fiber-6149	plan	2026-12-14T10:41:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 docs/state.md	fiber-6149	plan	2026-12-14T10:41:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 scripts/bug-red	fiber-6149	plan	2026-12-14T10:41:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
+crates/tools/Cargo.toml	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+Cargo.lock	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/tools/src/web_fetch/http.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/tools/src/web_fetch.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/tools/src/web_fetch_tests.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/log/src/search/session.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/log/tests/search.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/loop/src/changes.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+crates/loop/tests/changes.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+docs/tools.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
+docs/system-prompt.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
