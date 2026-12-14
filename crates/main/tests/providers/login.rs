@@ -260,6 +260,30 @@ impl Setup {
         }
     }
 
+    /// Starts `fiber` with stdin, stdout and stderr on a new pseudo-terminal.
+    /// The binary's login path still decides whether to ask from stdin and
+    /// stderr; sharing the screen lets this test assert that neither output
+    /// stream leaks the key.
+    fn on_terminal_all_output(&self, args: &[&str]) -> OnTerminal {
+        let terminal = Terminal::open();
+        let mut command = self.login_command(args);
+        command
+            .stdin(terminal.stdio())
+            .stdout(terminal.stdio())
+            .stderr(terminal.stdio());
+        let (child, watchdog) = spawn_watched(&mut command);
+        let group = child.id();
+        OnTerminal {
+            screen: Screen::new(&terminal, self.deadline),
+            terminal,
+            child: Some(child),
+            guard: Some(KillGroup(group)),
+            watchdog: Some(watchdog),
+            group,
+            deadline: self.deadline,
+        }
+    }
+
     /// Starts `fiber` with stdin on a pipe holding `input` and stderr on a
     /// new pseudo-terminal.
     fn stderr_on_terminal(&self, args: &[&str], input: &str) -> OnTerminal {
@@ -446,6 +470,38 @@ impl Screen {
         };
         self.consumed = end;
         self.seen[mark..].to_owned()
+    }
+
+    /// Waits for the first of `texts` to appear after the last match, and
+    /// returns that text. Every wait stays under the run's deadline.
+    #[track_caller]
+    fn wait_for_one_of(&mut self, texts: &[&str]) -> String {
+        let mark = self.consumed;
+        loop {
+            if let Some((at, text)) = texts
+                .iter()
+                .filter_map(|text| self.seen[mark..].find(text).map(|at| (at, *text)))
+                .min_by_key(|(at, _)| *at)
+            {
+                self.consumed = mark + at + text.len();
+                return text.to_owned();
+            }
+            match self.deadline.recv(&self.chunks) {
+                Ok(chunk) => self.seen.push_str(&chunk),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    panic!(
+                        "the terminal ended before any of {texts:?}: {:?}",
+                        &self.seen[mark..]
+                    )
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!(
+                        "waited until the deadline for any of {texts:?}: {:?}",
+                        &self.seen[mark..]
+                    )
+                }
+            }
+        }
     }
 
     /// Types `text` on a thread bounded by the test's [`Deadline`].
@@ -1979,4 +2035,136 @@ fn login_outside_the_project_finds_no_repository_provider() {
     assert_ne!(login.code, Some(0), "{}", login.stderr);
     assert!(!login.stderr.contains("stored"), "{}", login.stderr);
     assert!(!setup.home().join("credentials/acme/default").exists());
+}
+
+fn install_login_discovery_provider(setup: &Setup, provider: &str, server: &ProviderServer) {
+    let origin = match provider {
+        "anthropic" => "https://api.anthropic.com",
+        "openai" => "https://api.openai.com",
+        _ => panic!("unexpected provider {provider}"),
+    };
+    let package = setup.root.path().join(format!("pkg-{provider}"));
+    support::package::copy_package(provider, &package, origin, &server.url());
+    let installed =
+        setup.login_run_with_input(&["extension", "install", package.to_str().unwrap()], "");
+    assert_eq!(installed.code, Some(0), "{}", installed.stderr);
+
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = match fs::read(&config_path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => panic!("reading {}: {error}", config_path.display()),
+    };
+    config["model_lists"]["models_dev"] = json!(false);
+    fs::write(config_path, config.to_string()).unwrap();
+}
+
+fn assert_login_rejected_key(provider: &str, terminal: bool) {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        401,
+        r#"{"error":{"message":"invalid test credential"}}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, provider, &server);
+    let args = ["login", provider, "--as", "work"];
+    let (code, stdout, stderr) = if terminal {
+        let mut run = setup.on_terminal_all_output(&args);
+        run.screen.wait_for(&format!("Key for {provider}: "));
+        run.screen.type_text(&format!("{KEY}\n"));
+        let result = run
+            .screen
+            .wait_for_one_of(&["rejected key", "Reviewer, by number or name: "]);
+        if result == "Reviewer, by number or name: " {
+            // Before the fix, a generic discovery error keeps the existing
+            // fallback model list and asks for a reviewer. Let that path
+            // finish so the regression fails at the rejected-key contract.
+            run.screen.type_text("1\n");
+            run.screen.wait_for("fiber: reviewer ");
+        }
+        let code = run.finish().code();
+        (code, String::new(), run.screen.seen.clone())
+    } else {
+        let output = setup.login_run_with_input(&args, &format!("{KEY}\n"));
+        (output.code, output.stdout, output.stderr)
+    };
+
+    assert_eq!(code, Some(1), "stdout: {stdout}\nstderr: {stderr}");
+    assert_eq!(stdout, "");
+    let message = stderr.to_ascii_lowercase();
+    for expected in ["rejected", "key", provider, "work"] {
+        assert!(message.contains(expected), "{stderr}");
+    }
+    assert!(!stdout.contains(KEY), "{stdout}");
+    assert!(!stderr.contains(KEY), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(setup.home().join("credentials").join(provider).join("work")).unwrap(),
+        KEY
+    );
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    let request = requests.first().unwrap();
+    assert!(request.path.starts_with("/v1/models"), "{request:?}");
+    let key_header = if provider == "anthropic" {
+        "x-api-key"
+    } else {
+        "authorization"
+    };
+    let sent = request.header(key_header).unwrap();
+    assert_ne!(sent, KEY, "the fake server must redact credential bytes");
+}
+
+#[test]
+fn anthropic_rejected_key_from_piped_login() {
+    assert_login_rejected_key("anthropic", false);
+}
+
+#[test]
+fn anthropic_rejected_key_from_terminal_login() {
+    assert_login_rejected_key("anthropic", true);
+}
+
+#[test]
+fn openai_rejected_key_from_piped_login() {
+    assert_login_rejected_key("openai", false);
+}
+
+#[test]
+fn openai_rejected_key_from_terminal_login() {
+    assert_login_rejected_key("openai", true);
+}
+
+#[test]
+fn non_401_login_discovery_failure_is_not_a_rejected_key() {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        500,
+        r#"{"error":{"message":"temporary test failure"}}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, "openai", &server);
+    let mut run = setup.on_terminal_all_output(&["login", "openai", "--as", "work"]);
+    run.screen.wait_for("Key for openai: ");
+    run.screen.type_text(&format!("{KEY}\n"));
+    run.screen.wait_for("model list");
+    run.screen.wait_for("Reviewer, by number or name: ");
+    run.screen.type_text("1\n");
+    run.screen.wait_for("fiber: reviewer ");
+    let status = run.finish();
+    let stderr = run.screen.seen.clone();
+
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.to_ascii_lowercase().contains("model list"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.to_ascii_lowercase().contains("rejected"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(KEY), "{stderr}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests.first().unwrap().path.starts_with("/v1/models"));
 }
