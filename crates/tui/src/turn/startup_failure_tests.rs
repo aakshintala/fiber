@@ -8,10 +8,13 @@ use ratatui::backend::TestBackend;
 use serde_json::{Value, json};
 
 use crate::app::commands::commands_testkit;
-use crate::app::{App, NoticeLine};
+use crate::app::{App, NoticeLine, Waiting};
 use crate::keys::Key;
+use crate::link::Line;
+use contract::commands::SubscribeLevel;
 
 const SESSION: &str = commands_testkit::SESSION;
+const OTHER_SESSION: &str = "s_bbbbbbbbbbbbbbbb";
 
 struct StartFailure {
     code: &'static str,
@@ -54,7 +57,31 @@ fn command<'a>(lines: &'a [Value], name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {name} command in {lines:?}"))
 }
 
+fn session_line_for(session: &str, kind: &str, payload: Value) -> Line {
+    let mut line = commands_testkit::session_line(kind, payload);
+    if let Line::Session(envelope) = &mut line {
+        envelope.session_id = contract::SessionId(session.to_owned());
+    }
+    line
+}
+
+fn reject_hub(app: &mut App, id: &str, code: &str, session: Option<&str>) {
+    let mut payload = json!({
+        "command_id": id,
+        "code": code,
+        "message": format!("hub reply for {code}"),
+    });
+    if let Some(session) = session {
+        payload["session_id"] = json!(session);
+    }
+    app.on_line(commands_testkit::hub_line("command_rejected", payload));
+}
+
 fn start_commands(app: &mut App) -> StartupCommands {
+    start_commands_for_session(app, SESSION)
+}
+
+fn start_commands_for_session(app: &mut App, session: &str) -> StartupCommands {
     let start_lines = commands_testkit::sent(commands_testkit::enter(app, "Reply ok."));
     let start_id = command(&start_lines, "start")["id"]
         .as_str()
@@ -64,7 +91,7 @@ fn start_commands(app: &mut App) -> StartupCommands {
         "command_accepted",
         json!({
             "command_id": start_id,
-            "result": {"session_id": SESSION},
+            "result": {"session_id": session},
         }),
     )));
     StartupCommands {
@@ -84,8 +111,13 @@ fn start_commands(app: &mut App) -> StartupCommands {
 }
 
 fn start_with_progress(app: &mut App) -> StartupCommands {
-    let startup = start_commands(app);
-    app.on_line(commands_testkit::session_line(
+    start_with_progress_for_session(app, SESSION)
+}
+
+fn start_with_progress_for_session(app: &mut App, session: &str) -> StartupCommands {
+    let startup = start_commands_for_session(app, session);
+    app.on_line(session_line_for(
+        session,
         "command_accepted",
         json!({
             "command_id": startup.mcp_query,
@@ -111,7 +143,8 @@ fn start_with_progress(app: &mut App) -> StartupCommands {
 fn app_after_streamed_failure(failure: &StartFailure) -> App {
     let mut app = app();
     start_with_progress(&mut app);
-    app.on_line(commands_testkit::session_line(
+    app.on_line(session_line_for(
+        SESSION,
         "fiber_exited",
         json!({
             "exit_code": 1,
@@ -276,4 +309,97 @@ fn startup_rejection_without_an_exit_keeps_the_hub_notices_and_the_draft() {
         )),
         "without an exit, no start error can be inferred: {notice_lines:?}"
     );
+}
+
+#[test]
+fn matching_prompt_rejections_end_startup_progress_and_keep_the_draft() {
+    for (name, expected) in [
+        ("closing", ErrorCode::Closing),
+        ("session_not_found", ErrorCode::SessionNotFound),
+    ] {
+        let mut app = app();
+        let startup = start_with_progress(&mut app);
+        reject_hub(&mut app, &startup.prompt, name, None);
+
+        let notice_lines = app.notices.lines();
+        assert!(
+            app.outbox.startup_mcp.is_none(),
+            "{name} on the pending first prompt ends startup progress"
+        );
+        assert_eq!(app.input().expand(), "Reply ok.");
+        assert!(
+            notice_lines.iter().any(|line| matches!(
+                line,
+                NoticeLine::Notice { code, text, .. }
+                    if *code == expected && text == &format!("hub reply for {name}")
+            )),
+            "the hub's {name} reply remains visible: {notice_lines:?}"
+        );
+    }
+}
+
+#[test]
+fn prompt_rejections_naming_another_session_leave_startup_progress() {
+    for (name, expected) in [
+        ("closing", ErrorCode::Closing),
+        ("session_not_found", ErrorCode::SessionNotFound),
+    ] {
+        let mut app = app();
+        let startup = start_with_progress(&mut app);
+        reject_hub(&mut app, &startup.prompt, name, Some(OTHER_SESSION));
+
+        let notice_lines = app.notices.lines();
+        assert!(
+            app.outbox.startup_mcp.is_some(),
+            "{name} for another session cannot end this session's startup progress"
+        );
+        assert_eq!(app.working_line().and_then(|line| line.connecting), Some(1));
+        assert_eq!(app.input().expand(), "Reply ok.");
+        assert!(
+            notice_lines.iter().any(|line| matches!(
+                line,
+                NoticeLine::Notice { code, text, .. }
+                    if *code == expected && text == &format!("hub reply for {name}")
+            )),
+            "the hub's {name} reply remains visible: {notice_lines:?}"
+        );
+    }
+}
+
+#[test]
+fn an_exit_settles_only_its_session_pending_subscribe() {
+    let mut app = app();
+    let startup = start_with_progress_for_session(&mut app, OTHER_SESSION);
+    let other_waiting = Waiting::Subscribe {
+        session: contract::SessionId(SESSION.to_owned()),
+        level: SubscribeLevel::Full,
+    };
+    app.outbox
+        .wait("other-session-subscribe", other_waiting.clone());
+
+    assert!(app.outbox.waiting(&startup.subscribe).is_some());
+    app.on_line(session_line_for(
+        OTHER_SESSION,
+        "fiber_exited",
+        json!({
+            "exit_code": 1,
+            "usage": {
+                "tokens": {"input": 0, "cache_read": 0, "cache_write": {}, "output": 0},
+                "cost": 0.0,
+                "subscription_cost": 0.0,
+            },
+            "error": {
+                "code": "mcp_required_server_failed",
+                "message": "The first prompt failed before a turn.",
+            },
+        }),
+    ));
+
+    assert_eq!(app.outbox.waiting(&startup.subscribe), None);
+    assert_eq!(
+        app.outbox.waiting("other-session-subscribe"),
+        Some(other_waiting)
+    );
+    assert!(app.outbox.startup_mcp.is_none());
+    assert_eq!(app.input().expand(), "Reply ok.");
 }
