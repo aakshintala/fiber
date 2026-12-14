@@ -729,7 +729,9 @@ vendor spells it. Each protocol accepts only the types its code reads back
 `openrouter:web_search`. A model whose `web_search` names
 any other type is left out of the model list, with the notice
 `model_invalid` naming the model and the type, as for a forbidden
-`extra_body` field.
+`extra_body` field. OpenRouter's live `models()` discovery assigns
+`openrouter:web_search` when a listed model's `pricing.web_search` is a
+non-empty string.
 
 ### A per-account host
 
