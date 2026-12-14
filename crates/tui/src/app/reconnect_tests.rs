@@ -585,7 +585,26 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
     assert_eq!(app.draft(), "draft text");
     assert_eq!(conversation(&app), before);
     assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        app.take_stopped_resume_request(),
+        "the event loop receives one pending reconnect intent"
+    );
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        !app.take_stopped_resume_request(),
+        "a repeated prompt grants no second attempt"
+    );
     assert_eq!(app.draft(), "draft text", "the prompt remains a draft");
+
+    let reopened = parsed(&fold(&mut app, hello()));
+    assert!(reopened.iter().any(|line| line["command"] == "subscribe"));
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(S_A));
+    assert_eq!(app.draft(), "draft text");
+    let Effect::Send(lines) = app.on_key(Key::Enter, now) else {
+        panic!("the retained draft sends after the session reopens");
+    };
+    assert_eq!(parsed(&lines)[0]["command"], "prompt");
+    assert_eq!(app.draft(), "");
 
     let mut unrelated = home();
     linked(&mut unrelated);
@@ -597,6 +616,28 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
         Some(Duration::from_millis(500)),
         "another session's exit does not suppress reconnect"
     );
+}
+
+#[test]
+fn explicit_stop_requires_a_nonempty_prompt_not_a_shell_command() {
+    let mut empty = home();
+    linked(&mut empty);
+    empty.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut empty, exited(S_A));
+    empty.disconnected();
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(empty.on_key(Key::Enter, now), Effect::None);
+
+    let mut shell = home();
+    linked(&mut shell);
+    shell.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut shell, exited(S_A));
+    shell.disconnected();
+    for ch in "!echo hi".chars() {
+        shell.on_key(Key::Char(ch), now);
+    }
+    assert_eq!(shell.on_key(Key::Enter, now), Effect::None);
+    assert_eq!(shell.draft(), "!echo hi");
 }
 
 #[test]

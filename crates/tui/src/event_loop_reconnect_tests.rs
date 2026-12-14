@@ -340,10 +340,26 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         &Deadline::after(DEADLINE),
     );
     let reader = BufReader::new(theirs_again);
-    let (_, subscribe) = command(reader, "the attached session after the prompt");
+    let (reader, subscribe) = command(reader, "the attached session after the prompt");
     assert_eq!(subscribe["command"], "subscribe");
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
-    assert_eq!(quit(&mut pair, &finished, &Deadline::after(DEADLINE)), 0);
+    let (reader, prompt) = command(reader, "the retained prompt after reconnect");
+    assert_eq!(prompt["command"], "prompt");
+    let (reader, feed) = command(reader, "the reconnect feed");
+    assert_eq!(feed["command"], "feed");
+    let (reader, recent) = command(reader, "the reconnect recent");
+    assert_eq!(recent["command"], "recent");
+    let (_reader, sessions) = command(reader, "the reconnect sessions");
+    assert_eq!(sessions["command"], "sessions");
+    // The retained draft is still present after reconnect. Ctrl+C clears it,
+    // then quits without a close question because the session exited.
+    pair.main
+        .write_all(&[0x03, 0x03, 0x03])
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    match Deadline::after(DEADLINE).recv(&finished) {
+        Ok(code) => assert_eq!(code, 0),
+        Err(err) => panic!("waited {DEADLINE:?} for run to return: {err}"),
+    }
 }
 
 /// A session event written through the hub stream.

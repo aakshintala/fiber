@@ -329,6 +329,7 @@ impl<B: Backend> Loop<B> {
             kitty_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             handover_retained: Vec::new(),
             pending_resume: false,
+            exit_after_close: None,
             tty,
             on_attach: Box::new(|_| {}),
             clock,

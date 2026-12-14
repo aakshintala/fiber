@@ -1668,6 +1668,10 @@ lost, because its conversation is its log. Sending a prompt resumes it
 through the hub, with no banner. On reconnect the terminal reopens the
 attached session; it resumes idle and takes nothing until a prompt.
 
+After an explicit `fiber stop`, the attached terminal keeps the conversation
+and draft and shows `Fiber was stopped · send a prompt to start it again`;
+only a prompt starts the hub and resumes the attached session.
+
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
 draft stay. After reconnecting, the terminal sends `sessions` once and drops

@@ -817,6 +817,11 @@ impl App {
     pub(crate) fn on_line_inner(&mut self, line: Line) -> Vec<String> {
         let answer = answer::Answer::of(&line, &self.outbox);
         if let Line::Session(envelope) = &line {
+            if envelope.kind() == EventKind::FiberExited
+                && self.session() == Some(&envelope.session_id)
+            {
+                self.note_stopped();
+            }
             self.observe_session_status(envelope);
         }
         if self.pass_line(&line, answer.as_ref()) {

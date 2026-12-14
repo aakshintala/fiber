@@ -41,14 +41,50 @@ pub(crate) struct Reconnect {
     /// Sessions with a `session_status` after `sessions` was sent: their
     /// rows stay even when the answer omits them.
     fresh: HashSet<SessionId>,
+    /// The attached session's final process line arrived before disconnect.
+    stopped: bool,
+    /// One prompt already requested a connection attempt after the stop.
+    prompt_requested: bool,
+    /// The loop has not yet granted the prompt's immediate retry permit.
+    prompt_resume_pending: bool,
 }
 
 impl App {
+    /// Records the attached session's final process line before the hub
+    /// disconnects.
+    pub(super) fn note_stopped(&mut self) {
+        self.reconnect.stopped = true;
+        self.reconnect.prompt_requested = false;
+        self.reconnect.prompt_resume_pending = false;
+    }
+
+    /// Whether one prompt may grant the stopped session an immediate
+    /// connection attempt.
+    pub(super) fn request_stopped_resume(&mut self) -> bool {
+        if !self.reconnect.stopped || self.reconnect.prompt_requested {
+            return false;
+        }
+        self.reconnect.prompt_requested = true;
+        self.reconnect.prompt_resume_pending = true;
+        true
+    }
+
+    /// Takes the pending reconnect intent for the event loop to turn into
+    /// one retry permit.
+    pub(crate) fn take_stopped_resume_request(&mut self) -> bool {
+        std::mem::take(&mut self.reconnect.prompt_resume_pending)
+    }
+
     /// One more failure: the delay before the next attempt, doubling from
     /// half a second to at most thirty. A hub refused for its schema is
     /// never tried again.
     pub(crate) fn next_retry(&mut self) -> Option<Duration> {
         if self.outbox.link == Link::Refused {
+            return None;
+        }
+        if self.reconnect.stopped {
+            self.reconnect.prompt_requested = false;
+            self.reconnect.prompt_resume_pending = false;
             return None;
         }
         // The retry count changes the connection banner's row content.
@@ -63,8 +99,14 @@ impl App {
     /// reconnects. Before the hub was first reached, the first connect was
     /// attempt 1, so the first retry is attempt 2.
     pub(crate) fn banner(&self) -> Option<String> {
+        if self.outbox.link != Link::Down {
+            return None;
+        }
+        if self.reconnect.stopped {
+            return Some("Fiber was stopped · send a prompt to start it again".to_owned());
+        }
         let failures = self.reconnect.failures;
-        (self.outbox.link == Link::Down && failures >= 1).then(|| {
+        (failures >= 1).then(|| {
             let attempt = failures.saturating_add(u32::from(!self.reconnect.was_up));
             format!("Connection lost · reconnecting (attempt {attempt})…")
         })
@@ -106,6 +148,9 @@ impl App {
         // Clearing reconnect failures removes the banner from the working line.
         self.chrome.invalidate_placement();
         self.reconnect.failures = 0;
+        self.reconnect.stopped = false;
+        self.reconnect.prompt_requested = false;
+        self.reconnect.prompt_resume_pending = false;
     }
 
     /// A `hub_hello` this terminal reads. After a dropped connection, the
