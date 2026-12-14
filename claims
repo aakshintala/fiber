@@ -363,8 +363,6 @@ crates/main/tests/providers/login.rs:262-263	fiber-6131	plan	2026-12-14T13:23:09
 crates/main/tests/providers/login.rs:1352-1352	fiber-6131	plan	2026-12-14T13:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 crates/main/tests/providers/login.rs:1982-1983	fiber-6131	plan	2026-12-14T13:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
 docs/user/login.md:26-27	fiber-6131	plan	2026-12-14T13:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
-crates/loop/src/turn.rs	fiber-6124	grant	2026-12-14T13:26:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
-crates/loop/tests/reload.rs	fiber-6124	grant	2026-12-14T13:26:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
 crates/config/src/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/config/src/keys_tests.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/config/tests/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
@@ -384,3 +382,7 @@ crates/tui/src/app/home_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse
 crates/main/tests/delegation/ask_worktree.rs	fiber-6121	grant	2026-12-14T13:49:14Z	box:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	6181
 docs/delegates.md	fiber-6121	grant	2026-12-14T13:49:14Z	box:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	6181
 docs/events.md	fiber-6119	grant	2026-12-14T13:50:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/loop/src/turn.rs:615-615	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
+crates/loop/tests/reload.rs:12-12	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
+crates/loop/tests/reload.rs:13-14	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
+crates/loop/tests/reload.rs:979-980	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
