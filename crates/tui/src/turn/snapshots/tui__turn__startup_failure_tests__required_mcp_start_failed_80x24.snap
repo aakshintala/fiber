@@ -1,5 +1,6 @@
 ---
-source: crates/tui/src/turn/startup_failure.rs
+source: crates/tui/src/turn/startup_failure_tests.rs
+assertion_line: 165
 expression: "crate::view::text(screen.backend().buffer())"
 ---
 

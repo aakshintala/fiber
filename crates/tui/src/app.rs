@@ -4,17 +4,16 @@
 //! repository ships").
 
 use std::collections::{BTreeSet, HashMap};
-use std::fs;
 use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contract::events::{
     ApprovalKind, CommandAccepted, CommandAcknowledgement, CommandRejected, CommandResult,
-    EventKind, Notice, Section, SessionNamed, SessionStatus, ShellCommand, ShellCommandDelta,
-    ShellCommandStarted, SteeringQueue, TurnStarted,
+    EventKind, FiberExited, Notice, Section, SessionNamed, SessionStatus, ShellCommand,
+    ShellCommandDelta, ShellCommandStarted, SteeringQueue, TurnStarted,
 };
 use contract::shapes::ContentPart;
 use contract::{CommandId, Envelope, ErrorCode, HubEventKind, HubLine, Seq, SessionId};
@@ -2198,15 +2197,9 @@ impl App {
         } else {
             None
         };
-        let startup_failure = startup_session.and_then(|session| {
-            let failure = self
-                .home_path
-                .as_deref()
-                .and_then(|home| pre_first_turn_failure(home, &session));
+        if let Some(session) = startup_session {
             self.end_mcp_progress(&session);
-            failure
-        });
-        let (code, message) = startup_failure.unwrap_or((code, message));
+        }
         if let Some(session) = session.as_ref()
             && self
                 .outbox
@@ -2504,6 +2497,53 @@ impl App {
         // item-session and other-session exits below, which clear the
         // pending entry and return before `items_line`, do not leave it.
         let waiting = answer.and_then(|answer| answer.waiting.as_ref());
+        if envelope.kind() == EventKind::FiberExited
+            && self
+                .outbox
+                .startup_mcp
+                .as_ref()
+                .is_some_and(|progress| progress.session == envelope.session_id)
+            && let Some(exited) = read!(envelope, FiberExited)
+            && let Some(error) = exited.error
+        {
+            // The hub sends the durable exit before settling its pending
+            // subscribe or prompt. Treat that line as the authoritative
+            // first-turn failure, so the following generic rejection cannot
+            // replace its notice or consume the prompt.
+            let subscribe_ids: Vec<String> = self
+                .outbox
+                .tags()
+                .filter_map(|(id, waiting)| {
+                    if let Waiting::Subscribe { session, .. } = waiting
+                        && session == &envelope.session_id
+                    {
+                        Some(id.to_owned())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            for id in subscribe_ids {
+                self.outbox.settled(&id);
+                self.outbox.answered(&id);
+            }
+            let prompt_id = self
+                .outbox
+                .pending
+                .iter()
+                .find_map(|(id, (kind, _))| (*kind == Kind::Prompt).then(|| id.clone()));
+            if let Some(id) = prompt_id {
+                self.rejected_session(
+                    &id,
+                    error.code,
+                    error.message,
+                    Some(envelope.session_id.clone()),
+                    None,
+                );
+            } else {
+                self.notices.push(error.code, error.message);
+            }
+        }
         if matches!(
             envelope.kind(),
             EventKind::TurnStarted | EventKind::FiberExited
@@ -2888,60 +2928,6 @@ pub(crate) fn text_of(parts: &[ContentPart]) -> String {
             ContentPart::Image { .. } | ContentPart::Pdf(_) | ContentPart::Unknown => None,
         })
         .collect()
-}
-
-/// Reads the error for an exited session that never began a turn. The
-/// recent index locates the project's log; the log remains the source of the
-/// failure itself (`docs/state.md`, "Sessions and resume").
-fn pre_first_turn_failure(home: &Path, session: &SessionId) -> Option<(ErrorCode, String)> {
-    if !contract::is_minted_session_id(session.as_str()) {
-        return None;
-    }
-    let recent = fs::read_to_string(home.join("recent.jsonl")).ok()?;
-    let project = recent.lines().rev().find_map(|line| {
-        let row: Value = serde_json::from_str(line).ok()?;
-        if row.get("session_id")?.as_str()? == session.as_str() {
-            row.get("project")?.as_str().map(str::to_owned)
-        } else {
-            None
-        }
-    })?;
-    let project_dir = fs::read_dir(home.join("projects"))
-        .ok()?
-        .filter_map(Result::ok)
-        .find_map(|entry| {
-            let name = entry.file_name();
-            (name.to_str() == Some(project.as_str())).then(|| entry.path())
-        })?;
-    let events = fs::read_to_string(
-        project_dir
-            .join("sessions")
-            .join(session.as_str())
-            .join("events.jsonl"),
-    )
-    .ok()?;
-    let mut turn_started = false;
-    let mut failure = None;
-    for line in events.lines() {
-        let Ok(event) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        match event.get("kind").and_then(Value::as_str) {
-            Some("turn_started") => turn_started = true,
-            Some("fiber_exited") => {
-                failure = event
-                    .get("payload")
-                    .and_then(|payload| payload.get("error"))
-                    .cloned()
-                    .and_then(|error| {
-                        serde_json::from_value::<contract::shapes::Failure>(error).ok()
-                    })
-                    .map(|failure| (failure.code, failure.message));
-            }
-            _ => {}
-        }
-    }
-    (!turn_started).then_some(failure).flatten()
 }
 
 /// The text of the notice for a `stream_closed` on the open session

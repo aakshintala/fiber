@@ -40,7 +40,7 @@ mod steer;
 #[cfg(test)]
 mod blocked_before_message;
 #[cfg(test)]
-mod startup_failure;
+mod startup_failure_tests;
 
 pub(crate) use card::DrawSummary;
 #[cfg(test)]

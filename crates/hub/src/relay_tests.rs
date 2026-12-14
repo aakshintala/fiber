@@ -4916,6 +4916,217 @@ fn an_indeterminate_answer_from_the_session_is_forwarded_and_never_routed() {
     assert!(ended.received_ids().is_empty(), "nothing is delivered");
 }
 
+/// One real relay connection whose final log event is a pre-first-turn exit.
+/// The fixture can order that exit against the live stream, a replay fold,
+/// the session's closing acknowledgement, and EOF without timing races.
+fn pending_subscribe_exit_output(
+    level: &str,
+    closing_ack: bool,
+    live_exit: bool,
+    folded_last_seq: Option<u64>,
+) -> (String, Vec<u8>) {
+    use std::sync::{Arc, Mutex};
+
+    const SID: &str = "s_0123456789abcdef";
+    let held = fakes::TempDir::new("pending-full-exit");
+    let dir = held.path().join("h");
+    std::fs::create_dir_all(&dir).unwrap();
+    let workspace = dir.join("w");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let session_dir = dir.join("projects").join("-w").join("sessions").join(SID);
+    std::fs::create_dir_all(&session_dir).unwrap();
+    let final_line = format!(
+        r#"{{ "kind" : "fiber_exited", "seq" : 1, "session_id" : "{SID}", "ts" : 2, "schema_version" : 1, "payload" : {{ "exit_code" : 1, "usage" : {{ "tokens" : {{ "input" : 0, "cache_read" : 0, "cache_write" : {{}}, "output" : 0 }}, "cost" : 0.0, "subscription_cost" : 0.0 }}, "error" : {{ "code" : "mcp_required_server_failed", "message" : "The required MCP server failed to start." }} }} }}"#
+    );
+    std::fs::write(
+        session_dir.join("events.jsonl"),
+        format!(
+            "{}\n{final_line}\n",
+            crate::testkit::started_line(SID, &workspace.to_string_lossy(), None)
+        ),
+    )
+    .unwrap();
+
+    let starter = crate::fake::FakeStarter::exit_with(
+        &dir,
+        crate::fake::failure(
+            contract::ErrorCode::McpRequiredServerFailed,
+            "The required MCP server failed to start.",
+        ),
+    );
+    let timed: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let hub = Arc::new(crate::testkit::hub(&dir, Arc::new(starter), timed));
+    let relays: Arc<Mutex<Relays>> = Arc::new(Mutex::new(Relays::default()));
+    let epoch = crate::connection::lock(&relays).mint();
+    let order = crate::connection::lock(&relays).order.clone();
+    let subscribe = json!({
+        "id": "c_subscribe",
+        "command": "subscribe",
+        "args": {"level": level},
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let kept: Kept = Arc::new(Mutex::new(vec![(
+        "c_subscribe".to_owned(),
+        subscribe.clone(),
+        CommandState::Written,
+    )]));
+    crate::retire::enqueue_new(
+        &order,
+        SID,
+        &CommandId("c_subscribe".to_owned()),
+        &subscribe,
+    );
+    crate::retire::report(
+        &order,
+        &CommandId("c_subscribe".to_owned()),
+        CommandState::Written,
+    );
+
+    let (session, mut session_peer) = UnixStream::pair().unwrap();
+    let reader = session.try_clone().unwrap();
+    crate::connection::lock(&relays).entries.push(Relay {
+        session: SID.to_owned(),
+        epoch,
+        writer: session,
+        kept: Arc::clone(&kept),
+        replayed: Replayed::default(),
+        thread: None,
+        retiring: None,
+        target: RelayTarget::LiveUnreadable,
+    });
+    let (client_write, mut client_read) = UnixStream::pair().unwrap();
+    let client_writer = Arc::new(Mutex::new(client_write));
+    let replayed = Replayed::default();
+    if folded_last_seq.is_some() {
+        crate::connection::lock(&replayed).push("c_replayed".to_owned());
+    }
+    let thread = start_relay_thread_with_replayed(
+        SID,
+        epoch,
+        reader,
+        Arc::clone(&hub),
+        Arc::clone(&client_writer),
+        Arc::clone(&relays),
+        kept,
+        replayed,
+    );
+
+    if let Some(last_seq) = folded_last_seq {
+        let mut ack = serde_json::to_vec(&json!({
+            "kind": "command_accepted",
+            "payload": {
+                "command_id": "c_replayed",
+                "result": {"last_seq": last_seq},
+            },
+        }))
+        .unwrap();
+        ack.push(b'\n');
+        session_peer.write_all(&ack).unwrap();
+    }
+    if live_exit {
+        session_peer.write_all(final_line.as_bytes()).unwrap();
+        session_peer.write_all(b"\n").unwrap();
+    }
+    if closing_ack {
+        let mut ack = serde_json::to_vec(&rejection("c_subscribe", "closing")).unwrap();
+        ack.push(b'\n');
+        session_peer.write_all(&ack).unwrap();
+    }
+    drop(session_peer);
+    join_within_deadline(thread);
+    crate::connection::lock(&client_writer)
+        .shutdown(std::net::Shutdown::Write)
+        .unwrap();
+    let mut output = Vec::new();
+    client_read.read_to_end(&mut output).unwrap();
+    (final_line, output)
+}
+
+fn nonempty_lines(bytes: &[u8]) -> Vec<&[u8]> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+fn assert_subscribe_rejection(line: &[u8]) {
+    let rejection: Value = serde_json::from_slice(line).unwrap();
+    assert_eq!(rejection["kind"], "command_rejected", "{rejection}");
+    assert_eq!(
+        rejection["payload"]["command_id"], "c_subscribe",
+        "{rejection}"
+    );
+    assert_eq!(
+        rejection["payload"]["code"], "mcp_required_server_failed",
+        "{rejection}"
+    );
+}
+
+#[test]
+fn a_pending_full_subscribe_gets_the_logged_exit_before_eof_rejection() {
+    let (final_line, output) = pending_subscribe_exit_output("full", false, false, None);
+    let lines = nonempty_lines(&output);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the exit and its rejection are each sent once"
+    );
+    assert_eq!(
+        lines[0],
+        final_line.as_bytes(),
+        "the log bytes are preserved"
+    );
+    assert_subscribe_rejection(lines[1]);
+}
+
+#[test]
+fn a_pending_full_subscribe_gets_the_logged_exit_before_closing_rejection() {
+    let (final_line, output) = pending_subscribe_exit_output("full", true, false, None);
+    let lines = nonempty_lines(&output);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the exit and its rejection are each sent once"
+    );
+    assert_eq!(
+        lines[0],
+        final_line.as_bytes(),
+        "the log bytes are preserved"
+    );
+    assert_subscribe_rejection(lines[1]);
+}
+
+#[test]
+fn a_live_logged_exit_is_not_forwarded_twice_for_a_pending_full_subscribe() {
+    let (final_line, output) = pending_subscribe_exit_output("full", false, true, None);
+    let lines = nonempty_lines(&output);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the live exit is not duplicated before rejection"
+    );
+    assert_eq!(lines[0], final_line.as_bytes());
+    assert_subscribe_rejection(lines[1]);
+}
+
+#[test]
+fn a_folded_logged_exit_is_not_forwarded_again_for_a_pending_full_subscribe() {
+    let (_, output) = pending_subscribe_exit_output("full", false, false, Some(1));
+    let lines = nonempty_lines(&output);
+    assert_eq!(lines.len(), 1, "the fold already included the final exit");
+    assert_subscribe_rejection(lines[0]);
+}
+
+#[test]
+fn a_pending_summary_subscribe_does_not_receive_the_logged_exit() {
+    let (_, output) = pending_subscribe_exit_output("summary", false, false, None);
+    let lines = nonempty_lines(&output);
+    assert_eq!(lines.len(), 1, "only the command rejection reaches summary");
+    assert_subscribe_rejection(lines[0]);
+}
+
 /// `docs/invocation.md`, "What the hub speaks" (#3616): a command whose
 /// write fails after the session may have read a byte — a whole JSON body
 /// without its line feed counts — is answered `indeterminate` and never
