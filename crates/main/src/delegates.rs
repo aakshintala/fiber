@@ -46,9 +46,7 @@ pub(crate) fn sandbox_snapshot_reader(
 }
 
 /// Reads the session's run layer for each delegate launch.
-pub(crate) fn run_layer_snapshot_reader(
-    run_layer: &[String],
-) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
+fn run_layer_snapshot_reader(run_layer: &[String]) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
     let run_layer = run_layer.to_vec();
     Arc::new(move || run_layer.clone())
 }
