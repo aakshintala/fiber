@@ -2124,6 +2124,7 @@ mod tests {
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
         assert!(report.imported.skills.is_empty());
         assert!(report.imported.instructions.is_empty());
+        assert!(reason_for(&report, "CLAUDE.md").is_empty());
         assert!(report.imported.mcp_servers.is_empty());
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),

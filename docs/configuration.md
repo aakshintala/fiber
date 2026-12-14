@@ -778,9 +778,10 @@ A skill Fiber already reads from another source, such as a Claude Code skill
 whose directory is a link into `~/.agents/skills/` or one whose name is
 already in `~/.agents/skills/`, is not copied: it goes to left-behind with
 "already read from <path>", whatever other reason would also leave it behind.
-Here "already read" means that discovery would load it. A skill with an
-invalid header also goes to left-behind with the reason
-"has an invalid skill header".
+Here "already read" means that discovery would load it.
+
+A skill whose header does not parse goes to left-behind with the reason
+"has an invalid skill header" (`docs/system-prompt.md`, "Skills").
 
 One receipt file per source sits at the top of Fiber home,
 `import-claude-code.json` and `import-codex.json`, each holding its source,
