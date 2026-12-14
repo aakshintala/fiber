@@ -653,38 +653,69 @@ fn enrich(
 ) -> Vec<ModelData> {
     models
         .into_iter()
-        .map(|mut model| {
+        .map(|model| {
             let table = generated.iter().find(|known| known.id == model.id);
             let (source, id) = resolve(&model.id, meta);
             let fetched = catalog.get(&source).and_then(|value| value.get(&id));
             if table.is_none() && fetched.is_none() {
                 return cautious_model(model);
             }
+            let mut model = if let Some(table) = table {
+                // Discovery overrides only fields it sets; package defaults keep the rest.
+                let mut merged = table.clone();
+                merged.id = model.id;
+                merged.protocol = model.protocol;
+                merged.base_url = model.base_url;
+                if model.wire_model.is_some() {
+                    merged.wire_model = model.wire_model;
+                }
+                if model.name.is_some() {
+                    merged.name = model.name;
+                }
+                if !model.compat.is_empty() {
+                    merged.compat = model.compat;
+                }
+                if model.deferred_tools {
+                    merged.deferred_tools = true;
+                }
+                if !model.extra_body.is_empty() {
+                    merged.extra_body = model.extra_body;
+                }
+                if model.context_window.is_some() {
+                    merged.context_window = model.context_window;
+                }
+                if model.max_output_tokens.is_some() {
+                    merged.max_output_tokens = model.max_output_tokens;
+                }
+                if !model.input.is_empty() {
+                    merged.input = model.input;
+                }
+                if model.cost.is_some() {
+                    merged.cost = model.cost;
+                }
+                if model.subscription {
+                    merged.subscription = true;
+                }
+                if model.web_search.is_some() {
+                    merged.web_search = model.web_search;
+                }
+                if !model.thinking_levels.is_empty() {
+                    merged.thinking_levels = model.thinking_levels;
+                }
+                if model.thinking_default.is_some() {
+                    merged.thinking_default = model.thinking_default;
+                }
+                if model.prompt_addendum.is_some() {
+                    merged.prompt_addendum = model.prompt_addendum;
+                }
+                if model.omit_reason.is_some() {
+                    merged.omit_reason = model.omit_reason;
+                }
+                merged
+            } else {
+                model
+            };
             model.is_new = false;
-            if let Some(table) = table {
-                if model.name.is_none() {
-                    model.name.clone_from(&table.name);
-                }
-                if model.context_window.is_none_or(|value| value == 0) {
-                    model.context_window = table.context_window;
-                }
-                if model.max_output_tokens.is_none_or(|value| value == 0) {
-                    model.max_output_tokens = table.max_output_tokens;
-                }
-                if model.input.is_empty() {
-                    model.input.clone_from(&table.input);
-                }
-                if model.compat.is_empty() {
-                    model.compat.clone_from(&table.compat);
-                }
-                if model.cost.is_none() {
-                    model.cost.clone_from(&table.cost);
-                }
-                if model.thinking_levels.is_empty() {
-                    model.thinking_levels.clone_from(&table.thinking_levels);
-                    model.thinking_default = table.thinking_default;
-                }
-            }
             if fetched.is_some()
                 && let Some(merged) = merge(vec![model.clone()], meta, catalog).into_iter().next()
             {
