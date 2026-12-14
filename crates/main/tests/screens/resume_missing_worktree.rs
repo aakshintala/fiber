@@ -68,9 +68,18 @@ fn read_only_screen(grid: &Grid) -> bool {
         && grid.contents.contains("note.txt")
 }
 
-/// Starts a changed `ask --worktree` session, removes its worktree, and
-/// opens its log. The branch is deleted only in the absent-branch case.
-fn resume_missing_worktree(branch_survives: bool) {
+fn stop_resume_hub(setup: &Setup) {
+    let home = setup.home();
+    let home = home.to_string_lossy();
+    let processes = support::pty::list_processes(setup.deadline.left());
+    for pid in support::pty::hub_pids(&processes, &home) {
+        fakes::kill_pid(pid, "KILL").unwrap();
+    }
+}
+
+/// Starts a changed `ask --worktree` session, commits its file on the
+/// session branch, removes the worktree, then resumes on the same branch.
+fn resume_missing_worktree_on_surviving_branch() {
     let setup = Setup::new();
     let server = ProviderServer::start([write_call("note.txt", "changed\n"), hello()]).unwrap();
     setup.provider(&server);
@@ -84,41 +93,51 @@ fn resume_missing_worktree(branch_survives: bool) {
     let first = support::run_from(output);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     let started = first.first("session_started");
-    let id = started["session_id"].as_str().unwrap().to_owned();
-    let worktree = PathBuf::from(started["payload"]["worktree"]["path"].as_str().unwrap());
-    let branch = started["payload"]["worktree"]["branch"]
-        .as_str()
-        .unwrap()
+    let id = started
+        .get("session_id")
+        .and_then(|value| value.as_str())
+        .expect("session_started has a session id")
+        .to_owned();
+    let worktree_record = started
+        .get("payload")
+        .and_then(|payload| payload.get("worktree"))
+        .expect("session_started records its worktree");
+    let worktree = PathBuf::from(
+        worktree_record
+            .get("path")
+            .and_then(|value| value.as_str())
+            .expect("the worktree has a path"),
+    );
+    let branch = worktree_record
+        .get("branch")
+        .and_then(|value| value.as_str())
+        .expect("the worktree has a branch")
         .to_owned();
     assert_eq!(branch, format!("fiber/{id}"));
     assert!(
         worktree.join("note.txt").is_file(),
         "the session changed a file"
     );
+    support::git(setup.deadline, &worktree, &["add", "note.txt"]);
+    support::git(
+        setup.deadline,
+        &worktree,
+        &["commit", "--quiet", "-m", "preserve the session file"],
+    );
     assert!(
         branch_exists(&setup, &branch),
-        "the branch survives the exited session"
+        "the branch survives the session"
     );
     let branch_head = support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]);
 
     fs::remove_dir_all(&worktree).unwrap();
-    if !branch_survives {
-        support::git(
-            setup.deadline,
-            &setup.workspace(),
-            &["worktree", "prune", "--expire", "now"],
-        );
-        support::git(
-            setup.deadline,
-            &setup.workspace(),
-            &["branch", "-D", &branch],
-        );
-    }
-    assert_eq!(
-        branch_exists(&setup, &branch),
-        branch_survives,
-        "the setup has the requested branch state"
+    support::git(
+        setup.deadline,
+        &setup.workspace(),
+        &["worktree", "prune", "--expire", "now"],
     );
+    assert!(!worktree.exists(), "the recorded worktree is gone");
+    assert!(branch_exists(&setup, &branch), "the branch still exists");
 
     let mut run = Run::spawn(
         &setup,
@@ -127,14 +146,21 @@ fn resume_missing_worktree(branch_survives: bool) {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    let grid = run.wait_screen_any("the read-only view or a resume failure", |grid| {
-        read_only_screen(grid)
-            || grid.contents.contains("already exists")
-            || (grid.contents.contains("note.txt") && grid.contents.contains("ok"))
+    let grid = run.wait_screen_any("the restored worktree screen", |grid| {
+        !grid.contents.contains("Read only.") && grid.contents.contains("note.txt")
     });
     assert!(
-        read_only_screen(&grid),
-        "a missing worktree opens read-only without changing its branch: {}",
+        worktree.is_dir(),
+        "resume recreates the worktree at its recorded path"
+    );
+    assert_eq!(
+        support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]),
+        branch_head,
+        "resume leaves the surviving branch at its original commit"
+    );
+    assert!(
+        grid.contents.contains("note.txt"),
+        "the resumed screen shows the recorded file: {}",
         grid.contents
     );
 
@@ -144,27 +170,65 @@ fn resume_missing_worktree(branch_survives: bool) {
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
-    assert!(!worktree.exists(), "resume never rebuilds the worktree");
-    assert_eq!(
-        branch_exists(&setup, &branch),
-        branch_survives,
-        "resume never creates or deletes the branch"
+}
+
+/// Starts a plain-workspace session under the repository, removes that
+/// workspace, and verifies that the unrecoverable session opens read-only.
+fn missing_plain_workspace_opens_read_only() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([write_call("note.txt", "changed\n"), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup);
+    let workspace = setup.workspace().join("plain");
+    fs::create_dir(&workspace).unwrap();
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(&workspace);
+
+    let output = run_to_exit(setup.deadline, "`fiber ask` to exit", command);
+    let first = support::run_from(output);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let started = first.first("session_started");
+    let id = started
+        .get("session_id")
+        .and_then(|value| value.as_str())
+        .expect("session_started has a session id")
+        .to_owned();
+    let recorded_workspace = started
+        .get("payload")
+        .and_then(|payload| payload.get("workspace"))
+        .and_then(|value| value.as_str())
+        .expect("session_started has a workspace");
+    assert_eq!(recorded_workspace, workspace.to_string_lossy());
+    fs::remove_dir_all(&workspace).unwrap();
+
+    let mut run = Run::spawn(
+        &setup,
+        240,
+        48,
+        &["resume", &id],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    if branch_survives {
-        assert_eq!(
-            support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]),
-            branch_head,
-            "resume leaves the surviving branch at its original commit"
-        );
-    }
+    let grid = run.wait_screen_any("the read-only view", read_only_screen);
+    assert!(read_only_screen(&grid), "{}", grid.contents);
+
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the terminal's resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    drop(run);
+    stop_resume_hub(&setup);
+    assert!(
+        !workspace.exists(),
+        "the unrecoverable workspace stays absent"
+    );
 }
 
 #[test]
-fn a_missing_worktree_with_its_branch_opens_read_only() {
-    resume_missing_worktree(true);
+fn a_missing_worktree_with_its_surviving_branch_resumes_on_that_branch() {
+    resume_missing_worktree_on_surviving_branch();
 }
 
 #[test]
-fn a_missing_worktree_without_its_branch_opens_read_only() {
-    resume_missing_worktree(false);
+fn a_missing_plain_workspace_opens_read_only() {
+    missing_plain_workspace_opens_read_only();
 }

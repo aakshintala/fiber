@@ -3492,7 +3492,7 @@ fn a_command_routed_while_its_relay_drains_is_passed_on() {
 }
 
 #[test]
-fn a_removed_workspace_resumes_in_its_recorded_repository() {
+fn a_removed_worktree_with_its_repository_resumes_in_the_repository() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3500,8 +3500,10 @@ fn a_removed_workspace_resumes_in_its_recorded_repository() {
         false,
         json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
     );
+    fs::create_dir_all(&repository).unwrap();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
+
     assert!(resumed(&hub).is_ok());
     assert_eq!(starter.resumed(), [(sid(), repository)]);
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
@@ -3524,7 +3526,7 @@ fn a_present_workspace_resumes_in_the_workspace_whatever_repository_is_recorded(
 }
 
 #[test]
-fn a_removed_workspace_with_its_repository_present_is_readable_and_refused_before_any_start() {
+fn a_removed_worktree_with_its_repository_resumes_through_serve_without_read_only_replay() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3534,23 +3536,12 @@ fn a_removed_workspace_with_its_repository_present_is_readable_and_refused_befor
     );
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
-    assert_eq!(
-        super::gone_readable(&temp.dir, &sid()),
-        Some((session_dir(&temp), workspace.clone()))
-    );
+    assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
 
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
-    let refused = refused(resumed(&hub));
-    assert_eq!(refused.code, contract::ErrorCode::IoFailed);
-    assert_eq!(
-        refused.message,
-        format!(
-            "Session {SID} could not resume: {} no longer exists",
-            workspace.display()
-        )
-    );
-    assert!(starter.resumed().is_empty(), "no process starts");
+    assert!(resumed(&hub).is_ok());
+    assert_eq!(starter.resumed(), [(sid(), repository)]);
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
@@ -3636,7 +3627,7 @@ impl Starter for MissingStarter {
 }
 
 #[test]
-fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
+fn a_removed_worktree_with_a_gone_repository_is_refused_before_the_starter_starts() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3644,9 +3635,7 @@ fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
         false,
         json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
     );
-    // The workspace and its repository are both gone, so the launch
-    // target was already missing when the starter failed: the confirmed
-    // case, refused with the ruled shape and no wrapper period.
+    // Both paths are gone, so the read-only view names the repository.
     let starter = Arc::new(MissingStarter::new());
     let hub = temp.hub_with(starter.clone());
     let refused = refused(resumed(&hub));
@@ -3658,7 +3647,7 @@ fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
             repository.display()
         )
     );
-    assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(starter.tried().is_empty(), "no process starts");
     assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
@@ -3799,7 +3788,7 @@ fn a_lookup_error_other_than_not_found_keeps_the_workspace() {
 }
 
 #[test]
-fn a_removed_workspace_resumes_in_its_recorded_repository_through_serve() {
+fn a_removed_workspace_with_a_gone_repository_is_refused_through_serve() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3811,8 +3800,19 @@ fn a_removed_workspace_resumes_in_its_recorded_repository_through_serve() {
     let hub = temp.hub(starter.clone());
     let mut client = Client::connect(&hub);
     client.send("c_1", "subscribe");
-    assert_eq!(client.acknowledged("the subscribe"), "c_1");
-    assert_eq!(starter.resumed(), [(sid(), repository)]);
+    let rejected = client.next("the missing-worktree refusal");
+    assert_eq!(rejected["kind"], "command_rejected", "{rejected}");
+    assert_eq!(rejected["payload"]["code"], "io_failed", "{rejected}");
+    assert_eq!(rejected["payload"]["command_id"], "c_1", "{rejected}");
+    assert_eq!(
+        rejected["payload"]["message"],
+        format!(
+            "Session {SID} could not resume: {} no longer exists",
+            repository.display()
+        ),
+        "{rejected}"
+    );
+    assert!(starter.resumed().is_empty(), "no process starts");
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 

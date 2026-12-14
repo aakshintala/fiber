@@ -719,27 +719,67 @@ fn recreate_refuses_a_plain_a_root_and_a_missing_repository() {
 }
 
 #[test]
-fn recreate_with_an_existing_branch_keeps_it_where_it_was() {
+fn recreate_with_an_existing_branch_reuses_its_original_commit() {
     fakes::within(
-        "recreate_with_an_existing_branch_keeps_it_where_it_was",
+        "recreate_with_an_existing_branch_reuses_its_original_commit",
         Deadline::after(BUDGET),
         || {
             let home = repo("worktree-recreate-branch");
             git(home.path(), &["branch", "fiber/y"]);
             let sha = git(home.path(), &["rev-parse", "fiber/y"]);
             let path = home.path().join("wt");
-            let err = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap_err();
-            match &err {
+            let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
+
+            assert_eq!(created.base, sha);
+            assert_eq!(created.branch, "fiber/y");
+            assert_eq!(created.path, fs::canonicalize(&path).unwrap());
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(path.join("file.txt").is_file());
+            assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
+        },
+    );
+}
+
+#[test]
+fn recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it() {
+    fakes::within(
+        "recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-recreate-branch-in-use");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let existing = home.path().join("existing");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    existing.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            let path = home.path().join("wt");
+
+            let error = recreate(&home.path().join(".git"), &path, "fiber/y", &direct)
+                .expect_err("a branch checked out elsewhere cannot be reused");
+
+            match &error {
                 Error::Exists { path } => {
                     assert_eq!(path, &PathBuf::from("refs/heads/fiber/y"));
                 }
                 Error::GitMissing
                 | Error::NotARepository { .. }
                 | Error::Git { .. }
-                | Error::Io { .. } => panic!("expected Exists, found {err:?}"),
+                | Error::Io { .. } => {
+                    panic!("expected Exists, found {error:?}")
+                }
             }
             assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
-            assert!(!exists(&path), "the path was left alone");
+            assert!(existing.join("file.txt").is_file());
+            assert!(!path.exists(), "the missing destination stays absent");
+            assert_eq!(worktree_of(inspect(&existing).unwrap()).branch, "fiber/y");
         },
     );
 }

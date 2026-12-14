@@ -486,16 +486,16 @@ fn finish_ends_before_it_reports() {
 }
 
 #[test]
-fn a_missing_recorded_worktree_is_not_recreatable() {
+fn a_missing_recorded_worktree_with_a_repository_is_recreatable() {
     let home = fakes::TempDir::new("main-resume-recreatable");
     let missing = home.path().join("wt");
     assert!(
-        !recreatable(Some(&Worktree {
+        recreatable(Some(&Worktree {
             path: missing.to_string_lossy().into_owned(),
             branch: "fiber/x".to_owned(),
             repository: Some("/repo/.git".to_owned()),
         })),
-        "a recorded repository does not make a missing path recreatable"
+        "a recorded repository makes a missing path a recreation candidate"
     );
     let present = home.path().join("present");
     std::fs::create_dir(&present).unwrap();
@@ -523,7 +523,7 @@ fn a_missing_recorded_worktree_is_not_recreatable() {
             branch: "fiber/x".to_owned(),
             repository: None,
         })),
-        "no recorded repository recreates nothing"
+        "no recorded repository cannot recreate the path"
     );
     assert!(!recreatable(None), "no recorded worktree recreates nothing");
 }
@@ -585,19 +585,22 @@ fn recorded_env_defaults_when_absent() {
 }
 
 #[test]
-fn enter_worktree_refuses_a_missing_recorded_worktree_without_recreating_it() {
+fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
     let home = fakes::TempDir::new("main-resume-enter-missing");
     let worktree = home.path().join("wt");
-    let repository = home.path().join("repo/.git");
-    std::fs::create_dir_all(&repository).unwrap();
+    let repository = fakes::git::repo("main-resume-enter-missing-repository");
+    let repository_path = repository.path().join(".git");
+    let branch = "fiber/s_0123456789abcdef";
+    fakes::git::git(repository.path(), &["branch", branch]);
+    let branch_head = fakes::git::git(repository.path(), &["rev-parse", branch]);
     let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
     let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
     let reads = Arc::new(crate::switch::Reads::default());
-    match enter_worktree(
+    let isolation = match enter_worktree(
         Some(Worktree {
             path: worktree.to_string_lossy().into_owned(),
-            branch: "fiber/s_0123456789abcdef".to_owned(),
-            repository: Some(repository.to_string_lossy().into_owned()),
+            branch: branch.to_owned(),
+            repository: Some(repository_path.to_string_lossy().into_owned()),
         }),
         home.path(),
         &SessionId("s_0123456789abcdef".into()),
@@ -606,24 +609,20 @@ fn enter_worktree_refuses_a_missing_recorded_worktree_without_recreating_it() {
         &reads,
         false,
     ) {
-        Err(error) => {
-            assert!(
-                matches!(
-                    &error.failure,
-                    doors::SessionError::Forwarded(failure)
-                        if failure.code == ErrorCode::IoFailed
-                            && failure.message == format!("{} no longer exists", worktree.display())
-                ),
-                "a missing worktree is refused with its exact path: {error:?}"
-            );
-            assert!(error.isolation.is_none(), "nothing was made");
-        }
-        Ok(_) => panic!("a missing worktree is refused"),
-    }
-    assert!(!worktree.exists(), "the missing worktree stays absent");
+        Ok(super::Held::Made(isolation)) => isolation,
+        Ok(_) => panic!("a missing worktree is recreated"),
+        Err(error) => panic!("the recorded repository restores the worktree: {error:?}"),
+    };
+
+    assert!(worktree.join("file.txt").is_file());
+    assert_eq!(
+        fakes::git::git(repository.path(), &["rev-parse", branch]),
+        branch_head
+    );
+    isolation.end();
     assert!(
-        repository.is_dir(),
-        "the recorded repository stays untouched"
+        !worktree.exists(),
+        "a clean recreated worktree is removed at end"
     );
 }
 
