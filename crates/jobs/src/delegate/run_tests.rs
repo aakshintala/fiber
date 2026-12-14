@@ -481,6 +481,7 @@ impl Rig {
             prompt: "hi".into(),
             workspace: self.events.parent().unwrap().to_path_buf(),
             added: Vec::new(),
+            run_layer: Vec::new(),
             sandbox: Vec::new(),
             start: Start::Fresh(Fresh::Spawn {
                 model: "fake/m".into(),
@@ -4235,6 +4236,7 @@ fn the_fold_starts_from_the_run_boundary() {
         prompt: "hi".into(),
         workspace: rig.events.parent().unwrap().to_path_buf(),
         added: Vec::new(),
+        run_layer: Vec::new(),
         sandbox: Vec::new(),
         start: Start::Fresh(Fresh::Spawn {
             model: "fake/m".into(),

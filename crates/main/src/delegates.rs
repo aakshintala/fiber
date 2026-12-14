@@ -45,6 +45,14 @@ pub(crate) fn sandbox_snapshot_reader(
     })
 }
 
+/// Reads the session's run layer for each delegate launch.
+pub(crate) fn run_layer_snapshot_reader(
+    run_layer: &[String],
+) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
+    let run_layer = run_layer.to_vec();
+    Arc::new(move || run_layer.clone())
+}
+
 static DEPTH: OnceLock<u32> = OnceLock::new();
 
 pub(crate) fn set_depth(depth: u32) {
@@ -104,6 +112,8 @@ pub(crate) struct Delegates {
     /// the first `retain`.
     loaded: Mutex<Option<Vec<String>>>,
     sandbox: crate::settings::SandboxHandle,
+    /// The session's run layer, forwarded to each child launch.
+    run_layer: Vec<String>,
     host: Arc<crate::keeper::Host>,
     command_host: Arc<dyn contract::keeper::CommandHost>,
     /// The session's protected paths, so a delegate's worktree is recorded
@@ -147,8 +157,9 @@ impl Delegates {
         clock: Arc<dyn Clock>,
         resolve: jobs::Resolve,
         sandbox: crate::settings::SandboxHandle,
+        run_layer: Vec<String>,
     ) -> Self {
-        let launch = launcher(&fiber);
+        let launch = launcher_with_run_layer(&fiber, run_layer_snapshot_reader(&run_layer));
         let host = crate::keeper::Host::session(
             fiber.clone(),
             home.clone(),
@@ -176,6 +187,7 @@ impl Delegates {
             quota: None,
             loaded: Mutex::new(None),
             sandbox,
+            run_layer,
             command_host: Arc::clone(&host) as Arc<dyn contract::keeper::CommandHost>,
             host,
             protection: None,
@@ -260,6 +272,7 @@ impl Delegates {
             workspace: self.workspace.clone(),
             inherited: inherited_roots_reader(&self.sessions, &self.parent),
             sandbox: sandbox_snapshot_reader(&self.sandbox),
+            run_layer: run_layer_snapshot_reader(&self.run_layer),
             events_for: Arc::new(move |workspace, id| {
                 let sessions = log::sessions_dir(&home, &worktree::project(workspace));
                 log::SessionDir::new(&sessions, id).events()
@@ -875,9 +888,19 @@ fn catalogue(
 /// re-executed as a one-turn child session of its parent
 /// (`docs/delegates.md`, "Lifetime"). The runner sets the stdio, the
 /// process group and the lifeline around it.
+#[cfg(test)]
 pub(crate) fn launcher(fiber: &Path) -> jobs::Launch {
+    launcher_with_run_layer(fiber, Arc::new(Vec::new))
+}
+
+/// Builds a launch whose resume path reads the parent's run layer from the
+/// same snapshot the delegate tools use.
+fn launcher_with_run_layer(
+    fiber: &Path,
+    run_layer: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+) -> jobs::Launch {
     let fiber = fiber.to_path_buf();
-    Arc::new(move |launched: &jobs::Launched| command(&fiber, launched))
+    Arc::new(move |launched: &jobs::Launched| command(&fiber, launched, &run_layer))
 }
 
 /// Runs `create`, a Fiber-made worktree creation in a repository `workspace`
@@ -1001,7 +1024,11 @@ pub(crate) fn worktree_finisher(home: &Path, clock: &Arc<dyn Clock>) -> jobs::Fi
     })
 }
 
-fn command(fiber: &Path, launched: &jobs::Launched) -> Command {
+fn command(
+    fiber: &Path,
+    launched: &jobs::Launched,
+    run_layer_snapshot: &Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+) -> Command {
     // What the child runs as: a spawn carries its resolved model and an
     // optional credential override, a fork carries its point and neither
     // a model nor a credential, and a resume carries neither, continuing
@@ -1036,6 +1063,36 @@ fn command(fiber: &Path, launched: &jobs::Launched) -> Command {
         ),
         jobs::Start::Resume => (None, Vec::new(), true, None, None),
     };
+    let (skip_model, skip_credential) = match &launched.start {
+        jobs::Start::Fresh(jobs::Fresh::Spawn { model, credential }) => (
+            true,
+            credential.as_ref().map(|_| {
+                let provider = model.split('/').next().unwrap_or_default();
+                config::path::display(&[
+                    "providers".to_owned(),
+                    provider.to_owned(),
+                    "credential".to_owned(),
+                ])
+            }),
+        ),
+        jobs::Start::Fresh(jobs::Fresh::Fork { .. }) | jobs::Start::Resume => (false, None),
+    };
+    let run_layer = if matches!(&launched.start, jobs::Start::Resume) {
+        run_layer_snapshot()
+    } else {
+        launched.run_layer.clone()
+    };
+    overrides.extend(
+        run_layer
+            .iter()
+            .filter(|entry| {
+                // Keep malformed input intact for the child to reject too:
+                // its parent configuration normally rejects it first.
+                let key = entry.split_once('=').map_or(entry.as_str(), |(key, _)| key);
+                !(skip_model && key == "model") && skip_credential.as_deref() != Some(key)
+            })
+            .cloned(),
+    );
     overrides.extend(launched.sandbox.iter().cloned());
     // A delegate carries its parent's environment, so it carries the
     // parent's source too (`docs/invocation.md`, "A session's

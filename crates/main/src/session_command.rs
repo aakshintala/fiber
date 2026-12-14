@@ -1133,6 +1133,7 @@ pub(crate) fn assemble_session(
         Arc::clone(&clock),
         resolve,
         Arc::clone(&sandbox),
+        sources.overrides.clone(),
     )
     .with_quota(model_quota)
     .with_protection(Arc::clone(&protection));
