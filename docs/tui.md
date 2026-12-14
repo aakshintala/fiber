@@ -1110,10 +1110,12 @@ install still running.
   sizes are approximate.
 
   The breakdown is indented two columns: "268k tokens" bold, then
-  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
-  one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction point, with "compaction 400k" in
-  `attention` right-aligned under the marker. Each category row shows "■ "
+  " · 26% of the 1M window · automatic compaction at 400k" dim. When the
+  context total is over the window, " · over the window" follows the percentage in
+  `attention`, as in "135k tokens · 105% of the 128k window · over the window".
+  The bar, one █ run per category in its colour, ▁ in `rule` for the room
+  left, and │ in `attention` at the compaction point, with "compaction 400k"
+  in `attention` right-aligned under the marker. Each category row shows "■ "
   in its colour, the name padded to 20 columns, its size and share dim; tool
   results use `error`. The view then shows "Largest tool results" bold and
   one dim row per result, with its tool, call summary and size.
