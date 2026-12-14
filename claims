@@ -108,10 +108,6 @@ crates/tui/src/app/home.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-
 crates/tui/src/view/rail_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/tui/src/view/snapshots/tui__view__rail__tests__rail_crashed_card_has_a_cross.snap	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/tui/src/app/home_tests.rs	fiber-6155	plan	2026-12-14T13:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
-crates/loop/src/turn.rs:615-615	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
-crates/loop/tests/reload.rs:12-12	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
-crates/loop/tests/reload.rs:13-14	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
-crates/loop/tests/reload.rs:979-980	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
 crates/tui/src/app/rail_tests.rs	fiber-6155	grant	2026-12-14T14:43:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/doors/src/isolation.rs:248-250	fiber-6121	plan	2026-12-14T14:43:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation.rs:275-281	fiber-6121	plan	2026-12-14T14:43:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
