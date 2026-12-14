@@ -386,9 +386,7 @@ pub(crate) fn plan_depends<'c>(
         installed: &[],
         update_all: false,
         archive: BTreeSet::new(),
-        archive_members: &[],
-        archive_version: "",
-        archive_commit: "",
+        archive_update: None,
         clock,
     };
     ctx.resolve(&mut plan)?;
@@ -416,9 +414,7 @@ pub fn plan<'c>(
         installed: &listing.installed,
         update_all: matches!(request, Request::UpdateAll(_)),
         archive: BTreeSet::new(),
-        archive_members: &[],
-        archive_version: "",
-        archive_commit: "",
+        archive_update: None,
         clock,
     };
     plan.root = match request {
@@ -550,9 +546,7 @@ pub(crate) fn plan_updates<'c>(
         installed: &installed,
         update_all: true,
         archive,
-        archive_members: &[],
-        archive_version: "",
-        archive_commit: "",
+        archive_update: None,
         clock,
     };
     // The installed set is read under the same hold: every remaining
@@ -595,6 +589,7 @@ pub(crate) struct ArchiveMember {
 }
 
 /// The archive selection and requested scope for an extension update.
+#[derive(Clone, Copy)]
 pub(crate) struct ArchiveUpdate<'a> {
     /// The checked members unpacked from the release archive.
     pub(crate) members: &'a [ArchiveMember],
@@ -617,12 +612,8 @@ pub(crate) fn plan_extension_update<'c>(
     clock: &'c dyn Clock,
     archive: ArchiveUpdate<'_>,
 ) -> Result<Plan<'c>, Error> {
-    let ArchiveUpdate {
-        members: archive_members,
-        release_version,
-        release_commit,
-        name,
-    } = archive;
+    let name = archive.name;
+    let archive_members = archive.members;
     let mut plan = empty(home, clock)?;
     let listing = read(home)?;
     plan.damaged = listing.damaged.clone();
@@ -634,9 +625,7 @@ pub(crate) fn plan_extension_update<'c>(
         installed: &installed,
         update_all: name.is_none(),
         archive: BTreeSet::new(),
-        archive_members,
-        archive_version: release_version,
-        archive_commit: release_commit,
+        archive_update: Some(archive),
         clock,
     };
 
@@ -655,7 +644,13 @@ pub(crate) fn plan_extension_update<'c>(
             });
         };
         plan.root = name;
-        ctx.stage_archive_member(&mut plan, have, archive_member, AdoptRecord::NamedRoot)?;
+        ctx.stage_archive_member(
+            &mut plan,
+            archive,
+            have,
+            archive_member,
+            AdoptRecord::NamedRoot,
+        )?;
     } else {
         for have in &installed {
             let Some(archive_member) = archive_members
@@ -665,7 +660,13 @@ pub(crate) fn plan_extension_update<'c>(
                 continue;
             };
             plan.roots.insert(have.name.clone());
-            ctx.stage_archive_member(&mut plan, have, archive_member, AdoptRecord::UpdateAll)?;
+            ctx.stage_archive_member(
+                &mut plan,
+                archive,
+                have,
+                archive_member,
+                AdoptRecord::UpdateAll,
+            )?;
         }
         for have in &installed {
             if ctx.archive.contains(&have.name) {
@@ -737,12 +738,8 @@ struct Ctx<'a, 'c> {
     /// Whether a staged member is fixed to the release archive rather
     /// than eligible for another git fetch during resolution.
     archive: BTreeSet<String>,
-    /// Installed archive candidates available to a named update's resolver.
-    archive_members: &'a [ArchiveMember],
-    /// The release version recorded by adopted archive members.
-    archive_version: &'a str,
-    /// The release tag's commit recorded by adopted archive members.
-    archive_commit: &'a str,
+    /// The release archive's installed members and record metadata, if any.
+    archive_update: Option<ArchiveUpdate<'a>>,
     clock: &'c dyn Clock,
 }
 
@@ -759,6 +756,7 @@ impl Ctx<'_, '_> {
     fn stage_archive_member(
         &mut self,
         plan: &mut Plan,
+        archive_update: ArchiveUpdate<'_>,
         installed: &Installed,
         member: &ArchiveMember,
         record: AdoptRecord,
@@ -770,8 +768,8 @@ impl Ctx<'_, '_> {
             &Adopted {
                 installed,
                 short: &member.short,
-                version: self.archive_version,
-                commit: self.archive_commit,
+                version: archive_update.release_version,
+                commit: archive_update.release_commit,
                 source: &member.source,
                 record,
             },
@@ -1112,13 +1110,23 @@ impl Ctx<'_, '_> {
         if let Some(hit) = plan.damaged.iter().find(|hit| is_damaged(hit, dep)) {
             return Err(Error::Damaged(hit.clone()));
         }
-        if let (Some(installed), Some(member)) = (
+        if let (Some(installed), Some((archive_update, member))) = (
             self.installed.iter().find(|member| member.name == dep),
-            self.archive_members
-                .iter()
-                .find(|member| member.name == dep),
+            self.archive_update.and_then(|archive_update| {
+                archive_update
+                    .members
+                    .iter()
+                    .find(|member| member.name == dep)
+                    .map(|member| (archive_update, member))
+            }),
         ) {
-            self.stage_archive_member(plan, installed, member, AdoptRecord::Preserve)?;
+            self.stage_archive_member(
+                plan,
+                archive_update,
+                installed,
+                member,
+                AdoptRecord::Preserve,
+            )?;
             return Ok(());
         }
         let (repo, _) = split(dep)?;
