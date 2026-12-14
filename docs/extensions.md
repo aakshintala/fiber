@@ -1391,7 +1391,8 @@ The terminal asks in an overlay (docs/tui.md, "Look", "Overlays"): the title "In
 
 The declarations are the extension's settings (`docs/configuration.md`,
 "Extension settings"), under `hooks`, one entry per name, so each layer adds
-entries instead of replacing the list:
+entries instead of replacing the list. The installed hooks extension reads
+these settings from `config/hooks.json`:
 
 ```json
 {
