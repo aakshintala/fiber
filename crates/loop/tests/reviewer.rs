@@ -863,6 +863,158 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
     assert!(tool.ran().is_empty());
 }
 
+const HEADLESS_NO_MODEL_NOTICE: &str = "No reviewer model is set, and no person can answer this call. Set reviewer.model or a standing rule.";
+
+fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
+    let end = line(lines, "turn_completed");
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+
+    let notices: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::Notice)
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].payload["code"], "no_model");
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
+
+    let resolved: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 3);
+    for line in resolved {
+        assert_eq!(line.payload["decision"], "deny");
+        assert_eq!(line.payload["decided_by"], "no_reviewer");
+    }
+    let denied = completed(lines);
+    assert_eq!(denied.len(), 3);
+    for line in denied {
+        assert_eq!(line.payload["status"], "denied");
+        assert_eq!(line.payload["reason"], "reviewer");
+    }
+}
+
+#[test]
+fn headless_no_reviewer_seq_denials_fail_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_parallel_denials_fail_blocked() {
+    let calls = [("shell", paris()), ("shell", paris()), ("shell", paris())];
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![calls_reply("", &calls), Scripted::text("Done.")],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "tool_call_requested",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "permission_resolved",
+            "permission_resolved",
+            "tool_call_completed",
+            "tool_call_completed",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 1);
+    assert!(tool.ran().is_empty());
+}
+
 /// A reviewer that could not be set up denies with no `reviewer` object:
 /// no reviewer request was sent, so no model reference or stage exists to
 /// write, whatever the failure's code.
