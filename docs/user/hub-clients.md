@@ -11,7 +11,7 @@ From another machine, either forward that socket over SSH and add it as a `unix:
 Run `fiber hub status --hub <name>` to see a listed hub's running state,
 version, commit and connected-client count. Port, paired devices, login service
 and linger are available only from `fiber hub status` on that hub's machine.
-For [reconnect replay, missed updates, slow readers and connection
+For [reconnect replay, lost text deltas, slow-reader backpressure, and WebSocket
 limits](../invocation.md#remote-clients), see the remote-client behavior
 reference.
 
