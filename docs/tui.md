@@ -1177,10 +1177,13 @@ install still running.
     the summed "+N" and "−N" in the figures' column.
   - **Figures:** a row's figures are git's for that path, so they match its
     hunks: one `git diff --numstat HEAD` limited to the listed paths, run
-    when the view opens, and, for a path git does not track, its line
-    count as added. Until that answers, the rows show the Changed files
-    card's figures, which sum Fiber's own edits (`docs/tools.md`, "write"
-    and "edit").
+    when the view opens, and, for a path git does not track, its line count
+    as added. Until that answers, the rows show the Changed files card's
+    figures, which sum Fiber's own edits (`docs/tools.md`, "write" and
+    "edit"). If the pre-send check finds git unavailable or the workspace
+    is not a repository, the view shows one plain line: "Git and a
+    repository are needed to show Changed files." It sends no git queries,
+    and its rows keep the Changed files card's figures.
   - **Hunks:** under the chosen file's row, its path bold, then "Open in
     editor ›" in `secondary`, right-aligned, then its hunks in the diff
     format an opened edit uses ("Tool groups and the ledger"), with git's

@@ -93,6 +93,8 @@ fn app_with_files() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(80, 24);
+    // The view tests its frames independently from session-status chrome.
+    app.set_git_available_for_test(true);
     app.on_line(Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,
         ts: 0,
@@ -1033,6 +1035,27 @@ fn nonempty_output_is_shown_even_when_the_command_exits_one() {
             lines: vec!["diff --git a/a b/a".to_owned()],
             cut: None,
         }
+    );
+}
+
+#[test]
+fn an_error_exit_does_not_turn_git_error_output_into_a_diff() {
+    assert_eq!(
+        answer(Some(&shell("fatal: not a git repository\n", Some(2), None))),
+        Diff::Failed("The diff could not be read.".to_owned())
+    );
+    let timed_out = CommandResult::Shell {
+        output: "fatal: process timed out\n".to_owned(),
+        artifact: None,
+        process: Process {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: true,
+        },
+    };
+    assert_eq!(
+        answer(Some(&timed_out)),
+        Diff::Failed("The diff could not be read.".to_owned())
     );
 }
 

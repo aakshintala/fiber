@@ -657,38 +657,71 @@ fn enrich(
 ) -> Vec<ModelData> {
     models
         .into_iter()
-        .map(|mut model| {
-            let table = generated.iter().find(|known| known.id == model.id);
-            let (source, id) = resolve(&model.id, meta);
+        .map(|discovered| {
+            let table = generated.iter().find(|known| known.id == discovered.id);
+            let (source, id) = resolve(&discovered.id, meta);
             let fetched = catalog_entry(catalog, &source, &id);
             if table.is_none() && fetched.is_none() {
-                return cautious_model(model);
+                return cautious_model(discovered);
             }
-            model.is_new = false;
-            if let Some(table) = table {
-                if model.name.is_none() {
-                    model.name.clone_from(&table.name);
+            let mut model = if let Some(table) = table {
+                let mut model = table.clone();
+                model.is_new = false;
+                // A discovered Some, non-empty, or true value wins; unset values keep the package value.
+                model.id = discovered.id;
+                model.protocol = discovered.protocol;
+                model.base_url = discovered.base_url;
+                if discovered.wire_model.is_some() {
+                    model.wire_model = discovered.wire_model;
                 }
-                if model.context_window.is_none_or(|value| value == 0) {
-                    model.context_window = table.context_window;
+                if discovered.name.is_some() {
+                    model.name = discovered.name;
                 }
-                if model.max_output_tokens.is_none_or(|value| value == 0) {
-                    model.max_output_tokens = table.max_output_tokens;
+                if !discovered.compat.is_empty() {
+                    model.compat = discovered.compat;
                 }
-                if model.input.is_empty() {
-                    model.input.clone_from(&table.input);
+                if discovered.deferred_tools {
+                    model.deferred_tools = true;
                 }
-                if model.compat.is_empty() {
-                    model.compat.clone_from(&table.compat);
+                if !discovered.extra_body.is_empty() {
+                    model.extra_body = discovered.extra_body;
                 }
-                if model.cost.is_none() {
-                    model.cost.clone_from(&table.cost);
+                if discovered.context_window.is_some_and(|value| value != 0) {
+                    model.context_window = discovered.context_window;
                 }
-                if model.thinking_levels.is_empty() {
-                    model.thinking_levels.clone_from(&table.thinking_levels);
-                    model.thinking_default = table.thinking_default;
+                if discovered.max_output_tokens.is_some_and(|value| value != 0) {
+                    model.max_output_tokens = discovered.max_output_tokens;
                 }
-            }
+                if !discovered.input.is_empty() {
+                    model.input = discovered.input;
+                }
+                if discovered.cost.is_some() {
+                    model.cost = discovered.cost;
+                }
+                if discovered.subscription {
+                    model.subscription = true;
+                }
+                if discovered.web_search.is_some() {
+                    model.web_search = discovered.web_search;
+                }
+                if !discovered.thinking_levels.is_empty() {
+                    model.thinking_levels = discovered.thinking_levels;
+                }
+                if discovered.thinking_default.is_some() {
+                    model.thinking_default = discovered.thinking_default;
+                }
+                if discovered.prompt_addendum.is_some() {
+                    model.prompt_addendum = discovered.prompt_addendum;
+                }
+                if discovered.omit_reason.is_some() {
+                    model.omit_reason = discovered.omit_reason;
+                }
+                model
+            } else {
+                let mut model = discovered;
+                model.is_new = false;
+                model
+            };
             if fetched.is_some()
                 && let Some(merged) = merge(vec![model.clone()], meta, catalog).into_iter().next()
             {

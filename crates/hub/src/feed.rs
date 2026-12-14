@@ -7,19 +7,22 @@
 //! that turns to `waiting`, or a turn end that turns the session `idle`,
 //! is told to every connection's attention listener.
 //!
-//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. On a summary
-//! connection's end it reads the session log's last line: `fiber_exited`,
-//! `rewound` or `moved` is `exited`, anything else `crashed`, and it
-//! appends a crashed
-//! session's `recent.jsonl` row, since a process that died cannot. A
-//! crashed session stays until resumed or dismissed; one that exited
-//! waiting on a person stays until resumed. A delegate, whose status names
-//! a `parent`, is never in the feed.
+//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. Only the initial
+//! scan records an eligible non-keeper refusal as crashed and removes its
+//! socket: a later refusal may be transient while a resumed session binds,
+//! so later scans leave the socket in place and retry. On a summary
+//! connection's end the hub reads the session log's last line:
+//! `fiber_exited`, `rewound` or `moved` is `exited`, anything else `crashed`,
+//! and it appends a crashed session's `recent.jsonl` row, since a process
+//! that died cannot. A crashed session stays until resumed or dismissed; one
+//! that exited waiting on a person stays until resumed. A delegate, whose
+//! status names a `parent`, is never in the feed.
 //!
 //! Each subscriber has its own channel and writer thread (`fanout`). The
 //! registry lock is held only to update entries and queue lines, never
 //! across a socket write, so one slow or dead client blocks no other.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::BufReader;
@@ -253,6 +256,11 @@ struct Tracked {
 enum Entry {
     Running(Status),
     Left(Status, Left),
+}
+
+enum ConnectFailure {
+    KeeperHeld,
+    Io(std::io::Error),
 }
 
 /// A `session_status` line as the session sent it, and its payload.
@@ -557,8 +565,9 @@ impl Feed {
                     .collect()
             })
             .unwrap_or_default();
-        let (fresh, done, ended) = {
+        let (fresh, done, ended, initial_scan) = {
             let mut state = lock(&self.state);
+            let initial_scan = !state.scanned;
             state.delegates.retain(|id| names.contains(id));
             state.directories.retain(|id, _| names.contains(id));
             let (done, live) = std::mem::take(&mut state.threads)
@@ -566,12 +575,12 @@ impl Feed {
                 .partition(JoinHandle::is_finished);
             state.threads = live;
             let ended = state.fanout.finished();
-            (state.fresh(&names), done, ended)
+            (state.fresh(&names), done, ended, initial_scan)
         };
         done.into_iter().for_each(join);
         ended.into_iter().for_each(join);
         for id in fresh {
-            self.follow(id);
+            self.follow_with(id, initial_scan);
         }
         self.scanned();
         self.set_keepers(keepers);
@@ -616,18 +625,44 @@ impl Feed {
         &self,
         id: &str,
         found: Option<&(String, PathBuf)>,
-    ) -> std::io::Result<UnixStream> {
+    ) -> Result<UnixStream, ConnectFailure> {
+        // Both a keeper and a dead socket can refuse; keep their causes apart.
+        let keeper_held = Cell::new(false);
         crate::resume::guarded_connect(&self.socket(id), &|| {
-            found.is_some_and(|(_, dir)| crate::resume::keeper_holds(dir))
+            let held = found.is_some_and(|(_, dir)| crate::resume::keeper_holds(dir));
+            keeper_held.set(keeper_held.get() || held);
+            held
+        })
+        .map_err(|error| {
+            if keeper_held.get() {
+                ConnectFailure::KeeperHeld
+            } else {
+                ConnectFailure::Io(error)
+            }
         })
     }
 
-    /// Subscribes `summary` to session `id` and follows it on a thread. A
-    /// connect that fails is not a crash: the next scan tries again.
+    /// Test seam for following without a scan: a refusal is retryable, not
+    /// evidence for a startup crash.
+    #[cfg(test)]
     fn follow(self: &Arc<Self>, id: String) {
+        self.follow_with(id, false);
+    }
+
+    /// Subscribes `summary` to session `id` and follows it on a thread. Only
+    /// a refusal on the initial scan may record a dead session; later scan
+    /// refusals remain retryable without changing the socket.
+    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool) {
         let found = self.directory(&id);
-        let Ok(stream) = self.connect_session(&id, found.as_ref()) else {
-            return;
+        let stream = match self.connect_session(&id, found.as_ref()) {
+            Ok(stream) => stream,
+            Err(ConnectFailure::KeeperHeld) => return,
+            Err(ConnectFailure::Io(error)) => {
+                if initial_scan && error.kind() == std::io::ErrorKind::ConnectionRefused {
+                    self.record_refused(&id, found);
+                }
+                return;
+            }
         };
         // Where the log ended once connected: any earlier run's exit
         // line is already before that point, and the followed run's
@@ -680,6 +715,61 @@ impl Feed {
             );
             state.threads.push(handle);
         }
+    }
+
+    fn record_refused(&self, id: &str, found: Option<(String, PathBuf)>) {
+        let Some((project, dir)) = found else {
+            return;
+        };
+        let _recent = lock(&self.recent_mutation);
+        if !log::dir_exists(&dir) {
+            return;
+        }
+        if how_left(&dir) != Left::Crashed {
+            return;
+        }
+        if log::is_archived(&dir) {
+            return;
+        }
+        let already_crashed = {
+            let state = lock(&self.state);
+            if state.stopped {
+                return;
+            }
+            matches!(state.entries.get(id), Some(Entry::Left(_, Left::Crashed)))
+        };
+        // A crash already in the feed has its recent row; do not append it twice.
+        if already_crashed {
+            fs::remove_file(self.socket(id)).unwrap_or(());
+            return;
+        }
+
+        let status = last_status(&dir);
+        let Some(row) = self.append_crashed(id, &project, status.as_ref()) else {
+            fs::remove_file(self.socket(id)).unwrap_or(());
+            return;
+        };
+        let mut state = lock(&self.state);
+        if state.stopped {
+            drop(state);
+            fs::remove_file(self.socket(id)).unwrap_or(());
+            return;
+        }
+        let closers = if let Some(payload) = status {
+            let line = status_line(&row, &payload);
+            state.entries.insert(
+                id.to_owned(),
+                Entry::Left(Status { line, payload }, Left::Crashed),
+            );
+            let line = self.left_line(id, Left::Crashed);
+            state.fanout.broadcast(&line)
+        } else {
+            Vec::new()
+        };
+        drop(state);
+        drop(_recent);
+        close_connections(closers, UnixStream::shutdown);
+        fs::remove_file(self.socket(id)).unwrap_or(());
     }
 
     /// Reads session `id`'s summary lines until its socket closes or its
@@ -824,7 +914,7 @@ impl Feed {
         if let (Some(Left::Crashed), Some((project, _, _))) = (how, &found)
             && !archived
         {
-            self.append_crashed(id, project, status.as_ref());
+            let _ = self.append_crashed(id, project, status.as_ref());
         }
         let mut state = lock(&self.state);
         if state.stopped {
@@ -852,10 +942,13 @@ impl Feed {
     }
 
     /// Appends crashed session `id`'s row: a process that died cannot.
-    fn append_crashed(&self, id: &str, project: &str, status: Option<&SessionStatus>) {
-        let Ok(session_id) = SessionId::parse(id) else {
-            return;
-        };
+    fn append_crashed(
+        &self,
+        id: &str,
+        project: &str,
+        status: Option<&SessionStatus>,
+    ) -> Option<RecentRow> {
+        let session_id = SessionId::parse(id).ok()?;
         let row = RecentRow {
             session_id,
             ts: wall_ms(self.clock.wall()),
@@ -870,6 +963,7 @@ impl Feed {
         };
         // Losing the row loses only the listing; the log stays.
         recent::append(&self.home, &row).unwrap_or(());
+        Some(row)
     }
 
     /// A `keepers` hub line: the whole current set in id order, empty
@@ -1010,6 +1104,16 @@ fn parse_status(bytes: &[u8]) -> Option<SessionStatus> {
         return None;
     }
     serde_json::from_value(Value::Object(line.payload)).ok()
+}
+
+fn last_status(dir: &Path) -> Option<SessionStatus> {
+    let mut last = None;
+    log::lines_from(dir, 0, |line| {
+        if let Some(status) = parse_status(line) {
+            last = Some(status);
+        }
+    })?;
+    last
 }
 
 /// A `session_status` line rebuilt from a `recent.jsonl` row.

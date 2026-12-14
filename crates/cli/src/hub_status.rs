@@ -21,7 +21,7 @@ use rustix::fd::{AsFd, BorrowedFd};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::hub_service::manager;
+use crate::hub_service::{linger, manager, manager_run};
 use crate::hub_unit::{Manager, name, unit_path};
 use crate::{CliError, finish, write_line};
 
@@ -47,6 +47,8 @@ pub(crate) struct Status {
     pub(crate) clients: u64,
     pub(crate) devices: Vec<String>,
     pub(crate) installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) linger: Option<bool>,
 }
 
 /// `fiber hub status [--json]` for this Fiber home. Exits 0 whether or not
@@ -55,8 +57,17 @@ pub fn hub_status(json: bool, clock: &dyn Clock) -> i32 {
     let ran = config::fiber_home_from_env()
         .map_err(CliError::Config)
         .and_then(|home| {
-            let installed = installed(manager(), &home, &|key| std::env::var_os(key))?;
-            let status = probe(&home, clock, STATUS_WITHIN, installed)?;
+            let manager = manager();
+            let var = |key: &str| std::env::var_os(key);
+            let installed = installed(manager, &home, &var)?;
+            let mut status = probe(&home, clock, STATUS_WITHIN, installed)?;
+            status.linger = match manager {
+                Manager::Launchd { .. } => None,
+                Manager::Systemd => {
+                    let run = manager_run(clock);
+                    linger(&run, &var)
+                }
+            };
             let text = if json {
                 render_json(&status)?
             } else {
@@ -123,6 +134,7 @@ fn probe_with(
                 clients: 0,
                 devices,
                 installed,
+                linger: None,
             });
         }
         Diagnostic::Connected(reply) => reply?,
@@ -136,6 +148,7 @@ fn probe_with(
         clients: reply.clients.saturating_sub(1),
         devices,
         installed,
+        linger: None,
     })
 }
 
@@ -422,7 +435,7 @@ pub(crate) fn render_text(status: &Status) -> String {
     } else {
         status.devices.join(", ")
     };
-    format!(
+    let mut rendered = format!(
         "running: {}\nversion: {}\nport: {}\nclients: {}\ndevices: {devices}\ninstalled: {}",
         yes(status.running),
         status.version.as_deref().unwrap_or("none"),
@@ -431,7 +444,11 @@ pub(crate) fn render_text(status: &Status) -> String {
             .map_or_else(|| "none".to_owned(), |port| port.to_string()),
         status.clients,
         yes(status.installed),
-    )
+    );
+    if let Some(linger) = status.linger {
+        rendered.push_str(&format!("\nlinger: {}", yes(linger)));
+    }
+    rendered
 }
 
 /// One JSON line.

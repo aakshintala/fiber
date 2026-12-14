@@ -6,6 +6,8 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", test))]
+use std::process::ExitStatus;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
@@ -205,6 +207,46 @@ pub fn is_bare(dir: &Path) -> bool {
             .is_ok_and(|meta| meta.is_dir() || meta.file_type().is_symlink())
 }
 
+/// Whether Git can run without triggering macOS's developer-tools installation prompt.
+///
+/// On macOS, Apple's placeholder `/usr/bin/git` may ask the operating system to
+/// install developer tools when they are absent. This probe runs first so callers
+/// can decline that command safely. Other platforms do not use the placeholder.
+// Mutants run on Linux, where non-macOS targets always use the unconditional
+// true return; no consumer can observe a different correct result there.
+#[cfg_attr(false, mutants::skip)]
+pub fn git_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        #[cfg(test)]
+        {
+            // Tests inject the probe at the boundary they exercise; never launch
+            // the host's `xcode-select` from a test process.
+            true
+        }
+        #[cfg(not(test))]
+        {
+            git_probe_succeeded(|| {
+                Command::new("/usr/bin/xcode-select")
+                    .arg("-p")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+            })
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn git_probe_succeeded(probe: impl FnOnce() -> io::Result<ExitStatus>) -> bool {
+    probe().is_ok_and(|status| status.success())
+}
+
 /// A `git` command with the scrubbed environment: `core.fsmonitor` off
 /// (`-c core.fsmonitor=false`), `GIT_OPTIONAL_LOCKS` and
 /// `GIT_TERMINAL_PROMPT` pinned to `0`, and `GIT_DIR`, `GIT_WORK_TREE`,
@@ -218,9 +260,25 @@ pub fn command(program: &str) -> Command {
     command
 }
 
+fn require_git(probe: impl FnOnce() -> bool) -> io::Result<()> {
+    if probe() {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "git is unavailable because macOS developer tools are not installed",
+        ))
+    }
+}
+
 /// Runs a git command with file-backed output, so an inherited stdout or
 /// stderr descriptor cannot hold this caller after the command exits.
 pub fn output(command: &mut Command) -> io::Result<Output> {
+    output_with_probe(command, git_available)
+}
+
+fn output_with_probe(command: &mut Command, probe: impl FnOnce() -> bool) -> io::Result<Output> {
+    require_git(probe)?;
     let (files, stdout, stderr) = OutputFiles::create()?;
     let status = command
         .stdout(Stdio::from(stdout))
@@ -237,6 +295,16 @@ pub fn output_bounded(
     bound: Duration,
     clock: &dyn Clock,
 ) -> io::Result<Output> {
+    output_bounded_with_probe(command, bound, clock, git_available)
+}
+
+fn output_bounded_with_probe(
+    command: &mut Command,
+    bound: Duration,
+    clock: &dyn Clock,
+    probe: impl FnOnce() -> bool,
+) -> io::Result<Output> {
+    require_git(probe)?;
     let (files, stdout, stderr) = OutputFiles::create()?;
     command.process_group(0);
     let mut child = command
