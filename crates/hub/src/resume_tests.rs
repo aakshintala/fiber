@@ -3638,7 +3638,7 @@ impl Starter for MissingStarter {
 }
 
 #[test]
-fn a_removed_worktree_with_a_gone_repository_is_refused_before_the_starter_starts() {
+fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_target() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3658,7 +3658,7 @@ fn a_removed_worktree_with_a_gone_repository_is_refused_before_the_starter_start
             repository.display()
         )
     );
-    assert!(starter.tried().is_empty(), "no process starts");
+    assert_eq!(starter.tried(), [(sid(), repository)]);
     assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
