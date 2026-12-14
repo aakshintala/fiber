@@ -1979,6 +1979,10 @@ fn a_downgrade_failure_after_a_successful_add_keeps_nothing() {
             // A failure of `worktree::recreate` itself keeps no isolation
             // and makes nothing.
             git(repo.path(), &["branch", "fiber/y"]);
+            let branch_tip = git(repo.path(), &["rev-parse", "fiber/y"]);
+            let fail_add = |_: &mut Command| -> io::Result<Output> {
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
             let error = match super::recreate_with(
                 &common,
@@ -1987,15 +1991,17 @@ fn a_downgrade_failure_after_a_successful_add_keeps_nothing() {
                 home.path(),
                 &id,
                 clock,
-                &direct,
+                &fail_add,
                 &|| {},
                 &super::shared::Creating::downgrade,
             ) {
                 Err(error) => error,
-                Ok(_) => panic!("an existing branch recreates nothing"),
+                Ok(_) => panic!("the injected add failure prevents recreation"),
             };
             assert!(error.isolation.is_none());
             assert!(!exists(&path), "nothing was made");
+            assert!(branch_exists(repo.path(), "fiber/y"));
+            assert_eq!(git(repo.path(), &["rev-parse", "fiber/y"]), branch_tip);
         },
     );
 }
