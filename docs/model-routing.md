@@ -983,10 +983,9 @@ Fiber uses the name fallback when the capability pair is missing or incomplete.
 
 The fallback lowercases each model ID and excludes IDs containing `tts`,
 `whisper`, `transcribe`, `realtime`, `audio`, `image`, `moderation`, `lyria`,
-`deep-research`, `nano-banana`, `embedding`, `embed` or `rerank`. It also
-excludes the exact Muse ID `sam-3.1`. Complete positive or negative models.dev
-capability data wins over these name markers. A generated model with no live
-catalog row stays under the generated list's rules.
+`deep-research`, `nano-banana`, `embedding`, `embed` or `rerank`. Complete
+positive or negative models.dev capability data wins over these name markers. A
+generated model with no live catalog row stays under the generated list's rules.
 
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list

@@ -624,9 +624,6 @@ const NON_CHAT_MODEL_MARKERS: &[&str] = &[
 ];
 
 fn is_non_chat_model(id: &str) -> bool {
-    if id == "sam-3.1" {
-        return true;
-    }
     let id = id.to_ascii_lowercase();
     NON_CHAT_MODEL_MARKERS
         .iter()
