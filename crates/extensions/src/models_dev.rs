@@ -181,7 +181,11 @@ fn retained_rows(
 fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, BTreeSet<String>> {
     models.iter().fold(BTreeMap::new(), |mut requested, model| {
         let (source, id) = resolve(&model.id, meta);
-        requested.entry(source).or_default().insert(id);
+        let ids = requested.entry(source).or_default();
+        ids.insert(id.clone());
+        if let Some(alias) = canonical_catalog_id(&id) {
+            ids.insert(alias.to_owned());
+        }
         requested
     })
 }
@@ -579,8 +583,7 @@ pub(crate) fn retain_capable_models(
         .into_iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            let entry = catalog.get(&source).and_then(|provider| provider.get(&id));
-            let Some(entry) = entry else {
+            let Some(entry) = catalog_entry(catalog, &source, &id) else {
                 let generated = generated.iter().any(|known| known.id == model.id);
                 return generated || !is_non_chat_model(&model.id);
             };
@@ -689,7 +692,7 @@ fn enrich(
         .map(|mut model| {
             let table = generated.iter().find(|known| known.id == model.id);
             let (source, id) = resolve(&model.id, meta);
-            let fetched = catalog.get(&source).and_then(|value| value.get(&id));
+            let fetched = catalog_entry(catalog, &source, &id);
             if table.is_none() && fetched.is_none() {
                 return cautious_model(model);
             }
@@ -1029,9 +1032,7 @@ fn count_matches(
         .iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            rows.get(&source)
-                .and_then(|source| source.get(&id))
-                .is_some()
+            catalog_entry(rows, &source, &id).is_some()
         })
         .count();
     MatchCount {
@@ -1106,13 +1107,18 @@ pub fn apply(
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, meta);
-                if projected
+                let exact_deprecated = projected
                     .get(&source)
-                    .and_then(|provider| provider.get(&id))
+                    .and_then(|models| models.get(&id))
                     .and_then(|entry| entry.get("status"))
                     .and_then(Value::as_str)
-                    == Some("deprecated")
-                {
+                    == Some("deprecated");
+                let base_deprecated = canonical_catalog_id(&id)
+                    .and_then(|base| projected.get(&source).and_then(|models| models.get(base)))
+                    .and_then(|entry| entry.get("status"))
+                    .and_then(Value::as_str)
+                    == Some("deprecated");
+                if exact_deprecated || base_deprecated {
                     applied.deprecated.insert(format!("{name}/{}", model.id));
                 }
             }
@@ -1141,7 +1147,7 @@ pub fn merge(models: Vec<ModelData>, meta: &CatalogMeta, catalog: &Value) -> Vec
         .into_iter()
         .map(|mut model| {
             let (source, id) = resolve(&model.id, meta);
-            let Some(fetched) = catalog.get(&source).and_then(|v| v.get(&id)) else {
+            let Some(fetched) = catalog_entry(catalog, &source, &id) else {
                 return model;
             };
             let pins = meta.pins.get(&model.id);
@@ -1279,6 +1285,30 @@ fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
         .and_then(|prefix| id.strip_prefix(prefix))
         .unwrap_or(id);
     (String::new(), bare.to_owned())
+}
+
+// Prefer an exact catalog ID; use the undated row for a dated snapshot.
+fn catalog_entry<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a Value> {
+    let models = catalog.get(source)?;
+    models
+        .get(id)
+        .or_else(|| canonical_catalog_id(id).and_then(|alias| models.get(alias)))
+}
+
+// The catalog gives dated snapshots suffixes such as `-2024-08-06`.
+fn canonical_catalog_id(id: &str) -> Option<&str> {
+    let suffix_start = id.len().checked_sub(11)?;
+    let base = id.get(..suffix_start)?;
+    let suffix = id.get(suffix_start..)?;
+    let bytes = suffix.as_bytes();
+    (bytes.first() == Some(&b'-')
+        && bytes.get(5) == Some(&b'-')
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
+    .then_some(base)
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.

@@ -505,6 +505,10 @@ fn unknown_non_chat_models_are_filtered_by_shared_admission() {
                 },
                 "gpt-audio-incomplete": {
                     "modalities": {"output": ["text"]}
+                },
+                "gpt-audio-snapshot": {
+                    "modalities": {"output": ["text"]},
+                    "tool_call": true
                 }
             }),
         ),
@@ -532,6 +536,7 @@ fn unknown_non_chat_models_are_filtered_by_shared_admission() {
             "ordinary-chat",
             "gpt-audio-chat",
             "gpt-audio-incomplete",
+            "gpt-audio-snapshot-2024-08-06",
             "catalog-free-audio",
             "sam-3.1-preview",
         ])
@@ -563,6 +568,10 @@ fn unknown_non_chat_models_are_filtered_by_shared_admission() {
         .get("gpt-audio-chat")
         .expect("explicitly capable audio-named model remains");
     assert!(!explicit.is_new);
+    let dated = by_id
+        .get("gpt-audio-snapshot-2024-08-06")
+        .expect("dated snapshot uses its base row's explicit capabilities");
+    assert!(!dated.is_new);
     assert!(!by_id.contains_key("gpt-audio-incomplete"));
     let generated = by_id
         .get("catalog-free-audio")
