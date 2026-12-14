@@ -40,6 +40,53 @@ use support::{Deadline, KillGroup, Output, Setup, spawn_watched};
 
 const KEY: &str = "sk-live-7f3a9c0d1e2b";
 
+fn install_function_provider(setup: &Setup, name: &str) -> String {
+    let dir = setup.home().join("extensions").join(name);
+    support::package::copy_package(name, &dir, "", "");
+    write_record(&dir);
+    let data: Value = serde_json::from_slice(
+        &fs::read(dir.join("providers").join(format!("{name}.json"))).unwrap(),
+    )
+    .unwrap();
+    data["credential_label"]["default"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn function_credential_login_is_refused_with_authentication_guidance() {
+    for name in ["bedrock", "vertex"] {
+        for device in [false, true] {
+            let setup = Setup::new_with_fl_root();
+            let guidance = install_function_provider(&setup, name);
+            let args = if device {
+                vec!["login", name, "--device"]
+            } else {
+                vec!["login", name]
+            };
+            let run = setup.login_run_with_input(&args, &format!("{KEY}\n"));
+
+            assert_eq!(run.code, Some(2), "{}", run.stderr);
+            assert!(run.stderr.contains(name), "{}", run.stderr);
+            assert!(run.stderr.contains(&guidance), "{}", run.stderr);
+            assert!(!run.stderr.contains("Key for"), "{}", run.stderr);
+            assert!(!run.stderr.contains(KEY), "{}", run.stderr);
+            assert_eq!(run.stdout, "");
+            assert!(
+                !setup.home().join("credentials").exists(),
+                "{} wrote a credential",
+                name
+            );
+            assert!(
+                !setup.home().join("config.json").exists(),
+                "{} wrote a global credential label",
+                name
+            );
+        }
+    }
+}
+
 #[test]
 fn login_and_last_label_logout_switch_only_that_providers_models() {
     let setup = Setup::new_with_fl_root();
@@ -246,6 +293,30 @@ impl Setup {
         command
             .stdin(terminal.stdio())
             .stdout(Stdio::piped())
+            .stderr(terminal.stdio());
+        let (child, watchdog) = spawn_watched(&mut command);
+        let group = child.id();
+        OnTerminal {
+            screen: Screen::new(&terminal, self.deadline),
+            terminal,
+            child: Some(child),
+            guard: Some(KillGroup(group)),
+            watchdog: Some(watchdog),
+            group,
+            deadline: self.deadline,
+        }
+    }
+
+    /// Starts `fiber` with stdin, stdout and stderr on a new pseudo-terminal.
+    /// The binary's login path still decides whether to ask from stdin and
+    /// stderr; sharing the screen lets this test assert that neither output
+    /// stream leaks the key.
+    fn on_terminal_all_output(&self, args: &[&str]) -> OnTerminal {
+        let terminal = Terminal::open();
+        let mut command = self.login_command(args);
+        command
+            .stdin(terminal.stdio())
+            .stdout(terminal.stdio())
             .stderr(terminal.stdio());
         let (child, watchdog) = spawn_watched(&mut command);
         let group = child.id();
@@ -1349,7 +1420,12 @@ fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
 #[test]
 fn anthropic_login_preselects_its_vendor_default_for_enter() {
     let setup = Setup::new_with_fl_root();
-    install_package(&setup, "anthropic");
+    let server = ProviderServer::start([Response::status(
+        200,
+        r#"{"data":[{"id":"claude-sonnet-5-5"}],"has_more":false}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, "anthropic", &server);
     let mut run = setup.on_terminal(&["login", "anthropic"]);
     run.screen.wait_for("Key for anthropic: ");
     run.screen.type_text(&format!("{KEY}\n"));
@@ -1979,4 +2055,162 @@ fn login_outside_the_project_finds_no_repository_provider() {
     assert_ne!(login.code, Some(0), "{}", login.stderr);
     assert!(!login.stderr.contains("stored"), "{}", login.stderr);
     assert!(!setup.home().join("credentials/acme/default").exists());
+}
+
+fn install_login_discovery_provider(setup: &Setup, provider: &str, server: &ProviderServer) {
+    let origin = match provider {
+        "anthropic" => "https://api.anthropic.com",
+        "openai" => "https://api.openai.com",
+        _ => panic!("unexpected provider {provider}"),
+    };
+    let package = setup.root.path().join(format!("pkg-{provider}"));
+    support::package::copy_package(provider, &package, origin, &server.url());
+    let installed =
+        setup.login_run_with_input(&["extension", "install", package.to_str().unwrap()], "");
+    assert_eq!(installed.code, Some(0), "{}", installed.stderr);
+
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = match fs::read(&config_path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => panic!("reading {}: {error}", config_path.display()),
+    };
+    config["model_lists"]["models_dev"] = json!(false);
+    fs::write(config_path, config.to_string()).unwrap();
+}
+
+fn assert_login_rejected_key(provider: &str, terminal: bool) {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        401,
+        r#"{"error":{"message":"invalid test credential"}}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, provider, &server);
+    let args = ["login", provider, "--as", "work"];
+    let (code, stdout, stderr) = if terminal {
+        let mut run = setup.on_terminal_all_output(&args);
+        run.screen.wait_for(&format!("Key for {provider}: "));
+        run.screen.type_text(&format!("{KEY}\n"));
+        run.screen.wait_for("Rejected key");
+        let code = run.finish().code();
+        (code, String::new(), run.screen.seen.clone())
+    } else {
+        let output = setup.login_run_with_input(&args, &format!("{KEY}\n"));
+        (output.code, output.stdout, output.stderr)
+    };
+
+    assert_eq!(code, Some(1), "stdout: {stdout}\nstderr: {stderr}");
+    assert_eq!(stdout, "");
+    let message = stderr.to_ascii_lowercase();
+    for expected in ["rejected", "key", provider, "work"] {
+        assert!(message.contains(expected), "{stderr}");
+    }
+    assert!(!stdout.contains(KEY), "{stdout}");
+    assert!(!stderr.contains(KEY), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(setup.home().join("credentials").join(provider).join("work")).unwrap(),
+        KEY
+    );
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    let request = requests.first().unwrap();
+    assert!(request.path.starts_with("/v1/models"), "{request:?}");
+    let key_header = if provider == "anthropic" {
+        "x-api-key"
+    } else {
+        "authorization"
+    };
+    let sent = request.header(key_header).unwrap();
+    assert_ne!(sent, KEY, "the fake server must redact credential bytes");
+}
+
+#[test]
+fn anthropic_rejected_key_from_piped_login() {
+    assert_login_rejected_key("anthropic", false);
+}
+
+#[test]
+fn anthropic_rejected_key_from_terminal_login() {
+    assert_login_rejected_key("anthropic", true);
+}
+
+#[test]
+fn openai_rejected_key_from_piped_login() {
+    assert_login_rejected_key("openai", false);
+}
+
+#[test]
+fn openai_rejected_key_from_terminal_login() {
+    assert_login_rejected_key("openai", true);
+}
+
+#[test]
+fn non_401_login_discovery_failure_is_not_a_rejected_key() {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        500,
+        r#"{"error":{"message":"temporary test failure"}}"#,
+    )])
+    .unwrap();
+    install_login_discovery_provider(&setup, "openai", &server);
+    let mut run = setup.on_terminal_all_output(&["login", "openai", "--as", "work"]);
+    run.screen.wait_for("Key for openai: ");
+    run.screen.type_text(&format!("{KEY}\n"));
+    run.screen.wait_for("model list");
+    run.screen.wait_for("Reviewer, by number or name: ");
+    run.screen.type_text("1\n");
+    run.screen.wait_for("fiber: reviewer ");
+    let status = run.finish();
+    let stderr = run.screen.seen.clone();
+
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.to_ascii_lowercase().contains("model list"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.to_ascii_lowercase().contains("rejected"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(KEY), "{stderr}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests.first().unwrap().path.starts_with("/v1/models"));
+}
+
+#[test]
+fn statuses_adjacent_to_401_are_not_rejected_keys() {
+    for status_code in [400, 402] {
+        let setup = Setup::new_with_fl_root();
+        let server = ProviderServer::start([Response::status(
+            status_code,
+            r#"{"error":{"message":"temporary test failure"}}"#,
+        )])
+        .unwrap();
+        install_login_discovery_provider(&setup, "openai", &server);
+        let output =
+            setup.login_run_with_input(&["login", "openai", "--as", "work"], &format!("{KEY}\n"));
+
+        assert_eq!(
+            output.code,
+            Some(0),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(
+            output.stderr.to_ascii_lowercase().contains("model list"),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(
+            !output.stderr.to_ascii_lowercase().contains("rejected key"),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(!output.stderr.contains(KEY), "{}", output.stderr);
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1, "HTTP {status_code}: {requests:?}");
+    }
 }

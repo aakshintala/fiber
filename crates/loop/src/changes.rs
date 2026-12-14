@@ -92,6 +92,9 @@ pub(crate) struct State {
     /// Every directory checked: Fiber home and the repository chain, plus
     /// each subdirectory a call's paths reached. Canonical.
     dirs: BTreeSet<PathBuf>,
+    /// The Fiber home and repository-chain directories, whose instruction
+    /// files remain uncapped. Subdirectory candidates are capped.
+    top_level: BTreeSet<PathBuf>,
     /// The session's added folders, canonical, in log order: never walked
     /// at a build, only through [`State::touch_subdirs`] when a call's
     /// declared paths reach them
@@ -137,6 +140,7 @@ impl State {
         Self {
             files: BTreeMap::new(),
             dirs: BTreeSet::from([home.clone()]),
+            top_level: BTreeSet::from([home.clone()]),
             added: Vec::new(),
             date: String::new(),
             time_zone: jiff::tz::TimeZone::UTC,
@@ -161,7 +165,8 @@ impl State {
         let workspace = opening::canonical(workspace);
         let (chain, _) = opening::repo_chain(&workspace);
         let mut state = Self::empty(&prompt.home);
-        state.dirs.extend(chain);
+        state.dirs.extend(chain.iter().cloned());
+        state.top_level.extend(chain);
         // The folders the opening lists: tracked, never walked. Their
         // instruction files send only when a call's paths touch them.
         for root in &message.added_directories {
@@ -205,7 +210,8 @@ impl State {
         let workspace = opening::canonical(workspace);
         let (chain, _) = opening::repo_chain(&workspace);
         let mut state = Self::empty(&prompt.home);
-        state.dirs.extend(chain);
+        state.dirs.extend(chain.iter().cloned());
+        state.top_level.extend(chain);
         // Today's manifest only: a path the log's opening message sent
         // that the manifest no longer names is not tracked and sends
         // nothing. A resume remembers no sizes or times, so no baseline
@@ -364,7 +370,7 @@ impl State {
             self.check_file(&path, &mut out);
         }
         // Then the candidates of checked directories: a path not yet
-        // tracked is `created` with the full text.
+        // tracked is `created`, with the subdirectory cap where it applies.
         for dir in self.dirs.iter().cloned().collect::<Vec<_>>() {
             self.check_dir(&dir, &mut out);
         }
@@ -513,11 +519,11 @@ impl State {
     /// Reads `dir`'s candidate into tracking: the global file is
     /// `<home>/AGENTS.md` only, elsewhere [`opening::candidate`]. A
     /// path already tracked, or with no candidate, gives nothing. A
-    /// readable candidate gives its `reason` line with the full text;
-    /// one that is gone gives nothing, and one that cannot be read is
-    /// tracked with an unknown baseline and gives an `io_failed` notice
-    /// naming it, so a later read sends it as `created` even when its
-    /// size and time match the failure's.
+    /// readable candidate gives its `reason` line; a created subdirectory
+    /// over the cap is a stub with one notice. A file that is gone gives
+    /// nothing, and one that cannot be read is tracked with an unknown
+    /// baseline and gives an `io_failed` notice naming it, so a later read
+    /// sends it as `created` even when its size and time match the failure's.
     fn adopt(
         &mut self,
         dir: &Path,
@@ -538,6 +544,7 @@ impl State {
         if self.files.contains_key(&path) {
             return (None, None);
         }
+        let cap_created = reason == InstructionReason::Created && !self.top_level.contains(dir);
         // A stat taken after the read is stored as the stat of what was
         // read only when nothing moved across the read: on mismatch the
         // torn baseline is kept with no stat, so the next check diffs it
@@ -546,6 +553,8 @@ impl State {
         match result {
             Ok(bytes) => {
                 let content = String::from_utf8_lossy(&bytes).into_owned();
+                let raw = bytes.len() as u64;
+                let stub = cap_created && raw > SUBDIRECTORY_STUB_BYTES;
                 self.files.insert(
                     path.clone(),
                     Tracked {
@@ -553,17 +562,24 @@ impl State {
                         noticed: None,
                     },
                 );
-                (
-                    Some(InstructionFile {
-                        path,
-                        reason,
-                        extension: None,
-                        content: Some(content),
-                        sent: InstructionSent::Full,
-                        size: None,
-                    }),
-                    None,
-                )
+                let file = InstructionFile {
+                    path: path.clone(),
+                    reason,
+                    extension: None,
+                    content: Some(content),
+                    sent: if stub {
+                        InstructionSent::Stub
+                    } else {
+                        InstructionSent::Full
+                    },
+                    size: stub.then_some(raw),
+                };
+                if stub {
+                    self.stubbed.insert(path.clone());
+                    (Some(file), Some(stub_notice(&path, raw)))
+                } else {
+                    (Some(file), None)
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
             Err(e) => {

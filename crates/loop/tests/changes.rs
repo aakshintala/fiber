@@ -1482,6 +1482,162 @@ fn a_large_subdirectory_file_is_sent_as_a_stub() {
 }
 
 #[test]
+fn a_created_subdirectory_instruction_file_uses_the_32_kib_cap() {
+    let names = ["sub-32767", "sub-32768", "sub-32769"];
+    let sizes = [32767usize, 32768, 32769];
+    let paths = names.iter().map(|name| format!("{name}/touched")).collect();
+    let scan = Arc::new(support::TestTool::declaring(
+        "scan",
+        "Scanned.",
+        vec![Effect::Reads],
+        Some(paths),
+    ));
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("Working.", &[("scan", city())]),
+            Scripted::text("First turn."),
+            Scripted::text("Second turn."),
+        ],
+        None,
+        vec![scan as Arc<dyn Tool>],
+    );
+    for name in names {
+        std::fs::create_dir_all(session.workspace.join(name)).unwrap();
+    }
+    session
+        .inbox
+        .send(delivery("touch the subdirectories"))
+        .unwrap();
+    session.turn();
+    let mut lines = session.lines();
+
+    for (name, size) in names.into_iter().zip(sizes) {
+        let mut content = b"# Subdirectory rules\n".to_vec();
+        content.resize(size, b'x');
+        std::fs::write(session.workspace.join(name).join("AGENTS.md"), content).unwrap();
+    }
+    session
+        .inbox
+        .send(delivery("check the new instructions"))
+        .unwrap();
+    session.turn();
+    lines.extend(session.lines());
+
+    let mut expected: Vec<&str> = support::OPENING.to_vec();
+    expected.extend(support::STEP);
+    expected.extend([
+        "assistant_message_started",
+        "assistant_message_delta",
+        "tool_call_arguments_delta",
+        "text_completed",
+        "tool_call_requested",
+        "usage_recorded",
+        "assistant_message_completed",
+        "tool_call_started",
+        "tool_call_completed",
+    ]);
+    expected.extend(support::STEP);
+    expected.extend(support::REPLY);
+    expected.extend(support::ENDED);
+    expected.extend(["instruction_file"; 3]);
+    expected.extend(["notice", "turn_started"]);
+    expected.extend(support::STEP);
+    expected.extend(support::REPLY);
+    expected.extend(support::ENDED);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+
+    let instructions: Vec<_> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::InstructionFile)
+        .collect();
+    assert_eq!(instructions.len(), 3);
+    for (name, size) in names.into_iter().zip(sizes) {
+        let path = session
+            .workspace
+            .join(name)
+            .join("AGENTS.md")
+            .canonicalize()
+            .unwrap()
+            .display()
+            .to_string();
+        let file = instructions
+            .iter()
+            .find(|line| line.payload["path"].as_str() == Some(path.as_str()))
+            .unwrap();
+        assert_eq!(file.payload["reason"], "created");
+        let content = file.payload["content"].as_str().unwrap();
+        assert_eq!(content.len(), size);
+        assert!(content.starts_with("# Subdirectory rules\n"));
+        if size <= 32768 {
+            assert_eq!(file.payload["sent"], "full");
+            assert!(file.payload.get("size").is_none());
+        } else {
+            assert_eq!(file.payload["sent"], "stub");
+            assert_eq!(file.payload["size"], size);
+        }
+    }
+
+    let notices: Vec<_> = lines
+        .iter()
+        .filter(|line| {
+            line.kind() == EventKind::Notice && line.payload["code"] == "instructions_large"
+        })
+        .collect();
+    assert_eq!(notices.len(), 1);
+    let large_path = session
+        .workspace
+        .join("sub-32769/AGENTS.md")
+        .canonicalize()
+        .unwrap()
+        .display()
+        .to_string();
+    let message = notices[0].payload["message"].as_str().unwrap();
+    assert!(message.contains(&large_path), "{message}");
+    assert!(message.contains("32769 bytes"), "{message}");
+    let stub_index = lines
+        .iter()
+        .position(|line| {
+            line.kind() == EventKind::InstructionFile
+                && line.payload["path"].as_str() == Some(large_path.as_str())
+        })
+        .unwrap();
+    let notice_index = lines
+        .iter()
+        .position(|line| line.kind() == EventKind::Notice)
+        .unwrap();
+    assert_eq!(notice_index, stub_index + 1);
+
+    let requests = session.requests();
+    assert_eq!(requests.len(), 3);
+    let user_messages: Vec<&str> = requests[2]
+        .conversation
+        .iter()
+        .filter_map(|input| match input {
+            Input::User { text, .. } => Some(text.as_str()),
+            Input::Assistant { .. }
+            | Input::Reasoning { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => None,
+        })
+        .collect();
+    let stub = user_messages
+        .iter()
+        .find(|text| text.contains("this stub instead of the full text"))
+        .unwrap();
+    assert!(stub.contains(&large_path), "{stub}");
+    assert!(stub.contains("32769 bytes"), "{stub}");
+    assert!(stub.contains("# Subdirectory rules"), "{stub}");
+    assert!(!stub.contains(&"x".repeat(64)), "{stub}");
+}
+
+#[test]
 fn a_later_date_appends_one_line() {
     let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
     session.inbox.send(delivery("hi")).unwrap();

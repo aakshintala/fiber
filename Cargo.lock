@@ -3448,6 +3448,7 @@ dependencies = [
  "contract",
  "encoding_rs",
  "fakes-contract",
+ "flate2",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",
