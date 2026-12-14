@@ -1581,10 +1581,6 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         ("gemini-4-carbon", "/ai-gateway/mlflow/v1/responses"),
         ("gemini-4-hydrogen", "/ai-gateway/mlflow/v1/responses"),
         ("gemini-4-neon", "/ai-gateway/mlflow/v1/responses"),
-        (
-            "gemini-nano-banana-2-1",
-            "/ai-gateway/mlflow/v1/chat/completions",
-        ),
         ("gpt-6-2-astra", "/ai-gateway/mlflow/v1/chat/completions"),
         ("gpt-6-2-sol", "/ai-gateway/mlflow/v1/chat/completions"),
         ("kimi-k3-1-pro", "/ai-gateway/mlflow/v1/chat/completions"),
@@ -1601,8 +1597,24 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         .iter()
         .map(|(service, _)| format!("databricks/databricks-{service}"))
         .collect();
-    // The returned list has one entry per service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
+    // The returned list has one entry per chat service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
     assert_eq!(listed, expected);
+    assert!(
+        !listed
+            .iter()
+            .any(|model| model == "databricks/databricks-gemini-nano-banana-2-1"),
+        "filtered non-chat service appeared in fiber models"
+    );
+
+    let model = "databricks/databricks-gemini-nano-banana-2-1";
+    let mut command = setup.fiber(&["ask", "--model", model, "hi"]);
+    command.envs(credentials(&host));
+    let output = run_to_exit(
+        setup.deadline,
+        "fiber ask for filtered Databricks model",
+        command,
+    );
+    assert_pre_session(&output, 1, "no_model");
 
     for (service, path) in services {
         let model = format!("databricks/databricks-{service}");

@@ -14,13 +14,16 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"object\":\"list\",\"data\":[{\"id\":\"gpt-test-a\",\"object\":\"model\",\"created\":1700000000,\"owned_by\":\"openai\"},{\"id\":\"gpt-test-b\",\"object\":\"model\",\"created\":1700000001,\"owned_by\":\"openai\"}]}"
+          "body": "{\"object\":\"list\",\"data\":[{\"id\":\"gpt-test-a\",\"object\":\"model\",\"created\":1700000000,\"owned_by\":\"openai\"},{\"id\":\"gpt-test-b\",\"object\":\"model\",\"created\":1700000001,\"owned_by\":\"openai\"},{\"id\":\"tts-1\",\"object\":\"model\",\"created\":1700000002,\"owned_by\":\"openai\"},{\"id\":\"whisper-1\",\"object\":\"model\",\"created\":1700000003,\"owned_by\":\"openai\"},{\"id\":\"gpt-image-1\",\"object\":\"model\",\"created\":1700000004,\"owned_by\":\"openai\"}]}"
         }
       }
     ]
   },
   "returns": [
     {"id": "gpt-test-a", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"},
-    {"id": "gpt-test-b", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"}
+    {"id": "gpt-test-b", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"},
+    {"id": "tts-1", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"},
+    {"id": "whisper-1", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"},
+    {"id": "gpt-image-1", "protocol": "openai-responses", "base_url": "https://api.openai.com/v1"}
   ]
 }

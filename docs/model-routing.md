@@ -973,10 +973,21 @@ package whose vendor has a listing endpoint declares a `models()` that calls it
 with the person's credential, except OpenRouter, whose models endpoint needs no
 key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
-exposure. It keeps the models that output text and call tools, judged by the
-vendor's fields where it has them and by models.dev otherwise. For Muse, the
-`models()` list leaves out these three known non-chat model ids:
-`muse-voice-transcribe-1.0`, `muse-image-1.0` and `sam-3.1`.
+exposure. Fiber keeps only models that output text and can call tools. A
+vendor's capability fields take priority when its model endpoint supplies
+them. OpenAI's `/v1/models` endpoint returns IDs only, so Fiber checks
+models.dev's `modalities.output` and `tool_call` fields. A row whose output
+modalities omit `text`, or whose `tool_call` is `false`, excludes the model.
+Explicit `text` output with `tool_call` set to `true` keeps it. In other cases,
+Fiber uses the name fallback when the capability pair is missing or incomplete.
+
+The fallback lowercases each model ID and excludes IDs containing `tts`,
+`whisper`, `transcribe`, `realtime`, `audio`, `image`, `moderation`, `lyria`,
+`deep-research`, `nano-banana`, `embedding`, `embed` or `rerank`. It also
+excludes the exact Muse ID `sam-3.1`. Complete positive or negative models.dev
+capability data wins over these name markers. A generated model with no live
+catalog row stays under the generated list's rules.
+
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
@@ -1007,8 +1018,10 @@ guessed: text input only, a context window of 128000 tokens, an output limit
 of 8192, and no price, so its cost reads as unknown. The mark and the cautious
 values go once any of the three names the model.
 
-A model models.dev marks `status = "deprecated"` is left out of every list. A
-session or setting that names it by id still runs it, and Fiber shows a
+When the catalog is fresh, a model models.dev marks `status = "deprecated"`
+is left out of every list. Fiber also checks the undated base row for IDs ending
+in `-YYYY-MM-DD`, so a deprecated base hides its dated snapshots. A session or
+setting that names a deprecated model by ID still runs it, and Fiber shows a
 `model_deprecated` notice naming it once per session.
 
 A provider runs Lua in five functions at most: `models()`, `quota()`,
