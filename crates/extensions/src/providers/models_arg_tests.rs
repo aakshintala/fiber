@@ -189,6 +189,139 @@ fn models_arg_returns_a_credential_read_failure() {
     assert_eq!(error.code(), ErrorCode::IoFailed);
 }
 
+#[test]
+fn login_discovery_http_status_is_call_scoped() {
+    let root = fakes::TempDir::new("fiber-login-discovery-http-status");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    let extension_dir = root.path().join("ext");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(extension_dir.join("providers")).unwrap();
+    config::store_credential(
+        &home,
+        "p",
+        "default",
+        &config::Secret::new("test-key".into()),
+    )
+    .unwrap();
+    let server = fakes::ProviderServer::start([
+        fakes::Response::status(401, "{}"),
+        fakes::Response::status(500, "{}"),
+        fakes::Response::status(401, "{}"),
+        fakes::Response::drop_connection(),
+        fakes::Response::status(401, "{}"),
+    ])
+    .unwrap();
+    let url = format!("{}/models", server.url());
+    fs::write(
+        extension_dir.join("providers/p.lua"),
+        format!(
+            "local calls = 0\n\
+             fiber.provider(\"p\", {{ models = {{ timeout = 5000, run = function()\n\
+             calls = calls + 1\n\
+             if calls == 3 then\n\
+             host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             error(\"callback failed after transport error\")\n\
+             end\n\
+             if calls == 4 then error(\"callback failed without HTTP\") end\n\
+             local reply = host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             if calls == 5 then return {{}} end\n\
+             error(\"models callback failed \" .. tostring(reply.status))\n\
+             end }} }})"
+        ),
+    )
+    .unwrap();
+    let extension = Arc::new(crate::LuaExtension::new(
+        "ext",
+        extension_dir,
+        home.clone(),
+        FakeClock::new(),
+    ));
+    let provider = LuaProvider::new(extension, "p");
+    let config = Config::load(Sources {
+        home,
+        workspace,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    let mut providers = Providers::default();
+    providers.declared.insert(
+        "ext".to_owned(),
+        BTreeMap::from([("p".to_owned(), vec![server.url()])]),
+    );
+    let no_env = |_name: &str| None;
+    let (
+        first_notices,
+        first_status,
+        second_notices,
+        second_status,
+        third_notices,
+        third_status,
+        fourth_notices,
+        fourth_status,
+        fifth_notices,
+        fifth_status,
+        request_count,
+    ) = fakes::within(
+        "providers.login_discovery_http_status",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let run = &fakes::children::grouped_output;
+            let (first_notices, first_status) =
+                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
+            let (second_notices, second_status) =
+                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
+            let (third_notices, third_status) =
+                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
+            let (fourth_notices, fourth_status) =
+                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
+            let (fifth_notices, fifth_status) =
+                providers.add_lua_for_login("ext", &provider, &config, run, &no_env);
+            (
+                first_notices,
+                first_status,
+                second_notices,
+                second_status,
+                third_notices,
+                third_status,
+                fourth_notices,
+                fourth_status,
+                fifth_notices,
+                fifth_status,
+                server.requests().len(),
+            )
+        },
+    );
+
+    assert_eq!(first_status, Some(401));
+    assert_eq!(first_notices.len(), 1, "{first_notices:?}");
+    assert_eq!(second_status, Some(500));
+    assert_eq!(second_notices.len(), 1, "{second_notices:?}");
+    assert_ne!(
+        second_notices[0].notice.code,
+        ErrorCode::AuthenticationFailed
+    );
+    assert!(
+        third_status.is_none(),
+        "a transport failure clears the last response status"
+    );
+    assert_eq!(third_notices.len(), 1, "{third_notices:?}");
+    assert!(
+        fourth_status.is_none(),
+        "a call without HTTP inherits no status"
+    );
+    assert_eq!(fourth_notices.len(), 1, "{fourth_notices:?}");
+    assert!(fifth_notices.is_empty(), "{fifth_notices:?}");
+    assert!(
+        fifth_status.is_none(),
+        "a successful callback that handles HTTP 401 is not rejected"
+    );
+    assert_eq!(request_count, 5);
+}
+
 fn clash_fixture(
     overrides: &[&str],
 ) -> (

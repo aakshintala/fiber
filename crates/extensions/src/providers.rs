@@ -1053,6 +1053,7 @@ impl Providers {
                         run,
                         env,
                         Some(extensions.home()),
+                        None,
                     )
                     .into_iter()
                     .map(|discovery| discovery.notice),
@@ -1175,7 +1176,32 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<ProviderDiscoveryNotice> {
-        self.add_lua_inner(extension, provider, config, run, env, None)
+        self.add_lua_inner(extension, provider, config, run, env, None, None)
+    }
+
+    /// Adds a provider for key-login discovery, retaining the status of a
+    /// failed `models()` callback's last `host.http` response. Other callers
+    /// keep the existing [`Providers::add_lua_detailed`] result.
+    #[doc(hidden)]
+    pub fn add_lua_for_login(
+        &mut self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> (Vec<ProviderDiscoveryNotice>, Option<u16>) {
+        let mut status = None;
+        let notices = self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            None,
+            Some(&mut status),
+        );
+        (notices, status)
     }
 
     fn add_lua_inner(
@@ -1186,6 +1212,7 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
         home: Option<&Path>,
+        mut http_status: Option<&mut Option<u16>>,
     ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
         if provider_disabled(config, extension, &name) || self.clashed.contains(&name) {
@@ -1259,7 +1286,13 @@ impl Providers {
                 }
             }
         };
-        let mut models = match provider.models(&arg) {
+        let mut models = match if let Some(status) = http_status.as_deref_mut() {
+            let (models, captured_status) = provider.models_with_http_status(&arg);
+            *status = captured_status;
+            models
+        } else {
+            provider.models(&arg)
+        } {
             Ok(models) => models,
             Err(e) => {
                 // The programmatic record mirrors the notice below: the

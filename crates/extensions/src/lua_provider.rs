@@ -323,6 +323,38 @@ impl LuaProvider {
         self.discover(arg)
     }
 
+    /// As [`LuaProvider::models`], returning a host HTTP status only when
+    /// the `models()` callback itself failed. A successful callback that
+    /// handled a non-2xx response remains a successful discovery.
+    pub(crate) fn models_with_http_status(
+        &self,
+        arg: &ModelsArg,
+    ) -> (Result<Vec<ModelData>, Error>, Option<u16>) {
+        if let Some(models) = lock(&self.models).clone() {
+            return (Ok(models), None);
+        }
+        match config::read_model_cache(self.extension.home(), &self.name) {
+            Ok(Some(cached)) => {
+                return (Ok(lock(&self.models).get_or_insert(cached).clone()), None);
+            }
+            Ok(None) => {}
+            Err(error) => return (Err(error.into()), None),
+        }
+        let (result, status) = self.list_models_with_http_status(arg);
+        match result {
+            Ok((models, returned)) => {
+                match config::write_model_cache(self.extension.home(), &self.name, &returned) {
+                    Ok(()) => {
+                        *lock(&self.models) = Some(models.clone());
+                        (Ok(models), None)
+                    }
+                    Err(error) => (Err(error.into()), None),
+                }
+            }
+            Err(error) => (Err(error), status),
+        }
+    }
+
     /// Whether a cached model list waits on disk: what [`LuaProvider::models`]
     /// serves without calling `models()`.
     pub fn has_model_cache(&self) -> bool {
@@ -489,6 +521,48 @@ impl LuaProvider {
             )
         })?;
         Ok((models, returned))
+    }
+
+    /// As [`LuaProvider::list_models`], retaining the status only when the
+    /// callback fails. Parsing a successful callback's return never carries
+    /// its HTTP status into login classification.
+    fn list_models_with_http_status(
+        &self,
+        arg: &ModelsArg,
+    ) -> (Result<(Vec<ModelData>, Value), Error>, Option<u16>) {
+        let (returned, status) =
+            self.extension
+                .provider_call_with_http_status(&self.name, "models", arg.to_value());
+        let redact = |message: &str| match &arg.key {
+            Some(key) => redact_values(message, std::slice::from_ref(key)),
+            None => message.to_owned(),
+        };
+        let returned = match returned {
+            Ok(returned) => returned,
+            Err(Error::Lua { extension, message }) => {
+                return (
+                    Err(Error::Lua {
+                        extension,
+                        message: redact(&message),
+                    }),
+                    status,
+                );
+            }
+            Err(error) => return (Err(error), status),
+        };
+        let models = match serde_json::from_value(returned.clone()) {
+            Ok(models) => models,
+            Err(error) => {
+                return (
+                    Err(self.bad_return(
+                        "models",
+                        redact(&format!("something other than a model list: {error}")),
+                    )),
+                    None,
+                );
+            }
+        };
+        (Ok((models, returned)), None)
     }
 
     fn discover(&self, arg: &ModelsArg) -> Result<Vec<ModelData>, Error> {
