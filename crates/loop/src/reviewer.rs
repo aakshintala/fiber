@@ -32,11 +32,15 @@ pub use shown::{
     PendingAsks, Reviewed, Shown, render_reviewed, render_tool_call_text, summary_skips,
 };
 
-/// What a `no_model` escalation and notice say: nothing chose the
-/// reviewer's model, so every reviewed call goes to a person
+/// What a `no_model` escalation says when a person can answer: nothing chose
+/// the reviewer's model, so every reviewed call goes to a person
 /// (`docs/permissions.md`, "How it runs").
 pub const NO_MODEL_MESSAGE: &str =
     "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.";
+
+/// What a `no_model` notice says when no person can answer.
+const NO_MODEL_HEADLESS_MESSAGE: &str =
+    "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
 
 /// What judges a reviewed call (`docs/permissions.md`, "How it runs").
 pub struct Reviewer {
@@ -1183,7 +1187,7 @@ impl Loop {
 
     /// Denies the call with no `permission_requested`: no answer is
     /// possible. With a reviewer it is the reviewer's block; with none, none
-    /// could be set up, and the denial is `no_reviewer`. Past the session
+    /// could be set up, and the denial is `no_reviewer`. Past the block
     /// limit, the turn ends `failed` with code `blocked` once the step's
     /// calls complete.
     fn reviewer_deny(
@@ -1210,11 +1214,13 @@ impl Loop {
         Ok(blocked(&reason))
     }
 
-    /// When the session limit is reached with no person to answer, the
-    /// turn ends `failed` with code `blocked` once the step's calls
-    /// complete.
+    /// When either the session limit is reached, or the consecutive limit is
+    /// reached in a session with no person to answer, the turn ends
+    /// `failed` with code `blocked` once the step's calls complete.
     fn check_block_end(&mut self) {
-        if self.session_blocks >= self.limits.session {
+        if self.session_blocks >= self.limits.session
+            || (self.no_answer_possible() && self.consecutive >= self.limits.consecutive)
+        {
             self.turn_blocked = Some(Failure {
                 code: ErrorCode::Blocked,
                 message: format!(
@@ -1279,7 +1285,11 @@ impl Loop {
             self.append(
                 &Event::Notice(Notice {
                     code: ErrorCode::NoModel,
-                    message: NO_MODEL_MESSAGE.to_owned(),
+                    message: if self.no_answer_possible() {
+                        NO_MODEL_HEADLESS_MESSAGE.to_owned()
+                    } else {
+                        NO_MODEL_MESSAGE.to_owned()
+                    },
                     extension: None,
                 }),
                 turn,

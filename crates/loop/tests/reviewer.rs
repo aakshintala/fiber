@@ -836,10 +836,7 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "no_model");
-    assert_eq!(
-        notices[0].payload["message"],
-        "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model."
-    );
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
     assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
     let resolved: Vec<&Envelope> = lines
         .iter()
@@ -863,12 +860,17 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
     assert!(tool.ran().is_empty());
 }
 
-const HEADLESS_NO_MODEL_NOTICE: &str = "No reviewer model is set, and no person can answer this call. Set reviewer.model or a standing rule.";
+const HEADLESS_NO_MODEL_NOTICE: &str =
+    "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
 
 fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
     let end = line(lines, "turn_completed");
     assert_eq!(end.payload["outcome"], "failed");
     assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 3 calls and no person can answer."
+    );
 
     let notices: Vec<&Envelope> = lines
         .iter()
@@ -1012,6 +1014,80 @@ fn headless_no_reviewer_parallel_denials_fail_blocked() {
     );
     assert_headless_no_reviewer_blocked(&lines);
     assert_eq!(session.requests().len(), 1);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_denial_above_consecutive_limit_fails_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Below the limit."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Above the limit."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 4,
+                session: 20,
+            },
+        )
+    });
+
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let below = session.lines();
+    let below_resolved: Vec<&Envelope> = below
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(below_resolved.len(), 3);
+    assert_eq!(
+        line(&below, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 3,
+                session: 20,
+            },
+        )
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let above = session.lines();
+    assert_eq!(line(&above, "turn_completed").payload["outcome"], "failed");
+    assert_eq!(
+        line(&above, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let above_resolved: Vec<&Envelope> = above
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(above_resolved.len(), 1);
+    assert_eq!(above_resolved[0].payload["decision"], "deny");
+    assert_eq!(above_resolved[0].payload["decided_by"], "no_reviewer");
     assert!(tool.ran().is_empty());
 }
 
