@@ -34,6 +34,8 @@ pub use login::{LoggedIn, LoginMethod, StoredLogin};
 pub use models_arg::ModelsArg;
 pub use quota::{Quota, QuotaEntry, Window, WindowUse};
 
+type ListModelsWithStatus = (Result<(Vec<ModelData>, Value), Error>, Option<u16>);
+
 /// How long before its expiry a token is refreshed.
 pub const REFRESH_BEFORE: Duration = Duration::from_secs(5 * 60);
 
@@ -60,17 +62,6 @@ impl CredentialPair {
             label: label.into(),
         }
     }
-}
-
-enum ModelsCallback {
-    Returned {
-        models: Vec<ModelData>,
-        value: Value,
-    },
-    Failed {
-        error: Error,
-        http_status: Option<u16>,
-    },
 }
 
 /// One provider a Lua extension registered with `fiber.provider`.
@@ -492,16 +483,13 @@ impl LuaProvider {
     /// carrying the argument's key is redacted: no failure text from
     /// `list_models` holds the key (`docs/errors.md`, "The shape").
     pub fn list_models(&self, arg: &ModelsArg) -> Result<(Vec<ModelData>, Value), Error> {
-        match self.list_models_with_http_status(arg) {
-            ModelsCallback::Returned { models, value } => Ok((models, value)),
-            ModelsCallback::Failed { error, .. } => Err(error),
-        }
+        self.list_models_with_http_status(arg).0
     }
 
     /// As [`LuaProvider::list_models`], retaining the status only when the
     /// callback fails. Parsing a successful callback's return never carries
     /// its HTTP status into login classification.
-    fn list_models_with_http_status(&self, arg: &ModelsArg) -> ModelsCallback {
+    fn list_models_with_http_status(&self, arg: &ModelsArg) -> ListModelsWithStatus {
         let (returned, status) =
             self.extension
                 .provider_call_with_http_status(&self.name, "models", arg.to_value());
@@ -512,37 +500,29 @@ impl LuaProvider {
         let returned = match returned {
             Ok(returned) => returned,
             Err(Error::Lua { extension, message }) => {
-                return ModelsCallback::Failed {
-                    error: Error::Lua {
+                return (
+                    Err(Error::Lua {
                         extension,
                         message: redact(&message),
-                    },
-                    http_status: status,
-                };
+                    }),
+                    status,
+                );
             }
-            Err(error) => {
-                return ModelsCallback::Failed {
-                    error,
-                    http_status: status,
-                };
-            }
+            Err(error) => return (Err(error), status),
         };
         let models = match serde_json::from_value(returned.clone()) {
             Ok(models) => models,
             Err(error) => {
-                return ModelsCallback::Failed {
-                    error: self.bad_return(
+                return (
+                    Err(self.bad_return(
                         "models",
                         redact(&format!("something other than a model list: {error}")),
-                    ),
-                    http_status: None,
-                };
+                    )),
+                    None,
+                );
             }
         };
-        ModelsCallback::Returned {
-            models,
-            value: returned,
-        }
+        (Ok((models, returned)), None)
     }
 
     fn discover(&self, arg: &ModelsArg) -> Result<Vec<ModelData>, Error> {
@@ -553,8 +533,9 @@ impl LuaProvider {
         &self,
         arg: &ModelsArg,
     ) -> (Result<Vec<ModelData>, Error>, Option<u16>) {
-        match self.list_models_with_http_status(arg) {
-            ModelsCallback::Returned { models, value } => {
+        let (discovery, http_status) = self.list_models_with_http_status(arg);
+        match discovery {
+            Ok((models, value)) => {
                 match config::write_model_cache(self.extension.home(), &self.name, &value) {
                     Ok(()) => {
                         *lock(&self.models) = Some(models.clone());
@@ -563,7 +544,7 @@ impl LuaProvider {
                     Err(error) => (Err(error.into()), None),
                 }
             }
-            ModelsCallback::Failed { error, http_status } => (Err(error), http_status),
+            Err(error) => (Err(error), http_status),
         }
     }
 
