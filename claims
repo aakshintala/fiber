@@ -379,3 +379,15 @@ crates/extensions/src/providers/naming_tests.rs:609-610	fiber-6112	plan	2026-12-
 crates/main/tests/screens/placeholders_picker.rs:89-89	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
 crates/main/tests/screens/placeholders_picker.rs:97-117	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
 crates/main/tests/screens/placeholders_picker.rs:130-131	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/tui/src/app/commands.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/approvals.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/approvals_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/home.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/home_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/home/prompt/exit.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/home/prompt/exit_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/event_loop_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/hub/src/feed.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/hub/src/feed_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/hub/src/sessions_stop.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/hub/src/sessions_stop_tests.rs	fiber-6120	plan	2026-12-14T21:35:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
