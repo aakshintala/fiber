@@ -67,10 +67,6 @@ crates/cli/src/lib.rs	fiber-6149	grant	2026-12-14T10:52:31Z	roundhouse-7010-plus
 crates/doors/src/isolation.rs::recreate	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation.rs::Isolation::end	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/tui/src/home.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
-crates/config/src/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
-crates/config/src/keys_tests.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
-crates/config/tests/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
-docs/configuration.md	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/doors/src/isolation.rs:248-250	fiber-6121	plan	2026-12-14T14:43:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation.rs:275-281	fiber-6121	plan	2026-12-14T14:43:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation_tests.rs:1558-1563	fiber-6121	plan	2026-12-14T14:43:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
