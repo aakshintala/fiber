@@ -369,3 +369,7 @@ crates/main/tests/commands/setup.rs:78-78	fiber-6111	plan	2026-12-14T20:40:11Z	r
 crates/main/tests/commands/setup.rs:314-315	fiber-6111	plan	2026-12-14T20:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
 crates/doors/src/isolation_tests.rs	fiber-6121	plan	2026-12-14T20:47:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
 crates/main/src/resume_tests.rs	fiber-6121	plan	2026-12-14T20:47:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
+crates/loop/src/skill_header.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
+crates/loop/src/skill_header_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
+crates/loop/src/skills_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
+crates/main/src/prompt_files_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
