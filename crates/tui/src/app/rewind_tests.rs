@@ -1272,6 +1272,71 @@ fn below(app: &crate::app::App) -> Vec<String> {
 }
 
 #[test]
+fn rewind_lists_detached_jobs_separately_from_jobs_that_stop() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_job", "description": "build docs", "output_path": "/tmp/out",
+            "kind": "job"}),
+    ));
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_legacy", "description": "inspect tests", "output_path": "/tmp/out"}),
+    ));
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    ));
+
+    let history = open(&mut app, &clock);
+    let _ = accept(&mut app, &history[0]["id"], segment_a());
+    let frame = app
+        .session_view_screen(80)
+        .expect("the rewind view is open");
+
+    // `/rewind` lists only jobs it stops and labels detached jobs left running
+    // (`docs/tui.md`, "Rewind").
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Jobs that stop: build docs, inspect tests"),
+        "{}",
+        frame.below.join("\n")
+    );
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Left running (detached): sleep 300"),
+        "{}",
+        frame.below.join("\n")
+    );
+}
+
+#[test]
+fn a_rewind_start_note_omits_an_empty_stopped_jobs_segment() {
+    let mut app = attached();
+    let mut started = rewound_started(OTHER, 3);
+    started["rewind"]["note"] = json!("None of it is undone.");
+    app.on_line(session_line("session_started", started));
+    let lines: Vec<String> = app.lines().iter().map(ToString::to_string).collect();
+
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("⟲ {SESSION} · nothing restored"))),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("jobs stopped:")),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn enter_opens_the_selected_turn_into_its_boundaries() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
