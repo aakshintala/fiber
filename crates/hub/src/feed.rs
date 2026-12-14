@@ -7,14 +7,16 @@
 //! that turns to `waiting`, or a turn end that turns the session `idle`,
 //! is told to every connection's attention listener.
 //!
-//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. On a summary
-//! connection's end it reads the session log's last line: `fiber_exited`,
-//! `rewound` or `moved` is `exited`, anything else `crashed`, and it
-//! appends a crashed
-//! session's `recent.jsonl` row, since a process that died cannot. A
-//! crashed session stays until resumed or dismissed; one that exited
-//! waiting on a person stays until resumed. A delegate, whose status names
-//! a `parent`, is never in the feed.
+//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. Only the initial
+//! scan records an eligible non-keeper refusal as crashed and removes its
+//! socket: a later refusal may be transient while a resumed session binds,
+//! so later scans leave the socket in place and retry. On a summary
+//! connection's end the hub reads the session log's last line:
+//! `fiber_exited`, `rewound` or `moved` is `exited`, anything else `crashed`,
+//! and it appends a crashed session's `recent.jsonl` row, since a process
+//! that died cannot. A crashed session stays until resumed or dismissed; one
+//! that exited waiting on a person stays until resumed. A delegate, whose
+//! status names a `parent`, is never in the feed.
 //!
 //! Each subscriber has its own channel and writer thread (`fanout`). The
 //! registry lock is held only to update entries and queue lines, never
@@ -563,8 +565,9 @@ impl Feed {
                     .collect()
             })
             .unwrap_or_default();
-        let (fresh, done, ended) = {
+        let (fresh, done, ended, initial_scan) = {
             let mut state = lock(&self.state);
+            let initial_scan = !state.scanned;
             state.delegates.retain(|id| names.contains(id));
             state.directories.retain(|id, _| names.contains(id));
             let (done, live) = std::mem::take(&mut state.threads)
@@ -572,12 +575,12 @@ impl Feed {
                 .partition(JoinHandle::is_finished);
             state.threads = live;
             let ended = state.fanout.finished();
-            (state.fresh(&names), done, ended)
+            (state.fresh(&names), done, ended, initial_scan)
         };
         done.into_iter().for_each(join);
         ended.into_iter().for_each(join);
         for id in fresh {
-            self.follow(id);
+            self.follow_with(id, initial_scan);
         }
         self.scanned();
         self.set_keepers(keepers);
@@ -639,16 +642,23 @@ impl Feed {
         })
     }
 
-    /// Subscribes `summary` to session `id` and follows it on a thread. A
-    /// refusal from a non-keeper socket records the dead session; other
-    /// connection failures remain retryable on the next scan.
+    /// Test seam for following without a scan: a refusal is retryable, not
+    /// evidence for a startup crash.
+    #[cfg(test)]
     fn follow(self: &Arc<Self>, id: String) {
+        self.follow_with(id, false);
+    }
+
+    /// Subscribes `summary` to session `id` and follows it on a thread. Only
+    /// a refusal on the initial scan may record a dead session; later scan
+    /// refusals remain retryable without changing the socket.
+    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool) {
         let found = self.directory(&id);
         let stream = match self.connect_session(&id, found.as_ref()) {
             Ok(stream) => stream,
             Err(ConnectFailure::KeeperHeld) => return,
             Err(ConnectFailure::Io(error)) => {
-                if error.kind() == std::io::ErrorKind::ConnectionRefused {
+                if initial_scan && error.kind() == std::io::ErrorKind::ConnectionRefused {
                     self.record_refused(&id, found);
                 }
                 return;

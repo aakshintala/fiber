@@ -1309,6 +1309,32 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
 }
 
 #[test]
+fn a_refusing_socket_found_after_start_is_kept_for_retry() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    start(&feed, &clock);
+    let id = temp.session(1, "p", "turn_completed");
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    advance_to_scan(&feed, &clock);
+    await_scanner(&clock);
+
+    assert!(
+        temp.rows().is_empty(),
+        "a later refusal is not a crash record"
+    );
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(
+        socket.exists(),
+        "a later refusal keeps the socket for retry"
+    );
+    stop_within(&feed);
+}
+
+#[test]
 fn a_startup_crash_snapshot_uses_the_last_logged_status() {
     use std::os::unix::net::UnixListener;
 
@@ -1444,7 +1470,10 @@ fn a_live_crash_is_not_recorded_again_when_its_socket_refuses() {
 
     assert_eq!(temp.rows().len(), 1, "the same death is recorded once");
     assert_eq!(entry_of(&feed, &id), Some("crashed"));
-    assert!(!socket.exists(), "the refused socket is removed");
+    assert!(
+        socket.exists(),
+        "a later refusal keeps the socket for retry"
+    );
     stop_within(&feed);
 }
 
