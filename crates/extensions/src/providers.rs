@@ -61,6 +61,13 @@ struct LeftOut {
     missing: Option<Unconfigured>,
 }
 
+/// The per-call inputs that vary between ordinary admission and login
+/// discovery.
+struct LuaAdmission<'a> {
+    home: Option<&'a Path>,
+    http_status: Option<&'a mut Option<u16>>,
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -1052,8 +1059,10 @@ impl Providers {
                         config,
                         run,
                         env,
-                        Some(extensions.home()),
-                        None,
+                        LuaAdmission {
+                            home: Some(extensions.home()),
+                            http_status: None,
+                        },
                     )
                     .into_iter()
                     .map(|discovery| discovery.notice),
@@ -1176,7 +1185,17 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<ProviderDiscoveryNotice> {
-        self.add_lua_inner(extension, provider, config, run, env, None, None)
+        self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            LuaAdmission {
+                home: None,
+                http_status: None,
+            },
+        )
     }
 
     /// Adds a provider for key-login discovery, retaining the status of a
@@ -1198,8 +1217,10 @@ impl Providers {
             config,
             run,
             env,
-            None,
-            Some(&mut status),
+            LuaAdmission {
+                home: None,
+                http_status: Some(&mut status),
+            },
         );
         (notices, status)
     }
@@ -1211,8 +1232,7 @@ impl Providers {
         config: &Config,
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
-        home: Option<&Path>,
-        mut http_status: Option<&mut Option<u16>>,
+        admission: LuaAdmission<'_>,
     ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
         if provider_disabled(config, extension, &name) || self.clashed.contains(&name) {
@@ -1286,7 +1306,7 @@ impl Providers {
                 }
             }
         };
-        let mut models = match if let Some(status) = http_status.as_deref_mut() {
+        let mut models = match if let Some(status) = admission.http_status {
             let (models, captured_status) = provider.models_with_http_status(&arg);
             *status = captured_status;
             models
@@ -1314,11 +1334,11 @@ impl Providers {
                 })];
             }
         };
-        let catalog = home.and_then(|home| {
+        let catalog = admission.home.and_then(|home| {
             self.extension_source_dir(extension)
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
-        let metadata = if home.is_none() {
+        let metadata = if admission.home.is_none() {
             crate::models_dev::provider_metadata(provider.dir(), &name)
         } else {
             None

@@ -303,7 +303,15 @@ impl Hub {
                 Reply::Http(Err(_)) => {
                     shared.http_status.remove(&id);
                 }
-                _ => {}
+                Reply::Ask(_)
+                | Reply::Drive(_)
+                | Reply::Exec(_)
+                | Reply::Tool(_)
+                | Reply::Model(_)
+                | Reply::Delegate(_)
+                | Reply::Query(_)
+                | Reply::Lock(_)
+                | Reply::Slept => {}
             }
         }
         shared.replies.push((id, reply));

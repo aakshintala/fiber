@@ -62,6 +62,13 @@ impl CredentialPair {
     }
 }
 
+/// The parsed provider model list and the last host HTTP response from the
+/// callback, present only for a failed callback.
+struct ModelsListWithStatus {
+    result: Result<(Vec<ModelData>, Value), Error>,
+    http_status: Option<u16>,
+}
+
 /// One provider a Lua extension registered with `fiber.provider`.
 pub struct LuaProvider {
     // For a process provider this supplies home, directory and clock only:
@@ -340,8 +347,8 @@ impl LuaProvider {
             Ok(None) => {}
             Err(error) => return (Err(error.into()), None),
         }
-        let (result, status) = self.list_models_with_http_status(arg);
-        match result {
+        let discovery = self.list_models_with_http_status(arg);
+        match discovery.result {
             Ok((models, returned)) => {
                 match config::write_model_cache(self.extension.home(), &self.name, &returned) {
                     Ok(()) => {
@@ -351,7 +358,7 @@ impl LuaProvider {
                     Err(error) => (Err(error.into()), None),
                 }
             }
-            Err(error) => (Err(error), status),
+            Err(error) => (Err(error), discovery.http_status),
         }
     }
 
@@ -526,10 +533,7 @@ impl LuaProvider {
     /// As [`LuaProvider::list_models`], retaining the status only when the
     /// callback fails. Parsing a successful callback's return never carries
     /// its HTTP status into login classification.
-    fn list_models_with_http_status(
-        &self,
-        arg: &ModelsArg,
-    ) -> (Result<(Vec<ModelData>, Value), Error>, Option<u16>) {
+    fn list_models_with_http_status(&self, arg: &ModelsArg) -> ModelsListWithStatus {
         let (returned, status) =
             self.extension
                 .provider_call_with_http_status(&self.name, "models", arg.to_value());
@@ -540,29 +544,37 @@ impl LuaProvider {
         let returned = match returned {
             Ok(returned) => returned,
             Err(Error::Lua { extension, message }) => {
-                return (
-                    Err(Error::Lua {
+                return ModelsListWithStatus {
+                    result: Err(Error::Lua {
                         extension,
                         message: redact(&message),
                     }),
-                    status,
-                );
+                    http_status: status,
+                };
             }
-            Err(error) => return (Err(error), status),
+            Err(error) => {
+                return ModelsListWithStatus {
+                    result: Err(error),
+                    http_status: status,
+                };
+            }
         };
         let models = match serde_json::from_value(returned.clone()) {
             Ok(models) => models,
             Err(error) => {
-                return (
-                    Err(self.bad_return(
+                return ModelsListWithStatus {
+                    result: Err(self.bad_return(
                         "models",
                         redact(&format!("something other than a model list: {error}")),
                     )),
-                    None,
-                );
+                    http_status: None,
+                };
             }
         };
-        (Ok((models, returned)), None)
+        ModelsListWithStatus {
+            result: Ok((models, returned)),
+            http_status: None,
+        }
     }
 
     fn discover(&self, arg: &ModelsArg) -> Result<Vec<ModelData>, Error> {
