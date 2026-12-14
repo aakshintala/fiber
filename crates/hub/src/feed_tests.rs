@@ -1274,6 +1274,23 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
     )
     .unwrap();
     let without_status = temp.session(2, "p", "turn_completed");
+    let without_status_dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((without_status.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        without_status_dir.join("events.jsonl"),
+        format!(
+            "{}\n{}\n{{\"kind\":\"turn_completed\"}}\n",
+            json!({"kind": "session_started", "payload": {"workspace": "/startup-workspace"}}),
+            json!({
+                "kind": "turn_started",
+                "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "first prompt"}]}]}
+            }),
+        ),
+    )
+    .unwrap();
     let sockets = [&with_status, &without_status].map(|id| temp.dir.join("run").join(id));
     for socket in &sockets {
         drop(UnixListener::bind(socket).unwrap());
@@ -1300,6 +1317,8 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         .find(|row| row["session_id"] == without_status)
         .expect("the session without a status still has a recent row");
     assert_eq!(row["how"], "crashed");
+    assert_eq!(row["workspace"], "/startup-workspace");
+    assert_eq!(row["name"], "first prompt");
     assert!(row.get("status").is_none());
     assert_eq!(entry_of(&feed, &with_status), Some("crashed"));
     assert_eq!(entry_of(&feed, &without_status), None);
