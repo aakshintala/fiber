@@ -287,3 +287,6 @@ crates/cli/src/setup_tests.rs:29-30	fiber-6111	plan	2026-12-14T19:37:55Z	roundho
 crates/cli/src/setup_tests.rs:484-485	fiber-6111	plan	2026-12-14T19:37:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
 crates/main/tests/commands/setup.rs:78-78	fiber-6111	plan	2026-12-14T19:37:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
 crates/main/tests/commands/setup.rs:314-315	fiber-6111	plan	2026-12-14T19:37:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6111-setup-checks-flags-first	
+crates/worktree/src/create.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
+crates/worktree/src/create_tests.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
+crates/main/tests/screens/resume_missing_worktree.rs	fiber-6121	plan	2026-12-14T20:23:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
