@@ -478,6 +478,71 @@ fn admission_capability_filter_keeps_unknown_models_new() {
 }
 
 #[test]
+fn openai_recorded_list_filters_non_chat_models() {
+    let setup = Setup::new();
+    let package = setup.root().join("openai-listing");
+    let lua_path = package.join("providers/openai.lua");
+    write(
+        &lua_path,
+        include_str!("../../../providers/openai/providers/openai.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/openai/tests/models-listed.json"
+    ))
+    .unwrap();
+    let http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "openai-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "openai");
+    let (models, _) = fakes::within(
+        "openai.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: Some(Secret::new("openai-test-key".to_owned())),
+                placeholders: Default::default(),
+            })
+        },
+    )
+    .unwrap();
+    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/openai");
+    let admitted =
+        extensions::models_dev::merge_admission(&setup.home(), &package, "openai", models, false);
+    let ids: std::collections::BTreeSet<_> =
+        admitted.iter().map(|model| model.id.as_str()).collect();
+
+    for id in ["tts-1", "whisper-1", "gpt-image-1"] {
+        assert!(!ids.contains(id), "{id} remains in the OpenAI model list");
+    }
+    for id in ["gpt-test-a", "gpt-test-b"] {
+        assert!(
+            ids.contains(id),
+            "{id} was removed from the OpenAI model list"
+        );
+    }
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn muse_models_callback_excludes_non_chat_models() {
     let setup = Setup::new();
     let package = setup.root().join("muse-listing");
