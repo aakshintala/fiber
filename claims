@@ -61,7 +61,6 @@ crates/cli/src/lib.rs	fiber-6149	grant	2026-12-14T10:52:31Z	roundhouse-7010-plus
 docs/tui.md	fiber-6155	plan	2026-12-14T15:23:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
 crates/tui/src/app/rewind/fold.rs	fiber-6182	plan	2026-12-14T15:51:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 crates/tui/src/app/rewind_tests.rs	fiber-6182	plan	2026-12-14T15:51:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
-crates/main/tests/screens/terminal.rs	fiber-6189	plan	2026-12-14T15:58:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/contract/src/events/session.rs	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/contract/src/events_tests.rs	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/loop/src/naming.rs	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
@@ -343,3 +342,10 @@ docs/events.md:1756-1762	fiber-6119	plan	2026-12-14T18:06:08Z	roundhouse-7010-pl
 docs/events.md:1768-1776	fiber-6119	plan	2026-12-14T18:06:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
 docs/tui.md:2152-2153	fiber-6119	plan	2026-12-14T18:06:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
 docs/tui.md:2158-2160	fiber-6119	plan	2026-12-14T18:06:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
+crates/main/tests/screens/terminal.rs:2329-2329	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2346-2349	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2352-2352	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2357-2361	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2363-2363	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2374-2374	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/main/tests/screens/terminal.rs:2385-2393	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
