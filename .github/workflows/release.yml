@@ -967,10 +967,9 @@ jobs:
     needs: [nightly-preflight, nightly-publish]
     if: always() && needs.nightly-preflight.outputs.nightly-needed == 'publish' && needs.nightly-preflight.result == 'success' && needs.nightly-publish.result == 'success'
     runs-on: ubuntu-24.04
-    # A new job gets a generous bound: the previous-nightly install, the
-    # update, the session and the probe, plus the 65-minute rate-limit wait
-    # and 30-second buffer (docs/ci.md, "Job time limits").
-    timeout-minutes: 96
+    # The previous-nightly install, update, session and probe get 30 minutes,
+    # with a 30-second buffer (docs/ci.md, "Job time limits").
+    timeout-minutes: 31
     permissions:
       contents: read
       issues: write
@@ -1069,46 +1068,88 @@ jobs:
           fi
       - name: Update from the previous nightly
         id: update
+        env:
+          NIGHTLY_VERSION: ${{ needs.nightly-preflight.outputs.nightly-version }}
+          PREVIOUS_FIBER: ${{ runner.temp }}/nightly-prev/fiber
         run: |
           set -o pipefail
           logs="$RUNNER_TEMP/nightly-logs"
-          export FIBER_HOME="$RUNNER_TEMP/nightly-home"
           if ! (
-            bin="$RUNNER_TEMP/nightly-prev/fiber"
-            "$bin" update --channel nightly < /dev/null
+            export FIBER_HOME="$RUNNER_TEMP/nightly-home"
+            python3 - <<'PY'
+            import json
+            import os
+            import re
+            import subprocess
+            import threading
+            from http.server import BaseHTTPRequestHandler, HTTPServer
+            from urllib.parse import urlsplit
+
+            tag = f"v{os.environ['NIGHTLY_VERSION']}"
+            commit = os.environ["GITHUB_SHA"]
+
+            class Handler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    parsed = urlsplit(self.path)
+                    if self.path == "/releases?per_page=100":
+                        body = json.dumps([{
+                            "tag_name": tag,
+                            "prerelease": True,
+                            "draft": False,
+                        }]).encode()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    elif self.path == f"/commits/{tag}":
+                        body = json.dumps({"sha": commit}).encode()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    elif re.fullmatch(
+                        rf"/releases/download/{re.escape(tag)}/[^/]+",
+                        parsed.path,
+                    ):
+                        location = f"https://github.com/aakshintala/fiber{parsed.path}"
+                        if parsed.query:
+                            location += f"?{parsed.query}"
+                        self.send_response(302)
+                        self.send_header("Location", location)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    else:
+                        self.send_error(404)
+
+            server = HTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(
+                target=server.serve_forever,
+                kwargs={"poll_interval": 0.5},
+            )
+            thread.start()
+            try:
+                raise SystemExit(subprocess.run(
+                    [
+                        os.environ["PREVIOUS_FIBER"],
+                        "update",
+                        "--channel",
+                        "nightly",
+                        "--base-url",
+                        f"http://127.0.0.1:{server.server_port}",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                ).returncode)
+            finally:
+                server.shutdown()
+                thread.join(timeout=5.0)
+                server.server_close()
+            PY
           ) 2>&1 | tee "$logs/update.log"; then
             rc=${PIPESTATUS[0]}
-            # Retry only an unauthenticated release-list rate limit. The
-            # rate-limit endpoint is deliberately read without a token.
-            if grep -qF 'https://api.github.com/repos/aakshintala/fiber/releases' "$logs/update.log" \
-              && grep -qE 'http status: (403|429)' "$logs/update.log"; then
-              rate=$(curl -fsS https://api.github.com/rate_limit) || rate=
-              remaining=$(printf '%s' "$rate" | jq -r '.resources.core.remaining // empty' 2>/dev/null || true)
-              reset=$(printf '%s' "$rate" | jq -r '.resources.core.reset // empty' 2>/dev/null || true)
-              now=$(date +%s)
-              if [[ "$remaining" =~ ^[0-9]+$ && "$reset" =~ ^[0-9]+$ ]] \
-                && [ "$remaining" -eq 0 ]; then
-                until_reset=$((reset - now))
-                if [ "$until_reset" -ge 0 ] && [ "$until_reset" -le 3900 ]; then
-                  wait_seconds=$((until_reset + 30))
-                  printf 'wait_seconds=%s reset_epoch=%s\n' "$wait_seconds" "$reset"
-                  sleep "$wait_seconds"
-                  if ! (
-                    bin="$RUNNER_TEMP/nightly-prev/fiber"
-                    "$bin" update --channel nightly < /dev/null
-                  ) 2>&1 | tee -a "$logs/update.log"; then
-                    rc=${PIPESTATUS[0]}
-                    echo "update" > "$logs/failed"
-                    exit "$rc"
-                  fi
-                  rc=0
-                fi
-              fi
-            fi
-            if [ "$rc" -ne 0 ]; then
-              echo "update" > "$logs/failed"
-              exit "$rc"
-            fi
+            echo "update" > "$logs/failed"
+            exit "$rc"
           fi
           if ! (
             # The target is the installation state the update produced, never
