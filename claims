@@ -141,3 +141,5 @@ crates/tui/src/app/moving.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-70
 crates/tui/src/app.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/turn/startup_failure.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/turn.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
+crates/extensions/src/models_dev.rs	fiber-6129	grant	2026-12-14T03:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
+crates/extensions/src/models_dev_tests.rs	fiber-6129	grant	2026-12-14T03:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6129-discovery-keeps-package-fields	
