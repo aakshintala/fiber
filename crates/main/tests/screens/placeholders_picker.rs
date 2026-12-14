@@ -128,3 +128,39 @@ fn a_placeholder_with_no_value_stays_silent_and_the_picker_counts_it() {
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
+
+#[test]
+fn a_reviewer_model_marks_its_model_in_the_picker() {
+    let setup = Setup::new();
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "reviewer": {"model": "fake/m"},
+            "hub": {"idle_exit_ms": 200}
+        }),
+    );
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
+    let _ready = run.ready();
+    let opened = run.write(b"\x0c");
+    let picker = run.wait_screen(opened, "the reviewer mark on fake/m", |screen| {
+        screen.rows.iter().any(|row| row.contains("m [reviewer]"))
+    });
+    assert!(
+        picker.rows.iter().any(|row| row.contains("m [reviewer]")),
+        "the rendered fake/m row has [reviewer]: {:?}",
+        picker.rows
+    );
+
+    let closed = run.write(b"\x1b[27u");
+    run.wait_screen(closed, "home again", |screen| {
+        !shows(screen, "Type to search")
+    });
+    let quit = run.write(b"\x03\x03");
+    run.wait_screen(quit, "the restored terminal", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
+}
