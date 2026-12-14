@@ -567,6 +567,15 @@ fn session_line(row: &sessions::SessionRow) -> String {
                 parent.as_str()
             )
         }
+        sessions::SessionRow::Refused { id, age_days } => {
+            let age = age_days
+                .map(format_age)
+                .unwrap_or_else(|| "unknown".to_owned());
+            format!(
+                "session  {}  {age}  refused: its cascade set is held",
+                id.as_str()
+            )
+        }
     }
 }
 
@@ -639,7 +648,8 @@ fn session_listed_bytes(rows: &[sessions::SessionRow]) -> u64 {
             | sessions::SessionRow::Continues { bytes, .. } => *bytes,
             sessions::SessionRow::Blocked { .. }
             | sessions::SessionRow::Cycle { .. }
-            | sessions::SessionRow::Unreadable { .. } => 0,
+            | sessions::SessionRow::Unreadable { .. }
+            | sessions::SessionRow::Refused { .. } => 0,
         })
         .sum()
 }
@@ -713,7 +723,8 @@ fn reconcile(
             } => (id, dir, *bytes, *delete),
             sessions::SessionRow::Blocked { .. }
             | sessions::SessionRow::Cycle { .. }
-            | sessions::SessionRow::Unreadable { .. } => continue,
+            | sessions::SessionRow::Unreadable { .. }
+            | sessions::SessionRow::Refused { .. } => continue,
         };
         let accepted = results.get(delete).is_some_and(Result::is_ok);
         let hub_failure = match results.get(delete) {

@@ -122,7 +122,8 @@ pub fn select_for_hub(
                     } => (bytes, at),
                     sessions::SessionRow::Blocked { .. }
                     | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
+                    | sessions::SessionRow::Unreadable { .. }
+                    | sessions::SessionRow::Refused { .. } => continue,
                 };
                 if *at == index {
                     bytes += *row_bytes;
@@ -179,7 +180,8 @@ fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<Se
                     sessions::SessionRow::Continues { id, delete: at, .. } => (id, at),
                     sessions::SessionRow::Blocked { .. }
                     | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
+                    | sessions::SessionRow::Unreadable { .. }
+                    | sessions::SessionRow::Refused { .. } => continue,
                 };
                 if *at == index {
                     set.insert(id.clone());

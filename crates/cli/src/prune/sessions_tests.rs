@@ -128,6 +128,27 @@ fn row_ids(rows: &[SessionRow]) -> Vec<&str> {
     rows.iter().map(super::row_id).collect()
 }
 
+fn assert_refused(selected: &Selected, root: &str, members: &[&str]) {
+    assert!(selected.deletes.is_empty());
+    assert_eq!(selected.refused.len(), 1);
+    assert_eq!(selected.refused[0].root.as_str(), root);
+    assert_eq!(
+        selected.refused[0]
+            .members
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        members
+    );
+    assert_eq!(row_ids(&selected.rows), members);
+    assert!(
+        selected
+            .rows
+            .iter()
+            .all(|row| matches!(row, SessionRow::Refused { .. }))
+    );
+}
+
 fn session_id(text: &str) -> SessionId {
     SessionId::parse(text).expect("valid session ID")
 }
@@ -249,18 +270,128 @@ fn a_held_fork_refuses_its_whole_cascade_set() {
 
     let selected = setup.select(true);
 
-    assert!(selected.deletes.is_empty());
+    assert_refused(
+        &selected,
+        "s_00000000000000a1",
+        &["s_00000000000000a1", "s_00000000000000b2"],
+    );
+    drop(held);
+}
+
+#[test]
+fn a_busy_cascade_root_is_refused() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", "/w", None, old_ts());
+    let root_id = session_id("s_00000000000000a1");
+    let root_dir = setup.sessions().join(root_id.as_str());
+    let held = match log::try_hold(&root_dir) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the root's lock is held"),
+    };
+    let by_id = std::collections::HashMap::from([(root_id.clone(), (root_dir.clone(), None))]);
+    let candidates = [Candidate {
+        id: root_id,
+        dir: root_dir.clone(),
+        age_days: 30,
+        bytes: log::session_bytes(&root_dir),
+    }];
+
+    let selected = select_cascade(
+        &candidates,
+        &std::collections::HashMap::new(),
+        &by_id,
+        &[],
+        |_| false,
+        |_| Vec::new(),
+        wall_ms(wall()),
+    );
+
+    assert_refused(&selected, "s_00000000000000a1", &["s_00000000000000a1"]);
+    drop(held);
+}
+
+#[test]
+fn an_erroring_member_lock_refuses_the_whole_cascade_set() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", "/w", None, old_ts());
+    setup.session(
+        "s_00000000000000b2",
+        "/w",
+        Some("s_00000000000000a1"),
+        old_ts(),
+    );
+    fs::create_dir(setup.sessions().join("s_00000000000000b2/session.lock")).unwrap();
+
+    let selected = setup.select(true);
+
+    assert_refused(
+        &selected,
+        "s_00000000000000a1",
+        &["s_00000000000000a1", "s_00000000000000b2"],
+    );
+}
+
+#[test]
+fn a_young_held_member_refuses_its_whole_cascade_set() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", "/w", None, old_ts());
+    setup.session(
+        "s_00000000000000b2",
+        "/w",
+        Some("s_00000000000000a1"),
+        young_ts(),
+    );
+    let held = match log::try_hold(&setup.sessions().join("s_00000000000000b2")) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the young fork's lock is held"),
+    };
+
+    let selected = setup.select(true);
+
+    assert_refused(
+        &selected,
+        "s_00000000000000a1",
+        &["s_00000000000000a1", "s_00000000000000b2"],
+    );
+    assert!(matches!(
+        selected.rows.get(1),
+        Some(SessionRow::Refused {
+            id,
+            age_days: Some(0)
+        }) if id.as_str() == "s_00000000000000b2"
+    ));
+    drop(held);
+}
+
+#[test]
+fn an_all_exited_cascade_set_is_still_deleted() {
+    let setup = Setup::new();
+    setup.session("s_00000000000000a1", "/w", None, old_ts());
+    setup.session(
+        "s_00000000000000b2",
+        "/w",
+        Some("s_00000000000000a1"),
+        old_ts(),
+    );
+
+    let selected = setup.select(true);
+
+    assert!(selected.refused.is_empty());
+    assert_eq!(selected.deletes.len(), 1);
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
+    assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
         ["s_00000000000000a1", "s_00000000000000b2"]
     );
-    assert!(selected.rows.iter().all(|row| {
-        !matches!(
-            row,
-            SessionRow::Deletable { .. } | SessionRow::Continues { .. }
-        )
-    }));
-    drop(held);
+    assert!(matches!(
+        selected.rows.first(),
+        Some(SessionRow::Deletable { .. })
+    ));
+    assert!(matches!(
+        selected.rows.get(1),
+        Some(SessionRow::Continues { .. })
+    ));
 }
 
 #[test]
