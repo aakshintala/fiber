@@ -3524,6 +3524,37 @@ fn a_present_workspace_resumes_in_the_workspace_whatever_repository_is_recorded(
 }
 
 #[test]
+fn a_removed_workspace_with_its_repository_present_is_readable_and_refused_before_any_start() {
+    let temp = Temp::new();
+    let workspace = temp.dir.join(format!("w-{SECRET}"));
+    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
+    temp.worktree_log(
+        false,
+        json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
+    );
+    fs::create_dir_all(&repository).unwrap();
+    temp.append("fiber_exited");
+    assert_eq!(
+        super::gone_readable(&temp.dir, &sid()),
+        Some((session_dir(&temp), workspace.clone()))
+    );
+
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, contract::ErrorCode::IoFailed);
+    assert_eq!(
+        refused.message,
+        format!(
+            "Session {SID} could not resume: {} no longer exists",
+            workspace.display()
+        )
+    );
+    assert!(starter.resumed().is_empty(), "no process starts");
+    assert!(!temp.hub_log().contains(SECRET), "no path in the log");
+}
+
+#[test]
 fn a_removed_workspace_without_a_repository_is_refused_before_any_start() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
@@ -4458,9 +4489,9 @@ fn a_present_workspace_is_not_readable_gone() {
 }
 
 #[test]
-fn a_worktree_whose_repository_exists_is_not_readable_gone() {
-    // The repository still exists, so the missing workspace is made
-    // again: the session resumes as before.
+fn a_worktree_whose_repository_exists_is_readable_gone() {
+    // A missing recorded worktree stays readable even when its repository
+    // exists; resuming it must not make a new worktree.
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -4470,7 +4501,10 @@ fn a_worktree_whose_repository_exists_is_not_readable_gone() {
     );
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
-    assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
+    assert_eq!(
+        super::gone_readable(&temp.dir, &sid()),
+        Some((session_dir(&temp), workspace))
+    );
 }
 
 #[test]

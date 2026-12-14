@@ -486,16 +486,16 @@ fn finish_ends_before_it_reports() {
 }
 
 #[test]
-fn recreatable_needs_a_repository_and_a_missing_path() {
+fn a_missing_recorded_worktree_is_not_recreatable() {
     let home = fakes::TempDir::new("main-resume-recreatable");
     let missing = home.path().join("wt");
     assert!(
-        recreatable(Some(&Worktree {
+        !recreatable(Some(&Worktree {
             path: missing.to_string_lossy().into_owned(),
             branch: "fiber/x".to_owned(),
             repository: Some("/repo/.git".to_owned()),
         })),
-        "a recorded repository with a missing path recreates"
+        "a recorded repository does not make a missing path recreatable"
     );
     let present = home.path().join("present");
     std::fs::create_dir(&present).unwrap();
@@ -582,6 +582,49 @@ fn recorded_env_defaults_when_absent() {
     std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
 
     assert_eq!(recorded_env(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn enter_worktree_refuses_a_missing_recorded_worktree_without_recreating_it() {
+    let home = fakes::TempDir::new("main-resume-enter-missing");
+    let worktree = home.path().join("wt");
+    let repository = home.path().join("repo/.git");
+    std::fs::create_dir_all(&repository).unwrap();
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
+    let reads = Arc::new(crate::switch::Reads::default());
+    match enter_worktree(
+        Some(Worktree {
+            path: worktree.to_string_lossy().into_owned(),
+            branch: "fiber/s_0123456789abcdef".to_owned(),
+            repository: Some(repository.to_string_lossy().into_owned()),
+        }),
+        home.path(),
+        &SessionId("s_0123456789abcdef".into()),
+        &clock,
+        &signals,
+        &reads,
+        false,
+    ) {
+        Err(error) => {
+            assert!(
+                matches!(
+                    &error.failure,
+                    doors::SessionError::Forwarded(failure)
+                        if failure.code == ErrorCode::IoFailed
+                            && failure.message == format!("{} no longer exists", worktree.display())
+                ),
+                "a missing worktree is refused with its exact path: {error:?}"
+            );
+            assert!(error.isolation.is_none(), "nothing was made");
+        }
+        Ok(_) => panic!("a missing worktree is refused"),
+    }
+    assert!(!worktree.exists(), "the missing worktree stays absent");
+    assert!(
+        repository.is_dir(),
+        "the recorded repository stays untouched"
+    );
 }
 
 #[test]
