@@ -162,3 +162,10 @@ crates/extensions/src/models_dev_tests.rs	fiber-6128	plan	2026-12-14T03:57:38Z	r
 models_dev.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
 crates/tui/src/context_view.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
 crates/tui/src/context_view_tests.rs	fiber-6128	plan	2026-12-14T03:57:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6128-over-window-context-overflow	
+crates/loop/src/switch.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/loop/src/inbox.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/loop/src/resume.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/loop/tests/switch.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/main/tests/screens/journeys.rs	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+crates/main/tests/screens/snapshots/	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
+docs/tui.md	fiber-6130	plan	2026-12-14T03:58:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6130-model-switch-after-turn	
