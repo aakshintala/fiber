@@ -162,38 +162,42 @@ fn shared_body(
         repo,
         &["rev-parse", "--verify", "--quiet", &head],
     )?;
-    let existing_base = if out.status.success() {
+    let existing_branch = if out.status.success() {
         if !reuse_existing_branch {
             return Err(Error::Exists { path: head.into() });
         }
-        let existing_base = String::from_utf8_lossy(&out.stdout).trim().to_owned();
         let out = run(
             program,
             clock,
             repo,
             repo,
-            &["worktree", "list", "--porcelain"],
+            &["worktree", "list", "--porcelain", "-z"],
         )?;
         if !out.status.success() {
             return Err(git_failed(repo, "worktree list", &out));
         }
-        let branch_line = format!("branch {head}");
-        if String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .any(|line| line == branch_line)
+        let registered_path = branch_worktree_path(&out.stdout, &head);
+        if registered_path
+            .as_deref()
+            .is_some_and(|registered| registered != path)
         {
             return Err(Error::Exists { path: head.into() });
         }
-        Some(existing_base)
+        let out = run(program, clock, repo, repo, &["merge-base", branch, "HEAD"])?;
+        if !out.status.success() {
+            return Err(git_failed(repo, "merge-base", &out));
+        }
+        let base = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        Some((base, registered_path.is_some()))
     } else {
         None
     };
     // A surviving branch is resumed at its own tip; a branch removed by
     // cleanup is made at the repository's current HEAD. An unborn HEAD
     // fails before anything is created.
-    let branch_created = existing_base.is_none();
-    let base = match existing_base {
-        Some(base) => base,
+    let branch_created = existing_branch.is_none();
+    let (base, clear_stale_registration) = match existing_branch {
+        Some(existing) => existing,
         None => {
             let out = run(
                 program,
@@ -205,9 +209,25 @@ fn shared_body(
             if !out.status.success() {
                 return Err(git_failed(repo, "rev-parse", &out));
             }
-            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+            (
+                String::from_utf8_lossy(&out.stdout).trim().to_owned(),
+                false,
+            )
         }
     };
+    if clear_stale_registration {
+        let mut command = support::git::command(program);
+        command
+            .arg("-C")
+            .arg(repo)
+            .args(["worktree", "remove", "--force"])
+            .arg(path);
+        let out = support::git::output_bounded(&mut command, DELEGATE_WORKTREE_BOUND, clock)
+            .map_err(|source| super::command_failed(repo, "worktree remove", source))?;
+        if !out.status.success() {
+            return Err(git_failed(repo, "worktree remove", &out));
+        }
+    }
     // The one command that runs a hook (`post-checkout`, which Git LFS
     // needs): its output is piped, never the caller's. Every other git
     // command in this crate runs hook-free through
@@ -258,6 +278,31 @@ fn shared_body(
         branch: branch.to_owned(),
         base,
     })
+}
+
+/// The worktree path whose porcelain entry checks out `branch`, if any.
+/// NUL-delimited porcelain keeps paths with newlines and non-UTF-8 bytes
+/// intact; an entry ends at its empty field.
+fn branch_worktree_path(output: &[u8], branch: &str) -> Option<PathBuf> {
+    let branch_line = format!("branch {branch}");
+    let mut worktree = None;
+    for field in output.split(|byte| *byte == 0) {
+        if field.is_empty() {
+            worktree = None;
+        } else if let Some(path) = field.strip_prefix(b"worktree ") {
+            #[cfg(unix)]
+            let path = {
+                use std::os::unix::ffi::OsStrExt;
+                PathBuf::from(std::ffi::OsStr::from_bytes(path))
+            };
+            #[cfg(not(unix))]
+            let path = PathBuf::from(String::from_utf8_lossy(path).into_owned());
+            worktree = Some(path);
+        } else if field == branch_line.as_bytes() {
+            return worktree;
+        }
+    }
+    None
 }
 
 /// Removes what a failed `git worktree add` may have made: the worktree it
