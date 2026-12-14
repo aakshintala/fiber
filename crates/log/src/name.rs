@@ -7,6 +7,16 @@ use std::path::{Component, Path, PathBuf};
 use contract::SessionId;
 use serde_json::{Map, Value};
 
+fn is_session_named(event: &Value) -> bool {
+    event
+        .get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| {
+            contract::events::EventKind::from_name(kind)
+                == contract::events::EventKind::SessionNamed
+        })
+}
+
 /// The latest `session_named` name in session `id`'s log under `home`,
 /// read from the end backwards (`docs/tools.md`, "Messaging other
 /// sessions"). `None` when the id is not one normal path component, the
@@ -31,9 +41,7 @@ pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
         }
         if let found @ Some(_) = crate::scan::last_line_where(&dir, |line| {
             let event: Value = serde_json::from_slice(line).ok()?;
-            if contract::events::EventKind::from_name(event.get("kind")?.as_str()?)
-                != contract::events::EventKind::SessionNamed
-            {
+            if !is_session_named(&event) {
                 return None;
             }
             match event.get("payload")?.get("name") {
@@ -56,9 +64,7 @@ pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
 pub fn session_display_name(dir: &Path) -> Option<String> {
     let name = crate::scan::last_line_where(dir, |line| {
         let event: Value = serde_json::from_slice(line).ok()?;
-        if contract::events::EventKind::from_name(event.get("kind")?.as_str()?)
-            != contract::events::EventKind::SessionNamed
-        {
+        if !is_session_named(&event) {
             return None;
         }
         Some(

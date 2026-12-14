@@ -187,6 +187,26 @@ fn a_session_never_named_goes_by_its_id_alone() {
 }
 
 #[test]
+fn a_line_without_a_kind_does_not_supply_a_name() {
+    let home = fakes::TempDir::new("log-name-no-kind");
+    plant(
+        home.path(),
+        "-a",
+        SENDER,
+        &[
+            event("session_started", 0, json!({"workspace": "/w"})),
+            event("turn_started", 1, prompt("first prompt")),
+            json!({"payload": {"name": "not a session name"}}).to_string(),
+        ],
+    );
+    assert_eq!(session_name(home.path(), &id(SENDER)), None);
+    assert_eq!(
+        super::session_display_name(&display_dir(home.path(), "-a")),
+        Some("first prompt".to_owned())
+    );
+}
+
+#[test]
 fn a_torn_trailing_name_is_skipped() {
     let home = fakes::TempDir::new("log-name-torn");
     let dir = home
