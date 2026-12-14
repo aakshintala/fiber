@@ -2789,21 +2789,7 @@ impl App {
                         {
                             self.outbox.settled(&id.0);
                         }
-                        if waiting == Some(&Waiting::Model)
-                            && rejected.code != ErrorCode::DuplicateCommand
-                        {
-                            // Keep the source session: a refusal from a
-                            // session no longer on screen stays silent.
-                            self.rejected_session(
-                                &id.0,
-                                rejected.code,
-                                rejected.message,
-                                Some(envelope.session_id.clone()),
-                                waiting.cloned(),
-                            );
-                        } else {
-                            self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
-                        }
+                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
                     }
                 }
             },

@@ -3703,6 +3703,49 @@ fn model_refusal_on_attached_session_shows_notice() {
 }
 
 #[test]
+fn command_rejections_preserve_wait_semantics_for_each_session_route() {
+    for attached in [true, false] {
+        for waiting in [crate::app::Waiting::Model, crate::app::Waiting::Reply] {
+            for (code, show_notice) in [("duplicate_command", false), ("invalid_arguments", true)] {
+                let (mut app, _) = choosing_app();
+                let line = sent(app.choose(crate::model_picker::Choice {
+                    reference: "acme/m1".to_owned(),
+                    level: None,
+                    level_chosen: false,
+                    save_model: false,
+                    session_only: false,
+                }));
+                let id = line["id"].as_str().expect("a command id").to_owned();
+                if waiting == crate::app::Waiting::Reply {
+                    assert_eq!(
+                        app.outbox.wait(&id, waiting.clone()),
+                        Some(crate::app::Waiting::Model)
+                    );
+                }
+                if !attached {
+                    app.attach(contract::SessionId(OTHER.to_owned()));
+                }
+
+                app.on_line(refused(SESSION, &id, code, "rejected"));
+
+                let reports = show_notice && (attached || waiting == crate::app::Waiting::Reply);
+                assert_eq!(
+                    app.notice(),
+                    reports.then_some("rejected"),
+                    "attached={attached}, waiting={waiting:?}, code={code}"
+                );
+                let settles = waiting == crate::app::Waiting::Model && code != "duplicate_command";
+                assert_eq!(
+                    app.outbox.waiting(&id),
+                    (!settles).then_some(waiting.clone()),
+                    "attached={attached}, waiting={waiting:?}, code={code}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn model_answer_reaches_its_handler() {
     let (mut app, _) = choosing_app();
     let id = session_only_id(&mut app);
