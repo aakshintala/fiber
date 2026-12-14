@@ -25,17 +25,6 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/main_journeys.rs	fiber-6097	grant	2026-12-13T18:00:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/6097-images-journey-ci	
-crates/loop/src/history.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:35-36	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:40-41	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:1186-1186	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:1213-1215	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:1217-1217	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/src/reviewer.rs:1282-1282	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/tests/reviewer.rs:839-842	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/tests/reviewer.rs:865-866	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/loop/tests/reviewer.rs:2119-2120	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-docs/permissions.md:486-486	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
 crates/tui/src/app/moving.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/app.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
 crates/tui/src/turn/startup_failure.rs	fiber-6148	grant	2026-12-14T03:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6148-mcp-required-failure-hang	
