@@ -1,13 +1,13 @@
-//! The extension install and remove prompts (`docs/extensions.md`, "What an
-//! install shows" and "Installing"): what an install shows before it goes
-//! ahead, and what a remove lists before it deletes. In a terminal each
-//! writes to `out` and asks; without a terminal each goes ahead without
-//! asking.
+//! The extension install and remove prompts (`docs/extensions.md`, "Installing"):
+//! install and remove show their summaries and ask in a terminal; without a
+//! terminal, install goes ahead and remove refuses unless `--yes` is given.
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use crate::CliError;
+
+const REMOVE_NOBODY: &str = "`fiber extension remove` has no terminal to ask on and no input. Pass `--yes` to remove without asking.";
 
 /// What `fiber extension install` shows before it installs (`docs/extensions.md`,
 /// "What an install shows"): what the manifest and the files tell. Tools,
@@ -160,16 +160,23 @@ fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 
 /// Whether `fiber extension remove` goes ahead: in a terminal it lists what it will
 /// delete, the extensions and their data and settings, and asks; without a
-/// terminal it goes ahead (`docs/state.md`, "What each part holds").
+/// terminal it refuses unless `yes` is true (`docs/state.md`, "What each part
+/// holds").
 pub(crate) fn remove_approved(
     names: &[String],
     data: &[PathBuf],
+    yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
 ) -> Result<bool, CliError> {
-    if !terminal {
+    if yes {
         return Ok(true);
+    }
+    if !terminal {
+        return Err(CliError::NobodyToAsk {
+            message: REMOVE_NOBODY.to_owned(),
+        });
     }
     let mut text = String::new();
     for name in names {

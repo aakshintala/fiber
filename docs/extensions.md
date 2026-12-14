@@ -1967,7 +1967,7 @@ for 300 seconds, fails with `fetch_failed`.
 |---|---|
 | `fiber extension install <name>` | Installs an extension and its dependencies. If any part fails, nothing is installed. |
 | `fiber extension update [<name>]` | Moves one extension, or every installed extension when no name is given, to its newest version and re-resolves dependencies. A version updated by name stays a minimum, and a dependency moved by updating everything keeps a floor (see [Versions](#versions)). It never touches a repository's extension. |
-| `fiber extension remove <name>` | Removes an extension, and any dependency nothing else uses. It fails with `extension_not_installed` when no directory exists under the name, and deletes nothing. |
+| `fiber extension remove [--yes] <name>` | Removes an extension, and any dependency nothing else uses. In a terminal it lists the extension, its data and settings, then asks; without a terminal it refuses unless `--yes` is given. It fails with `extension_not_installed` when no directory exists under the name, and deletes nothing. |
 | `fiber extension reinstall <name>` | Removes an extension and installs it again. When its install record can be read, it installs the recorded source at the recorded commit. When the extension is damaged, it installs `<name>` as given, a short name or a git address. |
 | `fiber extension list` | Lists installed extensions with their versions and commits, and each repository extension with its project, its path in the repository and the content it loads. |
 | `fiber approve [--yes]` | Shows everything the current repository declares and approves it ("Code a repository ships"). |
@@ -1977,8 +1977,10 @@ An install from a git address needs a version tag (see [Versions](#versions)).
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in
 [What an install shows](#what-an-install-shows), and on update it adds the
-diff since the installed version. Without a terminal they go
-ahead without asking, so scripts can set up a machine.
+diff since the installed version. `remove` lists the extension, its data and
+settings, then asks before deleting. Without a terminal, `install` and `update`
+go ahead without asking, so scripts can set up a machine; `remove` refuses
+unless `--yes` is given.
 Choosing a provider in the terminal's model picker installs it without
 asking: choosing it is the approval.
 

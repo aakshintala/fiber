@@ -1072,7 +1072,7 @@ Fiber itself:
 Extensions:
   extension install [--project] <name or path>  Install an extension and its dependencies
   extension update [<name>]         Update one extension, or every installed extension, to its newest tag
-  extension remove <name>           Remove an extension, the dependencies nothing else uses, and their data
+  extension remove <name>             Remove an extension, the dependencies nothing else uses, and their data
   extension reinstall <name>        Remove an extension and install it again from its recorded source and commit
   extension list                    List installed extensions: name, version and commit
   extension test [<path>]           Run an extension's test cases against the scripted provider
@@ -1480,7 +1480,7 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
     assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
-    let removed = setup.run_with_stdin(&["extension", "remove", "muse"], None);
+    let removed = setup.run_with_stdin(&["extension", "remove", "muse", "--yes"], None);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert_eq!(removed.stderr, format!("fiber: removed {name}\n"));
     assert!(
@@ -1584,7 +1584,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
     assert_eq!(record["floor"], json!("v0.2.0"), "{record}");
     assert_eq!(record["requested"], json!(false), "{record}");
     // muse is still a dependency only: removing what needed it removes it.
-    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE], None);
+    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE, "--yes"], None);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,
@@ -1820,7 +1820,7 @@ fn update_moves_to_the_newest_tag_and_a_terminal_shows_what_changed() {
 }
 
 #[test]
-fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
+fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_refuses_without_yes() {
     let setup = Setup::new_with_started_deadline();
     let gh = Github::new(&setup);
     gh.release("v0.1.0");
@@ -1871,8 +1871,9 @@ fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
     );
     fs::create_dir_all(&data).unwrap();
     let headless = setup.run_with_stdin(&["extension", "remove", "muse"], None);
-    assert_eq!(headless.code, Some(0), "stderr: {}", headless.stderr);
-    assert!(!data.exists());
+    assert_eq!(headless.code, Some(2), "stderr: {}", headless.stderr);
+    assert!(headless.stderr.contains("--yes"), "{}", headless.stderr);
+    assert!(data.exists());
 }
 
 /// Asserts a completed turn that answered the weather question.

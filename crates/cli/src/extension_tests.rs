@@ -326,13 +326,13 @@ fn scoped_install_writes_keys_before_commit_and_other_commands_keep_them() {
                 assert_eq!(json_file(&global), off);
             }
             assert_eq!(
-                run_remove(&setup.home(), "acme", false, &mut Unread)
+                run_remove(&setup.home(), "acme", true, false, &mut Unread)
                     .1
                     .unwrap(),
                 0
             );
-            assert_eq!(json_file(&project), on);
-            assert_eq!(json_file(&global), off);
+            assert_eq!(json_file(&project), serde_json::json!({}));
+            assert_eq!(json_file(&global), serde_json::json!({}));
         },
     );
 }
@@ -1080,6 +1080,7 @@ fn run_update_all(
 fn run_remove(
     home: &Path,
     typed: &str,
+    yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
 ) -> (String, Result<i32, CliError>) {
@@ -1088,6 +1089,7 @@ fn run_remove(
     let got = remove(
         home,
         typed,
+        yes,
         &*clock,
         Io {
             terminal,
@@ -1537,7 +1539,7 @@ fn update_all_on_an_empty_home_is_zero_and_silent() {
 }
 
 #[test]
-fn remove_without_a_terminal_removes_and_names_it() {
+fn remove_without_a_terminal_refuses_and_keeps_it() {
     let setup = Setup::new();
     install_fixture(
         &setup.home(),
@@ -1548,10 +1550,15 @@ fn remove_without_a_terminal_removes_and_names_it() {
         ),
     );
     let mut unread = Unread;
-    let (err, got) = run_remove(&setup.home(), NAME_A, false, &mut unread);
-    assert_eq!(got.unwrap(), 0);
-    assert_eq!(err, format!("fiber: removed {NAME_A}\n"));
-    assert!(!setup.home().join("extensions").join(SLUG_A).exists());
+    let (err, got) = run_remove(&setup.home(), NAME_A, false, false, &mut unread);
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), ErrorCode::Usage);
+    assert!(err.is_empty(), "{err}");
+    assert!(setup.home().join("extensions").join(SLUG_A).exists());
 }
 
 #[test]
@@ -1566,7 +1573,7 @@ fn remove_declined_removes_nothing_and_exits_one() {
         ),
     );
     let mut input = io::Cursor::new(b"n\n".to_vec());
-    let (err, got) = run_remove(&setup.home(), NAME_A, true, &mut input);
+    let (err, got) = run_remove(&setup.home(), NAME_A, false, true, &mut input);
     assert_eq!(got.unwrap(), 1);
     assert!(err.ends_with("fiber: nothing was removed.\n"), "{err}");
     assert!(setup.home().join("extensions").join(SLUG_A).exists());
@@ -1576,7 +1583,7 @@ fn remove_declined_removes_nothing_and_exits_one() {
 fn remove_of_a_name_not_installed_fails() {
     let setup = Setup::new();
     let mut unread = Unread;
-    let (_, got) = run_remove(&setup.home(), NAME_A, false, &mut unread);
+    let (_, got) = run_remove(&setup.home(), NAME_A, false, false, &mut unread);
     let failure = got.unwrap_err();
     assert!(
         matches!(&failure, CliError::Extensions(_)),
@@ -1686,7 +1693,7 @@ fn run_case(case: &str) {
             ),
             "update-one" => super::extension_update(Some(NAME_A), FIBER_VERSION, &*clock),
             "update-all" => super::extension_update(None, FIBER_VERSION, &*clock),
-            "remove" => super::extension_remove(NAME_A, &*clock),
+            "remove" => super::extension_remove(NAME_A, true, &*clock),
             "reinstall" => super::extension_reinstall(NAME_A, FIBER_VERSION, &*clock),
             "install-by-name" => super::extension_install(
                 "github.com/acme/fiber-acme",
@@ -1836,7 +1843,7 @@ fn run_dir_case(case: &str) {
             "install-dir" => {
                 super::extension_install("github.com/acme/fiber-acme", true, FIBER_VERSION, &*clock)
             }
-            "remove-dir" => super::extension_remove("github.com/acme/fiber-acme", &*clock),
+            "remove-dir" => super::extension_remove("github.com/acme/fiber-acme", false, &*clock),
             _ => super::extension_list(&*clock),
         };
         std::process::exit(code);
