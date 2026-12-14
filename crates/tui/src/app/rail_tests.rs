@@ -385,7 +385,7 @@ fn a_crashed_row_keeps_its_number() {
 }
 
 #[test]
-fn a_recent_row_gets_no_number() {
+fn a_recent_crashed_row_gets_a_number_and_keeps_live_numbering() {
     let mut app = home_with(200, 40, launch());
     let (_, recent) = linked(&mut app);
     app.on_line(Line::Hub(contract::HubLine {
@@ -403,9 +403,11 @@ fn a_recent_row_gets_no_number() {
         app.home_screen()
             .is_some_and(|screen| crate::home::home_test_rows(&screen).len() == 1)
     );
-    assert_eq!(app.rail_cards().map(|(cards, _)| cards.len()), Some(0));
+    assert_eq!(app.rail_cards().map(|(cards, _)| cards.len()), Some(1));
+    assert_eq!(number(&app, A), Some(1));
     app.on_line(live(B, json!({})));
-    assert_eq!(number(&app, B), Some(1));
+    assert_eq!(number(&app, A), Some(1));
+    assert_eq!(number(&app, B), Some(2));
 }
 
 #[test]
