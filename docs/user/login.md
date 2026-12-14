@@ -2,7 +2,18 @@
 
 Run `fiber` and pick a provider: with nothing configured, the terminal opens sign-in itself, then the model picker (`docs/tui.md`, "First run"). For scripts and machines without a terminal, `fiber login` stays the scriptable route to the same sign-ins.
 
-Fiber 1.0.0 ships ten first-party providers: Anthropic, OpenAI, Gemini API, ChatGPT/codex, OpenRouter, OpenCode Go and Zen, Databricks, muse, AWS Bedrock and Google Vertex. Azure is not built yet. Use `fiber login <provider>` for keys from Anthropic, OpenAI, Gemini API, OpenRouter, Databricks and muse. `fiber login opencode-go` stores the `OPENCODE_API_KEY` shared by OpenCode Go and Zen. `fiber login codex` uses the ChatGPT subscription through a browser or, with `--device`, a device code. Bedrock uses an API key or AWS credentials; Vertex uses a Google Cloud CLI token. Neither supports `fiber login`. See [Protocols and providers](../model-routing.md#protocols-and-providers), [Logging in](../model-routing.md#logging-in), and [Keys, tokens and OAuth](../model-routing.md#keys-tokens-and-oauth) for details.
+Fiber 1.0.0 ships ten first-party providers: Anthropic, OpenAI, Gemini API, ChatGPT/codex, OpenRouter, OpenCode Go and Zen, Databricks, muse, AWS Bedrock and Google Vertex. Azure is not built yet. Use `fiber login <provider>` for keys from Anthropic, OpenAI, Gemini API, OpenRouter, Databricks and muse. `fiber login opencode-go` stores the `OPENCODE_API_KEY` shared by OpenCode Go and Zen. `fiber login codex` uses the ChatGPT subscription through a browser or, with `--device`, a device code.
+
+Bedrock and Vertex get credentials from their provider functions, not from a
+key Fiber stores. Bedrock uses `AWS_BEARER_TOKEN_BEDROCK`, AWS keys in the
+environment, or the AWS CLI's default chain. Vertex uses the active gcloud
+configuration or Application Default Credentials. Fiber leaves them out of
+the provider lists for `fiber login`, `fiber setup` and `/login`. Direct
+`fiber login bedrock` or `fiber login vertex` returns a usage error with that
+provider's authentication guidance. Fiber does not ask for or store a key. See
+[Protocols and providers](../model-routing.md#protocols-and-providers),
+[Logging in](../model-routing.md#logging-in), and
+[Keys, tokens and OAuth](../model-routing.md#keys-tokens-and-oauth) for details.
 
 ## codex
 

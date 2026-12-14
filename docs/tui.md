@@ -2981,7 +2981,9 @@ the extension credentials under "Secrets", the first row focused. Providers
 with a usable credential come first, each marked "✓ <label>" in `success`
 with its default label, or the variable's name for a key read from the
 environment. The rest follow in the text color. Every row can be picked,
-so a signed-in provider can be signed in again or under another label.
+so a signed-in provider can be signed in again or under another label. The
+/login list leaves out providers whose credential is credential(), such as
+Bedrock and Vertex.
 Footer on the list: "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close". From 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc close". Enter and Space act on the selected row.
 Within the body and footer, only the drawn provider name, tag, saved mark and
 Esc label take clicks; other footer entries remain keyboard hints. Esc or the ✕

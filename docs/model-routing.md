@@ -1323,6 +1323,17 @@ provider stores is written to `providers."<name>".credential` in the global
 file, unless that key is already set. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead.
 
+The `fiber login`, `fiber setup` and `/login` lists include providers whose
+credentials Fiber can store or whose data declares a browser login. They omit
+providers whose data declares `credential_label`: those providers'
+`credential()` functions read credentials Fiber does not store. Direct login
+to one returns a usage error with the authentication guidance from
+`credential_label.default`. Direct login asks for no key and writes no
+credential file or new `providers."<name>".credential` value. Bedrock declares
+`AWS_BEARER_TOKEN_BEDROCK`, AWS keys in the environment, or the AWS CLI's
+default chain. Vertex declares the active gcloud configuration or Application
+Default Credentials.
+
 At a terminal the login asks, once the credential is stored, which model
 reviews that provider's calls: the provider's models with the saved
 `providers."<name>".reviewer_model` preselected, else the package default,
