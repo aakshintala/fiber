@@ -695,3 +695,332 @@ mod closed_starts {
         assert!(jobs.running().is_empty());
     }
 }
+
+mod continued_fork_child {
+    #![allow(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unwrap_used,
+        reason = "the fixture is static test input; a failure is the test's"
+    )]
+
+    use std::io::Write as _;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::mpsc::{self, Receiver};
+
+    use contract::commands::RewindArgs;
+    use contract::inbox::{Ack, Delivery, Rejection};
+    use contract::provider::Provider;
+    use contract::{CommandId, ErrorCode, Seq, SessionId};
+    use fakes::clock::FakeClock;
+    use fakes::{NoRules, Scripted, ScriptedProvider, TempDir};
+    use serde_json::{Value, json};
+
+    use crate::inbox::TurnInput;
+    use crate::{Loop, Model, Permissions, PromptInputs, Session};
+
+    const PARENT: &str = "s_aaaaaaaaaaaaaaaa";
+    const CHILD: &str = "s_bbbbbbbbbbbbbbbb";
+    const SUMMARY: &str = "The QA history was summarized.";
+    const PERMISSION: &str = "r_permission_wait";
+    const PARENT_KINDS: &str = "fiber_started extensions_loaded workspace_identified preamble_built opening_message turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed";
+    const CHILD_KINDS: &str = "fiber_started extensions_loaded preamble_built turn_started step_started assistant_message_started reasoning_started reasoning_completed tool_call_requested usage_recorded assistant_message_completed permission_requested fiber_exited fiber_started extensions_loaded preamble_built permission_requested permission_resolved tool_call_completed step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed fiber_exited";
+
+    struct Rig {
+        _home: TempDir,
+        looped: Loop,
+        parent: SessionId,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Candidate {
+        Child,
+        Parent,
+    }
+
+    impl Candidate {
+        fn name(self) -> &'static str {
+            match self {
+                Self::Child => "child Seq(28)",
+                Self::Parent => "parent Seq(23)",
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    struct ResultCase {
+        point: &'static str,
+        seq: Seq,
+        from_session_id: Option<SessionId>,
+        summarise: bool,
+        result: Result<Option<contract::events::CommandResult>, Rejection>,
+    }
+
+    fn session(
+        home: &Path,
+        id: &SessionId,
+        clock: Arc<dyn contract::clock::Clock>,
+        provider: Arc<dyn Provider>,
+        inbox: Receiver<Delivery>,
+    ) -> (Session, Arc<log::Log>) {
+        let log = Arc::new(log::Log::create(home, id.clone(), Arc::clone(&clock)).unwrap());
+        let workspace = home.join("workspace");
+        let credentials = home.join("credentials");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&credentials).unwrap();
+        let session = Session {
+            log: Arc::clone(&log),
+            provider,
+            model: Model {
+                reference: "fake/model".into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt: PromptInputs::new(
+                home.to_path_buf(),
+                "/bin/sh".into(),
+                log.dir().join("events.jsonl").display().to_string(),
+                clock,
+                fakes::CONTEXT_WINDOW,
+            ),
+            inbox,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: workspace.display().to_string(),
+                credentials,
+                credential_files: Vec::new(),
+                rules: Arc::new(NoRules),
+            },
+        };
+        (session, log)
+    }
+
+    fn write(
+        log: &log::Log,
+        session: &SessionId,
+        seq: u64,
+        kind: &str,
+        turn: Option<&str>,
+        action: Option<&str>,
+        payload: Value,
+    ) {
+        let line = json!({
+            "kind": kind,
+            "session_id": session,
+            "ts": 1,
+            "schema_version": contract::SCHEMA_VERSION,
+            "turn_id": turn,
+            "action_id": action,
+            "seq": seq,
+            "payload": payload
+        });
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(log.dir().join("events.jsonl"))
+            .unwrap();
+        writeln!(file, "{line}").unwrap();
+    }
+
+    fn append_history(log: &log::Log, session: &SessionId, kinds: &str, child: bool) {
+        for (index, kind) in kinds.split_whitespace().enumerate() {
+            let seq = u64::try_from(index).unwrap() + if child { 2 } else { 1 };
+            let turn = if child {
+                (matches!(seq, 5..=13 | 18..=28)).then_some("t_child")
+            } else {
+                match seq {
+                    6..=14 => Some("t_parent_1"),
+                    15..=23 => Some("t_parent_2"),
+                    _ => None,
+                }
+            };
+            let action = if child {
+                match seq {
+                    7..=9 | 12 => Some("a_model_1"),
+                    10 | 13 | 18..=20 => Some("a_permission_wait"),
+                    22..=25 | 27 => Some("a_model_2"),
+                    _ => None,
+                }
+            } else {
+                match seq {
+                    8..=13 => Some("a_parent_reply_1"),
+                    17..=22 => Some("a_parent_reply_2"),
+                    _ => None,
+                }
+            };
+            let payload = match kind {
+                "fiber_started" => json!({"version":"test", "resumed": seq == 15}),
+                "permission_requested" => json!({"request_id":PERMISSION}),
+                "fiber_exited" if seq == 14 => json!({"suspended_on":PERMISSION}),
+                _ => json!({}),
+            };
+            write(log, session, seq, kind, turn, action, payload);
+        }
+    }
+
+    fn link_child(log: &log::Log, parent: &SessionId) {
+        let path = log.dir().join("events.jsonl");
+        let mut line: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        line["payload"]["forked_from"] = json!({"session_id": parent, "seq": 23});
+        std::fs::write(path, format!("{line}\n")).unwrap();
+    }
+
+    fn rig() -> Rig {
+        let home = TempDir::new("fiber-rewind-continued-fork-child");
+        let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+        let parent = SessionId::parse(PARENT).unwrap();
+        let child = SessionId::parse(CHILD).unwrap();
+        let (_parent_inbox, parent_rx) = mpsc::channel();
+        let (parent_session, parent_log) = session(
+            home.path(),
+            &parent,
+            Arc::clone(&clock),
+            Arc::new(ScriptedProvider::new(Vec::new())),
+            parent_rx,
+        );
+        let _parent_loop = Loop::start(parent_session, None).unwrap();
+        append_history(&parent_log, &parent, PARENT_KINDS, false);
+        write(&parent_log, &parent, 24, "rewound", None, None, json!({}));
+
+        let (_child_inbox, child_rx) = mpsc::channel();
+        let provider = Arc::new(ScriptedProvider::new([Scripted::text(SUMMARY)]));
+        let (child_session, log) =
+            session(home.path(), &child, Arc::clone(&clock), provider, child_rx);
+        let looped = Loop::start(child_session, None).unwrap();
+        link_child(&log, &parent);
+        write(&log, &child, 1, "preamble_built", None, None, json!({}));
+        append_history(&log, &child, CHILD_KINDS, true);
+
+        let parent_lines = log::read(parent_log.dir()).unwrap();
+        assert_eq!(parent_lines.len(), 25);
+        assert_eq!(parent_lines[23].seq, Some(Seq(23)));
+        assert_eq!(
+            parent_lines
+                .iter()
+                .map(|line| line.kind.name())
+                .skip(1)
+                .take(23)
+                .collect::<Vec<_>>(),
+            PARENT_KINDS.split_whitespace().collect::<Vec<_>>()
+        );
+        assert_eq!(parent_lines[24].kind.name(), "rewound");
+        let child_lines = log::read(log.dir()).unwrap();
+        assert_eq!(child_lines.len(), 30);
+        assert_eq!(
+            child_lines
+                .iter()
+                .map(|line| line.kind.name())
+                .skip(2)
+                .collect::<Vec<_>>(),
+            CHILD_KINDS.split_whitespace().collect::<Vec<_>>()
+        );
+        for (index, line) in parent_lines.iter().enumerate() {
+            assert_eq!(line.seq, Some(Seq(u64::try_from(index).unwrap())));
+            assert_eq!(line.session_id, parent);
+        }
+        for (index, line) in child_lines.iter().enumerate() {
+            assert_eq!(line.seq, Some(Seq(u64::try_from(index).unwrap())));
+            assert_eq!(line.session_id, child);
+        }
+        assert_eq!(child_lines[0].payload["forked_from"]["session_id"], PARENT);
+        assert_eq!(child_lines[0].payload["forked_from"]["seq"], 23);
+        assert_eq!(
+            child_lines[13].payload["request_id"],
+            child_lines[18].payload["request_id"]
+        );
+        assert_eq!(child_lines[14].payload["suspended_on"], PERMISSION);
+        assert_eq!(child_lines[15].payload["resumed"], true);
+        assert_eq!(child_lines[10].action_id, child_lines[20].action_id);
+
+        Rig {
+            _home: home,
+            looped,
+            parent,
+        }
+    }
+
+    fn run(candidate: Candidate, summarise: bool) -> ResultCase {
+        let mut rig = rig();
+        let (seq, from_session_id) = match candidate {
+            Candidate::Child => (Seq(28), None),
+            Candidate::Parent => (Seq(23), Some(rig.parent.clone())),
+        };
+        let (ack_tx, ack_rx) = mpsc::channel();
+        rig.looped
+            .take_rewind(
+                CommandId("c_rewind_probe".into()),
+                RewindArgs::Rewind {
+                    from_session_id: from_session_id.clone(),
+                    seq: Some(seq),
+                    summarise,
+                },
+                Ack(Box::new(move |result| {
+                    let _sent = ack_tx.send(result);
+                })),
+                &TurnInput::of(Vec::new()),
+            )
+            .unwrap();
+        let result = ack_rx
+            .try_recv()
+            .expect("take_rewind acknowledges before it returns");
+        ResultCase {
+            point: candidate.name(),
+            seq,
+            from_session_id,
+            summarise,
+            result,
+        }
+    }
+
+    #[test]
+    fn qa_log_points_reach_loop_command_validation() {
+        let results = [
+            run(Candidate::Child, false),
+            run(Candidate::Child, true),
+            run(Candidate::Parent, false),
+            run(Candidate::Parent, true),
+        ];
+        let other_refusals: Vec<String> = results
+            .iter()
+            .filter_map(|case| match &case.result {
+                Err(rejection) if rejection.code != ErrorCode::NotStepBoundary => Some(format!(
+                    "{} (summarise={}): {:?} {}",
+                    case.point, case.summarise, rejection.code, rejection.message
+                )),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            other_refusals.is_empty(),
+            "the QA log must reach point validation, not fail during setup or summary: {}",
+            other_refusals.join("; ")
+        );
+        let boundary_refusals: Vec<String> = results
+            .iter()
+            .filter_map(|case| match &case.result {
+                Err(rejection) => Some(format!(
+                    "{} (summarise={}): from_session_id={:?}, seq={}: {}",
+                    case.point, case.summarise, case.from_session_id, case.seq.0, rejection.message
+                )),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            boundary_refusals.is_empty(),
+            "each QA-log point should rewind successfully; NotStepBoundary from take_rewind: {}",
+            boundary_refusals.join("; ")
+        );
+        for case in &results {
+            assert!(
+                matches!(
+                    case.result,
+                    Ok(Some(contract::events::CommandResult::Rewind { .. }))
+                ),
+                "{} (summarise={}) returned no rewind result: {:?}",
+                case.point,
+                case.summarise,
+                case.result
+            );
+        }
+    }
+}
