@@ -110,23 +110,22 @@ impl Cursor {
         self.expanded.clone()
     }
 
-    /// Selects a turn's row, with the point on its first boundary.
-    pub(super) fn select_turn(
-        &mut self,
-        key: Option<(SessionId, u64)>,
-        point: Option<(SessionId, u64)>,
-    ) {
-        self.selected = match key.clone() {
+    /// Focuses a turn's row without changing the chosen point.
+    pub(super) fn select_turn(&mut self, key: Option<(SessionId, u64)>) {
+        self.selected = match key {
             Some((session, start)) => Sel::Turn(session, start),
             None => Sel::Check,
         };
-        self.point = key.and(point);
     }
 
-    /// Selects a boundary's row, with the point on it.
-    pub(super) fn select_bound(&mut self, turn: (SessionId, u64), point: (SessionId, u64)) {
-        self.selected = Sel::Bound(turn.0, turn.1, point.1);
-        self.point = Some(point);
+    /// Focuses a boundary's row without changing the chosen point.
+    pub(super) fn select_bound(&mut self, turn: (SessionId, u64), boundary: (SessionId, u64)) {
+        self.selected = Sel::Bound(turn.0, turn.1, boundary.1);
+    }
+
+    /// Sets the chosen point independently of cursor focus.
+    pub(super) fn choose_point(&mut self, point: Option<(SessionId, u64)>) {
+        self.point = point;
     }
 
     /// Selects a chrome row: the checkbox, the button, or a refusal's
@@ -158,10 +157,9 @@ impl Cursor {
             })
     }
 
-    /// Anchors the cursor and the point on rows that still exist: the
-    /// expansion keeps its turn, the cursor keeps its row's identity,
-    /// and the point follows content rows. A missing anchor takes the
-    /// default; the first fold always does. Returns the selected row.
+    /// Keeps the open turn and focused row when they still exist. The
+    /// chosen point stays fixed while focus moves; a missing point takes
+    /// the default.
     pub(super) fn sync_selection(
         &mut self,
         turns: &[TurnRow],
