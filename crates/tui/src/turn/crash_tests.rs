@@ -1,6 +1,7 @@
 //! Tests for the asides and what shows after a crash, driven through the
 //! app.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -161,6 +162,34 @@ fn open(app: &mut App, text: &str) {
     for target in found {
         app.open(target);
     }
+}
+
+#[test]
+fn a_detached_job_id_survives_crash_fold_seeding() {
+    let payload = json!({
+        "job_id": "j_detached",
+        "description": "sleep 300",
+        "output_path": "/tmp/out",
+        "kind": "detached",
+    });
+    let event = crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name("job_started"),
+        contract::SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        Some(contract::Seq(0)),
+        payload.as_object().cloned().expect("job_started payload"),
+    );
+    let mut fold = super::Fold::default();
+    let mut turns = Vec::new();
+    super::fold(&mut turns, &mut fold, &event);
+
+    let expected: HashSet<String> = ["j_detached".to_owned()].into_iter().collect();
+    assert_eq!(fold.detached_jobs(), expected);
+
+    let seeded = super::Fold::seeded(0, false, None, false, HashMap::new(), expected.clone());
+    assert_eq!(seeded.detached_jobs(), expected);
 }
 
 #[test]
