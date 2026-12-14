@@ -478,6 +478,100 @@ fn admission_capability_filter_keeps_unknown_models_new() {
 }
 
 #[test]
+fn unknown_non_chat_models_are_filtered_by_shared_admission() {
+    let setup = Setup::new();
+    let package = setup.source(
+        "unknown-models",
+        &manifest("unknown-models"),
+        &[json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_UNSET_KEY"},
+            "models_dev": {"source": "fake"},
+            "models": [{
+                "id": "catalog-free-audio",
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1"
+            }]
+        })],
+    );
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({
+                "gpt-audio-chat": {
+                    "modalities": {"output": ["text"]},
+                    "tool_call": true
+                },
+                "gpt-audio-incomplete": {
+                    "modalities": {"output": ["text"]}
+                }
+            }),
+        ),
+    )
+    .unwrap();
+    let non_chat = [
+        "tts-1",
+        "Whisper-1",
+        "speech-transcribe",
+        "gpt-realtime",
+        "gpt-AUDIO-preview",
+        "gpt-image-1",
+        "omni-moderation-latest",
+        "lyria-3",
+        "deep-research-pro",
+        "nano-banana",
+        "text-embedding-3-small",
+        "gpt-embed-search",
+        "rerank-2",
+        "sam-3.1",
+    ];
+    let models = non_chat
+        .into_iter()
+        .chain([
+            "ordinary-chat",
+            "gpt-audio-chat",
+            "gpt-audio-incomplete",
+            "catalog-free-audio",
+            "sam-3.1-preview",
+        ])
+        .map(|id| {
+            serde_json::from_value(json!({
+                "id": id,
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1"
+            }))
+            .unwrap()
+        })
+        .collect();
+
+    let admitted =
+        extensions::models_dev::merge_admission(&setup.home(), &package, "fake", models, true);
+    let by_id: std::collections::BTreeMap<_, _> = admitted
+        .iter()
+        .map(|model| (model.id.as_str(), model))
+        .collect();
+
+    for id in non_chat {
+        assert!(!by_id.contains_key(id), "{id} remains in the admitted list");
+    }
+    let ordinary = by_id
+        .get("ordinary-chat")
+        .expect("unknown chat model remains");
+    assert!(ordinary.is_new, "unknown chat models remain marked new");
+    let explicit = by_id
+        .get("gpt-audio-chat")
+        .expect("explicitly capable audio-named model remains");
+    assert!(!explicit.is_new);
+    assert!(!by_id.contains_key("gpt-audio-incomplete"));
+    let generated = by_id
+        .get("catalog-free-audio")
+        .expect("generated rows without a catalog match remain listed");
+    assert!(!generated.is_new);
+    assert!(by_id.contains_key("sam-3.1-preview"));
+}
+
+#[test]
 fn openai_recorded_list_filters_non_chat_models() {
     let setup = Setup::new();
     let package = setup.root().join("openai-listing");
@@ -543,7 +637,7 @@ fn openai_recorded_list_filters_non_chat_models() {
 }
 
 #[test]
-fn muse_models_callback_excludes_non_chat_models() {
+fn muse_non_chat_models_are_filtered_by_shared_admission() {
     let setup = Setup::new();
     let package = setup.root().join("muse-listing");
     let lua_path = package.join("providers/muse.lua");
@@ -589,8 +683,10 @@ fn muse_models_callback_excludes_non_chat_models() {
         },
     )
     .unwrap();
+    let package_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/muse");
+    let models =
+        extensions::models_dev::merge_admission(&setup.home(), &package_dir, "muse", models, false);
     let ids: std::collections::BTreeSet<_> = models.iter().map(|model| model.id.as_str()).collect();
-    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse.
     assert_eq!(ids.len(), models.len(), "duplicate model ids: {ids:?}");
     assert_eq!(
         ids,
@@ -610,7 +706,7 @@ fn muse_models_callback_excludes_non_chat_models() {
 }
 
 #[test]
-fn admission_muse_rows_follow_catalog_capabilities() {
+fn muse_catalog_non_chat_models_are_filtered_by_shared_admission() {
     let setup = Setup::new();
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/muse");
     let ids = [
@@ -659,7 +755,7 @@ fn admission_muse_rows_follow_catalog_capabilities() {
 
     // The vendor list is the source of offered models; catalog admission and
     // metadata follow `docs/model-routing.md`, "Which models exist, and what Fiber knows about them".
-    assert_eq!(admitted.len(), 9);
+    assert_eq!(admitted.len(), 7);
     for (index, id) in ids[..7].iter().enumerate() {
         let model = admitted.iter().find(|model| model.id == *id).unwrap();
         assert!(!model.is_new, "{id}");
@@ -671,14 +767,9 @@ fn admission_muse_rows_follow_catalog_capabilities() {
         );
         assert_eq!(model.input, ["text", "image"], "{id}");
     }
-    for id in ["muse-voice-transcribe-1.0", "muse-image-1.0"] {
-        let model = admitted.iter().find(|model| model.id == id).unwrap();
-        assert!(model.is_new, "{id}");
-        assert_eq!(model.input, ["text"], "{id}");
-        assert_eq!(model.context_window, Some(128_000), "{id}");
-        assert_eq!(model.max_output_tokens, Some(8_192), "{id}");
+    for id in ["muse-voice-transcribe-1.0", "muse-image-1.0", "sam-3.1"] {
+        assert!(admitted.iter().all(|model| model.id != id), "{id}");
     }
-    assert!(admitted.iter().all(|model| model.id != "sam-3.1"));
 }
 
 #[test]
@@ -4134,6 +4225,43 @@ fn cached(id: &str) -> config::ModelData {
         "context_window": 1000,
     }))
     .unwrap()
+}
+
+#[test]
+fn cached_non_chat_models_are_filtered_by_shared_admission() {
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    let image: ModelData = serde_json::from_value(json!({
+        "id": "gpt-image-1",
+        "protocol": "openai-responses",
+        "base_url": "http://127.0.0.1:1/v1",
+        "context_window": 32_000
+    }))
+    .unwrap();
+    let chat: ModelData = serde_json::from_value(json!({
+        "id": "ordinary-chat",
+        "protocol": "openai-responses",
+        "base_url": "http://127.0.0.1:1/v1",
+        "context_window": 48_000,
+        "max_output_tokens": 4_096,
+        "input": ["text", "image"]
+    }))
+    .unwrap();
+
+    providers.add_cached("acme", vec![image, chat]).unwrap();
+
+    let admitted = &providers.get("acme").unwrap().models;
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].id, "ordinary-chat");
+    assert_eq!(admitted[0].context_window, Some(48_000));
+    assert_eq!(admitted[0].max_output_tokens, Some(4_096));
+    assert_eq!(admitted[0].input, ["text", "image"]);
 }
 
 #[test]
