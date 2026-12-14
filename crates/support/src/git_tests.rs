@@ -74,35 +74,78 @@ fn git_macos_gate_does_not_spawn_when_probe_fails() {
     let dir = TempDir::new("git-macos-gate");
     let git = dir.path().join("git");
     let marker = dir.path().join("spawned");
-    let script = format!("#!/bin/sh\nprintf spawned > '{}'\n", marker.display());
-    fs::write(&git, script).unwrap();
+    fs::write(
+        &git,
+        "#!/bin/sh\nprintf spawned > \"$SPAWN_MARKER\"\nread -r _\n",
+    )
+    .unwrap();
     let mut permissions = fs::metadata(&git).unwrap().permissions();
     permissions.set_mode(0o755);
     fs::set_permissions(&git, permissions).unwrap();
 
+    let (watchdog, marker_arg) = Watchdog::matching();
+    let (release, child_input) = UnixStream::pair().unwrap();
     let mut child = command("git");
-    child.env("PATH", dir.path());
-    let result = output_with_probe(&mut child, || false);
+    child
+        .env("PATH", dir.path())
+        .env("SPAWN_MARKER", &marker)
+        .arg(&marker_arg)
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let (done, finished) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _sent = done.send(output_with_probe(&mut child, || false));
+    });
+    let result = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "a rejected unbounded git probe");
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+        "a failed availability probe returns the no-git error"
+    );
+    within(
+        "the unbounded git probe worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+
+    let (release_bounded, child_input_bounded) = UnixStream::pair().unwrap();
     let mut bounded = command("git");
-    bounded.env("PATH", dir.path());
+    bounded
+        .env("PATH", dir.path())
+        .env("SPAWN_MARKER", &marker)
+        .arg(&marker_arg)
+        .stdin(Stdio::from(OwnedFd::from(child_input_bounded)));
     let clock = Manual::with_sleep(Sleep::Waits);
-    let bounded_result =
-        output_bounded_with_probe(&mut bounded, Duration::from_secs(1), clock.as_ref(), || {
-            false
-        });
+    let worker_clock = Arc::clone(&clock);
+    let (done_bounded, finished_bounded) = mpsc::channel();
+    let bounded_worker = thread::spawn(move || {
+        let result = output_bounded_with_probe(
+            &mut bounded,
+            Duration::from_secs(1),
+            worker_clock.as_ref(),
+            || false,
+        );
+        let _sent = done_bounded.send(result);
+    });
+    let bounded_result = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished_bounded, "a rejected bounded git probe");
+    assert_eq!(
+        bounded_result.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+        "the bounded helper returns the no-git error before spawning"
+    );
+    within(
+        "the bounded git probe worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || bounded_worker.join().unwrap(),
+    );
 
     assert!(
         !marker.exists(),
         "git ran after the availability probe failed"
     );
-    assert!(
-        result.is_err(),
-        "failed availability returns a no-git error"
-    );
-    assert!(
-        bounded_result.is_err(),
-        "the bounded helper returns the same no-git error before spawning"
-    );
+    drop((release, release_bounded));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 fn run_git(dir: &Path, args: &[&str]) {

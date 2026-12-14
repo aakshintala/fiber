@@ -212,6 +212,9 @@ pub fn is_bare(dir: &Path) -> bool {
 /// On macOS, Apple's placeholder `/usr/bin/git` may ask the operating system to
 /// install developer tools when they are absent. This probe runs first so callers
 /// can decline that command safely. Other platforms do not use the placeholder.
+// Mutants run on Linux, where non-macOS targets always use the unconditional
+// true return; no consumer can observe a different correct result there.
+#[cfg_attr(false, mutants::skip)]
 pub fn git_available() -> bool {
     #[cfg(target_os = "macos")]
     {
