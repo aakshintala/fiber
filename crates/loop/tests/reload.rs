@@ -1092,7 +1092,10 @@ fn reload_prunes_reasoning_after_tool_removal() {
             .iter_mut()
             .find_map(|action| match action {
                 ReplyAction::Text(text) => Some(text),
-                _ => None,
+                ReplyAction::Reasoning(_)
+                | ReplyAction::ToolCall(_)
+                | ReplyAction::Hosted(_)
+                | ReplyAction::HostedResult { .. } => None,
             })
             .unwrap();
         text.provider_item = Some(serde_json::json!({"signature": "text-bound-to-preamble"}));
