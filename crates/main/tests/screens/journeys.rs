@@ -915,7 +915,7 @@ fn during_turn_model_switch_applies() {
     });
     // settled: wait_screen checked the whole closed-turn frame before reading the footer.
     let thinking_flipped_at_turn_end =
-        shows(&after_thinking, "thinking low") && !shows(&after_thinking, "switch_pending");
+        shows(&after_thinking, "beta-2 low") && !shows(&after_thinking, "switch_pending");
     let thinking_config = setup.home().join("config.json");
     fakes::wait_until(
         "the thinking choice to be saved after the second turn",
