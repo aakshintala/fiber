@@ -364,16 +364,24 @@ fn attempt(
     if recorded.delegate {
         return Step::Done(Err(delegate_refused()));
     }
-    // A workspace that is missing with no recorded repository to make it
-    // from cannot be recovered: refuse before starting a process.
-    if recorded.repository.is_none() && missing(&recorded.workspace) {
-        return Step::Done(Err(io_failed(
-            hub,
-            session,
-            Cause::Spawn,
-            &format!("{} no longer exists", recorded.workspace.display()),
-            None,
-        )));
+    // A missing workspace with no recorded repository, or whose recorded
+    // repository is gone too, cannot be recovered: refuse before starting
+    // a process. A present repository is left to main's worktree recreation.
+    if missing(&recorded.workspace) {
+        let unavailable = match recorded.repository.as_deref() {
+            None => Some(recorded.workspace.as_path()),
+            Some(repository) if missing(repository) => Some(repository),
+            Some(_) => None,
+        };
+        if let Some(path) = unavailable {
+            return Step::Done(Err(io_failed(
+                hub,
+                session,
+                Cause::Spawn,
+                &format!("{} no longer exists", path.display()),
+                None,
+            )));
+        }
     }
     // Whether the launch target was already missing before the start
     // was tried: a starter failure then is the confirmed unrecoverable
