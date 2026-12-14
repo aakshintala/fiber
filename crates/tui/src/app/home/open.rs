@@ -66,6 +66,11 @@ impl Subscriptions {
             .or_else(|| self.levels.accepted_level(session))
     }
 
+    /// The accepted level for `session`, excluding any pending subscribe.
+    pub(super) fn accepted_level(&self, session: &SessionId) -> Option<SubscribeLevel> {
+        self.levels.accepted_level(session)
+    }
+
     /// Records `level` as accepted for `session`.
     pub(super) fn accept(&mut self, session: SessionId, level: SubscribeLevel) {
         self.levels.accept(session, level);
@@ -287,6 +292,16 @@ impl App {
     /// `subscribe`).
     pub(in crate::app) fn subscribed_level(&self, session: &SessionId) -> Option<SubscribeLevel> {
         self.home.subs.expected(&self.outbox, session)
+    }
+
+    /// The accepted level this connection holds for `session`, if any;
+    /// unlike `subscribed_level`, a request still waiting in the outbox
+    /// does not count as accepted.
+    pub(in crate::app) fn accepted_subscribed_level(
+        &self,
+        session: &SessionId,
+    ) -> Option<SubscribeLevel> {
+        self.home.subs.accepted_level(session)
     }
 
     /// Records `session` as read only with the hub's missing workspace
