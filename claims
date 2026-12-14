@@ -159,10 +159,6 @@ crates/main/tests/screens/terminal.rs:2357-2361	fiber-6189	plan	2026-12-14T18:08
 crates/main/tests/screens/terminal.rs:2363-2363	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2374-2374	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/main/tests/screens/terminal.rs:2385-2393	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/cli/src/model_lists.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
-crates/extensions/src/providers.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
-crates/extensions/src/providers/naming_tests.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
-crates/main/tests/screens/placeholders_picker.rs	fiber-6112	plan	2026-12-14T18:30:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
 crates/contract/src/events/session.rs:396-397	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/contract/src/events_tests.rs:57-58	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/loop/src/naming.rs:34-35	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
@@ -373,3 +369,13 @@ crates/loop/src/skill_header.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse
 crates/loop/src/skill_header_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
 crates/loop/src/skills_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
 crates/main/src/prompt_files_tests.rs	fiber-6126	grant	2026-12-14T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	
+crates/cli/src/model_lists.rs:375-376	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/cli/src/model_lists.rs:379-381	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/cli/src/model_lists.rs:385-385	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/cli/src/model_lists.rs:405-406	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/cli/src/model_lists_tests.rs:679-680	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/extensions/src/providers.rs:1925-1925	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/extensions/src/providers/naming_tests.rs:609-610	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/main/tests/screens/placeholders_picker.rs:89-89	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/main/tests/screens/placeholders_picker.rs:97-117	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
+crates/main/tests/screens/placeholders_picker.rs:130-131	fiber-6112	plan	2026-12-14T21:05:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6112-picker-reviewer-mark-and-bare-id	
