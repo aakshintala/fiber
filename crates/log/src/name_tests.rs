@@ -50,10 +50,109 @@ fn other() -> String {
     json!({"kind": "turn_started", "payload": {"name": "not a name"}}).to_string()
 }
 
+fn event(kind: &str, seq: u64, payload: serde_json::Value) -> String {
+    json!({
+        "kind": kind,
+        "session_id": id(SENDER),
+        "ts": seq,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": seq,
+        "payload": payload,
+    })
+    .to_string()
+}
+
+fn prompt(text: &str) -> serde_json::Value {
+    json!({
+        "input": [{"type": "message", "content": [{"type": "text", "text": text}]}]
+    })
+}
+
+fn display_dir(home: &std::path::Path, project: &str) -> std::path::PathBuf {
+    home.join("projects")
+        .join(project)
+        .join("sessions")
+        .join(id(SENDER).as_str())
+}
+
 #[test]
 fn with_no_projects_there_is_no_name() {
     let home = fakes::TempDir::new("log-name-none");
     assert_eq!(session_name(home.path(), &id(SENDER)), None);
+}
+
+#[test]
+fn display_name_uses_the_latest_session_named() {
+    let home = fakes::TempDir::new("log-name-display-latest");
+    plant(
+        home.path(),
+        "-a",
+        SENDER,
+        &[
+            event("session_started", 0, json!({"workspace": "/w"})),
+            event("turn_started", 1, prompt("first prompt")),
+            event("session_named", 2, json!({"name": "old", "by": "person"})),
+            event(
+                "session_named",
+                3,
+                json!({"name": "latest", "by": "person"}),
+            ),
+        ],
+    );
+    assert_eq!(
+        super::session_display_name(&display_dir(home.path(), "-a")),
+        Some("latest".to_owned())
+    );
+}
+
+#[test]
+fn display_name_uses_the_first_prompt_when_name_is_absent_or_cleared() {
+    let home = fakes::TempDir::new("log-name-display-prompt");
+    let opening = event("session_started", 0, json!({"workspace": "/w"}));
+    let first_turn = event("turn_started", 1, prompt("first prompt"));
+    plant(
+        home.path(),
+        "-absent",
+        SENDER,
+        &[opening.clone(), first_turn.clone()],
+    );
+    plant(
+        home.path(),
+        "-cleared",
+        SENDER,
+        &[
+            opening,
+            first_turn,
+            event("session_named", 2, json!({"name": "old", "by": "person"})),
+            event("session_named", 3, json!({"name": null, "by": "person"})),
+        ],
+    );
+    for project in ["-absent", "-cleared"] {
+        assert_eq!(
+            super::session_display_name(&display_dir(home.path(), project)),
+            Some("first prompt".to_owned()),
+            "{project}"
+        );
+    }
+}
+
+#[test]
+fn display_name_keeps_an_explicit_empty_name() {
+    let home = fakes::TempDir::new("log-name-display-empty");
+    plant(
+        home.path(),
+        "-a",
+        SENDER,
+        &[
+            event("session_started", 0, json!({"workspace": "/w"})),
+            event("turn_started", 1, prompt("first prompt")),
+            event("session_named", 2, json!({"name": "", "by": "person"})),
+        ],
+    );
+    assert_eq!(
+        super::session_display_name(&display_dir(home.path(), "-a")),
+        Some(String::new())
+    );
 }
 
 #[test]

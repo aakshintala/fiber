@@ -19,6 +19,7 @@ use super::fields;
 use super::read::Cancelling;
 use super::text::{Text, escaped, snippet};
 use super::{Collect, kind_of, unreadable};
+use crate::name::first_prompt;
 use crate::{ARTIFACTS, EVENTS};
 
 /// File extensions never searched as text, compared ignoring case.
@@ -378,24 +379,6 @@ impl Snippets {
             Label::ToolOutput => &mut self.tool_output,
         }
     }
-}
-
-/// The joined text parts of a `turn_started`'s first message; `""` when it
-/// had none.
-fn first_prompt(payload: &serde_json::Map<String, Value>) -> String {
-    let items = payload.get("input").and_then(Value::as_array);
-    let message = items
-        .into_iter()
-        .flatten()
-        .find(|item| item.get("type").and_then(Value::as_str) == Some("message"));
-    message
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|part| part.get("text").and_then(Value::as_str))
-        .collect()
 }
 
 #[cfg(test)]

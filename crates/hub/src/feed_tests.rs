@@ -1279,16 +1279,33 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         "p",
         &SessionId::parse((without_status.clone()).as_str()).expect("canonical session ID"),
     );
+    let session_started = json!({
+        "kind": "session_started",
+        "session_id": without_status.as_str(),
+        "ts": 0,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 0,
+        "payload": {"workspace": "/startup-workspace"}
+    });
+    let turn_started = json!({
+        "kind": "turn_started",
+        "session_id": without_status.as_str(),
+        "ts": 1,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 1,
+        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "first prompt"}]}]}
+    });
+    let turn_completed = json!({
+        "kind": "turn_completed",
+        "session_id": without_status.as_str(),
+        "ts": 2,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 2,
+        "payload": {}
+    });
     fs::write(
         without_status_dir.join("events.jsonl"),
-        format!(
-            "{}\n{}\n{{\"kind\":\"turn_completed\"}}\n",
-            json!({"kind": "session_started", "payload": {"workspace": "/startup-workspace"}}),
-            json!({
-                "kind": "turn_started",
-                "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "first prompt"}]}]}
-            }),
-        ),
+        format!("{session_started}\n{turn_started}\n{turn_completed}\n"),
     )
     .unwrap();
     let sockets = [&with_status, &without_status].map(|id| temp.dir.join("run").join(id));

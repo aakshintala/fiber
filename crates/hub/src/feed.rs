@@ -745,7 +745,7 @@ impl Feed {
         }
 
         let status = last_status(&dir);
-        let Some(row) = self.append_crashed(id, &project, status.as_ref()) else {
+        let Some(row) = self.append_crashed(id, &project, &dir, status.as_ref()) else {
             fs::remove_file(self.socket(id)).unwrap_or(());
             return;
         };
@@ -911,10 +911,10 @@ impl Feed {
                 .get(id)
                 .map(|(Entry::Running(status) | Entry::Left(status, _))| status.payload.clone())
         };
-        if let (Some(Left::Crashed), Some((project, _, _))) = (how, &found)
+        if let (Some(Left::Crashed), Some((project, dir, _))) = (how, &found)
             && !archived
         {
-            let _ = self.append_crashed(id, project, status.as_ref());
+            let _ = self.append_crashed(id, project, dir, status.as_ref());
         }
         let mut state = lock(&self.state);
         if state.stopped {
@@ -946,6 +946,7 @@ impl Feed {
         &self,
         id: &str,
         project: &str,
+        dir: &Path,
         status: Option<&SessionStatus>,
     ) -> Option<RecentRow> {
         let session_id = SessionId::parse(id).ok()?;
@@ -955,8 +956,16 @@ impl Feed {
             project: project.to_owned(),
             workspace: status
                 .map(|status| status.workspace.clone())
+                .or_else(|| {
+                    log::started_first(dir)
+                        .ok()
+                        .and_then(|started| started.workspace)
+                })
                 .unwrap_or_default(),
-            name: status.map(|status| status.name.clone()).unwrap_or_default(),
+            name: status
+                .map(|status| status.name.clone())
+                .or_else(|| log::session_display_name(dir))
+                .unwrap_or_default(),
             how: Left::Crashed,
             status: status.cloned(),
             archived: false,

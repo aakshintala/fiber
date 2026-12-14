@@ -5,7 +5,7 @@ use std::io::BufRead as _;
 use std::path::{Component, Path, PathBuf};
 
 use contract::SessionId;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The latest `session_named` name in session `id`'s log under `home`,
 /// read from the end backwards (`docs/tools.md`, "Messaging other
@@ -48,6 +48,60 @@ pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
         }
     }
     None
+}
+
+/// The display name shown for the session in `dir`: the latest
+/// `session_named` value, or the first prompt after a cleared or absent
+/// name. An explicit empty name stays empty, matching session search.
+pub fn session_display_name(dir: &Path) -> Option<String> {
+    let name = crate::scan::last_line_where(dir, |line| {
+        let event: Value = serde_json::from_slice(line).ok()?;
+        if contract::events::EventKind::from_name(event.get("kind")?.as_str()?)
+            != contract::events::EventKind::SessionNamed
+        {
+            return None;
+        }
+        Some(
+            event
+                .get("payload")
+                .and_then(|payload| payload.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        )
+    })
+    .flatten();
+    if name.is_some() {
+        return name;
+    }
+
+    let lines = crate::lines(dir).ok()?;
+    for line in lines {
+        let Ok(line) = line else {
+            continue;
+        };
+        if line.kind() == contract::events::EventKind::TurnStarted {
+            return Some(first_prompt(&line.payload));
+        }
+    }
+    None
+}
+
+/// The joined text parts of a `turn_started`'s first message; `""` when it
+/// had none. Shared with session search so its naming rule stays aligned.
+pub(crate) fn first_prompt(payload: &Map<String, Value>) -> String {
+    let items = payload.get("input").and_then(Value::as_array);
+    let message = items
+        .into_iter()
+        .flatten()
+        .find(|item| item.get("type").and_then(Value::as_str) == Some("message"));
+    message
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .collect()
 }
 
 /// The session directories for `id` under `home`: one per project, in
