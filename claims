@@ -363,3 +363,5 @@ crates/tui/src/paging_tests.rs	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7
 docs/tui.md	fiber-6119	plan	2026-12-14T12:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6119-rewind-detached-jobs	
 crates/main/tests/providers/models.rs	fiber-6110	grant	2026-12-14T12:08:42Z	linux-box:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	6172
 crates/main/tests/providers/databricks.rs	fiber-6110	grant	2026-12-14T12:08:42Z	linux-box:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	6172
+crates/doors/src/isolation.rs::recreate	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
+crates/doors/src/isolation.rs::Isolation::end	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
