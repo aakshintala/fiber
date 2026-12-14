@@ -173,3 +173,15 @@ crates/tui/src/turn.rs:16-16	fiber-6101	plan	2026-12-14T01:51:04Z	roundhouse-701
 crates/tui/src/turn.rs:740-741	fiber-6101	plan	2026-12-14T01:51:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 crates/tui/src/turn.rs:752-753	fiber-6101	plan	2026-12-14T01:51:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
 docs/tui.md:2154-2154	fiber-6101	plan	2026-12-14T01:51:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-screen-cut-turns	
+crates/main/src/delegates.rs	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/delegates.rs::sandbox_snapshot_reader	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/jobs/src/delegate.rs::DelegateWiring	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/delegates.rs::command	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/jobs/src/delegate/run.rs	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/jobs/src/delegate/run.rs::Launched	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/session_command.rs	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/parts.rs::per_run	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/delegates.rs::Delegates::new	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/src/delegates_tests.rs	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+crates/main/tests/delegation/delegates.rs	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
+docs/delegates.md	fiber-6153	plan	2026-12-14T01:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6153-delegate-keeps-reviewer-overrides	
