@@ -781,6 +781,47 @@ fn thinking_entries_name_snapshot_models_and_known_levels() {
 }
 
 #[test]
+fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let mut missing = Vec::new();
+    for vendor in PACKAGES
+        .iter()
+        .filter(|package| is_thinking_vendor(package))
+    {
+        let vendor_models = snapshot[vendor.source]["models"].as_object().unwrap();
+        for sibling in PACKAGES.iter().filter(|package| {
+            is_gateway(package) || (!is_thinking_vendor(package) && package.source == vendor.source)
+        }) {
+            let sibling_models = snapshot[sibling.source]["models"].as_object().unwrap();
+            for (id, _, _) in sibling
+                .thinking
+                .iter()
+                .filter(|(_, levels, _)| !levels.is_empty())
+            {
+                if !vendor_models.contains_key(*id) || !sibling_models.contains_key(*id) {
+                    continue;
+                }
+                let vendor_has_levels =
+                    vendor.thinking.iter().any(|(vendor_id, vendor_levels, _)| {
+                        vendor_id == id && !vendor_levels.is_empty()
+                    });
+                if !vendor_has_levels {
+                    missing.push(format!(
+                        "{} is missing thinking levels for `{id}`, provided by {}",
+                        vendor.path, sibling.path
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "direct-vendor thinking rows are missing:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
 fn the_thinking_layer_merges_levels_and_its_default() {
     let mut package = fixed_package("s", "openai-responses");
     package.thinking = &[("m", &["low", "high"], Some("low")), ("n", &["high"], None)];
