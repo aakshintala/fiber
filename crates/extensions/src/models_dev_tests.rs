@@ -1181,6 +1181,42 @@ fn merge_takes_a_catalog_price_that_lists_only_input_or_only_output() {
 }
 
 #[test]
+fn dated_openai_gpt_4_1_mini_resolves_to_catalog_window() {
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "gpt-4.1-mini-2025-04-14", "protocol": "openai-responses", "base_url": "https://example.test"},
+        {"id": "gpt-4.1-mini", "protocol": "openai-responses", "base_url": "https://example.test"}
+    ]))
+    .unwrap();
+    let package: Value = serde_json::from_str(include_str!(
+        "../../../providers/openai/providers/openai.json"
+    ))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: Vec::new(),
+        meta: Some(super::meta_of(&package).unwrap()),
+    };
+    let request = super::ProjectionRequest {
+        models: models.clone(),
+        meta: metadata.meta.clone().unwrap(),
+    };
+    let prepared = super::PreparedProjection::prepare(
+        include_str!("../../../xtask/tests/models-dev.json").as_bytes(),
+        &[request],
+    )
+    .unwrap();
+
+    let admitted = super::merge_admission_prepared(models, Some(&metadata), prepared.rows(0));
+
+    assert_eq!(
+        admitted
+            .iter()
+            .map(|model| model.context_window)
+            .collect::<Vec<_>>(),
+        [Some(1_047_576), Some(1_047_576)]
+    );
+}
+
+#[test]
 fn a_forced_catalog_refresh_creates_private_cache_state() {
     use std::os::unix::fs::PermissionsExt as _;
     use std::sync::Arc;

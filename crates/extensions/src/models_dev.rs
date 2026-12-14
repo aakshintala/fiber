@@ -1210,37 +1210,45 @@ fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
 }
 
 fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
-    if let Some(source) = meta.source.as_ref() {
-        return (source.clone(), id.to_owned());
-    }
-    if let Some(source) = meta.source_aliases.get(id)
+    let (source, id) = if let Some(source) = meta.source.as_ref() {
+        (source.clone(), id.to_owned())
+    } else if let Some(source) = meta.source_aliases.get(id)
         && let Some(prefix) = meta.strip_prefix.as_deref()
     {
-        return (
+        (
             source.clone(),
             id.strip_prefix(prefix).unwrap_or(id).to_owned(),
-        );
-    }
-    if let Some(source) = meta.source_aliases.get(id) {
+        )
+    } else if let Some(source) = meta.source_aliases.get(id) {
         if meta.split_source {
-            return (
+            (
                 source.clone(),
                 id.split_once('/').map_or(id, |(_, tail)| tail).to_owned(),
-            );
+            )
+        } else {
+            (source.clone(), id.to_owned())
         }
-        return (source.clone(), id.to_owned());
-    }
-    if meta.split_source
+    } else if meta.split_source
         && let Some((source, tail)) = id.split_once('/')
     {
-        return (source.to_owned(), tail.to_owned());
+        (source.to_owned(), tail.to_owned())
+    } else {
+        let bare = meta
+            .strip_prefix
+            .as_deref()
+            .and_then(|prefix| id.strip_prefix(prefix))
+            .unwrap_or(id);
+        (String::new(), bare.to_owned())
+    };
+    (source, canonical_catalog_id(&id).to_owned())
+}
+
+// The dated OpenAI discovery ID uses the bare models.dev catalog row.
+fn canonical_catalog_id(id: &str) -> &str {
+    match id {
+        "gpt-4.1-mini-2025-04-14" => "gpt-4.1-mini",
+        _ => id,
     }
-    let bare = meta
-        .strip_prefix
-        .as_deref()
-        .and_then(|prefix| id.strip_prefix(prefix))
-        .unwrap_or(id);
-    (String::new(), bare.to_owned())
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.
