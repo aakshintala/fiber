@@ -80,6 +80,7 @@ struct RunOptions {
 pub fn extension_test(
     path: Option<&Path>,
     fiber: Result<PathBuf, String>,
+    fiber_version: &str,
     clock: Arc<dyn Clock>,
 ) -> i32 {
     let fiber = match fiber {
@@ -99,6 +100,7 @@ pub fn extension_test(
     extension_test_with(
         path,
         &fiber,
+        fiber_version,
         &options,
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
@@ -108,6 +110,7 @@ pub fn extension_test(
 fn extension_test_with(
     path: Option<&Path>,
     fiber: &Path,
+    _fiber_version: &str,
     options: &RunOptions,
     out: &mut dyn Write,
     err: &mut dyn Write,

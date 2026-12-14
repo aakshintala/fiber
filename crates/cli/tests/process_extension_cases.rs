@@ -78,6 +78,7 @@ fn process_credential_drift_stops_before_cases_without_invoking_functions() {
         std::process::exit(cli::extension_test(
             Some(Path::new(&package)),
             Ok("/missing-fiber-must-not-run".into()),
+            env!("CARGO_PKG_VERSION"),
             Arc::new(fakes::clock::SystemClock),
         ));
     }
@@ -122,6 +123,7 @@ fn process_data_less_provider_reaches_case_child_startup() {
         std::process::exit(cli::extension_test(
             Some(Path::new(&package)),
             Ok("/missing-fiber-must-not-run".into()),
+            env!("CARGO_PKG_VERSION"),
             Arc::new(fakes::clock::SystemClock),
         ));
     }
