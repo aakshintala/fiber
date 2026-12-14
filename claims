@@ -66,11 +66,7 @@ scripts/bug-red	fiber-6149	plan	2026-12-14T10:41:01Z	roundhouse-7010-plus-1:/srv
 crates/cli/src/lib.rs	fiber-6149	grant	2026-12-14T10:52:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 crates/doors/src/isolation.rs::recreate	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
 crates/doors/src/isolation.rs::Isolation::end	fiber-6121	plan	2026-12-14T12:10:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
-crates/tui/src/app/home/open.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
-crates/tui/src/app/home/open_at.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
-crates/tui/src/app/rewind/send.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
 crates/tui/src/home.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
-crates/tui/src/app/rewind_tests.rs	fiber-6178	grant	2026-12-14T13:17:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
 crates/config/src/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/config/src/keys_tests.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
 crates/config/tests/keys.rs	fiber-6179	grant	2026-12-14T13:38:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6179-window-fraction-range	
@@ -369,3 +365,8 @@ crates/main/tests/extension_host/extension_update_all.rs:279-279	fiber-6105	plan
 crates/main/tests/extension_host/extension_update_all.rs:289-289	fiber-6105	plan	2026-12-14T15:54:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:292-293	fiber-6105	plan	2026-12-14T15:54:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/screens/terminal.rs	fiber-6189	plan	2026-12-14T15:58:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
+crates/tui/src/app/home/open.rs:68-69	fiber-6178	plan	2026-12-14T16:10:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
+crates/tui/src/app/home/open.rs:291-292	fiber-6178	plan	2026-12-14T16:10:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
+crates/tui/src/app/home/open_at.rs:68-69	fiber-6178	plan	2026-12-14T16:10:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
+crates/tui/src/app/rewind/send.rs:356-356	fiber-6178	plan	2026-12-14T16:10:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
+crates/tui/src/app/rewind_tests.rs:1914-1915	fiber-6178	plan	2026-12-14T16:10:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
