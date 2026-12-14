@@ -2175,8 +2175,12 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -2204,8 +2208,6 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -2526,8 +2528,12 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -2553,8 +2559,6 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -3146,10 +3150,34 @@ fn a_headless_block_at_the_limit_logs_the_calls_declared_effects() {
             session: 20,
         },
     );
-    let lines = go(&mut session);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "usage_recorded",
+            "usage_recorded",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
     fakes::event_kinds::assert_kinds_multiset(
-        &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &kinds(&lines),
+        &expected,
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,

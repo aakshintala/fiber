@@ -4185,7 +4185,10 @@ fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
         .collect();
     assert_eq!(notices.len(), 1, "{:?}", run.kinds());
     assert_eq!(notices[0]["payload"]["code"], "no_model");
-    assert_eq!(notices[0]["payload"]["message"], r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(
+        notices[0]["payload"]["message"],
+        "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule."
+    );
     // Only the session model was ever requested: nothing fell back to it
     // as a reviewer, and no reviewer request ran. The second request is
     // the session continuing after the denial.
