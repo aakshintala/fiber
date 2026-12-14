@@ -810,4 +810,107 @@ fn openrouter_discovery_sets_web_search_from_recorded_models() {
             "unexpected hosted-search request for openrouter/{id}"
         );
     }
+
+    let edge_setup = Setup::without_provider();
+    let mut listing: Value =
+        serde_json::from_slice(&support::package::openrouter_listing()).unwrap();
+    let recorded_model = listing["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "z-ai/glm-5.3-flash")
+        .unwrap()
+        .clone();
+    let mut empty_price = recorded_model.clone();
+    empty_price["id"] = json!("test/empty-search-price");
+    empty_price["pricing"]["web_search"] = json!("");
+    let mut non_string_price = recorded_model.clone();
+    non_string_price["id"] = json!("test/non-string-search-price");
+    non_string_price["pricing"]["web_search"] = json!(0);
+    let mut missing_pricing = recorded_model;
+    missing_pricing["id"] = json!("test/missing-pricing");
+    assert!(
+        missing_pricing
+            .as_object_mut()
+            .unwrap()
+            .remove("pricing")
+            .is_some()
+    );
+    let models = listing["data"].as_array_mut().unwrap();
+    models.extend([empty_price, non_string_price, missing_pricing]);
+    let listing = listing.to_string();
+    let quota = support::package::openrouter_quota();
+    let completion = completion();
+    let edge_server = ProviderServer::start_responding(move |request| {
+        match request.path.split('?').next().unwrap_or_default() {
+            "/api/v1/key" => fakes::Response::status(200, quota.clone()),
+            "/api/v1/models" => fakes::Response::status(200, listing.clone()),
+            "/api/v1/chat/completions" => completion.clone(),
+            _ => fakes::Response::status(
+                500,
+                r#"{"error":"fakes: no scripted response for this request"}"#,
+            ),
+        }
+    })
+    .unwrap();
+    let edge_source = edge_setup.root.path().join("pkg-openrouter");
+    support::package::copy_package(
+        "openrouter",
+        &edge_source,
+        "https://openrouter.ai",
+        &edge_server.url(),
+    );
+    let edge_request = extensions::Request::Path(edge_source);
+    support::install_with_retry(
+        &edge_setup.home(),
+        edge_setup.deadline.start_wait(),
+        &edge_request,
+        "0.0.0",
+        None,
+    );
+    config::store_credential(
+        &edge_setup.home(),
+        "openrouter",
+        "default",
+        &config::Secret::new("test-openrouter-key".into()),
+    )
+    .unwrap();
+    write_config(&edge_setup, &json!({"model_lists": {"models_dev": false}}));
+    for id in [
+        "test/empty-search-price",
+        "test/non-string-search-price",
+        "test/missing-pricing",
+    ] {
+        let reference = format!("openrouter/{id}");
+        let run = run_fiber(&edge_setup, &["ask", "--model", &reference, "hi"]);
+        assert!(
+            run.payload("preamble_built")["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|tool| tool["name"] != "web_search"),
+            "unexpected hosted-search preamble for openrouter/{id}"
+        );
+    }
+    let edge_requests = edge_server.requests();
+    for id in [
+        "test/empty-search-price",
+        "test/non-string-search-price",
+        "test/missing-pricing",
+    ] {
+        let body = edge_requests
+            .iter()
+            .filter(|request| request.path == "/api/v1/chat/completions")
+            .find_map(|request| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                (body["model"].as_str() == Some(id)).then_some(body)
+            })
+            .unwrap_or_else(|| panic!("no OpenRouter request for {id}: {edge_requests:?}"));
+        assert!(
+            !body["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.contains(&expected_tool)),
+            "unexpected hosted-search request for openrouter/{id}"
+        );
+    }
 }
