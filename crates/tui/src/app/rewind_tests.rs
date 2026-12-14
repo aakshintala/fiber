@@ -4205,3 +4205,228 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
         "Rewin"
     );
 }
+
+const QA_PARENT: &str = SESSION;
+const QA_CHILD: &str = OTHER;
+const QA_PERMISSION: &str = "r_permission_wait";
+const QA_PARENT_KINDS: &str = "fiber_started extensions_loaded workspace_identified preamble_built opening_message turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed";
+const QA_CHILD_KINDS: &str = "fiber_started extensions_loaded preamble_built turn_started step_started assistant_message_started reasoning_started reasoning_completed tool_call_requested usage_recorded assistant_message_completed permission_requested fiber_exited fiber_started extensions_loaded preamble_built permission_requested permission_resolved tool_call_completed step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed fiber_exited";
+
+/// The sanitized parent segment through the fork point at sequence 23.
+fn qa_parent_history() -> Vec<Envelope> {
+    let mut lines = vec![history_line(
+        QA_PARENT,
+        "session_started",
+        0,
+        None,
+        None,
+        started(None),
+    )];
+    for (index, kind) in QA_PARENT_KINDS.split_whitespace().enumerate() {
+        let seq = u64::try_from(index).expect("fixture index fits") + 1;
+        let turn = match seq {
+            6..=14 => Some("t_parent_1"),
+            15..=23 => Some("t_parent_2"),
+            _ => None,
+        };
+        let action = match seq {
+            8..=13 => Some("a_parent_reply_1"),
+            17..=22 => Some("a_parent_reply_2"),
+            _ => None,
+        };
+        let payload = match kind {
+            "fiber_started" => json!({"version": "test", "resumed": false}),
+            "turn_started" if seq == 6 => message_input("parent first"),
+            "turn_started" => message_input("parent continued"),
+            "turn_completed" => json!({"outcome": "completed"}),
+            _ => json!({}),
+        };
+        lines.push(history_line(QA_PARENT, kind, seq, turn, action, payload));
+    }
+    lines
+}
+
+/// The sanitized continued-child segment, optionally ending at turn completion.
+fn qa_child_history(process_tail: bool) -> Vec<Envelope> {
+    let mut lines = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 23))),
+        ),
+        history_line(QA_CHILD, "preamble_built", 1, None, None, json!({})),
+    ];
+    for (index, kind) in QA_CHILD_KINDS.split_whitespace().enumerate() {
+        let seq = u64::try_from(index).expect("fixture index fits") + 2;
+        let turn = matches!(seq, 5..=13 | 18..=28).then_some("t_child");
+        let action = match seq {
+            7..=9 | 12 => Some("a_model_1"),
+            10 | 13 | 18..=20 => Some("a_permission_wait"),
+            22..=25 | 27 => Some("a_model_2"),
+            _ => None,
+        };
+        let payload = match kind {
+            "fiber_started" => json!({"version": "test", "resumed": seq == 15}),
+            "permission_requested" | "permission_resolved" => {
+                json!({"request_id": QA_PERMISSION})
+            }
+            "fiber_exited" if seq == 14 => json!({"suspended_on": QA_PERMISSION}),
+            "turn_started" => message_input("continued child"),
+            "turn_completed" => json!({"outcome": "completed"}),
+            "text_completed" => json!({"text": "continued after permission"}),
+            _ => json!({}),
+        };
+        lines.push(history_line(QA_CHILD, kind, seq, turn, action, payload));
+    }
+    if !process_tail {
+        lines.pop();
+    }
+    lines
+}
+
+/// Opens the mounted view on the continued child and folds its parent page.
+fn qa_view(
+    clock: &Arc<fakes::clock::FakeClock>,
+    process_tail: bool,
+) -> (crate::app::App, Vec<Envelope>) {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    assert_eq!(request[0]["session_id"], QA_CHILD);
+    let child = qa_child_history(process_tail);
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child.clone());
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(next["args"], json!({"session_id": QA_PARENT, "to_seq": 23}));
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], qa_parent_history()).is_empty());
+    (app, child)
+}
+
+#[test]
+fn continued_fork_child_offers_only_accepted_boundaries() {
+    let clock = fakes::clock::FakeClock::new();
+    let (mut app, child) = qa_view(&clock, true);
+
+    let child_kinds: Vec<_> = child.iter().map(|line| line.kind.name()).collect();
+    assert_eq!(
+        child_kinds,
+        std::iter::once("session_started")
+            .chain(std::iter::once("preamble_built"))
+            .chain(QA_CHILD_KINDS.split_whitespace())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        child
+            .iter()
+            .filter(|line| line.kind == EventKind::FiberExited)
+            .count(),
+        2
+    );
+    let exit = child
+        .iter()
+        .find(|line| line.seq == Some(contract::Seq(14)))
+        .expect("the permission-wait process exit is in the child history");
+    assert_eq!(exit.payload["suspended_on"], QA_PERMISSION);
+    let resume = child
+        .iter()
+        .find(|line| line.seq == Some(contract::Seq(15)))
+        .expect("the resumed process follows the exit");
+    assert_eq!(resume.payload["resumed"], true);
+    let requests: Vec<_> = child
+        .iter()
+        .filter(|line| line.kind == EventKind::PermissionRequested)
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].payload["request_id"],
+        requests[1].payload["request_id"]
+    );
+    let request = child
+        .iter()
+        .find(|line| line.kind == EventKind::ToolCallRequested)
+        .expect("the permission wait follows a tool request");
+    let completed = child
+        .iter()
+        .find(|line| line.kind == EventKind::ToolCallCompleted)
+        .expect("the resumed permission wait has a result");
+    assert_eq!(request.action_id, completed.action_id);
+
+    let points: Vec<_> = (0..3).map(|at| app.rewind.turn_bounds(at)).collect();
+    assert_eq!(
+        points,
+        vec![
+            vec![
+                (QA_PARENT.to_owned(), 5),
+                (QA_PARENT.to_owned(), 6),
+                (QA_PARENT.to_owned(), 14),
+            ],
+            vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)],
+            vec![
+                (QA_CHILD.to_owned(), 4),
+                (QA_CHILD.to_owned(), 5),
+                (QA_CHILD.to_owned(), 20),
+                (QA_CHILD.to_owned(), 29),
+            ],
+        ],
+        "each offered point must be a boundary the loop accepts or the attached session's EOF"
+    );
+    assert_eq!(point(&app), Some((QA_CHILD.to_owned(), 4)));
+    let start = send_rewind(&mut app, &clock);
+    assert_eq!(start[0]["session_id"], QA_CHILD);
+    assert_eq!(start[0]["args"], json!({"seq": 4, "summarise": false}));
+
+    for process_tail in [false, true] {
+        let (mut app, _) = qa_view(&clock, process_tail);
+        goto(&mut app, &clock, 2);
+        app.on_key(crate::keys::Key::Enter, clock.now());
+        let slot = app.rewind.slot_value(&[], false);
+        let end = &slot["turns"][2]["bounds"][3];
+        assert_eq!(end["kind"], json!({"kind": "at_end"}));
+        assert_eq!(end["seq"], if process_tail { 29 } else { 28 });
+        assert_eq!(end["session"], QA_CHILD);
+
+        let check = app.rewind.row_count() - 2;
+        goto(&mut app, &clock, check);
+        assert_eq!(
+            sent(app.on_key(crate::keys::Key::Enter, clock.now())).len(),
+            0
+        );
+        assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+        let end_row = rows(&app)
+            .iter()
+            .position(|row| row.contains("end of log"))
+            .expect("the attached end-of-log point is visible");
+        goto(&mut app, &clock, end_row);
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+        let frame = app.session_view_screen(80).expect("the view is open");
+        let checkbox = frame
+            .rows
+            .iter()
+            .flatten()
+            .find(|(text, _, _)| text == "[ ]")
+            .expect("the summary checkbox is visible");
+        assert_eq!(checkbox.1, None, "AtEnd has no clickable checkbox target");
+        assert_eq!(checkbox.2, crate::swapped::Ink::Muted);
+
+        let check = app.rewind.row_count() - 2;
+        goto(&mut app, &clock, check);
+        app.on_key(crate::keys::Key::Enter, clock.now());
+        app.on_key(crate::keys::Key::Char(' '), clock.now());
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+        assert_eq!(
+            app.session_view_click(crate::swapped::Spot::Cell(check, 0)),
+            Effect::None
+        );
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+
+        let end_send = send_rewind(&mut app, &clock);
+        assert_eq!(end_send[0]["args"], json!({"at_end": true}));
+    }
+}
