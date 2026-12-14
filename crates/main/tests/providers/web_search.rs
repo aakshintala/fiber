@@ -752,23 +752,47 @@ fn web_search_offered_after_openrouter_discovery() {
 
 fn openrouter_discovered_search_is_sent() {
     let setup = Setup::without_provider();
-    let id = "openai/gpt-5.6-luna";
+    let searchable_id = "anthropic/claude-sonnet-5.5";
+    let unmarked_id = "z-ai/glm-5.3-flash";
+    let empty_price_id = "tencent/hy-mt2-7b";
     let listing = json!({
-        "data": [{
-            "id": id,
-            "name": "OpenAI GPT-5.6 Luna",
-            "context_length": 128000,
-            "top_provider": {"max_completion_tokens": 8192},
-            "architecture": {"input_modalities": ["text"]},
-            "supported_parameters": ["tools"]
-        }]
+        "data": [
+            {
+                "id": searchable_id,
+                "name": "Anthropic: Claude Sonnet 5.5",
+                "context_length": 1000000,
+                "top_provider": {"max_completion_tokens": 128000},
+                "architecture": {"input_modalities": ["text", "image"]},
+                "pricing": {
+                    "prompt": "0.000002",
+                    "completion": "0.00001",
+                    "web_search": "0.01"
+                },
+                "supported_parameters": ["tools"]
+            },
+            {
+                "id": unmarked_id,
+                "name": "Z.ai: GLM 5.3 Flash",
+                "supported_parameters": ["tools"],
+                "pricing": {"prompt": "0.00000015", "completion": "0.0000005"}
+            },
+            {
+                "id": empty_price_id,
+                "name": "Tencent: Hy-MT2-7B",
+                "supported_parameters": ["tools"],
+                "pricing": {"web_search": ""}
+            }
+        ]
     });
+    let rejected = Response::status(
+        400,
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
+    );
     let server = ProviderServer::start([
         Response::status(200, listing.to_string()),
-        Response::status(
-            400,
-            r#"{"type":"error","error":{"type":"invalid_request_error","message":"captured by the test"}}"#,
-        ),
+        rejected.clone(),
+        rejected.clone(),
+        rejected,
     ])
     .unwrap();
     let source = setup.root.path().join("pkg-openrouter");
@@ -799,13 +823,25 @@ fn openrouter_discovered_search_is_sent() {
         "stderr: {}",
         String::from_utf8_lossy(&listed.stderr)
     );
-    let reference = format!("openrouter/{id}");
-    let run = run_fiber(
-        &setup,
-        &["ask", "--model", &reference, "hi"],
-        &[("OPENROUTER_API_KEY", "test-key")],
-    );
-    assert_eq!(run.sent_tool("web_search")["name"], "web_search");
+    let search_cases = [
+        (searchable_id, true),
+        (unmarked_id, false),
+        (empty_price_id, false),
+    ];
+    for (id, should_offer_search) in search_cases {
+        let reference = format!("openrouter/{id}");
+        let run = run_fiber(
+            &setup,
+            &["ask", "--model", &reference, "hi"],
+            &[("OPENROUTER_API_KEY", "test-key")],
+        );
+        let tools = run.payload("preamble_built")["tools"].as_array().unwrap();
+        let offered = tools.iter().any(|tool| tool["name"] == "web_search");
+        assert_eq!(
+            offered, should_offer_search,
+            "unexpected hosted-search offer for openrouter/{id}"
+        );
+    }
 
     let requests = server.requests();
     assert!(
@@ -814,20 +850,35 @@ fn openrouter_discovered_search_is_sent() {
             .any(|request| request.path == "/api/v1/models"),
         "the OpenRouter models callback did not run: {requests:?}"
     );
-    let request = requests
+    let model_requests: Vec<_> = requests
         .iter()
-        .find(|request| request.path == "/api/v1/chat/completions")
-        .unwrap_or_else(|| panic!("no OpenRouter model request: {requests:?}"));
-    let body: Value = serde_json::from_slice(&request.body).unwrap();
-    let tools = body["tools"].as_array().unwrap();
+        .filter(|request| request.path == "/api/v1/chat/completions")
+        .collect();
     let expected_tool = json!({
         "type": "openrouter:web_search",
         "parameters": {"max_results": 5, "max_uses": 5}
     });
-    assert!(
-        tools.contains(&expected_tool),
-        "OpenRouter request lost hosted search: {body}"
-    );
+    for (id, should_offer_search) in search_cases {
+        let bodies = model_requests
+            .iter()
+            .filter_map(|request| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                (body["model"].as_str() == Some(id)).then_some(body)
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !bodies.is_empty(),
+            "no OpenRouter request for {id}: {requests:?}"
+        );
+        for body in bodies {
+            let tools = body["tools"].as_array().unwrap();
+            assert_eq!(
+                tools.contains(&expected_tool),
+                should_offer_search,
+                "unexpected hosted-search request for openrouter/{id}"
+            );
+        }
+    }
 }
 
 fn discovered_package_search_is_sent(provider: &str, raw_package: &str, hosted_type: &str) {

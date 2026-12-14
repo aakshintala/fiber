@@ -1238,6 +1238,7 @@ fn enrich_keeps_package_fields_discovery_leaves_unset() {
         panic!("the discovered model remains listed: {enriched:?}");
     };
 
+    assert!(!model.is_new);
     assert_eq!(model.web_search.as_deref(), Some("web_search_20250305"));
     assert!(model.deferred_tools);
     assert_eq!(
