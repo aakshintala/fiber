@@ -223,7 +223,6 @@ crates/loop/src/changes.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-
 crates/loop/tests/changes.rs	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
 docs/tools.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
 docs/system-prompt.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
-crates/main/tests/providers/web_search.rs:709-710	fiber-6169	plan	2026-12-14T10:49:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
 providers/openrouter/providers/openrouter.lua:88-89	fiber-6169	plan	2026-12-14T10:49:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
 crates/cli/src/lib.rs	fiber-6149	grant	2026-12-14T10:52:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
 crates/cli/src/login.rs:624-624	fiber-6131	plan	2026-12-14T11:14:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6131-login-rejected-key	
@@ -321,3 +320,5 @@ providers/muse/providers/muse.lua:1-6	fiber-6110	plan	2026-12-14T11:32:04Z	round
 providers/muse/providers/muse.lua:28-29	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:17-17	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
 providers/openai/tests/models-listed.json:24-24	fiber-6110	plan	2026-12-14T11:32:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6110-model-lists-drop-non-chat-models	
+crates/main/tests/providers/web_search.rs:973-974	fiber-6169	plan	2026-12-14T11:41:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
+docs/model-routing.md:732-732	fiber-6169	plan	2026-12-14T11:41:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
