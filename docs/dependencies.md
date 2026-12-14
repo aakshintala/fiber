@@ -157,7 +157,7 @@ only that crate, in KiB; the empty program is 323 KiB.
 | html5ever | `web_fetch`'s tokenizer, without its tree builder | 808 | 960 | 480 | 19 | 1,058 |
 | encoding_rs | `web_fetch`'s decoding by the declared character set | 224 | 332 | 272 | 5 | 490 |
 | pulldown-cmark | the terminal's markdown in replies (`docs/tui.md`, "Look") | 428 | 384 | ~0 | 4 | 724 |
-| flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), and the test fakes' release archives | 560 | 640 | 592 | 6 | 403 |
+| flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), the test fakes' release archives, and `web_fetch`'s gzip and deflate response bodies | 560 | 640 | 592 | 6 | 403 |
 | jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), a standing rule's `added` time in `/rules`, and the date in a session's opening message (`docs/system-prompt.md`), with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
 | qrcode | the terminal QR code for `hub pair`; default features off | 160 | 256 | 336 | 1 | 360 |
 | landlock | the shell tool's Linux Landlock policy: read/write grants at spawn, ABI floor 2 | 152 | 128 | n/a | 10 | 391 |
@@ -212,8 +212,9 @@ Notes:
   lists and code blocks.
 - flate2 is already in the tree through `png`, with the same `rust_backend`
   (`miniz_oxide`, pure Rust), so listing it directly adds no crate. `tui`
-  lists it directly for the compressed `ContextFold` result store. No other
-  backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
+  lists it directly for the compressed `ContextFold` result store, and `tools`
+  lists it directly for `web_fetch`'s gzip and deflate response decoding. No
+  other backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
   process, a block at a time, then streaming it from memory through the
   decoder; the compressing side is the fixtures', not Fiber's. It was measured
   on macOS on October 7, 2026, with rustc 1.99.0, where its stripped binary is
