@@ -2074,7 +2074,7 @@ fn assert_login_rejected_key(provider: &str, terminal: bool) {
         run.screen.type_text(&format!("{KEY}\n"));
         let result = run
             .screen
-            .wait_for_one_of(&["rejected key", "Reviewer, by number or name: "]);
+            .wait_for_one_of(&["Rejected key", "Reviewer, by number or name: "]);
         if result == "Reviewer, by number or name: " {
             // Before the fix, a generic discovery error keeps the existing
             // fallback model list and asks for a reviewer. Let that path
@@ -2167,4 +2167,39 @@ fn non_401_login_discovery_failure_is_not_a_rejected_key() {
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert!(requests.first().unwrap().path.starts_with("/v1/models"));
+}
+
+#[test]
+fn statuses_adjacent_to_401_are_not_rejected_keys() {
+    for status_code in [400, 402] {
+        let setup = Setup::new_with_fl_root();
+        let server = ProviderServer::start([Response::status(
+            status_code,
+            r#"{"error":{"message":"temporary test failure"}}"#,
+        )])
+        .unwrap();
+        install_login_discovery_provider(&setup, "openai", &server);
+        let output =
+            setup.login_run_with_input(&["login", "openai", "--as", "work"], &format!("{KEY}\n"));
+
+        assert_eq!(
+            output.code,
+            Some(0),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(
+            output.stderr.to_ascii_lowercase().contains("model list"),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(
+            !output.stderr.to_ascii_lowercase().contains("rejected key"),
+            "HTTP {status_code}: {}",
+            output.stderr
+        );
+        assert!(!output.stderr.contains(KEY), "{}", output.stderr);
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1, "HTTP {status_code}: {requests:?}");
+    }
 }

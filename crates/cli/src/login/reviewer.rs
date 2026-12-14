@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use config::{Config, Sources, get_global, replace_global};
-use contract::clock::Clock;
+use contract::{ErrorCode, clock::Clock};
 use extensions::{Browser, Providers, login_provider};
 
 use crate::CliError;
@@ -130,6 +130,29 @@ pub fn reviewer_models(
     name: &str,
     clock: Arc<dyn Clock>,
 ) -> Result<ReviewerModels, CliError> {
+    reviewer_models_inner(home, providers, name, None, clock)
+}
+
+/// As [`reviewer_models`], classifying only a failed `models()` callback's
+/// HTTP 401 as a rejected key. `label` is the label just stored by key login;
+/// callback text and other HTTP statuses remain generic.
+pub(crate) fn reviewer_models_for_login(
+    home: &Path,
+    providers: &Providers,
+    name: &str,
+    label: &str,
+    clock: Arc<dyn Clock>,
+) -> Result<ReviewerModels, CliError> {
+    reviewer_models_inner(home, providers, name, Some(label), clock)
+}
+
+fn reviewer_models_inner(
+    home: &Path,
+    providers: &Providers,
+    name: &str,
+    key_login_label: Option<&str>,
+    clock: Arc<dyn Clock>,
+) -> Result<ReviewerModels, CliError> {
     let data = installed(providers, name)?.clone();
     let key = reviewer_key(name);
     let selected = match get_global(home, &key)? {
@@ -177,9 +200,24 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
-        std::env::var(name).ok()
-    });
+    let (discovery_notices, http_status) = if key_login_label.is_some() {
+        temp.add_lua_for_login(&owner, &lua, &config, &run, &|name| {
+            std::env::var(name).ok()
+        })
+    } else {
+        (
+            temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
+                std::env::var(name).ok()
+            }),
+            None,
+        )
+    };
+    if let (Some(label), Some(401)) = (key_login_label, http_status) {
+        return Err(CliError::Rejected {
+            code: ErrorCode::AuthenticationFailed,
+            message: format!("Rejected key for `{name}` under label `{label}`."),
+        });
+    }
     let had_invalid_models = discovery_notices
         .iter()
         .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);

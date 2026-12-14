@@ -621,10 +621,25 @@ pub(crate) fn login(
                     .is_some_and(|data| data.credential_from.login() != Some(Login::Browser))
             {
                 host::hosts(io, &name)?;
-                post_store_reviewer(io, &name, &format!("fiber: {done} {}", stored.path))?;
+                post_store_key_reviewer(
+                    io,
+                    &name,
+                    chosen_label(label, None),
+                    &format!("fiber: {done} {}", stored.path),
+                )?;
             } else if !io.terminal && io.providers.get(&name).is_some() {
                 host::hosts(io, &name)?;
                 writeln!(io.err, "fiber: {done} {}", stored.path).map_err(CliError::Terminal)?;
+                let choices = reviewer::reviewer_models_for_login(
+                    home,
+                    providers,
+                    &name,
+                    chosen_label(label, None),
+                    Arc::clone(&io.clock),
+                )?;
+                for notice in &choices.notices {
+                    writeln!(io.err, "{notice}").map_err(CliError::Terminal)?;
+                }
             } else {
                 writeln!(io.err, "fiber: {done} {}", stored.path).map_err(CliError::Terminal)?;
             }
@@ -690,6 +705,26 @@ fn post_store_reviewer(
     name: &str,
     stored_line: &str,
 ) -> Result<(), CliError> {
+    post_store_reviewer_inner(io, name, None, stored_line)
+}
+
+/// Asks the key-login reviewer stage to classify a failed HTTP 401 as a
+/// rejected key, using the label that login stored.
+fn post_store_key_reviewer(
+    io: &mut LoginIo<'_>,
+    name: &str,
+    label: &str,
+    stored_line: &str,
+) -> Result<(), CliError> {
+    post_store_reviewer_inner(io, name, Some(label), stored_line)
+}
+
+fn post_store_reviewer_inner(
+    io: &mut LoginIo<'_>,
+    name: &str,
+    key_login_label: Option<&str>,
+    stored_line: &str,
+) -> Result<(), CliError> {
     let stopped = Arc::new(AtomicBool::new(false));
     let _sig = arm_sigint(Arc::clone(&stopped))?;
     writeln!(io.err, "{stored_line}").map_err(CliError::Terminal)?;
@@ -697,7 +732,12 @@ fn post_store_reviewer(
     let providers = io.providers;
     let terminal = io.terminal;
     let clock = Arc::clone(&io.clock);
-    let discover = || reviewer_models(home, providers, name, Arc::clone(&clock));
+    let discover = || match key_login_label {
+        Some(label) => {
+            reviewer::reviewer_models_for_login(home, providers, name, label, Arc::clone(&clock))
+        }
+        None => reviewer_models(home, providers, name, Arc::clone(&clock)),
+    };
     reviewer_stage_armed(
         home, name, io.stdin, io.err, &discover, &stopped, terminal, &clock, None,
     )
