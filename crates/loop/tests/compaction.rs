@@ -2800,7 +2800,13 @@ fn first_request_estimate(prompt: &str) -> u64 {
         .iter()
         .map(|input| match input {
             Input::User { text, .. } => u64::try_from(text.len()).unwrap().div_ceil(4),
-            other => panic!("unexpected input in the first request: {other:?}"),
+            other @ (Input::Assistant { .. }
+            | Input::Reasoning { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. }) => {
+                panic!("unexpected input in the first request: {other:?}")
+            }
         })
         .sum()
 }
