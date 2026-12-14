@@ -412,3 +412,11 @@ docs/tools.md	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/l
 docs/events.md	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 docs/invocation.md	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 docs/tui.md	fiber-6137	plan	2026-12-14T16:59:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
+crates/tui/src/app.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/reconnect.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/event_loop.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/event_loop/hub.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/app/reconnect_tests.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/event_loop_reconnect_tests.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/main/tests/screens/stopped_terminal.rs	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+docs/tui.md	fiber-6120	plan	2026-12-14T17:05:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
