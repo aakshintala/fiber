@@ -203,3 +203,5 @@ crates/loop/src/skills.rs	fiber-6141	plan	2026-12-14T05:52:33Z	roundhouse-7010-p
 crates/loop/src/skills_tests.rs	fiber-6141	plan	2026-12-14T05:52:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
 crates/main/src/prompt_files.rs	fiber-6141	plan	2026-12-14T05:52:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
 crates/main/tests/commands/import.rs	fiber-6141	plan	2026-12-14T05:52:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6141-import-receipt-and-skips	
+crates/worktree/src/create.rs	fiber-6121	plan	2026-12-14T06:14:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
+crates/worktree/src/create_tests.rs	fiber-6121	plan	2026-12-14T06:14:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6121-resume-missing-worktree-readonly	
