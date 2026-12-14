@@ -847,11 +847,10 @@ pub fn remove_extension_settings(home: &Path, extension: &str) -> Result<(), Con
         if path::remove(&mut root, &enabled_key).is_none() {
             continue;
         }
-        let parents = enabled_key.len() - 1;
-        for len in (1..=parents).rev() {
-            let Some(prefix) = enabled_key.get(..len) else {
-                continue;
-            };
+        for prefix in [enabled_key.get(..2), enabled_key.get(..1)]
+            .into_iter()
+            .flatten()
+        {
             if matches!(path::get(&root, prefix), Some(Value::Object(map)) if map.is_empty()) {
                 path::remove(&mut root, prefix);
             }

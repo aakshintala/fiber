@@ -517,6 +517,52 @@ fn removing_an_extension_deletes_its_global_and_every_per_project_file() {
 }
 
 #[test]
+fn removing_an_extension_keeps_sibling_enabled_keys_and_extensions() {
+    let setup = Setup::new();
+    setup.write(
+        &setup.global(),
+        r#"{"extensions":{"github.com/acme/fiber-acme":{"enabled":false},"memory":{"enabled":true}}}"#,
+    );
+
+    remove_extension_settings(&setup.home(), ACME).unwrap();
+
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(setup.global()).unwrap()).unwrap();
+    assert_eq!(value, json!({"extensions": {"memory": {"enabled": true}}}));
+    assert!(value.get("extensions").is_some());
+}
+
+#[test]
+fn removing_the_last_extension_prunes_empty_objects() {
+    let setup = Setup::new();
+    setup.write(
+        &setup.global(),
+        r#"{"extensions":{"github.com/acme/fiber-acme":{"enabled":false}}}"#,
+    );
+
+    remove_extension_settings(&setup.home(), ACME).unwrap();
+
+    assert_eq!(fs::read_to_string(setup.global()).unwrap(), "{}\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn removing_an_extension_reports_a_config_metadata_error() {
+    use std::os::unix::fs::symlink;
+
+    let setup = Setup::new();
+    let config_file = setup.global();
+    symlink(&config_file, &config_file).unwrap();
+
+    let error = remove_extension_settings(&setup.home(), ACME).unwrap_err();
+    assert!(
+        matches!(&error, config::ConfigError::Io { file, .. } if file == &config_file),
+        "expected an I/O error naming {}, got {error:?}",
+        config_file.display()
+    );
+}
+
+#[test]
 fn the_settings_file_is_what_removal_deletes() {
     let setup = Setup::new();
     let file = settings_file(&setup.home(), ACME);
