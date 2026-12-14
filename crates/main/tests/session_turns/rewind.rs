@@ -377,7 +377,12 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
-        ["session_started", "fiber_started", "extensions_loaded"],
+        [
+            "session_started",
+            "preamble_built",
+            "fiber_started",
+            "extensions_loaded"
+        ],
         "{new_kinds:?}"
     );
     let first = &new_log[0];
@@ -576,10 +581,11 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
     });
     // The new log before any prompt is one fresh start continuing the old
     // through the admission-time point. Setting aside the optional
-    // `workspace_identified` event leaves the three start lines and nothing
+    // `workspace_identified` event leaves the four start lines and nothing
     // else.
     // (`docs/extensions.md`: `session_started` is the log's first line,
-    // `fiber_started` follows it in a new session, `extensions_loaded` is
+    // `preamble_built` follows it with the inherited prompt; `fiber_started`
+    // starts the process, and `extensions_loaded` is
     // written before the first model request; `docs/events.md`, "Rewind":
     // "It never starts a turn", so no turn line follows before a prompt.)
     let new_log = session_log(&setup, &next);
@@ -587,7 +593,12 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
-        ["session_started", "fiber_started", "extensions_loaded"],
+        [
+            "session_started",
+            "preamble_built",
+            "fiber_started",
+            "extensions_loaded"
+        ],
         "{new_kinds:?}"
     );
     let first = &new_log[0];
@@ -1281,6 +1292,7 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],
@@ -1414,6 +1426,7 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],
@@ -1499,6 +1512,7 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],

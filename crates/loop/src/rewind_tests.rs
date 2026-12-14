@@ -610,7 +610,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
 }
 
 /// A parent log holding `events` in order, and the rewound child loop
@@ -745,6 +745,197 @@ fn parent_built() -> Event {
     })
 }
 
+fn assert_rewound_child_settings_round_trip(
+    how: Continuation,
+    is_fork: bool,
+    expected_summary: Option<&str>,
+) {
+    use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
+
+    let root = fakes::TempDir::new("loop-rewound-child-settings");
+    let home = root.path().to_path_buf();
+    let parent_id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
+    let child_id = SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID");
+    let parent_dir = home.join(parent_id.as_str());
+    let built = Event::PreambleBuilt(PreambleBuilt {
+        reason: PreambleReason::Start,
+        model: "fake/model-1".to_owned(),
+        context_window: 200_000,
+        trigger_at: None,
+        budget: None,
+        thinking: Some("high".to_owned()),
+        tool_choice: "auto".to_owned(),
+        cache_lifetime: CacheLifetime::OneHour,
+        credential: Some("work".to_owned()),
+        system_prompt: String::new(),
+        tools: Vec::new(),
+        replaced: Vec::new(),
+    });
+    write_log(
+        &parent_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &built),
+        ],
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let child_log =
+        std::sync::Arc::new(log::Log::create(&home, child_id.clone(), clock.clone()).unwrap());
+    let child_dir = child_log.dir().to_path_buf();
+    let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
+    let mut prompt = crate::PromptInputs::new(
+        home.clone(),
+        "/bin/sh".to_owned(),
+        child_dir.join("events.jsonl").display().to_string(),
+        clock.clone(),
+        100_000,
+    );
+    prompt.credential = Some("work".to_owned());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _tx = tx;
+    let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
+    let child = Loop::rewound(
+        crate::Session {
+            log: child_log,
+            provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: "fake/model-1".to_owned(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: crate::Permissions {
+                workspace: home.display().to_string(),
+                credentials: home.clone(),
+                credential_files: Vec::new(),
+                rules,
+            },
+        },
+        Rewound {
+            factory: None,
+            from: contract::shapes::Point {
+                session_id: parent_id,
+                seq: Seq(1),
+                project: None,
+            },
+            worktree: None,
+            how,
+        },
+    )
+    .unwrap();
+
+    let child_lines = log::read(&child_dir).unwrap();
+    let Some(Event::SessionStarted(started)) =
+        Event::from_envelope(child_lines.first().unwrap()).unwrap()
+    else {
+        panic!("the child starts with session_started");
+    };
+    if is_fork {
+        assert!(started.rewind.is_none());
+    } else {
+        let rewind = started.rewind.as_ref().unwrap();
+        assert_eq!(rewind.summary.as_deref(), expected_summary);
+    }
+
+    let preambles: Vec<_> = child_lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PreambleBuilt)
+        .collect();
+    assert_eq!(
+        preambles.len(),
+        1,
+        "the child log must hold exactly one inherited preamble"
+    );
+    let Some(Event::PreambleBuilt(recorded)) = Event::from_envelope(preambles[0]).unwrap() else {
+        panic!("the child's inherited preamble is readable");
+    };
+    assert_eq!(recorded.model, "fake/model-1");
+    assert_eq!(recorded.thinking.as_deref(), Some("high"));
+    assert_eq!(recorded.credential.as_deref(), Some("work"));
+
+    drop(child);
+    let segments = log::history(&child_dir).unwrap();
+    let folded = crate::history::fold(&segments).unwrap();
+    assert_eq!(folded.model.as_deref(), Some("fake/model-1"));
+    assert_eq!(folded.thinking.as_deref(), Some("high"));
+    assert_eq!(folded.credential.as_deref(), Some("work"));
+
+    let reopened_log = std::sync::Arc::new(log::Log::open(&home, child_id, clock.clone()).unwrap());
+    let mut prompt = crate::PromptInputs::new(
+        home.clone(),
+        "/bin/sh".to_owned(),
+        reopened_log
+            .dir()
+            .join("events.jsonl")
+            .display()
+            .to_string(),
+        clock,
+        100_000,
+    );
+    prompt.credential.clone_from(&folded.credential);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _tx = tx;
+    let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
+    let reopened = Loop::resume(
+        crate::Session {
+            log: reopened_log,
+            provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: folded.model.clone().unwrap(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: crate::Permissions {
+                workspace: home.display().to_string(),
+                credentials: home,
+                credential_files: Vec::new(),
+                rules,
+            },
+        },
+        folded,
+    )
+    .unwrap();
+    assert_eq!(reopened.chosen, Some(contract::ThinkingLevel::High));
+    assert_eq!(reopened.prompt.credential.as_deref(), Some("work"));
+}
+
+#[test]
+fn rewound_child_fork_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(Continuation::Fork { parent: None }, true, None);
+}
+
+#[test]
+fn rewound_child_without_summary_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(
+        Continuation::Rewind {
+            note: String::new(),
+            summary: None,
+            name: None,
+        },
+        false,
+        None,
+    );
+}
+
+#[test]
+fn rewound_child_with_summary_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(
+        Continuation::Rewind {
+            note: String::new(),
+            summary: Some("summary before the point".to_owned()),
+            name: None,
+        },
+        false,
+        Some("summary before the point"),
+    );
+}
+
 fn pinned(looped_dir: &Path) -> bool {
     use contract::events::{CallStatus, Control};
     let folded = crate::resume::resumed(looped_dir).unwrap();
@@ -811,7 +1002,14 @@ fn a_rewound_loop_copies_the_latest_session_named_past_other_lines() {
     );
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::SessionNamed]);
+    assert_eq!(
+        kinds,
+        [
+            EventKind::SessionStarted,
+            EventKind::SessionNamed,
+            EventKind::PreambleBuilt,
+        ]
+    );
     let Some(Event::SessionNamed(named)) = Event::from_envelope(&lines[1]).unwrap() else {
         panic!("the second line is the copied session_named");
     };
@@ -822,8 +1020,8 @@ fn a_rewound_loop_copies_the_latest_session_named_past_other_lines() {
 
 #[test]
 fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
-    // No `session_named` in the parent: the new log holds only its
-    // `session_started`, and nothing pins the session.
+    // No `session_named` in the parent: the new log holds its
+    // `session_started` and inherited `preamble_built`, but nothing pins it.
     let root = fakes::TempDir::new("loop-rewound-no-name");
     let home = root.path().to_path_buf();
     let (dir, _looped) = rewound_from_parent(
@@ -838,7 +1036,7 @@ fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
     );
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
     assert!(!pinned(&dir));
 }
 
@@ -1845,7 +2043,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines[0].payload["parent"]["delegate_id"], "j_fork");
     assert!(lines[0].payload.get("rewind").is_none());

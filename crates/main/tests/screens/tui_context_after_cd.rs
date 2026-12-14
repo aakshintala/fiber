@@ -1,9 +1,10 @@
 //! Binary-level screen test for see #3756: after `/cd`, one answered
 //! prompt and `/context`, the breakdown shows the total against the
 //! inherited window instead of the first-request placeholder. The moved
-//! child continues the parent's log without a `preamble_built` of its
-//! own, so the window comes from the `session_status` the child
-//! reports. The built `fiber` runs in a temporary home with an ordinary
+//! child continues the parent's history with its inherited `preamble_built`
+//! record (not a newly built one), which supplies the window and compaction
+//! details. The reported context total remains 13 tokens. The built `fiber`
+//! runs in a temporary home with an ordinary
 //! provider whose base URL is the fake server.
 
 #![allow(
@@ -137,8 +138,8 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
         "the attached child's workspace notice",
         |grid| grid.contents.contains(&recorded),
     );
-    // One answered prompt in the moved child, whose log holds usage but
-    // no `preamble_built` of its own.
+    // One answered prompt in the moved child, whose log holds usage and
+    // the inherited preamble, but no newly built preamble.
     let __pty_mark_7 = run.write(b"say hi after cd\r");
     let __pty_mark_8 = run.turn_finished(__pty_mark_7);
     // The breakdown shows the total against the inherited window, not
@@ -149,13 +150,13 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
         "the context total against the inherited window",
         |grid| {
             grid.contents.contains("Largest tool results")
+                && grid.contents.contains("13 tokens")
                 && grid.contents.contains("of the 100k window")
-                && grid.contents.contains("tokens")
+                && grid.contents.contains("automatic compaction at 70k")
+                && grid.contents.contains("compaction 70k")
                 && !grid
                     .contents
                     .contains("The context shows after the session's first request.")
-                && !grid.contents.contains("automatic compaction")
-                && !grid.contents.contains("compaction 70k")
         },
     );
     let __pty_mark_10 = run.write(b"\x03\x03\r");
