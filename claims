@@ -386,3 +386,4 @@ crates/loop/src/turn.rs:615-615	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-
 crates/loop/tests/reload.rs:12-12	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
 crates/loop/tests/reload.rs:13-14	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
 crates/loop/tests/reload.rs:979-980	fiber-6124	plan	2026-12-14T13:56:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-reload-prune-history	
+crates/tui/src/app/rail_tests.rs	fiber-6155	grant	2026-12-14T14:43:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6155-crashed-scan-row	
