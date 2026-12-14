@@ -21,7 +21,7 @@ use rustix::fd::{AsFd, BorrowedFd};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::hub_service::manager;
+use crate::hub_service::{linger, manager, system_run_bounded};
 use crate::hub_unit::{Manager, name, unit_path};
 use crate::{CliError, finish, write_line};
 
@@ -57,8 +57,18 @@ pub fn hub_status(json: bool, clock: &dyn Clock) -> i32 {
     let ran = config::fiber_home_from_env()
         .map_err(CliError::Config)
         .and_then(|home| {
-            let installed = installed(manager(), &home, &|key| std::env::var_os(key))?;
-            let status = probe(&home, clock, STATUS_WITHIN, installed)?;
+            let manager = manager();
+            let var = |key: &str| std::env::var_os(key);
+            let installed = installed(manager, &home, &var)?;
+            let mut status = probe(&home, clock, STATUS_WITHIN, installed)?;
+            status.linger = match manager {
+                Manager::Launchd { .. } => None,
+                Manager::Systemd => {
+                    let run =
+                        |program: &str, args: &[String]| system_run_bounded(program, args, clock);
+                    linger(&run, &var)
+                }
+            };
             let text = if json {
                 render_json(&status)?
             } else {

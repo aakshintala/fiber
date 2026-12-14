@@ -548,6 +548,98 @@ fn systemd_install_does_not_warn_when_linger_is_on_or_unknown() {
 }
 
 #[test]
+fn linger_parses_known_values_and_rejects_unparseable_lines() {
+    let setup = Setup::new();
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    for (stdout, expected) in [
+        ("Linger=yes\n", Some(true)),
+        ("Linger=no\r\n", Some(false)),
+        ("Linger = no\n", Some(false)),
+        ("other=yes\nLinger=no\n", Some(false)),
+        ("Linger no\n", None),
+        ("Linger=maybe\n", None),
+        ("", None),
+    ] {
+        let stub = linger_stub(&loginctl, stdout, false);
+        let var = linger_vars(path, Some("fiber-test-user"));
+        assert_eq!(super::linger(&stub.run, &var), expected, "{stdout:?}");
+    }
+}
+
+#[test]
+fn linger_does_not_parse_an_error_answer_from_stderr() {
+    let setup = Setup::new();
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    let program = loginctl.display().to_string();
+    let stub = Stub::new(move |line| {
+        if line.starts_with(&format!("{program} ")) {
+            return Ok(Ran {
+                success: false,
+                code: Some(1),
+                stdout: String::new(),
+                stderr: "Linger=no\n".to_owned(),
+            });
+        }
+        Ok(ok())
+    });
+    let var = linger_vars(path, Some("fiber-test-user"));
+    assert_eq!(super::linger(&stub.run, &var), None);
+}
+
+#[test]
+fn systemd_install_warns_once_on_each_successful_linger_off_install() {
+    let setup = Setup::new();
+    let service = setup.service(Manager::Systemd);
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    let stub = linger_stub(&loginctl, "Linger=no\n", false);
+    let expected = format!(
+        "{}Warning: the hub and its sessions stop when this user's last login session ends; run `loginctl enable-linger` to keep them running.\n",
+        installed_line(&service)
+    );
+
+    for _ in 0..2 {
+        let (result, out) =
+            install_with_linger_probe(&setup, &service, &stub, Some("fiber-test-user"), path);
+        result.unwrap();
+        assert_eq!(out, expected);
+    }
+    assert_eq!(
+        stub.calls()
+            .iter()
+            .filter(|call| call.contains(" show-user fiber-test-user -p Linger"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn systemd_install_without_loginctl_on_path_does_not_warn() {
+    let setup = Setup::new();
+    let service = setup.service(Manager::Systemd);
+    let path = setup.dir.path().join("empty-bin");
+    fs::create_dir_all(&path).unwrap();
+    let stub = Stub::ok();
+    let (result, out) =
+        install_with_linger_probe(&setup, &service, &stub, Some("fiber-test-user"), &path);
+    result.unwrap();
+    assert_eq!(out, installed_line(&service));
+    assert_eq!(stub.calls(), changed_row(&service));
+}
+
+#[test]
+fn launchd_install_does_not_warn_even_with_an_off_linger_answer() {
+    let setup = Setup::new();
+    let service = setup.service(launchd());
+    let stub = Stub::unloaded();
+    let (result, out) = setup.install_with_linger(&service, None, &stub, false, Some(false));
+    result.unwrap();
+    assert_eq!(out, installed_line(&service));
+}
+
+#[test]
 fn systemd_fresh_install_reloads_enables_and_restarts() {
     let setup = Setup::new();
     let service = setup.service(Manager::Systemd);

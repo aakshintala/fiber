@@ -237,16 +237,21 @@ fn kill_group(group: u32) {
 pub fn hub_install(port: Option<u16>, clock: &dyn Clock) -> i32 {
     let ran = system_service().and_then(|(home, service)| {
         let answers = hub_answers(&home, clock, doors::hub::CONNECT_DEADLINE);
+        let run = manager_run(clock);
+        let var = |key: &str| std::env::var_os(key);
+        let linger = match service.manager {
+            Manager::Launchd { .. } => None,
+            Manager::Systemd => linger(&run, &var),
+        };
         let row = InstallRow {
             home: &home,
             port,
             clock,
             hub_answers: answers,
-            linger: None,
+            linger,
             out: &mut io::stdout(),
             write: &write_unit,
         };
-        let run = manager_run(row.clock);
         install(&service, &run, row)
     });
     finish(ran)
@@ -287,12 +292,32 @@ pub(crate) fn manager() -> Manager {
     Manager::current(rustix::process::getuid().as_raw())
 }
 
-/// Whether systemd linger is explicitly on or off for this user.
-pub(crate) fn linger(
-    _run: &ManagerRun<'_>,
-    _var: &dyn Fn(&str) -> Option<OsString>,
-) -> Option<bool> {
-    None
+/// Whether systemd linger is explicitly on or off for this user. The
+/// manager run captures stdout and stderr under its existing bound; only a
+/// successful `Linger=yes` or `Linger=no` answer is known.
+pub(crate) fn linger(run: &ManagerRun<'_>, var: &dyn Fn(&str) -> Option<OsString>) -> Option<bool> {
+    let user = var("USER")?.to_str()?.to_owned();
+    let path = var("PATH")?;
+    let loginctl = std::env::split_paths(&path)
+        .map(|directory| directory.join("loginctl"))
+        .find(|path| path.is_file())?;
+    let program = loginctl.to_str()?;
+    let args = ["show-user", &user, "-p", "Linger"].map(str::to_owned);
+    let ran = run(program, &args).ok()?;
+    if !ran.success {
+        return None;
+    }
+    ran.stdout.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        if key.trim() != "Linger" {
+            return None;
+        }
+        match value.trim() {
+            "yes" => Some(true),
+            "no" => Some(false),
+            _ => None,
+        }
+    })
 }
 
 /// Whether a hub answers `hub_hello` on `home`'s `run/hub` within `within`.
@@ -376,6 +401,12 @@ pub(crate) fn install(
             service.unit.display()
         ),
     )?;
+    if service.manager == Manager::Systemd && row.linger == Some(false) {
+        write_line(
+            row.out,
+            "Warning: the hub and its sessions stop when this user's last login session ends; run `loginctl enable-linger` to keep them running.",
+        )?;
+    }
     Ok(())
 }
 
