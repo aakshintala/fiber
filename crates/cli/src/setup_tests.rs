@@ -115,6 +115,28 @@ fn var<'v>(vars: &'v HashMap<&str, &str>) -> impl Fn(&str) -> Option<OsString> +
 }
 
 #[test]
+fn setup_provider_offers_omit_function_credential_providers() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    setup.install("ambient", models("a"));
+    let path = setup
+        .home()
+        .join("extensions/ambient/providers/ambient.json");
+    let mut data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    data["credential_label"] = json!({"names": "profile", "default": "the active profile"});
+    fs::write(path, data.to_string()).unwrap();
+
+    let offers = provider_offers(&setup.home(), &setup.providers()).unwrap();
+    assert_eq!(
+        offers
+            .into_iter()
+            .map(|offer| offer.name)
+            .collect::<Vec<_>>(),
+        ["fake"]
+    );
+}
+
+#[test]
 fn signed_in_marks_any_stored_label() {
     let setup = Setup::new();
     setup.install("fake", models("m"));

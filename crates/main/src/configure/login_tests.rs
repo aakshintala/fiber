@@ -123,6 +123,25 @@ fn save_host_writes_the_global_setting_it_validates() {
 }
 
 #[test]
+fn login_targets_omit_function_credential_providers() {
+    let setup = Setup::new();
+    setup.install("acme");
+    setup.install("ambient");
+    let path = setup
+        .home()
+        .join("extensions/ambient/providers/ambient.json");
+    let mut data: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    data["credential_label"] = json!({"names": "profile", "default": "the active profile"});
+    fs::write(path, data.to_string()).unwrap();
+
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "acme");
+    assert_eq!(rows[0].kind, LoginKind::Key);
+}
+
+#[test]
 fn login_targets_maps_providers_to_key_and_secrets_to_secret() {
     let setup = Setup::new();
     setup.install("acme");
