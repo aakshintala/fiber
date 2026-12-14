@@ -52,6 +52,8 @@ pub enum Continuation {
     Fork {
         /// The delegate parent, absent for a hub-started fork.
         parent: Option<Parent>,
+        /// The source name selected for this point, before the child prefix.
+        name: Option<SessionNamed>,
     },
 }
 
@@ -85,7 +87,7 @@ impl Loop {
                 name,
                 contract::hook::StartReason::Rewind,
             ),
-            Continuation::Fork { parent } => {
+            Continuation::Fork { parent, .. } => {
                 (parent, None, None, contract::hook::StartReason::Fork)
             }
         };

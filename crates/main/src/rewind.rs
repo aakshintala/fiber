@@ -233,7 +233,7 @@ pub(crate) fn session_forked(
             factory: Some(crate::builtin::tool_search_factory()),
             from,
             worktree,
-            how: r#loop::Continuation::Fork { parent },
+            how: r#loop::Continuation::Fork { parent, name: None },
         }),
         context.reads,
         false,

@@ -757,13 +757,13 @@ fn a_new_fold_is_idle_with_the_loops_own_model_and_workspace() {
 }
 
 #[test]
-fn the_name_is_the_first_prompt_whole_until_a_session_is_named() {
+fn the_name_is_the_first_prompt_cleaned_until_a_session_is_named() {
     let mut w = world();
     w.start();
     w.prompt("say hi\nthen bye");
     w.finish();
     w.prompt("second");
-    assert_eq!(w.status().name, "say hi\nthen bye");
+    assert_eq!(w.status().name, "say hi then bye");
     assert!(!w.status().named);
     w.feed(
         "session_named",
@@ -778,14 +778,57 @@ fn the_name_is_the_first_prompt_whole_until_a_session_is_named() {
         &json!({"name": "pinned", "by": "person"}),
     );
     assert_eq!(w.status().name, "pinned");
-    // A cleared name falls back to the first prompt again.
+    // A cleared name falls back to the cleaned first prompt again.
     w.feed(
         "session_named",
         None,
         &json!({"name": null, "by": "person"}),
     );
-    assert_eq!(w.status().name, "say hi\nthen bye");
+    assert_eq!(w.status().name, "say hi then bye");
     assert!(!w.status().named);
+}
+
+#[test]
+fn the_first_prompt_replaces_a_provisional_fork_name() {
+    let mut w = world();
+    w.start();
+    w.feed(
+        "session_named",
+        None,
+        &json!({"name": "fork of root", "by": "fork"}),
+    );
+    assert_eq!(w.status().name, "fork of root");
+    w.prompt("child task");
+    assert_eq!(w.status().name, "child task");
+    assert!(!w.status().named);
+}
+
+#[test]
+fn a_540_kilobyte_first_prompt_has_a_bounded_word_boundary_name() {
+    let mut w = world();
+    w.start();
+    let prompt = "word ".repeat(108_000);
+    w.prompt(&prompt);
+    let name = w.status().name;
+    let expected = format!("{}word…", "word ".repeat(15));
+    assert_eq!(
+        name.chars().count(),
+        80,
+        "actual name length: {}",
+        name.len()
+    );
+    assert!(
+        name == expected,
+        "the bounded name has the expected word-boundary ellipsis"
+    );
+}
+
+#[test]
+fn a_first_prompt_replaces_controls_and_directional_formatting() {
+    let mut w = world();
+    w.start();
+    w.prompt("one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end");
+    assert_eq!(w.status().name, "one  two[31mend");
 }
 
 #[test]

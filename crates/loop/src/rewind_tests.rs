@@ -819,7 +819,14 @@ fn assert_rewound_child_settings_round_trip(
 
 #[test]
 fn rewound_child_fork_records_parent_model_thinking_and_credential() {
-    assert_rewound_child_settings_round_trip(Continuation::Fork { parent: None }, true, None);
+    assert_rewound_child_settings_round_trip(
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
@@ -1896,6 +1903,10 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
                         .expect("canonical session ID"),
                     delegate_id: contract::JobId("j_fork".into()),
                 }),
+                name: Some(contract::events::SessionNamed {
+                    name: Some("fork of root".to_owned()),
+                    by: contract::events::NamedBy::Fork,
+                }),
             },
         },
     )
@@ -1905,12 +1916,19 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         .iter()
         .map(|line| line.kind())
         .collect();
-    // The fold ends on the switch's `after`, but the session continues
-    // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
+    assert_eq!(
+        kinds,
+        [
+            EventKind::SessionStarted,
+            EventKind::SessionNamed,
+            EventKind::PreambleBuilt
+        ]
+    );
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines[0].payload["parent"]["delegate_id"], "j_fork");
     assert!(lines[0].payload.get("rewind").is_none());
+    assert_eq!(lines[1].payload["name"], "fork of root");
+    assert_eq!(lines[1].payload["by"], "fork");
 }
 
 /// The old log's last line for a rewound session: its kind with a payload.

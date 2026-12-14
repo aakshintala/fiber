@@ -546,7 +546,10 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
             factory: None,
             from,
             worktree: None,
-            how: r#loop::Continuation::Fork { parent: None },
+            how: r#loop::Continuation::Fork {
+                parent: None,
+                name: None,
+            },
         },
     )
     .unwrap()

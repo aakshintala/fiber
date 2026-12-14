@@ -1226,9 +1226,10 @@ fn listed_name(setup: &Setup, id: &str) -> String {
 }
 
 #[test]
-fn a_rewind_keeps_the_person_name_and_its_pin() {
+fn a_rewind_starts_with_a_provisional_fork_name_that_yields_to_the_child_prompt() {
     let setup = Setup::new();
     let server = ProviderServer::start([
+        hello(),
         hello(),
         stream(&[function_call(
             "n1",
@@ -1247,16 +1248,15 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         panic!("waited until the deadline for the old session process to exit: {err}")
     });
 
-    // The person names the closed session, as `tests/commands/name_session.rs`
-    // does: the session is closed and no process holds it, so the test
-    // appends to its log directly.
+    // The person names the closed session with an existing fork prefix;
+    // the child must not stack another one.
     {
         let dir = session_log_path(&setup, &old);
         let sessions = dir.parent().unwrap().parent().unwrap();
         let log = log::Log::open(sessions, SessionId(old.clone()), Arc::new(SystemClock)).unwrap();
         log.append(
             &Event::SessionNamed(SessionNamed {
-                name: Some("Mine".into()),
+                name: Some("fork of Mine".into()),
                 by: NamedBy::Person,
             }),
             None,
@@ -1282,8 +1282,8 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
 
-    // The name rides with the conversation: `session_named` right after
-    // `session_started`, unchanged.
+    // The child starts with the selected source name as provisional fork
+    // provenance, rather than inheriting the person's pin.
     let new_log = session_log(&setup, &next);
     let new_kinds =
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
@@ -1302,7 +1302,10 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         .iter()
         .find(|line| line["kind"] == "session_named")
         .expect("the inherited session name is present");
-    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(
+        named["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
     // The listing follows the feed's `run/` scan: wait for the new
     // session's feed entry before listing it, as the feed test does.
     let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
@@ -1310,30 +1313,39 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
     until(&watcher, "the new session's feed entry", |line| {
         line["kind"] == "session_status" && line["session_id"] == next
     });
-    assert_eq!(listed_name(&setup, &next), "Mine");
+    assert_eq!(listed_name(&setup, &next), "fork of Mine");
 
-    // The pin holds in the new session: its model's `name_session` fails
-    // `name_pinned` and writes no further name.
+    // The child's first prompt replaces its provisional fallback, and a
+    // later model name call is allowed because a fork name does not pin.
     hubbed.prompt("n1_p2", &next, "two");
+    assert_eq!(listed_name(&setup, &next), "two");
+    let after_first = session_log(&setup, &next);
+    assert_eq!(named_lines(&after_first).len(), 1, "{after_first:?}");
+    hubbed.prompt("n1_p3", &next, "three");
     let after = session_log(&setup, &next);
     let named = named_lines(&after);
-    assert_eq!(named.len(), 1, "{after:?}");
-    assert_eq!(named[0]["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(named.len(), 2, "{after:?}");
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
+    assert_eq!(
+        named[1]["payload"],
+        json!({"name": "Theirs", "by": "model"})
+    );
     let completed: Vec<&Value> = after
         .iter()
         .filter(|line| line["kind"] == "tool_call_completed")
         .collect();
-    let last = completed.last().unwrap();
-    assert_eq!(last["payload"]["status"], "failed");
-    assert_eq!(last["payload"]["error"]["code"], "name_pinned");
-    assert_eq!(listed_name(&setup, &next), "Mine");
+    assert_eq!(completed.last().unwrap()["payload"]["status"], "completed");
+    assert_eq!(listed_name(&setup, &next), "Theirs");
 
     hubbed.close("n1_close", &next, None);
     hubbed.finish();
 }
 
 #[test]
-fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
+fn a_rewind_to_an_ancestor_point_uses_the_latest_name_when_the_point_is_unnamed() {
     // The name is the rewound session's, not the point's session's: the
     // middle session is person-named "Mine" while the ancestor never
     // is, and rewinding the middle to an ancestor point still carries
@@ -1416,8 +1428,8 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
 
-    // The rewound session's name rides with the conversation, not the
-    // ancestor's: `session_named` right after `session_started`.
+    // The latest name from the rewound session supplies the source name
+    // because the selected ancestor point has none; it is provisional.
     let new_log = session_log(&setup, &next);
     let new_kinds =
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
@@ -1436,22 +1448,29 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         .iter()
         .find(|line| line["kind"] == "session_named")
         .expect("the inherited session name is present");
-    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(
+        named["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
 
-    // The pin holds in the new session: its model's `name_session` fails
-    // `name_pinned` and writes no further name.
+    // The child can replace its provisional name with the model's name.
     hubbed.prompt("a1_p4", &next, "four");
     let after = session_log(&setup, &next);
     let named = named_lines(&after);
-    assert_eq!(named.len(), 1, "{after:?}");
-    assert_eq!(named[0]["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(named.len(), 2, "{after:?}");
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
+    assert_eq!(
+        named[1]["payload"],
+        json!({"name": "Theirs", "by": "model"})
+    );
     let completed: Vec<&Value> = after
         .iter()
         .filter(|line| line["kind"] == "tool_call_completed")
         .collect();
-    let last = completed.last().unwrap();
-    assert_eq!(last["payload"]["status"], "failed");
-    assert_eq!(last["payload"]["error"]["code"], "name_pinned");
+    assert_eq!(completed.last().unwrap()["payload"]["status"], "completed");
 
     hubbed.close("a1_close_old", &old, Some(&old_sub));
     hubbed.close("a1_close_next", &next, None);
@@ -1539,7 +1558,7 @@ fn a_rewind_prefers_the_ancestor_name_at_the_point_over_a_later_rewound_name() {
     assert_eq!(named.len(), 1);
     assert_eq!(
         named[0]["payload"],
-        json!({"name": "Ancestor", "by": "model"})
+        json!({"name": "fork of Ancestor", "by": "fork"})
     );
 
     hubbed.close("p1_close_old", &old, Some(&old_sub));
@@ -1613,11 +1632,11 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         .expect("the inherited session name is present");
     assert_eq!(
         named["payload"],
-        json!({"name": "Model name", "by": "model"})
+        json!({"name": "fork of Model name", "by": "fork"})
     );
     assert_eq!(
         log::session_name(&setup.home(), &SessionId(next.clone())),
-        Some("Model name".to_owned())
+        Some("fork of Model name".to_owned())
     );
 
     // No pin holds against a model's name: its next `name_session` renames it.

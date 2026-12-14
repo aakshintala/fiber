@@ -314,6 +314,7 @@ fn rewound_child_fork_inherits_thinking_and_credential() {
         None,
         Continuation::Fork {
             parent: Some(parent),
+            name: None,
         },
         vec![Scripted::text("fork-done")],
     );
