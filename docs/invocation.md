@@ -1146,6 +1146,11 @@ Every client reaches sessions through the hub, the local terminal included.
   the hub sends `session_deleted` or `session_archived` with its
   `session_id` and `project` (`docs/events.md`, "The envelope"), so every
   subscribed client drops its row and re-asks that project's counts.
+- **Only its start scan records a refusing socket as a crash.** At start,
+  an eligible non-keeper session whose socket refuses connections is
+  recorded as crashed and its stale socket is removed. Later scans leave a
+  refusing socket in place and retry it, because a resumed session may not
+  have bound its socket yet.
 - **It starts sessions with the internal session command**, in the workspace
   the client names. Whoever starts a session generates its id and passes it
   on that command's line, so the starter knows the id before the process
