@@ -1913,6 +1913,208 @@ fn the_send_line_names_the_point_exactly() {
 }
 
 #[test]
+fn rewind_with_summary_delays_hub_switch_and_avoids_repeated_summary_subscribe() {
+    use std::sync::mpsc;
+
+    use contract::commands::SubscribeLevel;
+
+    const HUB_WAIT: Duration = Duration::from_secs(10);
+    const ALREADY: &str = "This connection is already subscribed at this level.";
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let old_subscribe = app.subscribe(&old, SubscribeLevel::Summary);
+    let old_subscribe: Value = serde_json::from_str(&old_subscribe).unwrap_or_default();
+    assert_eq!(old_subscribe["command"], "subscribe");
+    assert_eq!(old_subscribe["args"]["level"], "summary");
+    let hub_old_level = SubscribeLevel::Summary;
+    assert!(
+        app.on_line(session_line(
+            "command_accepted",
+            json!({"command_id": old_subscribe["id"]}),
+        ))
+        .is_empty()
+    );
+    assert!(
+        !app.subscribe_pending(&old),
+        "the hub accepted the old level"
+    );
+    assert_eq!(app.subscribed_level(&old), Some(SubscribeLevel::Summary));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let checkbox = app.rewind.row_count() - 2;
+    goto(&mut app, &clock, checkbox);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+    let rewind = send_rewind(&mut app, &clock);
+    assert_eq!(rewind[0]["command"], "rewind");
+    assert_eq!(rewind[0]["args"]["summarise"], true);
+
+    let (request_tx, request_rx) = mpsc::channel::<Value>();
+    let (paused_tx, paused_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (transferred_tx, transferred_rx) = mpsc::channel();
+    let transfer_level = hub_old_level;
+    let transferred_level = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let request = fakes::Deadline::after(HUB_WAIT)
+                .recv_or_fail(&request_rx, "the fake hub to receive the summary rewind");
+            assert_eq!(request["args"]["summarise"], true);
+            paused_tx
+                .send(())
+                .unwrap_or_else(|err| panic!("pause the child switch: {err}"));
+            fakes::Deadline::after(HUB_WAIT)
+                .recv_or_fail(&release_rx, "the test to release the child switch");
+            // The hub transfers its accepted old level before answering rewind.
+            transferred_tx
+                .send(transfer_level)
+                .unwrap_or_else(|err| panic!("transfer the accepted level: {err}"));
+        });
+        request_tx
+            .send(rewind[0].clone())
+            .unwrap_or_else(|err| panic!("send rewind to the fake hub: {err}"));
+        fakes::Deadline::after(HUB_WAIT)
+            .recv_or_fail(&paused_rx, "the fake hub to pause before the child switch");
+        assert!(
+            transferred_rx.try_recv().is_err(),
+            "the child switch stays paused until the test releases it"
+        );
+        release_tx
+            .send(())
+            .unwrap_or_else(|err| panic!("release the child switch: {err}"));
+        fakes::Deadline::after(HUB_WAIT)
+            .recv_or_fail(&transferred_rx, "the fake hub to transfer summary")
+    });
+    assert_eq!(transferred_level, SubscribeLevel::Summary);
+
+    // Only after the transfer does the fake hub answer the rewind and open the child.
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(
+        child_open.len(),
+        1,
+        "the child open starts with one request"
+    );
+    let first = &child_open[0];
+    if first["command"] == "subscribe" {
+        // The fake hub refuses only the repeated initial summary subscribe. The
+        // later `full` raise is a separate level change and is never refused here.
+        assert_eq!(first["args"]["level"], "summary");
+        app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            NEW,
+            "command_rejected",
+            json!({
+                "command_id": first["id"],
+                "code": "invalid_arguments",
+                "message": ALREADY,
+            }),
+        )));
+        assert_eq!(app.notice(), Some(ALREADY));
+    } else {
+        assert_eq!(first["command"], "commands");
+        app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            NEW,
+            "command_accepted",
+            json!({
+                "command_id": first["id"],
+                "result": {"commands": []},
+            }),
+        )));
+    }
+
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(NEW),
+        "the accepted rewind stays on the child when its open completes"
+    );
+
+    let summary = "The path through the earlier work was summarized.";
+    let mut child_started = rewound_started(SESSION, rewind[0]["args"]["seq"].as_u64().unwrap());
+    child_started["rewind"]["summary"] = json!(summary);
+    assert_eq!(child_started["rewind"]["summary"], summary);
+    assert!(
+        app.tail_due().is_some(),
+        "commands start the child history read"
+    );
+    assert!(
+        app.tail_next().is_some(),
+        "the open reads the child history"
+    );
+    let child_history = vec![history_line(
+        NEW,
+        "session_started",
+        0,
+        None,
+        None,
+        child_started,
+    )];
+    assert_eq!(
+        child_history.len(),
+        1,
+        "the child begins with no turn_started line"
+    );
+    assert!(
+        child_history
+            .iter()
+            .all(|line| { line.kind != EventKind::from_name("turn_started") })
+    );
+    app.tail_lines(child_history);
+
+    let mut ancestors =
+        std::collections::VecDeque::from([segment_a().into_iter().take(4).collect(), segment_b()]);
+    while app.tail_next().is_some() {
+        app.tail_lines(
+            ancestors
+                .pop_front()
+                .expect("the child history follows its parent chain"),
+        );
+    }
+    assert!(ancestors.is_empty(), "the parent history reaches its root");
+    app.install_tail();
+
+    let raise = app
+        .take_raise()
+        .expect("history installs before the full raise");
+    let raise: Value = serde_json::from_str(&raise).unwrap_or_default();
+    assert_eq!(raise["command"], "subscribe");
+    assert_eq!(raise["session_id"], NEW);
+    assert_eq!(raise["args"]["level"], "full");
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": raise["id"]}),
+    ));
+    assert_eq!(
+        app.subscribed_level(&SessionId(NEW.to_owned())),
+        Some(SubscribeLevel::Full)
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the continued history is rendered:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the child remains visible:\n{screen}"
+    );
+    assert!(
+        !screen.contains(ALREADY),
+        "the internal refusal is not shown:\n{screen}"
+    );
+}
+
+#[test]
 fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
