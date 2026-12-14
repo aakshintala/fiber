@@ -61,7 +61,7 @@ pub(crate) struct Seed {
     /// Descriptions of jobs that ended stopped or orphaned on this
     /// page, set once the page closes.
     carried: HashMap<String, String>,
-    /// The detached jobs still running at the start of this page.
+    /// Detached job IDs carried into this page from the preceding fold.
     detached: HashSet<String>,
     /// The live durations of the page's groups, in order: a reload folds
     /// the page's durable lines only, without the ephemeral lines that

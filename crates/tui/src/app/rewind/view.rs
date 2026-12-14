@@ -478,8 +478,9 @@ fn action_row(send: &Send, has_turns: bool) -> (String, Ink) {
 
 /// The detail under the rows: the chosen point's files Fiber's tools
 /// wrote since and calls that may have changed files, that none of it
-/// is undone, every job that stops, and detached jobs left running. With no
-/// chosen point the view says what to pick and can still name detached jobs.
+/// is undone, every job that stops, and detached jobs started in the session
+/// that Rewind does not stop. With no chosen point the view says what to pick
+/// and can still name detached jobs.
 fn detail(
     point: Option<(SessionId, u64)>,
     fold: &Fold,
@@ -504,7 +505,10 @@ fn detail(
         vec!["Select a step boundary to rewind.".to_owned()]
     };
     if !detached.is_empty() {
-        details.push(format!("Left running (detached): {}", detached.join(", ")));
+        details.push(format!(
+            "Not stopped by rewind (detached): {}",
+            detached.join(", ")
+        ));
     }
     details
 }

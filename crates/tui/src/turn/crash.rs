@@ -30,7 +30,8 @@ pub(crate) struct Crash {
     jobs: HashMap<String, String>,
     /// Descriptions of jobs started on earlier pages and still open.
     earlier: HashMap<String, String>,
-    /// IDs of still-running detached jobs, including earlier pages.
+    /// Detached job IDs without a matching completion event, including
+    /// those carried from earlier pages.
     detached: HashSet<String>,
     /// Descriptions of jobs that ended stopped or orphaned on this
     /// page: all its seed keeps of job text.
@@ -54,7 +55,7 @@ impl Fold {
         )
     }
 
-    /// The detached job IDs that remain open across this page boundary.
+    /// The detached job IDs without a completion carried into this fold.
     pub(crate) fn detached_jobs(&self) -> HashSet<String> {
         self.crash.detached.clone()
     }
@@ -296,7 +297,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
             // The line names the new session and says what was not
             // restored and which jobs stopped (`docs/tui.md`, "Rewind"):
             // a rewind never restores files, stops non-detached jobs, and
-            // leaves detached jobs running.
+            // does not stop detached jobs.
             let rewind_stopped = std::mem::take(&mut fold.crash.rewind_stopped);
             let mut stopped: Vec<String> = fold
                 .crash

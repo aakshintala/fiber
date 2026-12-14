@@ -1296,8 +1296,8 @@ fn rewind_lists_detached_jobs_separately_from_jobs_that_stop() {
         .session_view_screen(80)
         .expect("the rewind view is open");
 
-    // `/rewind` lists only jobs it stops and labels detached jobs left running
-    // (`docs/tui.md`, "Rewind").
+    // `/rewind` lists only jobs it stops and labels detached job starts that
+    // it does not stop (`docs/tui.md`, "Rewind").
     assert!(
         frame
             .below
@@ -1310,7 +1310,7 @@ fn rewind_lists_detached_jobs_separately_from_jobs_that_stop() {
         frame
             .below
             .iter()
-            .any(|line| line == "Left running (detached): sleep 300"),
+            .any(|line| line == "Not stopped by rewind (detached): sleep 300"),
         "{}",
         frame.below.join("\n")
     );

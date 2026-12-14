@@ -509,7 +509,8 @@ impl App {
         self.panel_state.rewind_jobs().0
     }
 
-    /// Detached jobs the rewind leaves running, for the screen only.
+    /// Detached jobs started in the session that Rewind does not stop,
+    /// for the screen only.
     pub(in crate::app) fn rewind_detached(&self) -> Vec<String> {
         self.panel_state.rewind_jobs().1
     }

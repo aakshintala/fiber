@@ -238,7 +238,7 @@ fn a_rewound_session_places_the_line_naming_the_new_session() {
 #[test]
 fn a_rewound_session_lists_the_jobs_that_stopped() {
     let mut app = crashed();
-    // Two jobs stop with the rewind; a detached job remains running
+    // Two jobs stop with the rewind; a detached job is not listed as stopped
     // (`docs/tui.md`, "Rewind"; `docs/tools.md`, "Background jobs").
     feed_durable(
         &mut app,
@@ -289,8 +289,9 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
     );
     rewound(&mut app, 60_000);
     let lines = texts(&app);
-    // The stopped descriptions are sorted; the still-running detached job
-    // is absent from the old-session line (`docs/tui.md`, "Rewind").
+    // The stopped descriptions are sorted; the detached job start that
+    // Rewind does not stop is absent from the old-session line
+    // (`docs/tui.md`, "Rewind").
     assert!(
         lines.iter().any(|line| line.trim_start()
             == "⟲ s_ccc · nothing restored · jobs stopped: first task, second task"),

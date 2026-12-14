@@ -325,7 +325,7 @@ pub(crate) struct PanelState {
     workspace: Option<String>,
     changes: BTreeMap<String, (u64, u64)>,
     jobs: Vec<(JobId, String)>,
-    /// The running jobs whose `job_started` classified them as detached.
+    /// IDs of detached job starts without a matching `job_completed` event.
     detached: BTreeSet<JobId>,
     delegates: BTreeMap<JobId, DelegateStarted>,
     /// How each finished delegate ended, by job: a `job_completed` for a
@@ -991,8 +991,7 @@ impl PanelState {
             .collect()
     }
 
-    /// The jobs Rewind stops and the detached jobs it leaves running, both
-    /// in job start order.
+    /// The jobs Rewind stops and the detached jobs it does not stop.
     pub(crate) fn rewind_jobs(&self) -> (Vec<String>, Vec<String>) {
         let mut stopping = Vec::new();
         let mut detached = Vec::new();
