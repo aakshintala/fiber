@@ -512,6 +512,49 @@ fn colon_ids_prefix_verbatim() {
 }
 
 #[test]
+fn default_reviewer_equal_to_session_is_none() {
+    let pair = pair("fiber-reviewer-self-default");
+    let providers = pair_providers(&pair);
+    let provider_config = pair_config(&pair, &["providers.alpha.reviewer_model=a-session"]);
+    let provider_session = providers.resolve("alpha/a-session").unwrap();
+    assert!(
+        super::model(&providers, &provider_config, &provider_session)
+            .unwrap()
+            .is_none(),
+        "a provider default equal to the session is not a reviewer"
+    );
+
+    let package_config = pair_config(&pair, &[]);
+    let package_session = providers.resolve("alpha/a-pkg").unwrap();
+    assert!(
+        super::model(&providers, &package_config, &package_session)
+            .unwrap()
+            .is_none(),
+        "a package default equal to the session is not a reviewer"
+    );
+}
+
+#[test]
+fn explicit_reviewer_equal_to_session_stands() {
+    let pair = pair("fiber-reviewer-self-explicit");
+    let providers = pair_providers(&pair);
+    let session = providers.resolve("alpha/a-session").unwrap();
+    let explicit = pair_config(&pair, &["reviewer.model=alpha/a-session"]);
+    let reviewer = super::model(&providers, &explicit, &session)
+        .unwrap()
+        .expect("an explicit self-reviewer stands");
+    assert_eq!(reviewer.reference(), "alpha/a-session");
+
+    let default = pair_config(&pair, &["providers.alpha.reviewer_model=a-session"]);
+    assert!(
+        super::model(&providers, &default, &session)
+            .unwrap()
+            .is_none(),
+        "the same reference is not a reviewer when it comes from a default"
+    );
+}
+
+#[test]
 fn an_invalid_saved_model_fails_instead_of_falling_back() {
     let pair = pair("fiber-reviewer-invalid");
     let config = pair_config(&pair, &["providers.alpha.reviewer_model=nope"]);

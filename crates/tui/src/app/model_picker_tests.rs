@@ -3676,6 +3676,76 @@ fn a_session_only_rejection_drops_the_wait() {
 }
 
 #[test]
+fn model_refusal_on_attached_session_shows_notice() {
+    let (mut app, _) = choosing_app();
+    let line = sent(app.choose(crate::model_picker::Choice {
+        reference: "acme/m1".to_owned(),
+        level: None,
+        level_chosen: false,
+        save_model: false,
+        session_only: false,
+    }));
+    let id = line["id"].as_str().expect("a command id").to_owned();
+    assert_eq!(app.outbox.waiting(&id), Some(crate::app::Waiting::Model));
+    assert!(!app.model_picker.awaiting.contains_key(&id));
+    assert!(!app.model_picker.only_pending.contains_key(&id));
+
+    app.on_line(refused(
+        SESSION,
+        &id,
+        "invalid_arguments",
+        "reviewer refused",
+    ));
+
+    assert_eq!(newest_code(&app), ErrorCode::InvalidArguments);
+    assert_eq!(app.notice(), Some("reviewer refused"));
+    assert_eq!(app.outbox.waiting(&id), None);
+}
+
+#[test]
+fn command_rejections_preserve_wait_semantics_for_each_session_route() {
+    for attached in [true, false] {
+        for waiting in [crate::app::Waiting::Model, crate::app::Waiting::Reply] {
+            for (code, show_notice) in [("duplicate_command", false), ("invalid_arguments", true)] {
+                let (mut app, _) = choosing_app();
+                let line = sent(app.choose(crate::model_picker::Choice {
+                    reference: "acme/m1".to_owned(),
+                    level: None,
+                    level_chosen: false,
+                    save_model: false,
+                    session_only: false,
+                }));
+                let id = line["id"].as_str().expect("a command id").to_owned();
+                if waiting == crate::app::Waiting::Reply {
+                    assert_eq!(
+                        app.outbox.wait(&id, waiting.clone()),
+                        Some(crate::app::Waiting::Model)
+                    );
+                }
+                if !attached {
+                    app.attach(contract::SessionId(OTHER.to_owned()));
+                }
+
+                app.on_line(refused(SESSION, &id, code, "rejected"));
+
+                let reports = show_notice && (attached || waiting == crate::app::Waiting::Reply);
+                assert_eq!(
+                    app.notice(),
+                    reports.then_some("rejected"),
+                    "attached={attached}, waiting={waiting:?}, code={code}"
+                );
+                let settles = waiting == crate::app::Waiting::Model && code != "duplicate_command";
+                assert_eq!(
+                    app.outbox.waiting(&id),
+                    (!settles).then_some(waiting.clone()),
+                    "attached={attached}, waiting={waiting:?}, code={code}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn model_answer_reaches_its_handler() {
     let (mut app, _) = choosing_app();
     let id = session_only_id(&mut app);
@@ -5087,11 +5157,11 @@ fn a_rejection_after_leaving_drops_the_stash_without_a_notice() {
     // A real running turn, so the send's own fold ends nothing.
     app.on_line(turn_started());
     open(&mut app);
-    // Session-only, so leaving drops its whole wait.
+    // Session-only, so attaching to another session drops its session-only mark.
     let line = sent(ctrl_s(&mut app));
     let id = line["id"].as_str().expect("an id").to_owned();
     assert_eq!(newest_code(&app), ErrorCode::SwitchPending);
-    app.leave_session(Some(contract::SessionId(SESSION.to_owned())));
+    app.attach(contract::SessionId(OTHER.to_owned()));
     // The late rejection for the dropped choice is neither written nor
     // notified: its pending notice goes with it, since the choice can
     // never apply.

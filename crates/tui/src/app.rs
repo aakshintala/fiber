@@ -2144,9 +2144,9 @@ impl App {
     /// `waiting` is the answer's captured owner, if any. A refused
     /// `model` command routes once here, by tag: `refused` sends model
     /// refusals here without probing, and the hub arm names its own.
-    /// A choice from a dropped session stays silent; any other refusal
-    /// reports through the shared path below, and the wait settles
-    /// with it. Callers that never carry a model refusal pass none.
+    /// A refusal from a session that is no longer attached stays silent;
+    /// another refusal reports through the shared path below, and the wait
+    /// settles with it. Callers that never carry a model refusal pass none.
     fn rejected_session(
         &mut self,
         id: &str,
@@ -2163,10 +2163,13 @@ impl App {
         }
         if waiting == Some(Waiting::Model) {
             // A refused `model` command drops the writes its acceptance
-            // would have made. A choice from a dropped session has no
-            // writes left: it stays silent, and the wait settles with
-            // the entry its answer would have closed.
-            if !self.model_picker_rejected(id) {
+            // would have made. A refusal from a different session stays
+            // silent, and the wait settles with the entry it would close.
+            let dropped = session
+                .as_ref()
+                .is_some_and(|refused| self.session() != Some(refused));
+            self.model_picker_rejected(id);
+            if dropped {
                 self.outbox.answered(id);
                 self.outbox.settled(id);
                 return;
@@ -2325,7 +2328,21 @@ impl App {
                         if move_from.is_some() {
                             self.change_workspace_refused(&id.0, &rejected.code);
                         }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                        if waiting == Some(&Waiting::Model)
+                            && rejected.code != ErrorCode::DuplicateCommand
+                        {
+                            // Keep the source session: a refusal from a
+                            // session no longer on screen stays silent.
+                            self.rejected_session(
+                                &id.0,
+                                rejected.code,
+                                rejected.message,
+                                Some(envelope.session_id.clone()),
+                                waiting.cloned(),
+                            );
+                        } else {
+                            self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                        }
                     }
                 }
             },

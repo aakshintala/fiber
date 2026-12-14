@@ -1208,6 +1208,8 @@ pub(crate) fn diagnostics(diag: &Arc<log::diag::Diag>) -> routing::Diagnostics {
 /// loop gets it, and every reviewed call escalates it
 /// (`docs/permissions.md`, "How it runs"). There is no automatic fallback
 /// to the session's own model: only an explicit pick may name it.
+/// A provider or package default that resolves to the session's own model
+/// yields no reviewer.
 /// `credential` reads the startup map first, then the
 /// provider's configured label, so a reviewer on the session's own provider
 /// reuses the session's key and signer, and a `command` credential runs once
