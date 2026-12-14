@@ -372,3 +372,16 @@ crates/cli/tests/process_extension_cases.rs:80-81	fiber-6103	plan	2026-12-14T22:
 crates/cli/tests/process_extension_cases.rs:124-125	fiber-6103	plan	2026-12-14T22:04:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
 crates/main/src/main.rs:322-323	fiber-6103	plan	2026-12-14T22:04:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
 crates/main/tests/extension_host/extension_test.rs:32-32	fiber-6103	plan	2026-12-14T22:04:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
+crates/tui/src/app/rewind/send.rs	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+fold.rs	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+crates/tui/src/app/rewind.rs	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/tui.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/events.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/testing.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/workflow.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/code-quality.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/dependencies.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/performance.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+docs/ci.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+scripts/bug-red	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+scripts/check	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
