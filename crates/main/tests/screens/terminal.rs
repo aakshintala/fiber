@@ -4212,7 +4212,9 @@ fn remote_login_list_omits_function_credential_providers() {
     let grid = run.wait_screen(__pty_mark_230, "the remote login list", |grid| {
         grid.contents.contains("Log in") && grid.contents.contains("fake")
     });
+    // settled: `grid` is the grid the remote login wait above returned.
     assert!(!grid.contents.contains("bedrock"), "{grid:?}");
+    // settled: `grid` is the grid the remote login wait above returned.
     assert!(!grid.contents.contains("vertex"), "{grid:?}");
     assert!(
         server.requests().is_empty(),
