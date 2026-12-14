@@ -19,7 +19,7 @@ use contract::emit::Emit;
 use contract::provider::ToolDefinition;
 use contract::shapes::Effect;
 use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
-use flate2::read::{GzDecoder, ZlibDecoder};
+use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use ureq::http::Uri;
@@ -395,7 +395,7 @@ impl WebFetch {
                     .as_deref()
                 {
                     Some("gzip") => {
-                        let mut decoded = GzDecoder::new(body);
+                        let mut decoded = MultiGzDecoder::new(body);
                         self.read_success(head, &mut decoded, None, stopped)
                     }
                     Some("deflate") => {
