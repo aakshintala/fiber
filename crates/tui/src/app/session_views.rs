@@ -1590,17 +1590,11 @@ impl App {
         if self.session_views.figures_request.as_deref() == Some(accepted.command_id.0.as_str()) {
             self.session_views.figures_request = None;
             self.session_views.figures = self.answered_figures(accepted);
-            if self.session_views.figures.is_none() {
-                self.session_views.git_unavailable = true;
-            }
             self.mark_fold_no_diff();
         }
         if self.session_views.tracking_request.as_deref() == Some(accepted.command_id.0.as_str()) {
             self.session_views.tracking_request = None;
             self.session_views.tracking = self.answered_tracking(accepted);
-            if self.session_views.tracking.is_none() {
-                self.session_views.git_unavailable = true;
-            }
             self.mark_fold_no_diff();
         }
         let Some((id, path)) = self.session_views.request.as_ref() else {
@@ -1612,9 +1606,6 @@ impl App {
         let path = path.clone();
         self.session_views.request = None;
         let diff = changed_files_view::answer(accepted.result.as_ref());
-        if matches!(&diff, Diff::Failed(_)) {
-            self.session_views.git_unavailable = true;
-        }
         // The view learns a path is no-diff only from an `Empty` answer:
         // a committed or undone file stays listed and dim, while a fresh
         // diff unmarks it. An untracked file never lands in the set: its
@@ -1632,9 +1623,9 @@ impl App {
     }
 
     /// Folds a numstat answer into stored figures: git's raw output
-    /// plus the workspace line counts for the paths it omits. Anything
-    /// but a readable answer marks git unavailable, so rows keep the
-    /// card's figures and show the no-git line.
+    /// plus the workspace line counts for the paths it omits.
+    /// Anything but a readable numstat answer stores nothing, so
+    /// the rows keep the card's figures and the view opens normally.
     fn answered_figures(
         &self,
         accepted: &CommandAccepted,
@@ -1677,9 +1668,9 @@ impl App {
         Some(changed_files_view::NumstatAnswer { raw, lines })
     }
 
-    /// Folds a tracking answer into per-path classes. Anything but a
-    /// readable answer marks git unavailable, so rows keep the card's
-    /// figures and show the no-git line.
+    /// Folds a tracking answer into per-path classes: anything but a
+    /// readable tracking answer stores nothing, so the rows keep the
+    /// card's figures with no class applied.
     fn answered_tracking(
         &self,
         accepted: &CommandAccepted,
@@ -1727,16 +1718,11 @@ impl App {
 
     /// A hub `command_rejected` for the current diff request shows its message.
     pub(in crate::app) fn session_views_refused(&mut self, id: &str, message: &str) {
-        let figures_refused = self.session_views.figures_request.as_deref() == Some(id);
-        if figures_refused {
+        if self.session_views.figures_request.as_deref() == Some(id) {
             self.session_views.figures_request = None;
         }
-        let tracking_refused = self.session_views.tracking_request.as_deref() == Some(id);
-        if tracking_refused {
+        if self.session_views.tracking_request.as_deref() == Some(id) {
             self.session_views.tracking_request = None;
-        }
-        if figures_refused || tracking_refused {
-            self.session_views.git_unavailable = true;
         }
         let Some((request, path)) = self.session_views.request.as_ref() else {
             return;
@@ -1746,7 +1732,6 @@ impl App {
         }
         let path = path.clone();
         self.session_views.request = None;
-        self.session_views.git_unavailable = true;
         self.session_views.diff = Some((path, Diff::Failed(message.to_owned())));
     }
 
