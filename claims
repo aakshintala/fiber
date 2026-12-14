@@ -361,3 +361,4 @@ crates/tui/src/app/home/open.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-
 crates/tui/src/app/home/open_at.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
 crates/tui/src/app/rewind/send.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
 crates/tui/src/home.rs	fiber-6178	plan	2026-12-14T13:11:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
+crates/tui/src/app/rewind_tests.rs	fiber-6178	grant	2026-12-14T13:17:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6178-rewind-subscribe-race	
