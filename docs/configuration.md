@@ -131,7 +131,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked. |
 | `compaction.enabled` | true | yes | Whether automatic compaction runs (`docs/compaction.md`). |
 | `compaction.tokens` | 400000 | yes | The token trigger. |
-| `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window. |
+| `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window; it must be a number in (0, 1]. |
 | `compaction.nudge` | true | yes | Whether the nudge is given. |
 | `cache.lifetime` | `"1h"` | yes | The prompt-cache lifetime, `"5m"` or `"1h"` (`docs/prompt-cache.md`). |
 | `cache.warm_idle` | false | yes | Whether an idle session keeps its prompt cache warm (`docs/prompt-cache.md`, "Warming while idle"). |
@@ -413,8 +413,9 @@ A problem in a file is reported by file and key:
   for a newer Fiber must not break an older one. A command that runs no
   session, such as `fiber config`, `fiber login` or `fiber models`, prints
   each notice as one line on stderr.
-- Invalid JSON, or a value of the wrong type, is a startup error. A headless
-  run fails with `config_invalid`. The one exception is
+- Invalid JSON, a value of the wrong type, or a value outside a stated range
+  is a startup error. A headless run fails with `config_invalid`. The one
+  exception is
   `providers.databricks.request_tags`: a merged value that is not an object of
   string values is ignored with one `config_invalid` notice that names the key,
   and the default header is sent.
@@ -472,9 +473,10 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. `fiber config set` never touches the network, for any key; it checks
-the value's type. `fiber config set --repo` refuses a key a repository may not
-set ("What a repository may set"), before it writes anything.
+came from. The `fiber config set` command never touches the network. It checks
+the value's type and any stated range for its key. `fiber config set --repo`
+refuses a key a repository may not set ("What a repository may set"), before
+it writes anything.
 
 `fiber config set model <ref>` also checks the reference against the cached
 model list, by the rules in `docs/model-routing.md`, "Naming a model". A
