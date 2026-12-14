@@ -47,6 +47,8 @@ pub(crate) struct Status {
     pub(crate) clients: u64,
     pub(crate) devices: Vec<String>,
     pub(crate) installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) linger: Option<bool>,
 }
 
 /// `fiber hub status [--json]` for this Fiber home. Exits 0 whether or not
@@ -123,6 +125,7 @@ fn probe_with(
                 clients: 0,
                 devices,
                 installed,
+                linger: None,
             });
         }
         Diagnostic::Connected(reply) => reply?,
@@ -136,6 +139,7 @@ fn probe_with(
         clients: reply.clients.saturating_sub(1),
         devices,
         installed,
+        linger: None,
     })
 }
 
@@ -422,7 +426,7 @@ pub(crate) fn render_text(status: &Status) -> String {
     } else {
         status.devices.join(", ")
     };
-    format!(
+    let mut rendered = format!(
         "running: {}\nversion: {}\nport: {}\nclients: {}\ndevices: {devices}\ninstalled: {}",
         yes(status.running),
         status.version.as_deref().unwrap_or("none"),
@@ -431,7 +435,11 @@ pub(crate) fn render_text(status: &Status) -> String {
             .map_or_else(|| "none".to_owned(), |port| port.to_string()),
         status.clients,
         yes(status.installed),
-    )
+    );
+    if let Some(linger) = status.linger {
+        rendered.push_str(&format!("\nlinger: {}", yes(linger)));
+    }
+    rendered
 }
 
 /// One JSON line.

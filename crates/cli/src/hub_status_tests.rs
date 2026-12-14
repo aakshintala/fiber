@@ -10,10 +10,14 @@
 )]
 
 use fakes::MUST_SUCCEED_WITHIN;
+#[cfg(target_os = "linux")]
+use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsFd;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -114,6 +118,7 @@ fn no_socket_is_not_running_and_starts_no_hub() {
             clients: 0,
             devices: Vec::new(),
             installed: false,
+            linger: None,
         }
     );
     assert!(!home.join("run/hub").exists());
@@ -714,6 +719,7 @@ fn running() -> Status {
         clients: 1,
         devices: vec!["laptop".to_owned(), "phone".to_owned()],
         installed: true,
+        linger: None,
     }
 }
 
@@ -725,6 +731,7 @@ fn stopped() -> Status {
         clients: 0,
         devices: Vec::new(),
         installed: false,
+        linger: None,
     }
 }
 
@@ -779,6 +786,10 @@ const CASE: &str = "FIBER_CLI_HUB_STATUS_CASE";
 /// How long the child may run before the test kills it and fails.
 const CHILD_DEADLINE: Duration = Duration::from_secs(10);
 
+/// Bounds the child process that runs the loginctl probe under its 10-second limit.
+#[cfg(target_os = "linux")]
+const LINGER_CHILD_DEADLINE: Duration = Duration::from_secs(30);
+
 /// Runs the child case `case` with `vars` in its environment and returns
 /// its exit code.
 #[track_caller]
@@ -795,6 +806,21 @@ fn child_exit(test: &str, case: &str, vars: &[(&str, &Path)]) -> i32 {
         },
     );
     output.status.code().expect("the child exits with a code")
+}
+
+#[cfg(target_os = "linux")]
+fn child_output(test: &str, case: &str, vars: &[(&str, &OsStr)]) -> std::process::Output {
+    fakes::rerun_prepared(
+        &format!("{test}::hub_status_exits_without_the_manager"),
+        &[(CHILD, "1"), (CASE, case)],
+        Deadline::after(LINGER_CHILD_DEADLINE),
+        |command| {
+            command.env_remove("XDG_CONFIG_HOME");
+            for (key, value) in vars {
+                command.env(key, value);
+            }
+        },
+    )
 }
 
 #[test]
@@ -836,6 +862,52 @@ fn hub_status_exits_without_the_manager() {
         ),
         0
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_hub_status_reports_the_linger_answer_in_text_and_json() {
+    let dir = fakes::TempDir::new("cli-hub-status-linger");
+    let home = dir.path().join("home");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let user_home = dir.path().join("user");
+    fs::create_dir_all(&user_home).unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let loginctl = bin.join("loginctl");
+    fs::write(
+        &loginctl,
+        "#!/bin/sh\nprintf 'Linger=%s\\n' \"$FIBER_TEST_LINGER\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&loginctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let name = module_path!().split_once("::").unwrap().1;
+
+    for (answer, json_answer) in [("no", "false"), ("yes", "true")] {
+        let vars = [
+            ("FIBER_HOME", home.as_os_str()),
+            ("HOME", user_home.as_os_str()),
+            ("USER", OsStr::new("fiber-test-user")),
+            ("PATH", bin.as_os_str()),
+            ("FIBER_TEST_LINGER", OsStr::new(answer)),
+        ];
+        let text = child_output(name, "text", &vars);
+        assert_eq!(text.status.code(), Some(0));
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(
+            text.lines().any(|line| line == format!("linger: {answer}")),
+            "{text}"
+        );
+
+        let json = child_output(name, "json", &vars);
+        assert_eq!(json.status.code(), Some(0));
+        let json = String::from_utf8(json.stdout).unwrap();
+        let json: Value = serde_json::from_str(json.trim()).unwrap();
+        assert_eq!(
+            json.get("linger").and_then(Value::as_bool),
+            Some(json_answer == "true")
+        );
+    }
 }
 
 /// A hub that answers `status` six seconds in: it says `hub_hello`, reads

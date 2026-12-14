@@ -8,6 +8,7 @@
 //! call fails after the file changed, the file returns to its previous
 //! bytes, so the next install sees it changed again and repeats every call.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
@@ -45,6 +46,7 @@ const WATCH_SLICE: Duration = Duration::from_millis(10);
 pub(crate) struct Ran {
     pub(crate) success: bool,
     pub(crate) code: Option<i32>,
+    pub(crate) stdout: String,
     pub(crate) stderr: String,
 }
 
@@ -57,9 +59,9 @@ fn manager_run(clock: &dyn Clock) -> impl Fn(&str, &[String]) -> io::Result<Ran>
 /// reaped and the run fails `TimedOut`. A quiet child still answers
 /// promptly: the watchdog re-checks every `WATCH_SLICE`, so a command
 /// that finishes between slices returns within one. A background
-/// descendant that outlives the direct child keeps the stderr pipe open:
-/// the drain joins under the same bound, killing what remains of the
-/// group first.
+/// descendant that outlives the direct child keeps either output pipe open:
+/// both drains join under the same bound, killing what remains of the group
+/// first.
 pub(crate) fn system_run_bounded(
     program: &str,
     args: &[String],
@@ -68,42 +70,40 @@ pub(crate) fn system_run_bounded(
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()?;
-    // A chatty manager never blocks on a full stderr pipe: a thread
-    // drains it while the watchdog waits on the child.
-    let drained = {
-        let mut stderr = child.stderr.take();
-        thread::Builder::new()
-            .name("manager-stderr".to_owned())
-            .spawn(move || {
-                let mut text = Vec::new();
-                if let Some(stderr) = stderr.as_mut() {
-                    stderr.read_to_end(&mut text).unwrap_or(0);
-                }
-                String::from_utf8_lossy(&text).into_owned()
-            })
-    };
-    let drained = match drained {
-        Ok(drained) => drained,
+    let deadline = clock.now() + MANAGER_WAIT;
+    let group = child.id();
+    let stdout = match spawn_drain(child.stdout.take(), "manager-stdout") {
+        Ok(stdout) => stdout,
         Err(error) => {
-            kill_group(child.id());
-            // The reap runs for its side effect; after a failed spawn
-            // there is nothing to report past the spawn error itself.
+            kill_group(group);
             #[allow(
                 clippy::let_underscore_must_use,
-                reason = "the reap runs for its side effect; its error changes nothing"
+                reason = "the reap runs for its side effect; after a failed drain spawn there is nothing to report past that error"
             )]
             let _ = child.wait();
             return Err(error);
         }
     };
-    let deadline = clock.now() + MANAGER_WAIT;
+    let stderr = match spawn_drain(child.stderr.take(), "manager-stderr") {
+        Ok(stderr) => stderr,
+        Err(error) => {
+            kill_group(group);
+            #[allow(
+                clippy::let_underscore_must_use,
+                reason = "the reap runs for its side effect; after a failed drain spawn there is nothing to report past that error"
+            )]
+            let _ = child.wait();
+            drop(join_drained(vec![stdout], group, clock, deadline));
+            return Err(error);
+        }
+    };
+    let drained = vec![stdout, stderr];
     let parker = Parker::new();
     loop {
-        let group = child.id();
         let status = match child.try_wait() {
             Ok(status) => status,
             Err(error) => {
@@ -112,34 +112,34 @@ pub(crate) fn system_run_bounded(
                 // error is what the caller sees.
                 #[allow(
                     clippy::let_underscore_must_use,
-                    reason = "the reap runs for its side effect; its error changes nothing"
+                    reason = "the reap and the drain joins run for their side effects; the wait's own error is what the caller sees"
                 )]
                 let _ = child.wait();
-                join_drained(drained, group, clock, deadline);
+                drop(join_drained(drained, group, clock, deadline));
                 return Err(error);
             }
         };
         if let Some(status) = status {
-            // The child is gone, but a background descendant may still
-            // hold the pipe: the drain joins under the bound, killing
-            // what remains first.
-            let stderr = join_drained(drained, group, clock, deadline);
+            // A background descendant may still hold either pipe: both
+            // drains join under the bound, killing what remains first.
+            let (stdout, stderr) = join_drained(drained, group, clock, deadline);
             return Ok(Ran {
                 success: status.success(),
                 code: status.code(),
+                stdout,
                 stderr,
             });
         }
         if clock.now() >= deadline {
             kill_group(group);
-            // The reap and the join both run for their side effects: the
-            // kill above freed every pipe end, so both return at once.
+            // The reap and the joins run for their side effects: the kill
+            // above freed every pipe end, so they return at once.
             #[allow(
                 clippy::let_underscore_must_use,
-                reason = "the reap and the drain join run for their side effects; the timeout is what the caller sees"
+                reason = "the reap and the drain joins run for their side effects; the timeout is what the caller sees"
             )]
             let _ = child.wait();
-            join_drained(drained, group, clock, deadline);
+            drop(join_drained(drained, group, clock, deadline));
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 format!("`{program}` did not finish in {} s", MANAGER_WAIT.as_secs()),
@@ -147,6 +147,19 @@ pub(crate) fn system_run_bounded(
         }
         parker.park_polled(clock, Some(deadline), Some(WATCH_SLICE), 0);
     }
+}
+
+fn spawn_drain<R: Read + Send + 'static>(
+    mut pipe: Option<R>,
+    name: &'static str,
+) -> io::Result<thread::JoinHandle<String>> {
+    thread::Builder::new().name(name.to_owned()).spawn(move || {
+        let mut text = Vec::new();
+        if let Some(pipe) = pipe.as_mut() {
+            pipe.read_to_end(&mut text).unwrap_or(0);
+        }
+        String::from_utf8_lossy(&text).into_owned()
+    })
 }
 
 #[cfg(test)]
@@ -166,18 +179,18 @@ pub(crate) fn on_drain_wait(hook: impl FnOnce() + 'static) {
     DRAIN_WAIT.with(|slot| slot.set(Some(Box::new(hook))));
 }
 
-/// Joins the stderr drain under `deadline`: a background descendant that
-/// outlives the direct child keeps the pipe open, so the join parks only
-/// until the bound, kills the group that remains, then joins. Returns the
-/// drained text, or empty when the drain thread itself failed.
+/// Joins both output drains under `deadline`: a background descendant that
+/// outlives the direct child can hold either pipe open, so the joins park
+/// only until the bound, kill the remaining group, then join. Returns stdout
+/// and stderr in that order, or empty text when a drain thread failed.
 fn join_drained(
-    drained: thread::JoinHandle<String>,
+    drained: Vec<thread::JoinHandle<String>>,
     group: u32,
     clock: &dyn Clock,
     deadline: Instant,
-) -> String {
+) -> (String, String) {
     let parker = Parker::new();
-    while !drained.is_finished() {
+    while drained.iter().any(|drain| !drain.is_finished()) {
         // Tests only: the lingering-descendant case logs the drain
         // wait, on this same thread.
         #[cfg(test)]
@@ -187,14 +200,23 @@ fn join_drained(
             }
         });
         if clock.now() >= deadline {
-            // A background descendant still holds the pipe: the kill
-            // frees every end, so the join below returns at once.
+            // A background descendant still holds a pipe: the kill
+            // frees every end, so the joins below return at once.
             kill_group(group);
             break;
         }
         parker.park_polled(clock, Some(deadline), Some(WATCH_SLICE), 0);
     }
-    drained.join().unwrap_or_default()
+    let mut drained = drained.into_iter();
+    let stdout = drained
+        .next()
+        .map(|drain| drain.join().unwrap_or_default())
+        .unwrap_or_default();
+    let stderr = drained
+        .next()
+        .map(|drain| drain.join().unwrap_or_default())
+        .unwrap_or_default();
+    (stdout, stderr)
 }
 
 /// Kills `group` outright, ignoring every outcome: on the expiry path's
@@ -220,6 +242,7 @@ pub fn hub_install(port: Option<u16>, clock: &dyn Clock) -> i32 {
             port,
             clock,
             hub_answers: answers,
+            linger: None,
             out: &mut io::stdout(),
             write: &write_unit,
         };
@@ -264,6 +287,14 @@ pub(crate) fn manager() -> Manager {
     Manager::current(rustix::process::getuid().as_raw())
 }
 
+/// Whether systemd linger is explicitly on or off for this user.
+pub(crate) fn linger(
+    _run: &ManagerRun<'_>,
+    _var: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<bool> {
+    None
+}
+
 /// Whether a hub answers `hub_hello` on `home`'s `run/hub` within `within`.
 /// Never starts one.
 pub(crate) fn hub_answers(home: &Path, clock: &dyn Clock, within: Duration) -> bool {
@@ -287,6 +318,7 @@ pub(crate) struct InstallRow<'a> {
     pub(crate) port: Option<u16>,
     pub(crate) clock: &'a dyn Clock,
     pub(crate) hub_answers: bool,
+    pub(crate) linger: Option<bool>,
     pub(crate) out: &'a mut dyn Write,
     pub(crate) write: &'a UnitWrite,
 }
