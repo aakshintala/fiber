@@ -10,6 +10,7 @@
 )]
 
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -95,6 +96,7 @@ fn ok() -> Ran {
     Ran {
         success: true,
         code: Some(0),
+        stdout: String::new(),
         stderr: String::new(),
     }
 }
@@ -103,6 +105,7 @@ fn no() -> Ran {
     Ran {
         success: false,
         code: Some(113),
+        stdout: String::new(),
         stderr: "Could not find service\n".to_owned(),
     }
 }
@@ -111,6 +114,7 @@ fn boom() -> Ran {
     Ran {
         success: false,
         code: Some(5),
+        stdout: String::new(),
         stderr: "boom\nsecond line\n".to_owned(),
     }
 }
@@ -158,6 +162,17 @@ impl Setup {
         stub: &Stub,
         answers: bool,
     ) -> (Result<(), CliError>, String) {
+        self.install_with_linger(service, port, stub, answers, None)
+    }
+
+    fn install_with_linger(
+        &self,
+        service: &Service,
+        port: Option<u16>,
+        stub: &Stub,
+        answers: bool,
+        linger: Option<bool>,
+    ) -> (Result<(), CliError>, String) {
         let mut out = Vec::new();
         let result = install(
             service,
@@ -167,6 +182,7 @@ impl Setup {
                 port,
                 clock: &*self.clock,
                 hub_answers: answers,
+                linger,
                 out: &mut out,
                 write: &super::write_unit,
             },
@@ -177,6 +193,59 @@ impl Setup {
     fn port(&self) -> Option<Value> {
         config::get_global(&self.home(), "hub.port").unwrap()
     }
+}
+
+fn fake_loginctl(setup: &Setup) -> PathBuf {
+    let bin = setup.dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let loginctl = bin.join("loginctl");
+    fs::write(&loginctl, "#!/bin/sh\nprintf 'Linger=no\\n'\n").unwrap();
+    fs::set_permissions(&loginctl, fs::Permissions::from_mode(0o755)).unwrap();
+    loginctl
+}
+
+fn linger_vars<'a>(
+    path: &'a Path,
+    user: Option<&'a str>,
+) -> impl Fn(&str) -> Option<OsString> + 'a {
+    move |key| match key {
+        "USER" => user.map(OsString::from),
+        "PATH" => Some(path.as_os_str().to_owned()),
+        _ => None,
+    }
+}
+
+fn linger_stub(program: &Path, output: &'static str, fail: bool) -> Stub {
+    let program = program.display().to_string();
+    Stub::new(move |line| {
+        if line.starts_with(&format!("{program} ")) {
+            if fail {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "fake loginctl failed",
+                ));
+            }
+            return Ok(Ran {
+                success: true,
+                code: Some(0),
+                stdout: output.to_owned(),
+                stderr: String::new(),
+            });
+        }
+        Ok(ok())
+    })
+}
+
+fn install_with_linger_probe(
+    setup: &Setup,
+    service: &Service,
+    stub: &Stub,
+    user: Option<&str>,
+    path: &Path,
+) -> (Result<(), CliError>, String) {
+    let var = linger_vars(path, user);
+    let linger = super::linger(&stub.run, &var);
+    setup.install_with_linger(service, None, stub, false, linger)
 }
 
 fn launchd() -> Manager {
@@ -400,6 +469,7 @@ fn a_write_that_fails_after_the_rename_restores_and_the_rerun_takes_the_changed_
             port: Some(4040),
             clock: &*setup.clock,
             hub_answers: false,
+            linger: None,
             out: &mut out,
             write: &failing,
         },
@@ -428,6 +498,111 @@ fn a_write_that_fails_after_the_rename_restores_and_the_rerun_takes_the_changed_
         .unwrap();
     assert_eq!(rerun.calls(), changed_row(&service));
     assert_eq!(fs::read_to_string(&service.unit).unwrap(), rendered);
+}
+
+#[test]
+fn systemd_install_warns_when_loginctl_reports_linger_off() {
+    let setup = Setup::new();
+    let service = setup.service(Manager::Systemd);
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    let stub = linger_stub(&loginctl, "Linger=no\n", false);
+    let (result, out) =
+        install_with_linger_probe(&setup, &service, &stub, Some("fiber-test-user"), path);
+    result.unwrap();
+    assert_eq!(
+        out,
+        format!(
+            "{}Warning: the hub and its sessions stop when this user's last login session ends; run `loginctl enable-linger` to keep them running.\n",
+            installed_line(&service)
+        )
+    );
+    assert_eq!(
+        stub.calls().first(),
+        Some(&format!(
+            "{} show-user fiber-test-user -p Linger",
+            loginctl.display()
+        ))
+    );
+}
+
+#[test]
+fn systemd_install_does_not_warn_when_linger_is_on_or_unknown() {
+    for (output, fail, user, has_loginctl) in [
+        ("Linger=yes\n", false, Some("fiber-test-user"), true),
+        ("Linger=no\n", true, Some("fiber-test-user"), true),
+        ("Linger=no\n", false, None, true),
+        ("Linger=no\n", false, Some("fiber-test-user"), false),
+    ] {
+        let setup = Setup::new();
+        let service = setup.service(Manager::Systemd);
+        let loginctl = fake_loginctl(&setup);
+        let path = if has_loginctl {
+            loginctl.parent().unwrap().to_path_buf()
+        } else {
+            let path = setup.dir.path().join("empty-bin");
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let stub = linger_stub(&loginctl, output, fail);
+        let (result, out) = install_with_linger_probe(&setup, &service, &stub, user, &path);
+        result.unwrap();
+        assert_eq!(out, installed_line(&service));
+        if user.is_none() || !has_loginctl {
+            assert_eq!(stub.calls(), changed_row(&service));
+        }
+    }
+}
+
+#[test]
+fn linger_parses_known_values_and_rejects_unparseable_lines() {
+    let setup = Setup::new();
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    for (stdout, expected) in [
+        ("Linger=yes\n", Some(true)),
+        ("Linger=no\r\n", Some(false)),
+        ("Linger = no\n", Some(false)),
+        ("other=yes\nLinger=no\n", Some(false)),
+        ("Linger no\n", None),
+        ("Linger=maybe\n", None),
+        ("", None),
+    ] {
+        let stub = linger_stub(&loginctl, stdout, false);
+        let var = linger_vars(path, Some("fiber-test-user"));
+        assert_eq!(super::linger(&stub.run, &var), expected, "{stdout:?}");
+    }
+}
+
+#[test]
+fn linger_does_not_parse_an_error_answer_from_stderr() {
+    let setup = Setup::new();
+    let loginctl = fake_loginctl(&setup);
+    let path = loginctl.parent().unwrap();
+    let program = loginctl.display().to_string();
+    let stub = Stub::new(move |line| {
+        if line.starts_with(&format!("{program} ")) {
+            return Ok(Ran {
+                success: false,
+                code: Some(1),
+                stdout: String::new(),
+                stderr: "Linger=no\n".to_owned(),
+            });
+        }
+        Ok(ok())
+    });
+    let var = linger_vars(path, Some("fiber-test-user"));
+    assert_eq!(super::linger(&stub.run, &var), None);
+}
+
+#[test]
+fn launchd_install_does_not_warn_even_with_an_off_linger_answer() {
+    let setup = Setup::new();
+    let service = setup.service(launchd());
+    let stub = Stub::unloaded();
+    let (result, out) = setup.install_with_linger(&service, None, &stub, false, Some(false));
+    result.unwrap();
+    assert_eq!(out, installed_line(&service));
 }
 
 #[test]
@@ -652,6 +827,7 @@ fn a_blank_first_stderr_line_adds_no_quote_to_the_error() {
                 Ok(Ran {
                     success: false,
                     code: Some(5),
+                    stdout: String::new(),
                     stderr: stderr.clone(),
                 })
             }
@@ -1144,7 +1320,11 @@ fn bounded_system_run_reports_the_exit_code_and_stderr() {
     let ran = fakes::within("sh", Deadline::after(DEADLINE), move || {
         system_run_bounded(
             "sh",
-            &["-c".to_owned(), "echo oops >&2; exit 3".to_owned(), failing],
+            &[
+                "-c".to_owned(),
+                "echo stdout; echo oops >&2; exit 3".to_owned(),
+                failing,
+            ],
             &fakes::clock::SystemClock,
         )
     })
@@ -1154,6 +1334,7 @@ fn bounded_system_run_reports_the_exit_code_and_stderr() {
         Ran {
             success: false,
             code: Some(3),
+            stdout: "stdout\n".to_owned(),
             stderr: "oops\n".to_owned(),
         }
     );
@@ -1488,6 +1669,7 @@ fn a_prompt_command_answers_through_the_bound() {
         Ran {
             success: true,
             code: Some(0),
+            stdout: String::new(),
             stderr: String::new(),
         }
     );
@@ -1647,19 +1829,19 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
     let dir = fakes::TempDir::new("cli-manager-lingering");
     let ready = fakes::children::Ready::new(dir.path());
     // The direct child writes its pid, writes one stderr line, then exits
-    // at once, leaving a background sleep holding the pipe open past the
+    // at once, leaving a background sleep holding only stderr open past the
     // bound: without the drain's own deadline the join would never return.
     let script = format!(
-        "echo $$ > '{}'; echo lingering >&2; (sleep 60 &)",
+        "echo $$ > '{}'; echo lingering >&2; (sleep 60 >/dev/null &)",
         ready.path().display()
     );
     let clock = FakeClock::new();
+    let due = clock.now() + MANAGER_WAIT;
     let (done_tx, done_rx) = mpsc::channel();
     let (wait_tx, wait_rx) = mpsc::channel();
     let worker = Arc::clone(&clock);
     thread::spawn(move || {
-        // The hook fires on this same thread, inside the drain wait:
-        // arming it here reaches the runner.
+        // The hook fires on this same thread, after the deadline check.
         super::on_drain_wait(move || {
             wait_tx.send(()).unwrap_or(());
         });
@@ -1671,32 +1853,33 @@ fn an_exited_child_with_a_lingering_descendant_is_reaped_within_its_wait() {
             ))
             .unwrap_or(());
     });
-    let pids = ready.wait(Deadline::after(DEADLINE));
+    let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
     assert_eq!(pids.len(), 1, "the child writes its own pid once");
     let group = pids[0];
-    // The direct child is already gone and the drain holds the pipe:
-    // the hook fires only in the post-exit drain wait, never on a
-    // live-child park at the same deadline, so advancing now takes
-    // the expiry path instead of the timeout.
-    Deadline::after(DEADLINE)
+    let watchdog = fakes::Watchdog::group(group);
+    // The direct child is already gone and stderr's drain remains open:
+    // reaching the hook proves the deadline check did not kill the group.
+    // Advance only after the runner parks at the deadline it checked.
+    Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&wait_rx)
-        .expect("the runner reaches its drain wait");
-    // Late wake past the drain-wait park to MANAGER_WAIT + 1 s; the drain
-    // wait is proven just above (ruling 6261259790).
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "late wake: one advance past a park proven at its exact instant just before (ruling 6261259790)"
-    )]
-    clock.advance(MANAGER_WAIT + Duration::from_secs(1));
-    let ran = Deadline::after(DEADLINE)
+        .expect("the runner reaches its post-check drain wait");
+    clock.advance_when_parked(
+        Some(due),
+        None,
+        MANAGER_WAIT,
+        &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
+    );
+    let ran = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&done_rx)
         .expect("the bound ends the run")
         .unwrap();
     assert!(ran.success);
     assert_eq!(ran.code, Some(0));
+    assert!(ran.stdout.is_empty());
     assert_eq!(ran.stderr, "lingering\n");
     assert!(
-        fakes::group_empties(group, Deadline::after(DEADLINE)),
+        fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
         "the kill leaves no descendant behind"
     );
+    watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
 }
