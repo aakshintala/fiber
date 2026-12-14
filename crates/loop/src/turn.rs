@@ -251,6 +251,14 @@ impl Loop {
             self.compaction.trigger_at,
             self.tool_search.as_ref(),
         );
+        // Keep the folded build separate from `self.preamble`: resume must
+        // build again, but the old prompt and tools still bind its reasoning.
+        let baseline = self.preamble_baseline.take();
+        let previous = self.preamble.as_ref().or(baseline.as_ref());
+        let preamble_changed = previous.is_some_and(|previous| {
+            previous.system_prompt != system_prompt || previous.tools != tools
+        });
+        crate::conversation::prune_for_preamble_change(&mut self.conversation, preamble_changed);
         // The loop owns the effective budget; the builder leaves it
         // absent and every build passes through here.
         event.budget = self.budget;

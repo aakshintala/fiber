@@ -300,9 +300,9 @@ pairing code, list devices and revoke one, through the hub commands
 
 | Command | What it does |
 |---|---|
-| `hub install [--port <port>]` | Registers the hub as a login service. Without `--port` it listens on its local socket only. With `--port` it also listens on `127.0.0.1:<port>`, where every connection presents a device token, and writes `hub.port`. |
+| `hub install [--port <port>]` | Registers the hub as a login service. Without `--port` it listens on its local socket only. With `--port` it also listens on `127.0.0.1:<port>`, where every connection presents a device token, and writes `hub.port`. On Linux it checks linger with `loginctl show-user $USER -p Linger`; when linger is off, it still installs and warns that the hub and its sessions stop when the user's last login session ends. Run `loginctl enable-linger` to keep them running. Fiber does not enable linger. |
 | `hub uninstall` | Removes the login service. Running sessions carry on. |
-| `hub status [--json]` | Prints whether the hub is running, its version, its port, the connected clients, the paired devices and whether the login service is installed. |
+| `hub status [--json]` | Prints whether the hub is running, its version, its port, the connected clients, the paired devices and whether the login service is installed. On Linux it also reports `linger: yes` or `linger: no` when the answer is known. |
 | `hub pair <device> [--address <url>]` | Prints a pairing code for a device of that name, and in a terminal draws a QR code that carries the pairing code, plus the address given with `--address`. The optional address must be a `ws://` or `wss://` URL; without it, the QR code carries the code alone. Pairing needs no `hub.port` setting. The code works once, within 10 minutes. |
 | `hub token list` | Lists paired devices: name, when paired, last connection. |
 | `hub token revoke <device>` | Revokes a device's token and closes its live connections. |
@@ -1146,6 +1146,11 @@ Every client reaches sessions through the hub, the local terminal included.
   the hub sends `session_deleted` or `session_archived` with its
   `session_id` and `project` (`docs/events.md`, "The envelope"), so every
   subscribed client drops its row and re-asks that project's counts.
+- **Only its start scan records a refusing socket as a crash.** At start,
+  an eligible non-keeper session whose socket refuses connections is
+  recorded as crashed and its stale socket is removed. Later scans leave a
+  refusing socket in place and retry it, because a resumed session may not
+  have bound its socket yet.
 - **It starts sessions with the internal session command**, in the workspace
   the client names. Whoever starts a session generates its id and passes it
   on that command's line, so the starter knows the id before the process
@@ -1167,6 +1172,11 @@ Every client reaches sessions through the hub, the local terminal included.
   `~/Library/LaunchAgents/<name>.plist` on macOS and
   `~/.config/systemd/user/<name>.service` on Linux, so each Fiber home has
   its own.
+  On Linux, install checks linger with `loginctl show-user $USER -p Linger`.
+  When linger is off, it still installs and warns that the hub and its sessions
+  stop when this user's last login session ends. Run `loginctl enable-linger`
+  to keep them running. Fiber does not enable linger because that changes a
+  system setting outside Fiber.
 - **The hub runs as the account that owns Fiber home** and is trusted as a
   session is. On its local socket, being that account is the authentication.
   Every connection to its port presents a device token, because any process
@@ -1515,7 +1525,9 @@ to session artifacts.
 - **The first device is paired on the hub's machine.** Where the hub is
   deployed, `fiber hub pair` mints the first code: by hand, or from a deploy
   script or a cloud console. The same local door is the way back in after a
-  stolen token revokes a person's devices.
+  stolen token revokes a person's devices. On Linux, systemd linger must be on
+  or the hub and its sessions stop when the user's last login session ends.
+  Run `loginctl enable-linger` on the hub's machine; Fiber does not enable it.
 
 ### Several hubs
 

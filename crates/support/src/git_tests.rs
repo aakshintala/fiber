@@ -15,6 +15,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -25,7 +26,8 @@ use std::time::Duration;
 
 use super::{
     OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
-    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    output_bounded, output_bounded_with_probe, output_with_probe, read_bounded,
+    read_gitdir_pointer, read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -50,6 +52,100 @@ fn repo(prefix: &str) -> TempDir {
     let home = TempDir::new(prefix);
     initialize_repo(home.path());
     home
+}
+
+#[test]
+fn git_macos_probe_accepts_only_an_injected_success() {
+    use std::os::unix::process::ExitStatusExt;
+
+    assert!(super::git_probe_succeeded(|| {
+        Ok(std::process::ExitStatus::from_raw(0))
+    }));
+    assert!(!super::git_probe_succeeded(|| {
+        Ok(std::process::ExitStatus::from_raw(1 << 8))
+    }));
+    assert!(!super::git_probe_succeeded(|| {
+        Err(std::io::Error::other("xcode-select was unavailable"))
+    }));
+}
+
+#[test]
+fn git_macos_gate_does_not_spawn_when_probe_fails() {
+    let dir = TempDir::new("git-macos-gate");
+    let git = dir.path().join("git");
+    let marker = dir.path().join("spawned");
+    fs::write(
+        &git,
+        "#!/bin/sh\nprintf spawned > \"$SPAWN_MARKER\"\nread -r _\n",
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&git).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&git, permissions).unwrap();
+
+    let (watchdog, marker_arg) = Watchdog::matching();
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut child = command("git");
+    child
+        .env("PATH", dir.path())
+        .env("SPAWN_MARKER", &marker)
+        .arg(&marker_arg)
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let (done, finished) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _sent = done.send(output_with_probe(&mut child, || false));
+    });
+    let result = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "a rejected unbounded git probe");
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+        "a failed availability probe returns the no-git error"
+    );
+    within(
+        "the unbounded git probe worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+
+    let (release_bounded, child_input_bounded) = UnixStream::pair().unwrap();
+    let mut bounded = command("git");
+    bounded
+        .env("PATH", dir.path())
+        .env("SPAWN_MARKER", &marker)
+        .arg(&marker_arg)
+        .stdin(Stdio::from(OwnedFd::from(child_input_bounded)));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
+    let (done_bounded, finished_bounded) = mpsc::channel();
+    let bounded_worker = thread::spawn(move || {
+        let result = output_bounded_with_probe(
+            &mut bounded,
+            Duration::from_secs(1),
+            worker_clock.as_ref(),
+            || false,
+        );
+        let _sent = done_bounded.send(result);
+    });
+    let bounded_result = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished_bounded, "a rejected bounded git probe");
+    assert_eq!(
+        bounded_result.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+        "the bounded helper returns the no-git error before spawning"
+    );
+    within(
+        "the bounded git probe worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || bounded_worker.join().unwrap(),
+    );
+
+    assert!(
+        !marker.exists(),
+        "git ran after the availability probe failed"
+    );
+    drop((release, release_bounded));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 fn run_git(dir: &Path, args: &[&str]) {
