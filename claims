@@ -404,3 +404,4 @@ docs/tools.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/l
 docs/system-prompt.md	fiber-6144	plan	2026-12-14T10:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6144-tool-doc-mismatches	
 crates/main/tests/providers/web_search.rs:709-710	fiber-6169	plan	2026-12-14T10:49:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
 providers/openrouter/providers/openrouter.lua:88-89	fiber-6169	plan	2026-12-14T10:49:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6169-openrouter-discovery-web-search	
+crates/cli/src/lib.rs	fiber-6149	grant	2026-12-14T10:52:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6149-hub-status-flags-and-leftovers	
