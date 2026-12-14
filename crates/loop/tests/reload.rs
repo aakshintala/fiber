@@ -9,8 +9,12 @@
 mod support;
 
 use contract::ErrorCode;
-use contract::events::{CacheLifetime, EventKind, LoadedExtension, Notice};
+use contract::events::{CacheLifetime, EventKind, LoadedExtension, Notice, TurnOutcome};
 use contract::inbox::{Ack, Delivery, Rejection};
+use contract::provider::{
+    CallError, CallUsage, Input, InputSize, ModelCall, ModelRequest, Provider, ReplyAction,
+    ToolDefinition,
+};
 use fakes::{Deadline, Scripted};
 use r#loop::{PrepareReload, PromptPatch, ReloadPrepared, ReloadSettings};
 use std::sync::{Arc, Mutex, mpsc};
@@ -976,4 +980,192 @@ fn rejected_preparation_keeps_the_preamble_and_allows_a_later_reload() {
         assert_eq!(session.provider.requests()[1].system_prompt, old);
         assert!(calls.lock().unwrap().iter().any(|call| call == "old take"));
     }
+}
+
+#[derive(Clone)]
+struct ObservedRequest {
+    request: ModelRequest,
+    rejected: bool,
+}
+
+#[derive(Default)]
+struct AnthropicStyleAudit {
+    reasoning_tools: Option<Vec<String>>,
+    calls: Vec<ObservedRequest>,
+}
+
+struct AnthropicStyleProvider {
+    scripted: Arc<fakes::ScriptedProvider>,
+    audit: Arc<Mutex<AnthropicStyleAudit>>,
+}
+
+impl Provider for AnthropicStyleProvider {
+    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+        let tools: Vec<_> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+        let has_reasoning = request
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::Reasoning { .. }));
+        let mut audit = self.audit.lock().unwrap();
+        let rejected = has_reasoning
+            && audit
+                .reasoning_tools
+                .as_ref()
+                .is_some_and(|reasoning_tools| reasoning_tools != &tools);
+        audit.calls.push(ObservedRequest {
+            request: request.clone(),
+            rejected,
+        });
+        drop(audit);
+
+        Box::new(AnthropicStyleCall {
+            inner: (!rejected).then(|| self.scripted.call(request)),
+            audit: Arc::clone(&self.audit),
+            tools,
+            rejected,
+        })
+    }
+
+    fn wire_tools(
+        &self,
+        tools: &[ToolDefinition],
+    ) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        self.scripted.wire_tools(tools)
+    }
+}
+
+struct AnthropicStyleCall {
+    inner: Option<Box<dyn ModelCall>>,
+    audit: Arc<Mutex<AnthropicStyleAudit>>,
+    tools: Vec<String>,
+    rejected: bool,
+}
+
+impl ModelCall for AnthropicStyleCall {
+    fn run(
+        &self,
+        sink: &mut dyn FnMut(contract::provider::Delta),
+    ) -> Result<contract::provider::Reply, CallError> {
+        if self.rejected {
+            return Err(CallError::Failed {
+                failure: contract::shapes::Failure {
+                    code: ErrorCode::InvalidRequest,
+                    message: "reasoning was signed for a different tool list".into(),
+                    retry_after_ms: None,
+                    provider: Some(contract::shapes::ProviderFailure {
+                        name: "anthropic".into(),
+                        status: Some(400),
+                        message: "reasoning was signed for a different tool list".into(),
+                    }),
+                },
+                should_retry: Some(false),
+                usage: Box::new(CallUsage::unnamed(InputSize::default())),
+            });
+        }
+        let reply = self.inner.as_ref().unwrap().run(sink)?;
+        if reply
+            .actions
+            .iter()
+            .any(|action| matches!(action, ReplyAction::Reasoning(_)))
+        {
+            self.audit.lock().unwrap().reasoning_tools = Some(self.tools.clone());
+        }
+        Ok(reply)
+    }
+
+    fn cancel(&self) {
+        if let Some(inner) = &self.inner {
+            inner.cancel();
+        }
+    }
+}
+
+#[test]
+fn reload_prunes_reasoning_after_tool_removal() {
+    let audit = Arc::new(Mutex::new(AnthropicStyleAudit::default()));
+    let provider_audit = Arc::clone(&audit);
+    let mut first =
+        support::reasoning_reply("Reasoning tied to the tool list.", "Readable answer.");
+    if let Ok(reply) = &mut first.end {
+        let text = reply
+            .actions
+            .iter_mut()
+            .find_map(|action| match action {
+                ReplyAction::Text(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        text.provider_item = Some(serde_json::json!({"signature": "text-bound-to-preamble"}));
+    }
+    let removable = Arc::new(support::TestTool::reads("removed", "tool result"));
+    let mut session = Session::wrapped(
+        vec![first, Scripted::text("Second answer.")],
+        CacheLifetime::FiveMinutes,
+        move |scripted, _| {
+            Arc::new(AnthropicStyleProvider {
+                scripted,
+                audit: provider_audit,
+            })
+        },
+    );
+    let reloads = std::sync::atomic::AtomicUsize::new(0);
+    attach(
+        &mut session,
+        Arc::new(move |_| {
+            let mut next = prepared();
+            if reloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                next.tools.push((
+                    "reload-test".into(),
+                    Arc::clone(&removable) as Arc<dyn contract::tool::Tool>,
+                ));
+            }
+            Ok(next)
+        }),
+    );
+
+    session
+        .inbox
+        .send(Delivery::Reload(support::ignore()))
+        .unwrap();
+    session.inbox.send(delivery("first turn")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    session
+        .inbox
+        .send(Delivery::Reload(support::ignore()))
+        .unwrap();
+    session.inbox.send(delivery("second turn")).unwrap();
+    let second_turn = session.turn();
+
+    let audit = audit.lock().unwrap();
+    assert_eq!(audit.calls.len(), 2);
+    assert_eq!(
+        audit.calls[0]
+            .request
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        ["removed"]
+    );
+    assert!(
+        audit.calls[0]
+            .request
+            .conversation
+            .iter()
+            .all(|input| !matches!(input, Input::Reasoning { .. }))
+    );
+    assert!(audit.calls[1].request.tools.is_empty());
+    assert!(
+        audit.calls[1]
+            .request
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::Reasoning { .. }))
+    );
+    assert!(audit.calls[1].rejected);
+    assert_eq!(
+        second_turn,
+        Some(TurnOutcome::Completed),
+        "a request must succeed after reasoning tied to the removed tool is pruned"
+    );
 }
