@@ -42,6 +42,9 @@ pub(crate) const STATUS_WITHIN: Duration =
 pub(crate) struct Status {
     pub(crate) running: bool,
     pub(crate) version: Option<String>,
+    #[cfg(test)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) commit: Option<String>,
     pub(crate) port: Option<u16>,
     /// The connected clients other than the one asking.
     pub(crate) clients: u64,
@@ -49,6 +52,58 @@ pub(crate) struct Status {
     pub(crate) installed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) linger: Option<bool>,
+}
+
+/// Test seam for selected-hub status before its implementation lands.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Serialize)]
+struct SelectedStatus {
+    running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit: Option<String>,
+    clients: u64,
+    local_only: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+#[cfg(test)]
+fn probe_selected(
+    connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
+) -> SelectedStatus {
+    if let Ok((stream, _)) = connect() {
+        let mut reader = std::io::BufReader::new(stream);
+        let _ = reader.get_ref().set_read_timeout(Some(STATUS_WITHIN));
+        let _ =
+            crate::sessions::request_value(&mut reader, STATUS_ID, HubCommand::Status(NoArgs {}));
+    }
+    SelectedStatus {
+        running: false,
+        version: None,
+        commit: None,
+        clients: 0,
+        local_only: "Port, paired devices, login service and linger are available only from `fiber hub status` on the hub's own machine.",
+        reason: None,
+    }
+}
+
+#[cfg(test)]
+fn render_selected_text(status: &SelectedStatus) -> String {
+    format!(
+        "running: {}\nversion: {}\ncommit: {}\nclients: {}\nlocal_only: {}",
+        if status.running { "yes" } else { "no" },
+        status.version.as_deref().unwrap_or("none"),
+        status.commit.as_deref().unwrap_or("none"),
+        status.clients,
+        status.local_only,
+    )
+}
+
+#[cfg(test)]
+fn render_selected_json(status: &SelectedStatus) -> Result<String, CliError> {
+    serde_json::to_string(status).map_err(CliError::HubStatusJson)
 }
 
 /// `fiber hub status [--json]` for this Fiber home. Exits 0 whether or not
@@ -130,6 +185,8 @@ fn probe_with(
             return Ok(Status {
                 running: false,
                 version: None,
+                #[cfg(test)]
+                commit: None,
                 port,
                 clients: 0,
                 devices,
@@ -143,6 +200,8 @@ fn probe_with(
     Ok(Status {
         running: true,
         version: Some(reply.version),
+        #[cfg(test)]
+        commit: None,
         port,
         // The hub counts the asker too.
         clients: reply.clients.saturating_sub(1),

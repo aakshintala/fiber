@@ -57,6 +57,36 @@ fn home_and_workspace(root: &fakes::TempDir) -> (PathBuf, PathBuf) {
 }
 
 #[test]
+fn named_status_selects_the_named_probe_and_local_status_keeps_its_exit_code() {
+    let mut selected = None;
+    let code = status(
+        Some("box"),
+        true,
+        |name, json| {
+            selected = Some((name.to_owned(), json));
+            0
+        },
+        |_| panic!("a named status must not use local status"),
+    );
+
+    assert_eq!(selected, Some(("box".to_owned(), true)));
+    assert_eq!(code, 0);
+
+    assert_eq!(
+        status(
+            None,
+            false,
+            |_, _| panic!("local status must not connect to a selected hub"),
+            |json| {
+                assert!(!json);
+                17
+            },
+        ),
+        17
+    );
+}
+
+#[test]
 fn configure_without_a_current_directory_is_io_failed_naming_it() {
     let root = fakes::TempDir::new("hcfg");
     let (home, _) = home_and_workspace(&root);

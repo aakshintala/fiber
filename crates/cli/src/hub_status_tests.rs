@@ -15,6 +15,7 @@ use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::fd::AsFd;
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt;
@@ -34,8 +35,8 @@ use fakes::clock::FakeClock;
 use serde_json::{Value, json};
 
 use super::{
-    Diagnostic, STATUS_WITHIN, Status, diagnose, diagnose_with, installed, probe, probe_with,
-    render_json, render_text,
+    Diagnostic, STATUS_WITHIN, Status, diagnose, diagnose_with, installed, probe, probe_selected,
+    probe_with, render_json, render_selected_json, render_selected_text, render_text,
 };
 use crate::CliError;
 use crate::hub_unit::{Manager, name};
@@ -51,6 +52,11 @@ fn home() -> (fakes::TempDir, PathBuf) {
     let home = dir.path().join("home");
     fs::create_dir_all(home.join("run")).unwrap();
     (dir, home)
+}
+
+fn unused_tcp_port() -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.local_addr().unwrap().port()
 }
 
 fn hub_line(kind: &str, payload: Value) -> String {
@@ -91,6 +97,29 @@ fn fake_hub(
     (got, handle)
 }
 
+/// A hub on `home`'s `run/hub` for one client: it says the supplied
+/// `hub_hello`, reads the one command line and sends it on, then runs
+/// `then` with the stream.
+fn fake_hub_with_hello(
+    home: &Path,
+    hello: Value,
+    then: impl FnOnce(UnixStream) + Send + 'static,
+) -> (Receiver<String>, JoinHandle<()>) {
+    let listener = UnixListener::bind(home.join("run/hub")).unwrap();
+    let (sent, got) = mpsc::channel();
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .write_all(hub_line("hub_hello", hello).as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        sent.send(line).unwrap_or(());
+        then(stream);
+    });
+    (got, handle)
+}
+
 /// Holds the connection open until the client closes it.
 fn hold(stream: &UnixStream) {
     stream.set_read_timeout(Some(DEADLINE)).unwrap();
@@ -116,6 +145,7 @@ fn no_socket_is_not_running_and_starts_no_hub() {
         Status {
             running: false,
             version: None,
+            commit: None,
             port: None,
             clients: 0,
             devices: Vec::new(),
@@ -148,6 +178,55 @@ fn a_hub_that_does_not_say_hub_hello_is_a_failure() {
 }
 
 #[test]
+fn a_configured_port_is_not_reported_when_no_hub_is_listening() {
+    let (_dir, home) = home();
+    config::replace_global(&home, "hub.port", Some(json!(4040))).unwrap();
+
+    let status = probed(&home, ANSWER).unwrap();
+
+    assert!(!status.running);
+    assert_eq!(status.port, None);
+}
+
+#[test]
+fn a_running_hub_does_not_report_a_configured_unbound_port() {
+    let (_dir, home) = home();
+    let port = unused_tcp_port();
+    config::replace_global(&home, "hub.port", Some(json!(port))).unwrap();
+    let _hub = fake_hub(&home, |mut stream| {
+        stream
+            .write_all(accepted("c_status", "1.2.3", 1).as_bytes())
+            .unwrap();
+        hold(&stream);
+    });
+
+    let status = probed(&home, ANSWER).unwrap();
+
+    assert!(status.running);
+    assert_eq!(status.port, None);
+}
+
+#[test]
+fn a_running_hub_reports_a_configured_port_while_it_is_listening() {
+    let (_dir, home) = home();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    config::replace_global(&home, "hub.port", Some(json!(port))).unwrap();
+    let _hub = fake_hub(&home, |mut stream| {
+        stream
+            .write_all(accepted("c_status", "1.2.3", 1).as_bytes())
+            .unwrap();
+        hold(&stream);
+    });
+
+    let status = probed(&home, ANSWER).unwrap();
+
+    assert!(status.running);
+    assert_eq!(status.port, Some(port));
+    drop(listener);
+}
+
+#[test]
 fn a_running_hub_reports_its_version_and_the_other_clients() {
     let (_dir, home) = home();
     let (got, _hub) = fake_hub(&home, |mut stream| {
@@ -165,6 +244,111 @@ fn a_running_hub_reports_its_version_and_the_other_clients() {
     assert_eq!(
         request,
         json!({"id": "c_status", "command": "status", "args": {}})
+    );
+}
+
+#[test]
+fn selected_status_uses_remote_hello_and_reply_without_local_host_fields() {
+    let (stream, mut peer) = UnixStream::pair().unwrap();
+    peer.set_read_timeout(Some(DEADLINE)).unwrap();
+    let hello: contract::HubLine = serde_json::from_str(&hub_line(
+        "hub_hello",
+        json!({"fiber_version": "2.3.4", "fiber_commit": "remote-commit"}),
+    ))
+    .unwrap();
+    let (sent, got) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut request = String::new();
+        BufReader::new(peer.try_clone().unwrap())
+            .read_line(&mut request)
+            .unwrap();
+        sent.send(request).unwrap();
+        peer.write_all(accepted("c_status", "reply-version", 4).as_bytes())
+            .unwrap();
+    });
+    let mut connection = Some((stream, hello));
+    let mut connect = || Ok(connection.take().expect("selected hub connects"));
+
+    let status = probe_selected(&mut connect);
+    server.join().unwrap();
+    let request: Value =
+        serde_json::from_str(&Deadline::after(DEADLINE).recv(&got).unwrap()).unwrap();
+    assert_eq!(request["command"], "status");
+
+    let json: Value = serde_json::from_str(&render_selected_json(&status).unwrap()).unwrap();
+    assert_eq!(json["running"], true);
+    assert_eq!(json["version"], "2.3.4");
+    assert_eq!(json["commit"], "remote-commit");
+    assert_eq!(json["clients"], 3);
+    let local_only = json["local_only"].as_str().unwrap();
+    for fact in [
+        "Port",
+        "paired devices",
+        "login service",
+        "linger",
+        "fiber hub status",
+        "available only",
+    ] {
+        assert!(local_only.contains(fact), "{local_only}");
+    }
+    assert!(json.get("reason").is_none());
+    for local in ["port", "devices", "installed", "linger"] {
+        assert!(json.get(local).is_none(), "selected status has no {local}");
+    }
+    let text = render_selected_text(&status);
+    assert!(text.contains("version: 2.3.4"), "{text}");
+    assert!(text.contains("commit: remote-commit"), "{text}");
+    assert!(text.contains("clients: 3"), "{text}");
+    assert!(text.contains(local_only), "{text}");
+    for local in ["port:", "devices:", "installed:", "linger:"] {
+        assert!(
+            !text.contains(local),
+            "selected status has no {local}: {text}"
+        );
+    }
+}
+
+#[test]
+fn selected_status_reports_an_unreachable_hub_with_its_reason() {
+    let mut connect = || {
+        Err(doors::Error::Local(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "socket absent",
+        )))
+    };
+
+    let status = probe_selected(&mut connect);
+
+    let json: Value = serde_json::from_str(&render_selected_json(&status).unwrap()).unwrap();
+    assert_eq!(json["running"], false);
+    assert_eq!(json["reason"], "socket absent");
+    assert!(json.get("version").is_none());
+    assert!(json.get("commit").is_none());
+    assert_eq!(json["clients"], 0);
+}
+
+#[test]
+fn local_status_includes_the_commit_from_hub_hello() {
+    let (_dir, home) = home();
+    let (got, _hub) = fake_hub_with_hello(
+        &home,
+        json!({"fiber_version": "1.2.3", "fiber_commit": "build-commit"}),
+        |mut stream| {
+            stream
+                .write_all(accepted("c_status", "1.2.3", 1).as_bytes())
+                .unwrap();
+            hold(&stream);
+        },
+    );
+    let status = probed(&home, ANSWER).unwrap();
+    let request: Value =
+        serde_json::from_str(&Deadline::after(DEADLINE).recv(&got).unwrap()).unwrap();
+    assert_eq!(request["command"], "status");
+
+    let json = serde_json::to_value(status).unwrap();
+    assert_eq!(
+        json.get("commit").and_then(Value::as_str),
+        Some("build-commit")
     );
 }
 
@@ -664,11 +848,19 @@ fn devices_are_the_sorted_regular_files() {
 fn the_port_is_the_global_hub_port_only() {
     let (_dir, home) = home();
     assert_eq!(probed(&home, ANSWER).unwrap().port, None);
-    fs::write(home.join("config.json"), r#"{"hub": {"port": 4040}}"#).unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let global_port = listener.local_addr().unwrap().port();
+    config::replace_global(&home, "hub.port", Some(json!(global_port))).unwrap();
     let project = home.join("projects/-w");
     fs::create_dir_all(&project).unwrap();
     fs::write(project.join("config.json"), r#"{"hub": {"port": 5050}}"#).unwrap();
-    assert_eq!(probed(&home, ANSWER).unwrap().port, Some(4040));
+    let _hub = fake_hub(&home, |mut stream| {
+        stream
+            .write_all(accepted("c_status", "1.2.3", 1).as_bytes())
+            .unwrap();
+        hold(&stream);
+    });
+    assert_eq!(probed(&home, ANSWER).unwrap().port, Some(global_port));
 }
 
 #[test]
@@ -717,6 +909,7 @@ fn running() -> Status {
     Status {
         running: true,
         version: Some("0.0.1".to_owned()),
+        commit: Some("abc123".to_owned()),
         port: Some(4040),
         clients: 1,
         devices: vec!["laptop".to_owned(), "phone".to_owned()],
@@ -729,6 +922,7 @@ fn stopped() -> Status {
     Status {
         running: false,
         version: None,
+        commit: None,
         port: None,
         clients: 0,
         devices: Vec::new(),
@@ -741,11 +935,11 @@ fn stopped() -> Status {
 fn the_text_names_each_field() {
     assert_eq!(
         render_text(&running()),
-        "running: yes\nversion: 0.0.1\nport: 4040\nclients: 1\ndevices: laptop, phone\ninstalled: yes\nlinger: no"
+        "running: yes\nversion: 0.0.1\ncommit: abc123\nport: 4040\nclients: 1\ndevices: laptop, phone\ninstalled: yes\nlinger: no"
     );
     assert_eq!(
         render_text(&stopped()),
-        "running: no\nversion: none\nport: none\nclients: 0\ndevices: none\ninstalled: no"
+        "running: no\nversion: none\ncommit: none\nport: none\nclients: 0\ndevices: none\ninstalled: no"
     );
 }
 
@@ -753,7 +947,7 @@ fn the_text_names_each_field() {
 fn the_json_is_one_line_in_field_order() {
     assert_eq!(
         render_json(&running()).unwrap(),
-        r#"{"running":true,"version":"0.0.1","port":4040,"clients":1,"devices":["laptop","phone"],"installed":true,"linger":false}"#
+        r#"{"running":true,"version":"0.0.1","commit":"abc123","port":4040,"clients":1,"devices":["laptop","phone"],"installed":true,"linger":false}"#
     );
     assert_eq!(
         render_json(&stopped()).unwrap(),
@@ -944,7 +1138,7 @@ fn linux_hub_status_reports_the_linger_answer_in_text_and_json() {
     assert_eq!(text.status.code(), Some(0));
     assert_eq!(
         child_status_text(text),
-        "running: no\nversion: none\nport: none\nclients: 0\ndevices: none\ninstalled: no\n"
+        "running: no\nversion: none\ncommit: none\nport: none\nclients: 0\ndevices: none\ninstalled: no\n"
     );
     let json = child_output(name, "json", &vars);
     assert_eq!(json.status.code(), Some(0));

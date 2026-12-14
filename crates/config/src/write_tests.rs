@@ -413,6 +413,18 @@ fn removing_the_last_entry_removes_the_emptied_objects() {
 }
 
 #[test]
+fn clearing_the_last_hub_setting_removes_its_empty_parent_object() {
+    let home = TempDir::new("fiber-write-clear-hub");
+    replace_global(home.path(), "hub.default", Some(json!("box"))).unwrap();
+
+    assert!(clear_global_if_equals(home.path(), "hub.default", &json!("box")).unwrap());
+
+    let root: Value =
+        serde_json::from_slice(&fs::read(home.path().join("config.json")).unwrap()).unwrap();
+    assert_eq!(root, json!({}));
+}
+
+#[test]
 fn a_repository_file_that_is_a_link_is_refused() {
     let dirs = Layers::new();
     fs::create_dir_all(dirs.workspace().join(".fiber")).unwrap();
