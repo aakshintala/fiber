@@ -510,6 +510,10 @@ pub fn spawn_if_due(
     }
 }
 
+pub(crate) fn retain_by_name(models: Vec<ModelData>) -> Vec<ModelData> {
+    retain_capable_models(models, &[], &CatalogMeta::default(), &Value::Null)
+}
+
 /// Merge the cached catalog into rows before provider admission validates them.
 pub fn merge_admission(
     home: &Path,
@@ -519,7 +523,7 @@ pub fn merge_admission(
     enabled: bool,
 ) -> Vec<ModelData> {
     let Some(metadata) = provider_metadata(extension_dir, provider) else {
-        return retain_capable_models(cautious(models), &[], &CatalogMeta::default(), &Value::Null);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let catalog = load_catalog(home, enabled, &models, &meta);
@@ -560,7 +564,7 @@ pub(crate) fn merge_admission_prepared(
     catalog: Option<&Value>,
 ) -> Vec<ModelData> {
     let Some(metadata) = metadata else {
-        return retain_capable_models(cautious(models), &[], &CatalogMeta::default(), &Value::Null);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let empty = Value::Object(Default::default());
@@ -621,10 +625,9 @@ const NON_CHAT_MODEL_MARKERS: &[&str] = &[
 
 fn is_non_chat_model(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
-    id == "sam-3.1"
-        || NON_CHAT_MODEL_MARKERS
-            .iter()
-            .any(|marker| id.contains(marker))
+    NON_CHAT_MODEL_MARKERS
+        .iter()
+        .any(|marker| id.contains(marker))
 }
 
 fn generated_models(file: &Value) -> Vec<ModelData> {
@@ -1140,18 +1143,7 @@ pub fn apply(
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, meta);
-                let exact_deprecated = projected
-                    .get(&source)
-                    .and_then(|models| models.get(&id))
-                    .and_then(|entry| entry.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("deprecated");
-                let base_deprecated = canonical_catalog_id(&id)
-                    .and_then(|base| projected.get(&source).and_then(|models| models.get(base)))
-                    .and_then(|entry| entry.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("deprecated");
-                if exact_deprecated || base_deprecated {
+                if catalog_status(projected, &source, &id) == Some("deprecated") {
                     applied.deprecated.insert(format!("{name}/{}", model.id));
                 }
             }
@@ -1326,6 +1318,22 @@ fn catalog_entry<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a V
     models
         .get(id)
         .or_else(|| canonical_catalog_id(id).and_then(|alias| models.get(alias)))
+}
+
+// A deprecated undated row applies to dated snapshots, even when a snapshot has its own row.
+fn catalog_status<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a str> {
+    let exact = catalog_entry(catalog, source, id).and_then(status_of);
+    if exact == Some("deprecated") {
+        return exact;
+    }
+    canonical_catalog_id(id)
+        .and_then(|base| catalog_entry(catalog, source, base).and_then(status_of))
+        .filter(|status| *status == "deprecated")
+        .or(exact)
+}
+
+fn status_of(entry: &Value) -> Option<&str> {
+    entry.get("status").and_then(Value::as_str)
 }
 
 // The catalog gives dated snapshots suffixes such as `-2024-08-06`.

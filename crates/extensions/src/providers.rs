@@ -973,12 +973,7 @@ impl Providers {
             );
         } else {
             // Cached rows have no package overlay; filter them without changing their fields.
-            *models = crate::models_dev::retain_capable_models(
-                std::mem::take(models),
-                &[],
-                &crate::models_dev::CatalogMeta::default(),
-                &serde_json::Value::Null,
-            );
+            *models = crate::models_dev::retain_by_name(std::mem::take(models));
         }
         let mut notices: Vec<_> = leave_out_omitted(provider, extension, models)
             .into_iter()
