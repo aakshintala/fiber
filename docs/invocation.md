@@ -213,10 +213,12 @@ never in the issue link, in either of its forms. It also holds the shapes of the
 **Setting up.** `fiber setup` asks, in this order, and each answer runs the
 command that already does that job:
 
-1. which providers to sign in to: the installed providers that log in, with
-   any that already have a stored credential marked and not selected. Each
-   one picked runs that provider's login, as `fiber login <name>` does,
-   reviewer pick included (`docs/model-routing.md`, "Logging in").
+1. which providers to sign in to: installed providers eligible for
+   `fiber login`, including those that declare a browser login. Function-credential
+   providers are omitted. A provider with a stored credential is marked and
+   not selected. Each selected provider runs its login, as `fiber login
+   <name>` does, including the reviewer pick (`docs/model-routing.md`,
+   "Logging in").
 2. whether to import Claude Code's or Codex's configuration, offered for each
    source whose directory exists and has no completed receipt. Yes runs
    `fiber import` for it (`docs/configuration.md`, "Importing").

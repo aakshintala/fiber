@@ -693,6 +693,43 @@ fn without_providers_the_first_and_third_steps_skip_and_nothing_is_asked() {
 const AFTER_THE_PICK: &str = "`fiber setup` login after the provider pick";
 
 #[test]
+fn setup_does_not_store_function_credential_provider() {
+    for name in ["bedrock", "vertex"] {
+        let setup = Setup::new();
+        let package = setup.root.path().join(format!("pkg-{name}"));
+        support::package::copy_package(name, &package, "", "");
+        let installed = setup.run_setup(
+            &["extension", "install", package.to_str().unwrap()],
+            None,
+            &[],
+        );
+        assert_eq!(installed.code, Some(0), "stderr: {}", installed.stderr);
+
+        let run = setup.run_setup(
+            &["setup", "--provider", name, "--no-hub", "--no-completions"],
+            Some("must-not-be-read\n"),
+            &[],
+        );
+        assert_eq!(run.code, Some(2), "stderr: {}", run.stderr);
+        assert!(run.stderr.contains(name), "{}", run.stderr);
+        assert!(!run.stderr.contains("must-not-be-read"), "{}", run.stderr);
+        assert!(
+            !setup.home().join("credentials").exists(),
+            "{} wrote a credential",
+            name
+        );
+        if setup.home().join("config.json").exists() {
+            let config = read_json(&setup.home().join("config.json"));
+            assert!(
+                config["providers"][name]["credential"].is_null(),
+                "{} wrote a global credential label: {config}",
+                name
+            );
+        }
+    }
+}
+
+#[test]
 fn picking_a_fresh_provider_in_the_first_question_logs_in_on_setups_reader() {
     let setup = Setup::new();
     let server = ProviderServer::start([]).unwrap();
