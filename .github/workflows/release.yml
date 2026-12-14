@@ -967,8 +967,12 @@ jobs:
     needs: [nightly-preflight, nightly-publish]
     if: always() && needs.nightly-preflight.outputs.nightly-needed == 'publish' && needs.nightly-preflight.result == 'success' && needs.nightly-publish.result == 'success'
     runs-on: ubuntu-24.04
-    # The previous-nightly install, update, session and probe get 30 minutes,
-    # with a 30-second buffer (docs/ci.md, "Job time limits").
+    # The last 16 completed runs had a 2m08s median (run IDs 49252838972,
+    # 49118142760, 49064072434, 49044830967, 48719165566, 48490423644,
+    # 47484957276, 46581705384, 46358200573, 46228043845, 46110934499,
+    # 43714663416, 42627893054, 42368868404, 42220374435, 42031808070).
+    # With fewer than 20 runs, keep a generous 31-minute bound for the
+    # previous-nightly install, update, session and probe (docs/ci.md, "Job time limits").
     timeout-minutes: 31
     permissions:
       contents: read
