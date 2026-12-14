@@ -37,6 +37,9 @@ mod live;
 pub(crate) mod opened;
 mod steer;
 
+#[cfg(test)]
+mod blocked_before_message;
+
 pub(crate) use card::DrawSummary;
 #[cfg(test)]
 use group::Section;

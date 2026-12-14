@@ -2173,6 +2173,20 @@ impl App {
             }
             self.outbox.settled(id);
         }
+        if let Some(session) = session.as_ref()
+            && self
+                .outbox
+                .pending
+                .get(id)
+                .is_some_and(|(kind, _)| *kind == Kind::Prompt)
+            && self
+                .outbox
+                .startup_mcp
+                .as_ref()
+                .is_some_and(|progress| progress.session == *session)
+        {
+            self.end_mcp_progress(session);
+        }
         match self.outbox.pending.get(id) {
             None => {}
             // Another client may have dropped or amended the row first.
