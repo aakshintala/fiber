@@ -1160,9 +1160,23 @@ fn reload_prunes_reasoning_after_tool_removal() {
             .request
             .conversation
             .iter()
-            .any(|input| matches!(input, Input::Reasoning { .. }))
+            .all(|input| !matches!(input, Input::Reasoning { .. }))
     );
-    assert!(audit.calls[1].rejected);
+    assert!(
+        audit.calls[1]
+            .request
+            .conversation
+            .iter()
+            .any(|input| matches!(
+                input,
+                Input::Assistant {
+                    text,
+                    provider_item: None,
+                    ..
+                } if text == "Readable answer."
+            ))
+    );
+    assert!(!audit.calls[1].rejected);
     assert_eq!(
         second_turn,
         Some(TurnOutcome::Completed),
