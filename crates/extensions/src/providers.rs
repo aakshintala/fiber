@@ -1925,7 +1925,7 @@ impl Providers {
             .and_then(|(value, _)| value.as_str());
         let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
         let typed = per_run.or(resumed).or(fallback).ok_or(Error::NoModel)?;
-        self.resolve(typed)
+        self.resolve_named(&self.naming(), config, typed)
     }
 
     /// A model as a person types it: the exact `provider/model`, then the
