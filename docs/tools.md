@@ -1447,7 +1447,9 @@ backend.
   size.
 - The cap is the 16 KiB default ("Bounded results"). A cut keeps the start of
   the page, and the whole markdown is in the artifact.
-- A download larger than 10 MiB fails with `too_large`.
+- Fiber decodes `gzip` and `deflate` response bodies before it handles the
+  content type. The 10 MiB download limit applies to decoded bytes; a larger
+  response fails with `too_large`.
 - Each request times out after 60 seconds, and the whole fetch, redirects
   included, after 5 minutes. Both fail with `timeout`.
 - An address that does not accept a connection within 15 seconds is skipped
@@ -1788,7 +1790,9 @@ flags").
   decoded text could match.
 - It searches messages from the person and the model, the inputs of tool
   calls, and their outputs, including the full outputs in `artifacts/`. A
-  search never returns `session_search`'s own calls or their results.
+  search never returns `session_search`'s own calls or their results. It also
+  excludes the codemode action that launched the active search, including its
+  input and output.
 - Each hit is labelled `message`, `tool_input` or `tool_output`. `message` is
   the text of `turn_started` message items, `steering_applied`,
   `text_completed`, and the answers in `interaction_resolved`. `tool_input` is
