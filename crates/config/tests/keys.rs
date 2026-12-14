@@ -15,7 +15,6 @@ const STR: &str = "a string";
 const ROLE: &str = "a model reference, or an object with `model`, the reference";
 const BOOL: &str = "true or false";
 const COUNT: &str = "a whole number of zero or more";
-const NUMBER: &str = "a number";
 const FRACTION: &str = "a number in (0, 1]";
 const LIST: &str = "a list of strings";
 const WARM_CAP: &str = "a whole number less than 12";
@@ -139,7 +138,7 @@ fn rows() -> Vec<(&'static [&'static str], Value, Value, &'static str, bool)> {
             &["compaction", "window_fraction"],
             json!(0.5),
             json!("half"),
-            NUMBER,
+            FRACTION,
             true,
         ),
         (
