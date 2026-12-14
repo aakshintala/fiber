@@ -2357,7 +2357,7 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
         |grid| {
             grid.contents.contains("Hello.")
                 && grid.contents.contains("▣ completed")
-                && grid.contents.contains("Working")
+                && working_elapsed(&grid.contents)
         },
     );
     server.release_one();
