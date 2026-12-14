@@ -222,3 +222,5 @@ crates/loop/src/reviewer.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-701
 crates/loop/src/history.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
 docs/permissions.md	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
 crates/loop/tests/reviewer.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
+crates/loop/src/lib.rs	fiber-6124	plan	2026-12-14T00:39:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
+crates/loop/src/resume.rs	fiber-6124	plan	2026-12-14T00:39:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
