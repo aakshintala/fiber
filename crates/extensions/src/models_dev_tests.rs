@@ -1249,3 +1249,107 @@ fn enrich_keeps_package_fields_discovery_leaves_unset() {
     );
     assert_eq!(model.context_window, Some(200_000));
 }
+
+#[test]
+fn package_request_fields_survive_discovery() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "package-fields",
+            "protocol": "anthropic-messages",
+            "base_url": "https://api.anthropic.com/v1"
+        },
+        {
+            "id": "openrouter/model",
+            "protocol": "openai-completions",
+            "base_url": "https://openrouter.ai/api/v1",
+            "compat": {"cache_key_field": "session_id", "reasoning_object": true},
+            "context_window": 32768
+        },
+        {
+            "id": "explicit-search",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "web_search": "discovery-search"
+        }
+    ]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "package-fields",
+            "wire_model": "package-wire-model",
+            "protocol": "anthropic-messages",
+            "base_url": "https://api.anthropic.com/v1",
+            "compat": {"thinking_budget": true},
+            "deferred_tools": true,
+            "extra_body": {"store": false},
+            "context_window": 200000,
+            "web_search": "web_search_20250305",
+            "thinking_levels": ["low", "high"],
+            "thinking_default": "high"
+        },
+        {
+            "id": "openrouter/model",
+            "protocol": "openai-completions",
+            "base_url": "https://openrouter.ai/api/v1",
+            "compat": {"cache_key_field": "session_id"},
+            "context_window": 16384,
+            "web_search": "openrouter:web_search"
+        },
+        {
+            "id": "explicit-search",
+            "protocol": "openai-responses",
+            "base_url": "https://api.openai.com/v1",
+            "web_search": "package-search"
+        }
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: generated.clone(),
+        meta: Some(CatalogMeta::default()),
+    };
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), None);
+    let [package, openrouter, explicit] = admitted.as_slice() else {
+        panic!("all discovered models remain listed: {admitted:?}");
+    };
+
+    assert_eq!(package.protocol, config::Protocol::AnthropicMessages);
+    assert_eq!(package.base_url, "https://api.anthropic.com/v1");
+    assert_eq!(package.wire_model.as_deref(), Some("package-wire-model"));
+    assert_eq!(package.web_search.as_deref(), Some("web_search_20250305"));
+    assert!(package.deferred_tools);
+    assert_eq!(
+        package.compat,
+        json!({"thinking_budget": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        package.extra_body,
+        json!({"store": false}).as_object().unwrap().clone()
+    );
+    assert_eq!(
+        package.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(
+        package.thinking_default,
+        Some(contract::ThinkingLevel::High)
+    );
+
+    assert_eq!(openrouter.context_window, Some(32768));
+    assert_eq!(
+        openrouter.web_search.as_deref(),
+        Some("openrouter:web_search")
+    );
+    assert_eq!(
+        openrouter.compat,
+        json!({"cache_key_field": "session_id", "reasoning_object": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+
+    assert_eq!(explicit.web_search.as_deref(), Some("discovery-search"));
+}
