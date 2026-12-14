@@ -18,7 +18,7 @@ use std::process::Command;
 
 use fakes::{ProviderServer, Response};
 use serde_json::json;
-use support::pty::{Grid, Run};
+use support::pty::Run;
 use support::{Setup, function_call, hello, run_to_exit, stream};
 
 /// A repository with one commit on its initial branch.
@@ -58,15 +58,6 @@ fn branch_exists(setup: &Setup, branch: &str) -> bool {
         &["branch", "--list", branch],
     )
     .is_empty()
-}
-
-/// The read-only view and its missing-workspace action, including the
-/// changed file that must remain visible from the session log.
-fn read_only_screen(grid: &Grid) -> bool {
-    grid.contents.contains("no longer exists. Read only.")
-        && grid.contents.contains("Fork to continue ›")
-        && grid.contents.contains("Changed files")
-        && grid.contents.contains("note.txt")
 }
 
 fn stop_resume_hub(setup: &Setup) {
@@ -151,20 +142,11 @@ fn resume_missing_worktree_on_surviving_branch() {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    let grid = run.wait_screen_any("the restored worktree or existing-branch refusal", |grid| {
-        grid.contents.contains("already exists")
-            || (!grid.contents.contains("Read only.") && grid.contents.contains("note.txt"))
+    let _grid = run.wait_screen_any("the restored worktree", |grid| {
+        !grid.contents.contains("already exists")
+            && !grid.contents.contains("no longer exists. Read only.")
+            && grid.contents.contains("note.txt")
     });
-    assert!(
-        !grid.contents.contains("already exists"),
-        "the surviving branch can be resumed without an existing-branch refusal: {}",
-        grid.contents
-    );
-    assert!(
-        !grid.contents.contains("Read only."),
-        "a worktree with an available repository is restored, not read-only: {}",
-        grid.contents
-    );
     assert!(
         worktree.is_dir(),
         "resume recreates the worktree at its recorded path"
@@ -173,11 +155,6 @@ fn resume_missing_worktree_on_surviving_branch() {
         support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]),
         branch_head,
         "resume leaves the surviving branch at its original commit"
-    );
-    assert!(
-        grid.contents.contains("note.txt"),
-        "the resumed screen shows the recorded file: {}",
-        grid.contents
     );
 
     let quit = run.write(b"\x03\x03\r");
@@ -236,8 +213,12 @@ fn missing_plain_workspace_opens_read_only() {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    let grid = run.wait_screen_any("the read-only view", read_only_screen);
-    assert!(read_only_screen(&grid), "{}", grid.contents);
+    let _grid = run.wait_screen_any("the read-only view with its Fork action", |grid| {
+        grid.contents.contains("no longer exists. Read only.")
+            && grid.contents.contains("Fork to continue ›")
+            && grid.contents.contains("Changed files")
+            && grid.contents.contains("note.txt")
+    });
 
     let quit = run.write(b"\x03\x03\r");
     run.wait_screen(quit, "the terminal's resume line", |grid| {

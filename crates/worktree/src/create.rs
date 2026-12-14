@@ -20,6 +20,11 @@ pub struct Created {
     pub base: String,
 }
 
+enum ExistingBranchPolicy {
+    Refuse,
+    Reuse,
+}
+
 /// Makes `branch` at the launch repository's HEAD commit and checks it out
 /// at `path`, returning the canonical path, the branch and the base commit.
 /// `add` runs the one hook-running command, `git worktree add`: like
@@ -96,7 +101,15 @@ fn recreate_with(
             path: repository.to_owned(),
         });
     }
-    shared_body(program, clock, repository, path, branch, true, add)
+    shared_body(
+        program,
+        clock,
+        repository,
+        path,
+        branch,
+        ExistingBranchPolicy::Reuse,
+        add,
+    )
 }
 
 /// [`create`] with `program` as `git`, so tests can point at a missing one.
@@ -122,7 +135,15 @@ fn create_with(
             path: launch.to_owned(),
         });
     }
-    shared_body(program, clock, launch, path, branch, false, add)
+    shared_body(
+        program,
+        clock,
+        launch,
+        path,
+        branch,
+        ExistingBranchPolicy::Refuse,
+        add,
+    )
 }
 
 /// The path check, branch check, base read, the one hook-running
@@ -135,7 +156,7 @@ fn shared_body(
     repo: &Path,
     path: &Path,
     branch: &str,
-    reuse_existing_branch: bool,
+    existing_branch_policy: ExistingBranchPolicy,
     add: &dyn Fn(&mut Command) -> io::Result<Output>,
 ) -> Result<Created, Error> {
     // `symlink_metadata` does not follow the final link: a dangling
@@ -163,7 +184,7 @@ fn shared_body(
         &["rev-parse", "--verify", "--quiet", &head],
     )?;
     let existing_branch = if out.status.success() {
-        if !reuse_existing_branch {
+        if matches!(existing_branch_policy, ExistingBranchPolicy::Refuse) {
             return Err(Error::Exists { path: head.into() });
         }
         let out = run(
