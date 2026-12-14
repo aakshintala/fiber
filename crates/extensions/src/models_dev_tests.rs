@@ -1257,6 +1257,27 @@ fn a_dated_model_prefers_its_exact_catalog_row_to_the_bare_alias() {
 }
 
 #[test]
+fn catalog_status_preserves_own_deprecation_and_inherits_deprecated_base_for_dated_rows() {
+    let catalog = json!({
+        "openai": {
+            "own-deprecated": {"status": "deprecated"},
+            "gpt-4.1-2025-04-14": {"status": "active"},
+            "gpt-4.1": {"status": "deprecated"}
+        }
+    });
+
+    assert_eq!(
+        super::catalog_status(&catalog, "openai", "own-deprecated"),
+        Some("deprecated")
+    );
+    assert_eq!(
+        super::catalog_status(&catalog, "openai", "gpt-4.1-2025-04-14"),
+        Some("deprecated"),
+        "the deprecated undated row applies despite an active exact snapshot"
+    );
+}
+
+#[test]
 fn a_malformed_date_separator_does_not_resolve_to_the_bare_catalog_alias() {
     let meta = super::CatalogMeta {
         source: Some("openai".to_owned()),
