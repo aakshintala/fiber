@@ -2103,7 +2103,10 @@ fn allow_text() -> Response {
 fn the_providers_reviewer_model_decides_a_reviewed_call() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([
-        Response::status(200, r#"{"object":"list","data":[{"id":"muse-spark-1.3"}]}"#),
+        Response::status(
+            200,
+            r#"{"object":"list","data":[{"id":"muse-spark-1.3"},{"id":"muse-spark-1.3-contributor"}]}"#,
+        ),
         shell_true_call(),
         allow_text(),
         hello(),
@@ -2115,7 +2118,14 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     );
 
     let run = setup.fiber_with_env(
-        &["ask", "--model", "muse/muse-spark-1.3", "Touch the marker."],
+        &[
+            "ask",
+            "-c",
+            "providers.muse.reviewer_model=muse-spark-1.3-contributor",
+            "--model",
+            "muse/muse-spark-1.3",
+            "Touch the marker.",
+        ],
         &[("META_API_KEY", "sk-test-muse")],
     );
 
@@ -2131,7 +2141,26 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     assert_eq!(resolved["payload"]["decision"], "allow");
     assert_eq!(
         resolved["payload"]["reviewer"]["model"],
-        "muse/muse-spark-1.3"
+        "muse/muse-spark-1.3-contributor"
+    );
+    let requested_models: Vec<_> = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .map(|request| {
+            serde_json::from_slice::<Value>(&request.body).unwrap()["model"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        requested_models,
+        [
+            "muse-spark-1.3",
+            "muse-spark-1.3-contributor",
+            "muse-spark-1.3"
+        ]
     );
 }
 
