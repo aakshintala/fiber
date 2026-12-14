@@ -490,9 +490,12 @@ impl LuaProvider {
     /// callback fails. Parsing a successful callback's return never carries
     /// its HTTP status into login classification.
     fn list_models_with_http_status(&self, arg: &ModelsArg) -> ListModelsWithStatus {
-        let (returned, status) =
+        let (returned, status) = if self.process.is_some() {
+            (self.call("models", arg.to_value(), None), None)
+        } else {
             self.extension
-                .provider_call_with_http_status(&self.name, "models", arg.to_value());
+                .provider_call_with_http_status(&self.name, "models", arg.to_value())
+        };
         let redact = |message: &str| match &arg.key {
             Some(key) => redact_values(message, std::slice::from_ref(key)),
             None => message.to_owned(),
