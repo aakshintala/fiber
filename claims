@@ -30,12 +30,7 @@ messages.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lan
 crates/loop/src/prompt_tests.rs	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
 docs/system-prompt.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
 docs/prompt-cache.md	fiber-6124	plan	2026-12-13T22:42:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6124-cross-door-resume-signatures	
-extensions/hooks/init.lua	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
-crates/extensions/src/hooks.rs	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
-crates/tui/src/turn/	fiber-6145	grant	2026-12-13T23:49:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
-crates/main/tests/extension_host/hooks_entries.rs	fiber-6145	grant	2026-12-13T23:51:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
 crates/loop/src/history.rs	fiber-6142	grant	2026-12-14T00:38:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
-crates/tui/src/app.rs	fiber-6145	grant	2026-12-14T00:58:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6145-before-message-hook-workspace	
 crates/loop/src/reviewer.rs:35-36	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
 crates/loop/src/reviewer.rs:40-41	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
 crates/loop/src/reviewer.rs:1186-1186	fiber-6142	plan	2026-12-14T01:23:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6142-headless-no-reviewer-exit	
