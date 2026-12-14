@@ -836,6 +836,13 @@ fn nobody_to_ask_keeps_the_calling_command_sentence() {
         ErrorCode::Usage,
         "`fiber approve` has no terminal to ask on and no input. Pass `--yes` to approve without asking.",
     );
+    check(
+        CliError::NobodyToAsk {
+            message: "`fiber extension remove` has no terminal to ask on and no input. Pass `--yes` to remove without asking.".to_owned(),
+        },
+        ErrorCode::Usage,
+        "`fiber extension remove` has no terminal to ask on and no input. Pass `--yes` to remove without asking.",
+    );
 }
 
 #[test]

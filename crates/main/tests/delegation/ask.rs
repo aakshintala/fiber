@@ -1072,7 +1072,7 @@ Fiber itself:
 Extensions:
   extension install [--project] <name or path>  Install an extension and its dependencies
   extension update [<name>]         Update one extension, or every installed extension, to its newest tag
-  extension remove <name>           Remove an extension, the dependencies nothing else uses, and their data
+  extension remove <name>             Remove an extension, the dependencies nothing else uses, and their data
   extension reinstall <name>        Remove an extension and install it again from its recorded source and commit
   extension list                    List installed extensions: name, version and commit
   extension test [<path>]           Run an extension's test cases against the scripted provider
@@ -1480,7 +1480,7 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
     assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
-    let removed = setup.run_with_stdin(&["extension", "remove", "muse"], None);
+    let removed = setup.run_with_stdin(&["extension", "remove", "muse", "--yes"], None);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert_eq!(removed.stderr, format!("fiber: removed {name}\n"));
     assert!(
@@ -1584,7 +1584,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
     assert_eq!(record["floor"], json!("v0.2.0"), "{record}");
     assert_eq!(record["requested"], json!(false), "{record}");
     // muse is still a dependency only: removing what needed it removes it.
-    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE], None);
+    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE, "--yes"], None);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,
@@ -1820,7 +1820,7 @@ fn update_moves_to_the_newest_tag_and_a_terminal_shows_what_changed() {
 }
 
 #[test]
-fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
+fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_refuses_without_yes() {
     let setup = Setup::new_with_started_deadline();
     let gh = Github::new(&setup);
     gh.release("v0.1.0");
@@ -1871,8 +1871,9 @@ fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
     );
     fs::create_dir_all(&data).unwrap();
     let headless = setup.run_with_stdin(&["extension", "remove", "muse"], None);
-    assert_eq!(headless.code, Some(0), "stderr: {}", headless.stderr);
-    assert!(!data.exists());
+    assert_eq!(headless.code, Some(2), "stderr: {}", headless.stderr);
+    assert!(headless.stderr.contains("--yes"), "{}", headless.stderr);
+    assert!(data.exists());
 }
 
 /// Asserts a completed turn that answered the weather question.
@@ -2103,7 +2104,10 @@ fn allow_text() -> Response {
 fn the_providers_reviewer_model_decides_a_reviewed_call() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([
-        Response::status(200, r#"{"object":"list","data":[{"id":"muse-spark-1.3"}]}"#),
+        Response::status(
+            200,
+            r#"{"object":"list","data":[{"id":"muse-spark-1.3"},{"id":"muse-spark-1.3-contributor"}]}"#,
+        ),
         shell_true_call(),
         allow_text(),
         hello(),
@@ -2115,7 +2119,14 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     );
 
     let run = setup.fiber_with_env(
-        &["ask", "--model", "muse/muse-spark-1.3", "Touch the marker."],
+        &[
+            "ask",
+            "-c",
+            "providers.muse.reviewer_model=muse-spark-1.3-contributor",
+            "--model",
+            "muse/muse-spark-1.3",
+            "Touch the marker.",
+        ],
         &[("META_API_KEY", "sk-test-muse")],
     );
 
@@ -2131,7 +2142,26 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     assert_eq!(resolved["payload"]["decision"], "allow");
     assert_eq!(
         resolved["payload"]["reviewer"]["model"],
-        "muse/muse-spark-1.3"
+        "muse/muse-spark-1.3-contributor"
+    );
+    let requested_models: Vec<_> = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .map(|request| {
+            serde_json::from_slice::<Value>(&request.body).unwrap()["model"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        requested_models,
+        [
+            "muse-spark-1.3",
+            "muse-spark-1.3-contributor",
+            "muse-spark-1.3"
+        ]
     );
 }
 
@@ -4185,7 +4215,10 @@ fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
         .collect();
     assert_eq!(notices.len(), 1, "{:?}", run.kinds());
     assert_eq!(notices[0]["payload"]["code"], "no_model");
-    assert_eq!(notices[0]["payload"]["message"], r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(
+        notices[0]["payload"]["message"],
+        "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule."
+    );
     // Only the session model was ever requested: nothing fell back to it
     // as a reviewer, and no reviewer request ran. The second request is
     // the session continuing after the denial.

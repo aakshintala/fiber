@@ -240,6 +240,10 @@ replayed `functionCall` that has no thought signature. Reasoning is never sent b
 protocol or after a model switch. What a provider cannot take in its own form
 is left out.
 
+When a new preamble changes the system prompt or tool list, reasoning from the
+previous preamble is left out of the request, and an assistant text part keeps
+its words but drops its opaque data.
+
 A reply is logged as its items in the order the model produced them: each
 text part, each piece of reasoning and each tool call is its own item
 (`docs/events.md`, `text_completed`). A text part keeps its own thought

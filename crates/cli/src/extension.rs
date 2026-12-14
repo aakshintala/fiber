@@ -202,8 +202,9 @@ pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clo
 /// `fiber extension remove <name>`: in the launch project, never's a
 /// declared repository extension for its current content, so it is not
 /// offered again until its content changes; anything else removes a
-/// personal install, asking first in a terminal.
-pub fn extension_remove(name: &str, clock: &dyn Clock) -> i32 {
+/// personal install. In a terminal it asks before deleting; without a
+/// terminal it refuses unless `yes` is true.
+pub fn extension_remove(name: &str, yes: bool, clock: &dyn Clock) -> i32 {
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
     let ran = config::fiber_home_from_env()
@@ -214,6 +215,7 @@ pub fn extension_remove(name: &str, clock: &dyn Clock) -> i32 {
                 &home,
                 &workspace,
                 name,
+                yes,
                 clock,
                 Io {
                     terminal,
@@ -340,14 +342,21 @@ fn update_all(
     Ok(0)
 }
 
-fn remove(home: &Path, typed: &str, clock: &dyn Clock, io: Io<'_>) -> Result<i32, CliError> {
+fn remove(
+    home: &Path,
+    typed: &str,
+    yes: bool,
+    clock: &dyn Clock,
+    io: Io<'_>,
+) -> Result<i32, CliError> {
     let Io {
         terminal,
         input,
         err,
     } = io;
     let removal = extensions::removal(home, typed, clock)?;
-    let approved = approve::remove_approved(&removal.names, &removal.data, terminal, input, err)?;
+    let approved =
+        approve::remove_approved(&removal.names, &removal.data, yes, terminal, input, err)?;
     if !approved {
         writeln!(err, "fiber: nothing was removed.").unwrap_or(());
         return Ok(1);
@@ -428,12 +437,14 @@ fn list_in(
 /// whose current content this project approved is recorded never for
 /// that content, so it is not offered again until its content changes;
 /// the pinned copy, a personal install of the same name and its data
-/// stay. Anything else falls through to the personal removal, asking
-/// first in a terminal.
+/// stay. Anything else falls through to the personal removal. In a
+/// terminal it asks before deleting; without a terminal it refuses unless
+/// `yes` is true.
 fn remove_in(
     home: &Path,
     workspace: &Path,
     typed: &str,
+    yes: bool,
     clock: &dyn Clock,
     io: Io<'_>,
 ) -> Result<i32, CliError> {
@@ -457,6 +468,7 @@ fn remove_in(
         return remove(
             home,
             typed,
+            yes,
             clock,
             Io {
                 terminal,
@@ -465,7 +477,14 @@ fn remove_in(
             },
         );
     };
-    if !approve::remove_approved(std::slice::from_ref(&item.name), &[], terminal, input, err)? {
+    if !approve::remove_approved(
+        std::slice::from_ref(&item.name),
+        &[],
+        yes,
+        terminal,
+        input,
+        err,
+    )? {
         writeln!(err, "fiber: nothing was removed.").unwrap_or(());
         return Ok(1);
     }

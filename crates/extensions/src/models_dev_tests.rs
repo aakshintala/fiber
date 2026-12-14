@@ -578,6 +578,48 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
 }
 
 #[test]
+fn discovered_bare_models_keep_generated_compat_without_replacing_their_own() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "haiku-bare", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "compat": {}},
+        {"id": "haiku-explicit", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "compat": {"thinking_budget": false}}
+    ]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "haiku-bare", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "compat": {"thinking_budget": true}},
+        {"id": "haiku-explicit", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "compat": {"thinking_budget": true}}
+    ]))
+    .unwrap();
+
+    let enriched = super::enrich(
+        discovered,
+        &generated,
+        &CatalogMeta::default(),
+        &Value::Null,
+    );
+    let [bare, explicit] = enriched.as_slice() else {
+        panic!("both discovered models stay listed: {enriched:?}");
+    };
+    assert_eq!(
+        bare.compat,
+        json!({"thinking_budget": true})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        explicit.compat,
+        json!({"thinking_budget": false})
+            .as_object()
+            .unwrap()
+            .clone()
+    );
+}
+
+#[test]
 fn shipped_databricks_metadata_finds_every_vendor_in_the_databricks_source() {
     let file: serde_json::Value = serde_json::from_str(include_str!(
         "../../../providers/databricks/providers/databricks.json"

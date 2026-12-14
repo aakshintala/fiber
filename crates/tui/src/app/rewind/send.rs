@@ -285,12 +285,12 @@ impl App {
     }
 
     /// A `command_accepted` answering the waiting `rewind` or `/fork`
-    /// with its new session subscribes full to it, asks its commands,
-    /// attaches, and closes the view. The reset attachment settles the
-    /// send. Another command's shape falls through to the history path.
-    /// A `/fork` attaches the same way: its id lives beside the rewind
-    /// view's state, so it still matches after opening another view
-    /// reset that state.
+    /// with its new session subscribes and closes the view. A rewind uses
+    /// the home open path so it reads and installs the new history before
+    /// raising to full; `/fork` keeps its direct attach. Another command's
+    /// shape falls through to the history path. A `/fork` id lives beside
+    /// the rewind view's state, so it still matches after opening another
+    /// view reset that state.
     pub(in crate::app) fn rewind_send_accepted(
         &mut self,
         accepted: &CommandAccepted,
@@ -352,14 +352,63 @@ impl App {
             return None;
         };
         let new = new_session_id.clone();
-        // A new attachment asks the new session's commands, as a clear
-        // `start` accept does for its session.
-        let lines = vec![
-            self.subscribe(&new, SubscribeLevel::Full),
-            self.ask_commands(&new),
-        ];
-        self.attach(new);
-        self.close_session_view();
+        let lines = match waiting {
+            Waiting::RewindSend => self.open_session(new, None, None, false),
+            Waiting::Fork => {
+                // A new fork attachment asks commands directly; unlike a
+                // rewind, it does not replace the current conversation.
+                let lines = vec![
+                    self.subscribe(&new, SubscribeLevel::Full),
+                    self.ask_commands(&new),
+                ];
+                self.attach(new);
+                self.close_session_view();
+                lines
+            }
+            Waiting::Dismiss(_)
+            | Waiting::RewindHistory
+            | Waiting::ChangeWorkspace(_)
+            | Waiting::ClearStart
+            | Waiting::ClearClose
+            | Waiting::History
+            | Waiting::ImageFetch { .. }
+            | Waiting::ImageDisplay { .. }
+            | Waiting::Sessions
+            | Waiting::Abandoned
+            | Waiting::Directories(_)
+            | Waiting::Subscribe { .. }
+            | Waiting::Stop
+            | Waiting::Delete
+            | Waiting::Archive
+            | Waiting::OfferImport
+            | Waiting::DeleteDiscovery(_)
+            | Waiting::DeleteStop { .. }
+            | Waiting::DeleteFinal(_)
+            | Waiting::ArchiveDiscovery(_)
+            | Waiting::ArchiveStop { .. }
+            | Waiting::ArchiveFinal(_)
+            | Waiting::Feed
+            | Waiting::Recent(_)
+            | Waiting::Close
+            | Waiting::Figures
+            | Waiting::Diff
+            | Waiting::Hooks
+            | Waiting::Branch
+            | Waiting::Quota
+            | Waiting::ArtifactPage
+            | Waiting::ConfigAsk
+            | Waiting::Credentials
+            | Waiting::CredentialSwitch
+            | Waiting::JobStop
+            | Waiting::JobInput
+            | Waiting::Find
+            | Waiting::Commands
+            | Waiting::Model
+            | Waiting::Reply
+            | Waiting::OfferFile
+            | Waiting::Steer
+            | Waiting::Shell => return None,
+        };
         self.outbox.settled(&accepted.command_id.0);
         Some(lines)
     }

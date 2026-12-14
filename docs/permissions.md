@@ -482,8 +482,10 @@ person through `ask_user`, and calls `reviewer_notes_save` with their kept
 lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
-of the notes are empty, the terminal shows one notice naming the command. A
-call escalated for want of a reviewer model (`no_model`) is no block.
+of the notes are empty, the terminal shows one notice naming the command.
+A call escalated because no reviewer model is set (`no_model`) does not raise
+this notice; where no answer is possible it is a block like any other
+escalation ("Headless").
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
@@ -633,8 +635,9 @@ extension declares"), else no reviewer. The provider setting and the package
 default are local IDs, prefixed once with the session provider. When no
 source names one, every reviewed call escalates as `reviewer_failed` with the
 error `no_model`, and a `notice` with code `no_model` says to set
-`reviewer.model`. There is no automatic fallback to the session's own model:
-only an explicit pick may name it.
+`reviewer.model`. There is no automatic fallback to the session's own model. A provider or
+package default that resolves to the session's own model selects no reviewer.
+Only an explicit `reviewer.model` may name the session's own model.
 
 ### Its verdict
 

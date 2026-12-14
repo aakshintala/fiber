@@ -1743,9 +1743,9 @@ const DEPTH_REFUSAL_CONTINUATION: &[&str] = &[
 ];
 const DEPTH_REFUSAL_END: &[&str] = &["turn_completed", "fiber_exited"];
 
-/// `forked` names a fork's refusal: the fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// `forked` names a fork's refusal: its inherited `preamble_built` is
+/// recorded, but its logged opening is sent verbatim, so it writes no
+/// `opening_message`, unlike a spawned delegate.
 fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str) {
     let mut expected = [
         DEPTH_REFUSAL_START,
@@ -1755,7 +1755,6 @@ fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str
     .concat();
     if forked {
         expected.remove(4);
-        expected.remove(3);
     }
     if resumed {
         expected.remove(4);
@@ -3604,6 +3603,106 @@ fn escalation_review_usage_can_follow_the_permission_decision() {
             .is_err()
         );
     }
+}
+
+/// A delegate receives the parent's per-run reviewer and block limit:
+/// its own reviewer blocks the second call after the first is allowed, and
+/// a headless run ends with `blocked` at the session limit
+/// (`docs/permissions.md`, "What happens on a block" and "Headless").
+#[test]
+fn a_delegate_inherits_the_run_layer_reviewer_and_block_limit() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    support::write_json(
+        &setup.root.path().join("reviewer.json"),
+        &json!({"steps": [
+            {"text": "allow"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"}
+        ]}),
+    );
+    let parent = ProviderServer::start_responding({
+        let spawned = AtomicBool::new(false);
+        move |_request: &Request| {
+            if spawned.swap(true, Ordering::SeqCst) {
+                support::hello()
+            } else {
+                support::stream(&[spawn_call("fiber:pb/m")])
+            }
+        }
+    })
+    .unwrap();
+    let detached_call = |id| {
+        support::stream(&[function_call(
+            id,
+            "shell",
+            &json!({"command": "true", "detach": true}),
+        )])
+    };
+    let child = ProviderServer::start([
+        detached_call("call_detach_1"),
+        detached_call("call_detach_2"),
+        detached_call("call_detach_3"),
+    ])
+    .unwrap();
+    providers(&setup, &parent, &child);
+    support::write_json(&setup.home().join("config.json"), &json!({"model": "pa/m"}));
+
+    let running = Running::spawn(
+        &setup,
+        &[
+            "ask",
+            "-c",
+            "reviewer.model=scripted/reviewer.json",
+            "-c",
+            "reviewer.block_limits.session=2",
+            "scan the tree",
+        ],
+    );
+    let (status, lines, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+
+    let delegate = one(&lines, "delegate_started");
+    let child_id = delegate["delegate_session_id"].as_str().unwrap();
+    let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
+    let decisions: Vec<_> = child_lines
+        .iter()
+        .filter(|line| line["kind"] == "permission_resolved")
+        .map(|line| {
+            json!({
+                "decision": line["payload"]["decision"],
+                "decided_by": line["payload"]["decided_by"],
+                "reviewer_model": line["payload"]["reviewer"]["model"],
+            })
+        })
+        .collect();
+    let ended = child_lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .expect("the child turn ends");
+    // One allowed call followed by two blocks is the scripted request order
+    // (`docs/testing/fakes.md`, "Model calls"); two blocks reaches the
+    // per-run session limit (`docs/configuration.md`, "Keys").
+    assert_eq!(
+        json!({
+            "decisions": decisions,
+            "outcome": ended["payload"]["outcome"],
+            "error_code": ended["payload"]["error"]["code"],
+            "error_message": ended["payload"]["error"]["message"],
+        }),
+        json!({
+            "decisions": [
+                {"decision": "allow", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+            ],
+            "outcome": "failed",
+            "error_code": "blocked",
+            "error_message": "The reviewer blocked 2 calls and no person can answer.",
+        })
+    );
 }
 
 #[test]
@@ -9113,12 +9212,12 @@ fn assert_continues<'a>(
     (parent_input, fork_input)
 }
 
-/// The fork's durable kinds, in order, pinned from a real run: one reply
-/// completing, then the turn ends. The fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// The fork's durable kinds as a multiset: it records the inherited
+/// `preamble_built`, completes one reply and ends the turn, but writes no
+/// `opening_message`, unlike a spawned delegate.
 const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
+    "preamble_built",
     "fiber_started",
     "extensions_loaded",
     "turn_started",
@@ -9179,8 +9278,8 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
         fork_started["forked_from"],
         json!({"session_id": parent_id, "seq": expected_seq})
     );
-    // Nothing copied: every fork line belongs to the fork, and the
-    // parent's call and its review leave no line behind.
+    // Every line belongs to the fork; its inherited preamble is recorded
+    // for the child, while the parent's call and review leave no line behind.
     assert!(
         fork_lines.iter().all(|line| line["session_id"] == fork_id),
         "every fork line belongs to the fork"

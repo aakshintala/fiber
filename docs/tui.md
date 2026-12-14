@@ -1175,10 +1175,13 @@ install still running.
     the summed "+N" and "−N" in the figures' column.
   - **Figures:** a row's figures are git's for that path, so they match its
     hunks: one `git diff --numstat HEAD` limited to the listed paths, run
-    when the view opens, and, for a path git does not track, its line
-    count as added. Until that answers, the rows show the Changed files
-    card's figures, which sum Fiber's own edits (`docs/tools.md`, "write"
-    and "edit").
+    when the view opens, and, for a path git does not track, its line count
+    as added. Until that answers, the rows show the Changed files card's
+    figures, which sum Fiber's own edits (`docs/tools.md`, "write" and
+    "edit"). If the pre-send check finds git unavailable or the workspace
+    is not a repository, the view shows one plain line: "Git and a
+    repository are needed to show Changed files." It sends no git queries,
+    and its rows keep the Changed files card's figures.
   - **Hunks:** under the chosen file's row, its path bold, then "Open in
     editor ›" in `secondary`, right-aligned, then its hunks in the diff
     format an opened edit uses ("Tool groups and the ledger"), with git's
@@ -2151,7 +2154,9 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
-  stopped. The new session waits for a prompt.
+  stopped. A rewound session keeps the point session's latest name at or before
+  the fork point, or the rewound session's latest name when the point has none.
+  The new session waits for a prompt.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.

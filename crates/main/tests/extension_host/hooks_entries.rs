@@ -127,6 +127,23 @@ fn write_hook_script(setup: &Setup) {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Writes a script that captures the hook input, prints a replacement, then fails.
+fn write_failing_json_hook_script(setup: &Setup) {
+    let dir = setup.workspace().join("hooks");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("fail.sh");
+    fs::write(
+        &path,
+        r#"#!/bin/sh
+cat >> "$1"
+printf '{"content":"hook replaced"}\n'
+exit 1
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A setup with the fake provider serving `responses`, the `hooks`
 /// package, and `hooks` settings holding `entries`. The caller holds the
 /// server so it stays up for the run.
@@ -1445,4 +1462,143 @@ fn reply_item_order_pins_each_reply_span() {
         std::panic::catch_unwind(|| assert_reply_item_order(&["turn_completed"], REPLY_DOC,))
             .is_err()
     );
+}
+
+#[test]
+fn first_message_before_message_entry_runs_in_the_workspace() {
+    let (setup, server) = hooked(
+        vec![hello()],
+        &json!({
+            "capture": entry(
+                "before_message",
+                "/bin/sh",
+                json!(["hooks/capture.sh", "first.log"]),
+                30000,
+                "blocking",
+            ),
+        }),
+    );
+    let run = setup.hooks_entries_run(&["ask", "say ok"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(server.requests().len(), 1, "the model receives the message");
+
+    let input = captured(&setup, "first.log");
+    assert_eq!(input.len(), 1, "the entry ran once");
+    let given: Value = serde_json::from_str(&input[0]).unwrap();
+    assert_eq!(given["point"], "before_message");
+    assert_eq!(given["content"][0]["text"], "say ok");
+    assert_eq!(
+        run.first("turn_started")["payload"]["input"][0]["content"][0]["text"],
+        "say ok"
+    );
+}
+
+#[test]
+fn first_message_on_resume_runs_in_the_workspace() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let first = setup.hooks_entries_run(&["ask", "seed the session"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+
+    setup.install_hooks();
+    write(
+        &setup.home().join("config").join("hooks.json"),
+        &json!({"hooks": {
+            "capture": entry(
+                "before_message",
+                "/bin/sh",
+                json!(["hooks/capture.sh", "resume.log"]),
+                30000,
+                "blocking",
+            ),
+        }})
+        .to_string(),
+    );
+    write_hook_script(&setup);
+
+    let resumed = setup.hooks_entries_run(&["ask", "--resume", &id, "say ok"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_eq!(resumed.session_id(), id);
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed message reaches the model"
+    );
+    let input = captured(&setup, "resume.log");
+    assert_eq!(input.len(), 1, "the entry ran once on resume");
+    let given: Value = serde_json::from_str(&input[0]).unwrap();
+    assert_eq!(given["point"], "before_message");
+    assert_eq!(given["content"][0]["text"], "say ok");
+}
+
+#[test]
+fn first_message_before_message_entry_refuses_with_its_reason() {
+    let (setup, server) = hooked(
+        vec![hello()],
+        &json!({
+            "guard": entry(
+                "before_message",
+                "/bin/sh",
+                json!(["hooks/capture.sh", "refused.log", "refuse"]),
+                30000,
+                "blocking",
+            ),
+        }),
+    );
+    let run = setup.hooks_entries_run(&["ask", "say no"]);
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    let exited = run.first("fiber_exited");
+    assert_eq!(exited["payload"]["error"]["code"], "message_refused");
+    assert_eq!(
+        exited["payload"]["error"]["message"],
+        format!("Extension {HOOKS_NAME} refused the message: no writes here")
+    );
+    assert!(
+        server.requests().is_empty(),
+        "a refused message is not sent"
+    );
+    let input = captured(&setup, "refused.log");
+    assert_eq!(input.len(), 1, "the entry ran once");
+}
+
+#[test]
+fn first_message_non_blocking_failure_drops_change_and_runs_original() {
+    let (setup, server) = hooked(
+        vec![hello()],
+        &json!({
+            "soft": entry(
+                "before_message",
+                "/bin/sh",
+                json!(["hooks/fail.sh", "soft.log"]),
+                30000,
+                "non-blocking",
+            ),
+        }),
+    );
+    write_failing_json_hook_script(&setup);
+    let run = setup.hooks_entries_run(&["ask", "original message"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(server.requests().len(), 1, "the original reaches the model");
+    let notice = run.first("notice");
+    assert_eq!(notice["payload"]["code"], "hook_failed");
+    assert!(
+        notice["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("entry `soft`: command exited with status 1"),
+        "the notice reports the script failure: {notice}"
+    );
+    let started = run.first("turn_started");
+    assert_eq!(
+        started["payload"]["input"][0]["content"][0]["text"],
+        "original message"
+    );
+    assert!(
+        started["payload"]["input"][0].get("changed_by").is_none(),
+        "the failed entry's proposed replacement is dropped"
+    );
+    let input = captured(&setup, "soft.log");
+    assert_eq!(input.len(), 1, "the failing entry ran once");
 }

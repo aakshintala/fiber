@@ -74,7 +74,7 @@ pub struct HubPruneRemoved {
     pub freed: u64,
     /// Each item that failed or was skipped: what stayed, its code and why.
     pub failures: Vec<(String, ErrorCode, String)>,
-    /// How many items the confirm tried to remove.
+    /// How many selected items the confirm handled, including refused roots.
     pub total: usize,
 }
 
@@ -122,7 +122,8 @@ pub fn select_for_hub(
                     } => (bytes, at),
                     sessions::SessionRow::Blocked { .. }
                     | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
+                    | sessions::SessionRow::Unreadable { .. }
+                    | sessions::SessionRow::Refused { .. } => continue,
                 };
                 if *at == index {
                     bytes += *row_bytes;
@@ -163,11 +164,10 @@ pub fn select_for_hub(
     }
 }
 
-/// The confirmed set each selected delete removes: the delete's root
-/// plus every row the selection assigned to it. A plain delete carries
-/// no set: unconstrained, as the local path sends it.
+/// The confirmed set for each selected delete and refused cascade root. A
+/// plain delete carries no set: unconstrained, as the local path sends it.
 fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<SessionId>> {
-    selected
+    let mut sets: BTreeMap<SessionId, BTreeSet<SessionId>> = selected
         .deletes
         .iter()
         .enumerate()
@@ -179,7 +179,8 @@ fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<Se
                     sessions::SessionRow::Continues { id, delete: at, .. } => (id, at),
                     sessions::SessionRow::Blocked { .. }
                     | sessions::SessionRow::Cycle { .. }
-                    | sessions::SessionRow::Unreadable { .. } => continue,
+                    | sessions::SessionRow::Unreadable { .. }
+                    | sessions::SessionRow::Refused { .. } => continue,
                 };
                 if *at == index {
                     set.insert(id.clone());
@@ -190,7 +191,11 @@ fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<Se
             }
             (delete.id.clone(), set)
         })
-        .collect()
+        .collect();
+    for refused in &selected.refused {
+        sets.insert(refused.root.clone(), refused.members.clone());
+    }
+    sets
 }
 
 /// The whole-request rejection when a `Some` confirm's preview no longer
@@ -207,13 +212,14 @@ fn stale_selection() -> Failure {
 /// Removes `want` across every project under `home`: diagnostics, then
 /// worktrees, then pinned copies, then sessions through `delete`. Every
 /// side reselects before the first removal. With `Some`, the confirm
-/// preflights the exact previewed item sets and every session cascade
-/// set against the reselection: a newly selectable item, a previewed
-/// item that no longer qualifies, or a changed cascade set rejects the
-/// whole request as `stale_request` before anything is removed.
-/// With `None` (`--yes`, no preview and no `expect`, as locally) the
-/// confirm removes the current selection: everything each side's
-/// reselection still lists.
+/// preflights the exact previewed item sets and each previewed session's
+/// cascade set: a newly deletable item, a previewed item that no longer
+/// qualifies, or a changed cascade set rejects the request as
+/// `stale_request` before anything is removed. A root that is now refused
+/// stays in the same expected set and becomes a per-root failure; newly
+/// refused roots are kept as failures too. With `None` (`--yes`, no preview
+/// and no `expect`), the confirm removes the current eligible selection and
+/// reports refused roots without sending them to `delete`.
 /// Sessions delete with their cascade set as `expect`; an empty set
 /// deletes unconstrained.
 pub fn remove_for_hub(
@@ -288,13 +294,23 @@ pub fn remove_for_hub(
         Some(want) => want.sessions.clone(),
         None => current_sessions.clone(),
     };
-    if let Some(want) = want
-        && (want.diagnostics != present
+    if let Some(want) = want {
+        let expected_sessions_match = want
+            .sessions
+            .iter()
+            .all(|(id, set)| current_sessions.get(id) == Some(set));
+        let no_new_deletes = reselected
+            .deletes
+            .iter()
+            .all(|delete| want.sessions.contains_key(&delete.id));
+        if want.diagnostics != present
             || want.worktrees != selected_worktrees
             || want.pinned != selected_pinned
-            || want.sessions != current_sessions)
-    {
-        return Err(stale_selection());
+            || !expected_sessions_match
+            || !no_new_deletes
+        {
+            return Err(stale_selection());
+        }
     }
     let kept: Vec<OldFile> = logs
         .into_iter()
@@ -321,15 +337,22 @@ pub fn remove_for_hub(
     let removed_pinned = pinned::remove_planned(home, &pinned_plan, clock, &mut |_| {});
     freed += removed_pinned.freed;
     failures.extend(removed_pinned.failures);
-    // The preflight above guarantees every wanted session is still
-    // selected, so every delete reaches the callback. Each delete
-    // carries its cascade set as `expect`, so a set that changed after
-    // preflight fails that one session without failing the prune; an
-    // empty set deletes unconstrained.
+    // The preflight above guarantees every wanted session still maps to
+    // its previewed set. A root that is now refused does not reach the
+    // callback; the refusal below reports it. Each remaining delete carries
+    // its cascade set as `expect`; an empty set deletes unconstrained.
     // Listed bytes are read before each delete, so a removed session
     // counts exactly the bytes its set held.
+    let refused_roots: BTreeSet<SessionId> = reselected
+        .refused
+        .iter()
+        .map(|refused| refused.root.clone())
+        .collect();
     let mut deletes: Vec<sessions::Delete> = Vec::with_capacity(wanted_sessions.len());
     for (id, set) in &wanted_sessions {
+        if refused_roots.contains(id) {
+            continue;
+        }
         deletes.push(sessions::Delete {
             id: id.clone(),
             cascade: !set.is_empty(),
@@ -363,12 +386,18 @@ pub fn remove_for_hub(
             }
         }
     }
+    failures.extend(
+        reselected.refused.iter().map(|refused| {
+            super::cascade_held_failure(format!("session {}", refused.root.as_str()))
+        }),
+    );
     Ok(HubPruneRemoved {
         freed,
         failures,
         total: wanted_diagnostics.len()
             + wanted_worktrees.len()
             + wanted_pinned.len()
-            + wanted_sessions.len(),
+            + deletes.len()
+            + reselected.refused.len(),
     })
 }

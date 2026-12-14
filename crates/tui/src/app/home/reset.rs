@@ -17,6 +17,7 @@ impl App {
     pub(in crate::app) fn home_reset(&mut self) {
         let home = &mut self.home;
         home.subs.reset();
+        home.opening_retry = None;
         self.outbox
             .settle_where(|waiting| matches!(waiting, Waiting::Subscribe { .. }));
         // Every held total goes with the old connection, with the scoped

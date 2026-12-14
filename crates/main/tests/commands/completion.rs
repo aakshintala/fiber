@@ -206,7 +206,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
     ),
     ("extension install", &[], &["--project", "-h", "--help"]),
     ("extension update", &[], &["-h", "--help"]),
-    ("extension remove", &[], &["-h", "--help"]),
+    ("extension remove", &[], &["--yes", "-h", "--help"]),
     ("extension reinstall", &[], &["-h", "--help"]),
     ("extension list", &[], &["-h", "--help"]),
     ("extension test", &[], &["-h", "--help"]),

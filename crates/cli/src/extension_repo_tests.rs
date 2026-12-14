@@ -183,6 +183,7 @@ fn run_remove_in(
     home: &Path,
     workspace: &Path,
     typed: &str,
+    yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
 ) -> (String, Result<i32, CliError>) {
@@ -192,6 +193,7 @@ fn run_remove_in(
         home,
         workspace,
         typed,
+        yes,
         &*clock,
         Io {
             terminal,
@@ -331,6 +333,7 @@ fn remove_nevers_the_current_content_by_short_name() {
         &setup.home(),
         &setup.workspace(),
         "memory",
+        true,
         false,
         &mut unread,
     );
@@ -349,6 +352,31 @@ fn remove_nevers_the_current_content_by_short_name() {
 }
 
 #[test]
+fn remove_nevers_without_a_terminal_refuses_and_keeps_the_approval() {
+    let (setup, digest) = removal_setup();
+    let mut unread = Unread;
+    let (err, got) = run_remove_in(
+        &setup.home(),
+        &setup.workspace(),
+        "memory",
+        false,
+        false,
+        &mut unread,
+    );
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
+    assert_eq!(err, "");
+    assert_eq!(setup.approval(&digest).unwrap()["decision"], "approve");
+    assert!(setup.home().join("pinned").join(&digest).is_dir());
+    assert!(setup.home().join("extensions/memory").is_dir());
+    assert!(setup.home().join("data/memory/notes.txt").is_file());
+}
+
+#[test]
 fn remove_nevers_the_current_content_by_full_name() {
     let (setup, digest) = removal_setup();
     let mut unread = Unread;
@@ -356,6 +384,7 @@ fn remove_nevers_the_current_content_by_full_name() {
         &setup.home(),
         &setup.workspace(),
         MEMORY,
+        true,
         false,
         &mut unread,
     );
@@ -377,7 +406,14 @@ fn remove_nevers_the_current_content_by_full_name() {
 fn remove_declined_records_nothing() {
     let (setup, digest) = removal_setup();
     let mut input = Cursor::new("n\n");
-    let (err, got) = run_remove_in(&setup.home(), &setup.workspace(), MEMORY, true, &mut input);
+    let (err, got) = run_remove_in(
+        &setup.home(),
+        &setup.workspace(),
+        MEMORY,
+        false,
+        true,
+        &mut input,
+    );
     assert_eq!(got.unwrap(), 1, "{err}");
     assert_eq!(
         err,
@@ -397,6 +433,7 @@ fn remove_falls_through_without_an_approval_for_the_current_content() {
         &setup.home(),
         &setup.workspace(),
         "github.com/acme/pkg",
+        false,
         false,
         &mut unread,
     );
@@ -427,6 +464,7 @@ fn plain_workspace_computes_no_project() {
         &setup.home(),
         &setup.workspace(),
         "github.com/acme/y",
+        true,
         false,
         &mut unread,
     );
@@ -456,6 +494,7 @@ fn remove_reports_a_bad_declaration_and_removes_the_personal_install() {
         &setup.home(),
         &setup.workspace(),
         "github.com/acme/x",
+        true,
         false,
         &mut unread,
     );
@@ -465,6 +504,47 @@ fn remove_reports_a_bad_declaration_and_removes_the_personal_install() {
         "fiber: `repository_extensions` path `nope` does not exist.\nfiber: removed github.com/acme/x\n"
     );
     assert!(!setup.home().join("extensions/github.com-acme-x").exists());
+}
+
+#[test]
+fn remove_reports_a_bad_declaration_and_refuses_without_a_terminal() {
+    let setup = Setup::new();
+    setup.install_personal("x", &manifest("github.com/acme/x", "v1.0.0"));
+    write_file(
+        &setup.home().join("data/github.com-acme-x/keep.txt"),
+        "data",
+    );
+    fakes::git::git(&setup.workspace(), &["init", "--quiet"]);
+    write_file(
+        &setup.workspace().join(".fiber/config.json"),
+        &serde_json::json!({"repository_extensions": [{"path": "nope"}]}).to_string(),
+    );
+    let mut unread = Unread;
+    let (err, got) = run_remove_in(
+        &setup.home(),
+        &setup.workspace(),
+        "github.com/acme/x",
+        false,
+        false,
+        &mut unread,
+    );
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), contract::ErrorCode::Usage);
+    assert_eq!(
+        err,
+        "fiber: `repository_extensions` path `nope` does not exist.\n"
+    );
+    assert!(setup.home().join("extensions/github.com-acme-x").is_dir());
+    assert!(
+        setup
+            .home()
+            .join("data/github.com-acme-x/keep.txt")
+            .is_file()
+    );
 }
 
 #[test]

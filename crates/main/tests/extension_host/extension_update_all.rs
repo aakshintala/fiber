@@ -251,7 +251,7 @@ fn removing_the_last_dependent_removes_the_floor_with_it() {
     gh.release_muse("v1.5.0");
     let run = setup.fiber_with_env(&["extension", "update"], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    let removed = setup.extension_update_all_run(&["extension", "remove", NEEDS_MUSE]);
+    let removed = setup.extension_update_all_run(&["extension", "remove", NEEDS_MUSE, "--yes"]);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,

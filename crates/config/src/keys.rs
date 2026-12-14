@@ -1354,6 +1354,11 @@ fn walk(
                 return Err(wrong(path, "an object".into()));
             };
             kept.insert(name, Value::Object(walk(inner, path, source, notices)?));
+        } else if matches!(path.as_slice(), [root, _] if root == "hooks") {
+            notices.push(ignored(
+                path,
+                "belongs to the `hooks` extension. Put it in `config/hooks.json`",
+            ));
         } else {
             notices.push(ignored(path, "this Fiber does not know"));
         }

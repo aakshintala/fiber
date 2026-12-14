@@ -98,6 +98,8 @@ pub struct DelegateWiring {
     pub inherited: InheritedRoots,
     /// Reads the parent's effective sandbox overrides at launch.
     pub sandbox: SandboxSnapshot,
+    /// Reads the parent's run-layer overrides at launch.
+    pub run_layer: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// Resolves the child's `events.jsonl` from its selected workspace and id.
     pub events_for: EventsFor,
     /// The session clock.
@@ -548,6 +550,7 @@ impl DelegateWiring {
         }
         // Capture before creating a worktree: an unrepresentable sandbox
         // setting must leave no branch or worktree behind.
+        let run_layer = (self.run_layer)();
         let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
             source: std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -599,6 +602,7 @@ impl DelegateWiring {
                         .as_ref()
                         .map_or(workspace.clone(), |record| PathBuf::from(&record.path)),
                     added,
+                    run_layer,
                     sandbox,
                     worktree,
                     start,

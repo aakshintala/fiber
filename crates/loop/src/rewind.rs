@@ -58,9 +58,10 @@ pub enum Continuation {
 impl Loop {
     /// Starts a rewind or fork with the old log folded through `start.from`.
     /// A rewind carries its note, summary and name; a fork carries its parent.
-    /// Both inherit the worktree, start without jobs and send the latest
-    /// logged preamble verbatim, without writing a new `preamble_built`.
-    /// Everything a new loop runs on rides [`crate::Session`].
+    /// Both inherit the worktree, start without jobs, and continue the latest
+    /// logged preamble verbatim. Its build is recorded in the child's own log
+    /// for status and resume. Everything a new loop runs on rides
+    /// [`crate::Session`].
     pub fn rewound(session: Session, start: Rewound) -> Result<Self, Error> {
         let worktree = start.worktree.clone();
         Self::rewound_with_worktree(session, start, worktree)
@@ -131,6 +132,9 @@ impl Loop {
                 .values()
                 .map(|(_, _, definition)| definition.clone())
                 .collect();
+            rewound
+                .log
+                .append(&Event::PreambleBuilt(built.clone()), None, None)?;
             rewound.preamble = Some(Preamble::logged(&built, tools));
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
@@ -290,13 +294,35 @@ pub fn latest_name(dir: &Path) -> Option<SessionNamed> {
     })
 }
 
+/// The name recorded for the continuation from `point` in the log in `dir`.
+/// Names after the point are not part of the continued history.
+pub fn name_at_point(dir: &Path, point: Seq) -> Option<SessionNamed> {
+    let mut name = None;
+    for line in log::lines(dir).ok()? {
+        let line = line.ok()?;
+        let Some(seq) = line.seq else {
+            continue;
+        };
+        if seq.0 > point.0 {
+            break;
+        }
+        if line.kind() == EventKind::SessionNamed {
+            name = serde_json::from_value(Value::Object(line.payload)).ok();
+        }
+    }
+    name
+}
+
 impl Preamble {
     /// The fold's latest `preamble_built` as the preamble: the system
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
     /// executing calls only.
-    fn logged(built: &contract::events::PreambleBuilt, tools: Vec<ToolDefinition>) -> Self {
+    pub(crate) fn logged(
+        built: &contract::events::PreambleBuilt,
+        tools: Vec<ToolDefinition>,
+    ) -> Self {
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,

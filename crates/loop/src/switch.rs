@@ -187,19 +187,6 @@ impl Loop {
             &mut self.credential_files,
             std::mem::take(&mut prepared.credential_files),
         );
-        if let Ok(reviewer) = &prepared.reviewer
-            && reviewer.model.reference == prepared.model.reference
-        {
-            reject(
-                ack,
-                ErrorCode::InvalidArguments,
-                &format!(
-                    "`{}` is this session's reviewer model; set `reviewer.model` to another model first.",
-                    prepared.model.reference
-                ),
-            );
-            return Ok(());
-        }
         accept(ack);
         self.pending.push(prepared);
         if idle {
