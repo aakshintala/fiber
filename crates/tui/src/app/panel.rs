@@ -15,8 +15,9 @@ use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
     CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FileChange,
-    JobCompleted, JobStarted, McpServerFailed, McpServerReady, ModelChanged, PreambleBuilt,
-    SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui, UsageRecorded,
+    JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
+    PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
+    UsageRecorded,
 };
 
 use super::{App, Effect, Kind};
@@ -324,6 +325,8 @@ pub(crate) struct PanelState {
     workspace: Option<String>,
     changes: BTreeMap<String, (u64, u64)>,
     jobs: Vec<(JobId, String)>,
+    /// IDs of detached job starts without a matching `job_completed` event.
+    detached: BTreeSet<JobId>,
     delegates: BTreeMap<JobId, DelegateStarted>,
     /// How each finished delegate ended, by job: a `job_completed` for a
     /// delegate keeps its `jobs` entry and records its `status` here, so
@@ -468,6 +471,11 @@ impl PanelState {
                         self.finished.remove(&started.job_id);
                         self.ended.remove(&started.job_id);
                         self.last.remove(&started.job_id);
+                        if started.kind == Some(JobKind::Detached) {
+                            self.detached.insert(started.job_id.clone());
+                        } else {
+                            self.detached.remove(&started.job_id);
+                        }
                         self.jobs.push((started.job_id, started.description));
                     }
                 }
@@ -483,6 +491,7 @@ impl PanelState {
                 }
                 contract::events::section_kinds::JobKind::JobCompleted => {
                     if let Some(done) = super::read!(envelope, JobCompleted) {
+                        self.detached.remove(&done.job_id);
                         // A finished delegate stays on its card as done; a
                         // plain job leaves the fold.
                         if self.delegates.contains_key(&done.job_id) {
@@ -980,6 +989,25 @@ impl PanelState {
             .filter(|(id, _)| !self.delegates.contains_key(id))
             .map(|(id, description)| (id, description.as_str()))
             .collect()
+    }
+
+    /// The jobs Rewind stops and the detached jobs it does not stop.
+    pub(crate) fn rewind_jobs(&self) -> (Vec<String>, Vec<String>) {
+        let mut stopping = Vec::new();
+        let mut detached = Vec::new();
+        for (id, description) in self.running_jobs() {
+            if self.detached.contains(id) {
+                detached.push(description.to_owned());
+            } else {
+                stopping.push(description.to_owned());
+            }
+        }
+        stopping.extend(
+            self.running_delegates()
+                .into_iter()
+                .map(|(_, description)| description.to_owned()),
+        );
+        (stopping, detached)
     }
 
     /// Whether the Jobs card lists its jobs.

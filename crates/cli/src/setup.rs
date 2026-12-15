@@ -279,6 +279,35 @@ fn run(
     locks: &Arc<dyn PathLock>,
     run: config::Runner<'_>,
 ) -> Result<i32, CliError> {
+    if let Some(model) = flags.model.as_deref() {
+        let (_, project) = crate::project_of(home, workspace)?;
+        let mut sink = io::sink();
+        let _notices = crate::config::check_model(
+            home,
+            workspace,
+            &project,
+            model,
+            &mut sink,
+            clock.as_ref(),
+        )?;
+    }
+    if let Some(thinking) = flags.thinking.as_deref() {
+        if let Err(message) = thinking.parse::<contract::ThinkingLevel>() {
+            writeln!(io::stderr(), "fiber: setup model failed: {message}")
+                .map_err(CliError::StandardError)?;
+            return Ok(1);
+        }
+        if flags.model.is_none()
+            && !matches!(config::get_global(home, "model")?, Some(Value::String(_)))
+        {
+            writeln!(
+                io::stderr(),
+                "fiber: setup model failed: --thinking needs a model: pass --model <model> first"
+            )
+            .map_err(CliError::StandardError)?;
+            return Ok(1);
+        }
+    }
     if io::stdin().is_terminal() {
         let mut stdin = io::stdin().lock();
         let mut err = io::stderr();
@@ -558,8 +587,13 @@ fn step_model(
         }
         return Ok(0);
     }
+    let current = config::get_global(home, "model")
+        .map_err(CliError::Config)?
+        .and_then(|value| value.as_str().map(str::to_owned));
     let (Some(stdin), Some(providers)) = (stdin, providers) else {
-        skipped_to(err, "model", "run fiber setup --model <model>");
+        if current.is_none() {
+            skipped_to(err, "model", "run fiber setup --model <model>");
+        }
         return Ok(0);
     };
     let workspace = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
@@ -572,12 +606,11 @@ fn step_model(
     })?;
     let models = model_offers(providers, &config)?;
     if models.is_empty() {
-        skipped_to(err, "model", "run fiber setup --model <model>");
+        if current.is_none() {
+            skipped_to(err, "model", "run fiber setup --model <model>");
+        }
         return Ok(0);
     }
-    let current = config::get_global(home, "model")
-        .map_err(CliError::Config)?
-        .and_then(|value| value.as_str().map(str::to_owned));
     match &current {
         Some(model) => {
             writeln!(err, "Default model (current: {model}):").map_err(CliError::StandardError)?
@@ -907,13 +940,15 @@ fn finish_setup(
 }
 
 fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Result<(), String> {
+    let thinking = thinking
+        .map(|level| {
+            level
+                .parse::<contract::ThinkingLevel>()
+                .map_err(|error| error.to_string())
+        })
+        .transpose()?;
     let reference = match model {
-        Some(reference) => {
-            let value = Value::String(reference.to_owned());
-            config::replace_global(home, "model", Some(value))
-                .map_err(|e| format!("writing the default model: {e}"))?;
-            reference.to_owned()
-        }
+        Some(reference) => reference.to_owned(),
         None => match config::get_global(home, "model")
             .map_err(|e| format!("reading the default model: {e}"))?
         {
@@ -923,9 +958,13 @@ fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Resu
             }
         },
     };
+    if let Some(model) = model {
+        config::replace_global(home, "model", Some(Value::String(model.to_owned())))
+            .map_err(|e| format!("writing the default model: {e}"))?;
+    }
     if let Some(level) = thinking {
         let key = format!("models.\"{reference}\".thinking");
-        config::replace_global(home, &key, Some(Value::String(level.to_owned())))
+        config::replace_global(home, &key, Some(Value::String(level.as_str().to_owned())))
             .map_err(|e| format!("writing the thinking level: {e}"))?;
     }
     Ok(())

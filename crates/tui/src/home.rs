@@ -1405,17 +1405,25 @@ impl Sessions {
         self.feed.iter().filter(|row| row.left.is_none()).collect()
     }
 
-    /// The feed rows the rail draws as cards: live and crashed, not
-    /// exited and never closing, in feed order (`docs/tui.md`, "The
-    /// rail"). A closing row has no card and no ⌥N until it exits.
+    /// The live and crashed rows the rail draws as cards, in stable
+    /// row-key order; exited rows and closing rows have no card.
     pub(crate) fn cards(&self) -> Vec<&Row> {
-        self.feed
-            .iter()
-            .filter(|row| {
-                row.left != Some(Left::Exited)
-                    && !row.status.as_ref().is_some_and(|status| status.closing)
-            })
-            .collect()
+        let mut cards = BTreeMap::new();
+        for row in &self.feed {
+            if row.left != Some(Left::Exited)
+                && !row.status.as_ref().is_some_and(|status| status.closing)
+            {
+                cards.insert(row.key, row);
+            }
+        }
+        for row in &self.recent {
+            if row.left == Some(Left::Crashed)
+                && !row.status.as_ref().is_some_and(|status| status.closing)
+            {
+                cards.entry(row.key).or_insert(row);
+            }
+        }
+        cards.into_values().collect()
     }
 
     /// Whether an older unscoped `recent` page may exist: the last
