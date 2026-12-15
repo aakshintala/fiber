@@ -997,6 +997,30 @@ fn enter_on_other_opens_the_full_list_and_chooses_nothing() {
 }
 
 #[test]
+fn other_focuses_the_first_model_it_held_back_not_the_one_on_screen() {
+    // `docs/tui.md`, "The model picker": focus moves to the first model
+    // the line held back, so the on-screen model, already shown, is skipped.
+    let mut models = vec![
+        crate::model_picker::fixtures::entry("acme/m1", &[]),
+        crate::model_picker::fixtures::entry("acme/m2", &[]),
+        crate::model_picker::fixtures::entry("acme/m4", &[]),
+    ];
+    models[0].recommended = true;
+    let mut app = home_with_model(80, 24, Some("acme/m2"));
+    app.on_models(Ok(Catalogue {
+        models,
+        ..Catalogue::default()
+    }));
+    open(&mut app);
+    assert_eq!(section_ids(&app), [ids("acme", &["m1", "m2"])]);
+    let at = other_at(&app);
+    assert_eq!(app.model_picker_click(Spot::Cell(at, 0)), Effect::None);
+    assert_eq!(section_ids(&app), [ids("acme", &["m1", "m2", "m4"])]);
+    let view = app.model_picker_view().expect("open");
+    assert_eq!(view.focused, Some(view.sections[0].models[2].at));
+}
+
+#[test]
 fn a_click_on_other_opens_the_full_list_and_a_row_click_only_focuses_it() {
     // Row order and count: `docs/model-routing.md`, "Recommended models", and
     // `docs/tui.md`, "The model picker".

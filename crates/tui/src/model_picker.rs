@@ -1053,6 +1053,11 @@ impl ModelPicker {
     /// recommended ones first, and the focus moves to the first model the
     /// line held back. Nothing while no such line shows.
     pub(crate) fn open_other(&mut self, provider: &str) {
+        let before = self
+            .open
+            .as_ref()
+            .map(|open| self.shown(open))
+            .unwrap_or_default();
         let Some(open) = self.open.as_mut() else {
             return;
         };
@@ -1061,10 +1066,12 @@ impl ModelPicker {
         }
         let revealed = self.open.as_ref().and_then(|open| {
             self.shown(open).into_iter().find(|index| {
-                self.catalogue
-                    .models
-                    .get(*index)
-                    .is_some_and(|entry| entry.provider == provider && !entry.recommended)
+                !before.contains(index)
+                    && self
+                        .catalogue
+                        .models
+                        .get(*index)
+                        .is_some_and(|entry| entry.provider == provider)
             })
         });
         if let Some(index) = revealed {
