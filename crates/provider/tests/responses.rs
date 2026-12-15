@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use contract::events::{CacheLifetime, ReasoningCompleted, TextDelta, ToolCallRequested};
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, Input, InputSize, ModelRequest, NO_MATCH, Provider, Reply,
     ReplyAction, ToolDefinition,
@@ -2743,4 +2744,120 @@ fn non_object_arguments_are_sent_as_the_model_sent_them() {
         sent_arguments(json!({"city": "Paris"})),
         json!("{\"city\":\"Paris\"}")
     );
+}
+
+/// What `Responses` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    let server = ProviderServer::start([]).unwrap();
+    let endpoint = Endpoint {
+        compat: Compat {
+            tool_choice: declared,
+            ..Compat::default()
+        },
+        ..endpoint(&server)
+    };
+    Responses::new(endpoint).tool_choice_support(thinking)
+}
+
+#[test]
+fn tool_choice_support_is_the_declared_value_at_every_thinking_level() {
+    for level in [
+        None,
+        Some(contract::ThinkingLevel::Off),
+        Some(contract::ThinkingLevel::Minimal),
+        Some(contract::ThinkingLevel::Max),
+    ] {
+        for (declared, expected) in [
+            (None, ToolChoiceSupport::AutoOnly),
+            (Some(ToolChoiceSupport::Ignored), ToolChoiceSupport::Ignored),
+            (
+                Some(ToolChoiceSupport::AutoOnly),
+                ToolChoiceSupport::AutoOnly,
+            ),
+            (
+                Some(ToolChoiceSupport::AutoOrNone),
+                ToolChoiceSupport::AutoOrNone,
+            ),
+            (Some(ToolChoiceSupport::Forced), ToolChoiceSupport::Forced),
+        ] {
+            assert_eq!(
+                support(declared, level),
+                expected,
+                "{declared:?} at {level:?}"
+            );
+        }
+    }
+}
+
+fn verdict_tool() -> ToolDefinition {
+    ToolDefinition {
+        name: "verdict".into(),
+        description: "Return the review verdict.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string"},
+                "verdict": {"type": "string", "enum": ["allow", "block"]}
+            },
+            "required": ["reason", "verdict"],
+            "additionalProperties": false
+        }),
+        deferred: false,
+        hosted: None,
+    }
+}
+
+/// The `tool_choice` a request with `tools` and `choice` sends.
+fn tool_choice_sent(tools: Vec<ToolDefinition>, choice: &str) -> Value {
+    let server = ProviderServer::start([Response::stream(stream(&[completed(
+        "completed",
+        json!({}),
+    )]))])
+    .unwrap();
+    let request = ModelRequest {
+        tools,
+        tool_choice: choice.into(),
+        ..request()
+    };
+    run(Box::new(
+        Responses::new(endpoint(&server)).request(&request),
+    ))
+    .0
+    .unwrap();
+    sent_body(&server, 0)["tool_choice"].clone()
+}
+
+#[test]
+fn tool_choice_naming_the_one_declared_tool_is_sent_as_required() {
+    assert_eq!(
+        tool_choice_sent(vec![verdict_tool()], "verdict"),
+        json!("required")
+    );
+}
+
+#[test]
+fn tool_choice_naming_one_of_several_tools_is_sent_as_a_named_function() {
+    assert_eq!(
+        tool_choice_sent(vec![verdict_tool(), weather_tool()], "verdict"),
+        json!({"type": "function", "name": "verdict"})
+    );
+    assert_eq!(
+        tool_choice_sent(vec![weather_tool()], "verdict"),
+        json!({"type": "function", "name": "verdict"}),
+        "the one declared tool is not the named one"
+    );
+}
+
+#[test]
+fn tool_choice_auto_none_and_required_stay_bare_strings() {
+    for choice in ["auto", "none", "required"] {
+        assert_eq!(
+            tool_choice_sent(vec![verdict_tool()], choice),
+            json!(choice),
+            "{choice}"
+        );
+    }
 }

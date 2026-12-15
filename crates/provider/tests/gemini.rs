@@ -27,6 +27,7 @@ use std::sync::LazyLock;
 use contract::events::{
     CallStatus, ReasoningCompleted, TextCompleted, TextDelta, ToolCallRequested,
 };
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, HostedCall, Input, InputSize, ModelRequest, Provider, Reply,
     ReplyAction, ToolDefinition,
@@ -34,8 +35,8 @@ use contract::provider::{
 use contract::shapes::{ContentPart, Tokens};
 use contract::{ActionId, ErrorCode, GenerationId, ProviderCallId};
 use fakes::{ProviderServer, Response, fingerprint};
-use provider::Endpoint;
 use provider::google_generative_ai::{Gemini, decode};
+use provider::{Compat, Endpoint};
 use serde_json::{Value, json};
 
 use probes::Recorded;
@@ -3196,5 +3197,87 @@ fn a_required_nullable_property_uses_strict_mode() {
     assert_eq!(
         sent_body(&server, 0)["toolConfig"],
         json!({"functionCallingConfig": {"mode": "VALIDATED"}})
+    );
+}
+
+/// What `Gemini` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    let server = ProviderServer::start([]).unwrap();
+    let endpoint = Endpoint {
+        compat: Compat {
+            tool_choice: declared,
+            ..Compat::default()
+        },
+        ..endpoint(&server)
+    };
+    Gemini::new(endpoint).tool_choice_support(thinking)
+}
+
+#[test]
+fn tool_choice_support_is_the_declared_value_at_every_thinking_level() {
+    for level in [
+        None,
+        Some(contract::ThinkingLevel::Off),
+        Some(contract::ThinkingLevel::Minimal),
+        Some(contract::ThinkingLevel::Max),
+    ] {
+        for (declared, expected) in [
+            (None, ToolChoiceSupport::AutoOnly),
+            (Some(ToolChoiceSupport::Ignored), ToolChoiceSupport::Ignored),
+            (
+                Some(ToolChoiceSupport::AutoOnly),
+                ToolChoiceSupport::AutoOnly,
+            ),
+            (
+                Some(ToolChoiceSupport::AutoOrNone),
+                ToolChoiceSupport::AutoOrNone,
+            ),
+            (Some(ToolChoiceSupport::Forced), ToolChoiceSupport::Forced),
+        ] {
+            assert_eq!(
+                support(declared, level),
+                expected,
+                "{declared:?} at {level:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn tool_choice_naming_the_one_declared_tool_allows_only_that_tool_in_any_mode() {
+    let server = ProviderServer::start([Response::stream(stream(&[chunk(
+        json!([{"text": "ok"}]),
+        Some("STOP"),
+    )]))])
+    .unwrap();
+    let verdict = ToolDefinition {
+        name: "verdict".into(),
+        description: "Return the review verdict.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string"},
+                "verdict": {"type": "string", "enum": ["allow", "block"]}
+            },
+            "required": ["reason", "verdict"],
+            "additionalProperties": false
+        }),
+        deferred: false,
+        hosted: None,
+    };
+    let request = ModelRequest {
+        tools: vec![verdict],
+        tool_choice: "verdict".into(),
+        ..request()
+    };
+    run(Box::new(Gemini::new(endpoint(&server)).request(&request)))
+        .0
+        .unwrap();
+    assert_eq!(
+        sent_body(&server, 0)["toolConfig"]["functionCallingConfig"],
+        json!({"allowedFunctionNames": ["verdict"], "mode": "ANY"})
     );
 }
