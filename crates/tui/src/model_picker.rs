@@ -152,6 +152,9 @@ pub(crate) struct Section {
     /// One count row per left-out group the query keeps, in provider
     /// then setting order.
     pub(crate) left_out: Vec<LeftOutRow>,
+    /// The "Other…" row after the recommended models, while the section
+    /// hides the rest: typing opens the full list. Never a stop.
+    pub(crate) other: Option<LeftOutRow>,
 }
 
 /// One left-out group's count row: what both its rows draw. `at` is
@@ -249,6 +252,9 @@ enum RowAt {
     /// A placeholder-with-no-value count row, naming its provider and
     /// setting: never a stop, so focus skips it and clicks ignore it.
     LeftOut { provider: String, setting: String },
+    /// The "Other…" line after a provider's recommended models: never
+    /// a stop, so focus skips it and clicks ignore it.
+    Other(String),
     /// The typed query matches no model: one dim line, no sections.
     NoMatch,
 }
@@ -846,16 +852,60 @@ impl ModelPicker {
 
     /// The rows the open picker shows, by catalogue index: the open's
     /// scope toggle, mode, target and query over the catalogue and its
-    /// scope.
+    /// scope, with each provider's recommended models first.
     pub(crate) fn shown(&self, open: &Open) -> Vec<usize> {
-        shown_in(
+        self.shown_split(open).0
+    }
+
+    /// [`Self::shown`], and the providers whose other models sit behind
+    /// "Other…": the choosing picker with an empty query lists a provider's
+    /// recommended models (and the on-screen model) and hides the rest; a
+    /// typed query lists every match, the recommended ones first.
+    fn shown_split(&self, open: &Open) -> (Vec<usize>, Vec<String>) {
+        let rows = shown_in(
             &self.catalogue.models,
             &self.scoped,
             open.show_all,
             open.mode,
             open.target.as_ref(),
             &open.query,
-        )
+        );
+        if open.mode != Mode::Choose {
+            return (rows, Vec::new());
+        }
+        let models = &self.catalogue.models;
+        let collapsed = open.query.is_empty();
+        let on_screen = open.target.as_ref().map(|(model, _)| model.as_str());
+        let mut shown = Vec::new();
+        let mut behind = Vec::new();
+        for group in rows.chunk_by(|a, b| {
+            models.get(*a).map(|entry| &entry.provider)
+                == models.get(*b).map(|entry| &entry.provider)
+        }) {
+            let Some((recommended, other)) =
+                contract::provider::split_recommended(group.to_vec(), |index| {
+                    models.get(*index).is_some_and(|entry| entry.recommended)
+                })
+            else {
+                shown.extend_from_slice(group);
+                continue;
+            };
+            shown.extend(recommended);
+            if !collapsed {
+                shown.extend(other);
+                continue;
+            }
+            let (kept, hidden): (Vec<usize>, Vec<usize>) = other.into_iter().partition(|index| {
+                models
+                    .get(*index)
+                    .is_some_and(|entry| Some(entry.reference.as_str()) == on_screen)
+            });
+            shown.extend(kept);
+            if let Some(entry) = hidden.first().and_then(|index| models.get(*index)) {
+                behind.push(entry.provider.clone());
+            }
+        }
+        (shown, behind)
     }
 
     /// The logged-out providers the choosing picker lists, in catalogue
@@ -981,6 +1031,7 @@ impl ModelPicker {
                 | RowAt::Buttons
                 | RowAt::Heading(_)
                 | RowAt::LeftOut { .. }
+                | RowAt::Other(_)
                 | RowAt::NoMatch,
             )
             | None => {}
@@ -1043,6 +1094,7 @@ impl ModelPicker {
                 | RowAt::Heading(_)
                 | RowAt::NoMatch
                 | RowAt::LeftOut { .. }
+                | RowAt::Other(_)
                 | RowAt::LoggedOut(_)
                 | RowAt::Install(_),
             )
@@ -1158,6 +1210,14 @@ impl ModelPicker {
                     },
                     models: Vec::new(),
                     left_out: Vec::new(),
+                    other: None,
+                });
+            } else if let RowAt::Other(_) = row
+                && let Some(section) = sections.last_mut()
+            {
+                section.other = Some(LeftOutRow {
+                    at,
+                    text: contract::provider::OTHER_ROW.to_owned(),
                 });
             } else if let RowAt::LoggedOut(provider) = row {
                 if let Some(row) = self
@@ -1248,6 +1308,9 @@ impl ModelPicker {
             format!("{shown} of {total} models")
         } else if !self.scoped.is_empty() && !open.show_all {
             format!("scoped · {shown} of {total}")
+        } else if !self.shown_split(open).1.is_empty() {
+            // "Other…" holds models back: the count says how many.
+            format!("{shown} of {total} models")
         } else {
             format!("{shown} models")
         };
@@ -1332,7 +1395,7 @@ impl ModelPicker {
     /// closed.
     fn layout(&self) -> Option<Vec<RowAt>> {
         let open = self.open.as_ref()?;
-        let rows = self.shown(open);
+        let (rows, behind) = self.shown_split(open);
         // The filter row is first in every mode, so the buttons row
         // is 1 everywhere.
         let mut layout = vec![RowAt::Filter, RowAt::Buttons];
@@ -1362,6 +1425,12 @@ impl ModelPicker {
         // rows, then models.
         let mut groups = left_out.iter().peekable();
         let mut provider: Option<&str> = None;
+        // A provider's "Other…" line closes its section.
+        let close = |layout: &mut Vec<RowAt>, provider: Option<&str>| {
+            if let Some(name) = provider.filter(|name| behind.iter().any(|held| held == name)) {
+                layout.push(RowAt::Other(name.to_owned()));
+            }
+        };
         for index in rows {
             let Some(entry) = self.catalogue.models.get(index) else {
                 continue;
@@ -1374,6 +1443,7 @@ impl ModelPicker {
                     break;
                 };
                 if provider != Some(group.provider.as_str()) {
+                    close(&mut layout, provider);
                     provider = Some(group.provider.as_str());
                     layout.push(RowAt::Heading(group.provider.clone()));
                 }
@@ -1383,11 +1453,13 @@ impl ModelPicker {
                 });
             }
             if provider != Some(entry.provider.as_str()) {
+                close(&mut layout, provider);
                 provider = Some(entry.provider.as_str());
                 layout.push(RowAt::Heading(entry.provider.clone()));
             }
             layout.push(RowAt::Model(index));
         }
+        close(&mut layout, provider);
         for group in groups {
             if provider != Some(group.provider.as_str()) {
                 provider = Some(group.provider.as_str());

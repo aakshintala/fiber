@@ -87,6 +87,7 @@ fn catalogue() -> Catalogue {
         installable: Vec::new(),
         models: vec![
             ModelEntry {
+                recommended: false,
                 reference: "acme/m1".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m1".to_owned(),
@@ -99,6 +100,7 @@ fn catalogue() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "acme/m2".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m2".to_owned(),
@@ -111,6 +113,7 @@ fn catalogue() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "zeta/z1".to_owned(),
                 provider: "zeta".to_owned(),
                 id: "z1".to_owned(),
@@ -123,6 +126,7 @@ fn catalogue() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "zeta/z2".to_owned(),
                 provider: "zeta".to_owned(),
                 id: "z2".to_owned(),
@@ -297,6 +301,7 @@ fn model_picker_long_list_scrolls_to_the_selection() {
             .map(|at| {
                 let provider = ["acme", "zeta", "apex"][at % 3];
                 ModelEntry {
+                    recommended: false,
                     reference: format!("{provider}/m{at:02}"),
                     provider: provider.to_owned(),
                     id: format!("m{at:02}"),
@@ -824,4 +829,113 @@ fn a_query_over_an_empty_catalogue_shows_the_no_match_row() {
     // whatever the catalogue holds. The status still names it empty.
     assert!(view.no_match);
     assert!(view.status.iter().any(|line| line.contains("No models")));
+}
+
+/// `acme` with `m1`, `m2`, `m3`, its `m3` and `m1` recommended, and `zeta`
+/// with `z1` and `z2`, recommending nothing.
+fn recommending_catalogue() -> Catalogue {
+    let mut models = vec![
+        crate::model_picker::fixtures::entry("acme/m1", &[]),
+        crate::model_picker::fixtures::entry("acme/m2", &[]),
+        crate::model_picker::fixtures::entry("acme/m3", &[]),
+        crate::model_picker::fixtures::entry("zeta/z1", &[]),
+        crate::model_picker::fixtures::entry("zeta/z2", &[]),
+    ];
+    models[0].recommended = true;
+    models[2].recommended = true;
+    Catalogue {
+        models,
+        ..Catalogue::default()
+    }
+}
+
+/// The ids each shown section lists, in order.
+fn section_ids(app: &App) -> Vec<(String, Vec<String>)> {
+    app.model_picker_view()
+        .expect("open")
+        .sections
+        .iter()
+        .map(|section| {
+            (
+                section.provider.clone(),
+                section.models.iter().map(|row| row.id.clone()).collect(),
+            )
+        })
+        .collect()
+}
+
+fn ids(provider: &str, ids: &[&str]) -> (String, Vec<String>) {
+    (
+        provider.to_owned(),
+        ids.iter().map(|id| (*id).to_owned()).collect(),
+    )
+}
+
+#[test]
+fn the_picker_lists_recommended_models_then_other_per_provider() {
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    // `acme` splits: its two recommended rows, then Other. `zeta`
+    // recommends nothing, so its models list flat with no Other.
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3"]), ids("zeta", &["z1", "z2"])]
+    );
+    // `Other…` holds three models back, and the count says so.
+    assert_eq!(
+        app.model_picker_view().expect("open").count,
+        "4 of 5 models"
+    );
+    let text = screen(&app, 80, 30);
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("no {needle:?}: {text}"))
+    };
+    assert!(at("m1") < at("m3"), "{text}");
+    assert!(at("m3") < at("Other… (type to filter)"), "{text}");
+    assert!(at("Other… (type to filter)") < at("zeta"), "{text}");
+    assert_eq!(text.matches("Other…").count(), 1, "{text}");
+    assert!(!text.contains("m2"), "{text}");
+}
+
+#[test]
+fn typing_opens_the_full_list_with_recommended_rows_first() {
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    // A query reaches models behind Other.
+    type_filter(&mut app, "m2");
+    assert_eq!(section_ids(&app), [ids("acme", &["m2"])]);
+    assert!(!screen(&app, 80, 30).contains("Other…"));
+    assert_eq!(
+        app.model_picker_view().expect("open").count,
+        "1 of 5 models"
+    );
+    // A query every acme model matches lists them recommended first.
+    app.on_press(crate::stroke::Stroke::parse("backspace").unwrap(), now());
+    app.on_press(crate::stroke::Stroke::parse("backspace").unwrap(), now());
+    type_filter(&mut app, "acme");
+    assert_eq!(section_ids(&app), [ids("acme", &["m1", "m3", "m2"])]);
+    // Erasing the query closes the full list again.
+    for _ in 0..4 {
+        app.on_press(crate::stroke::Stroke::parse("backspace").unwrap(), now());
+    }
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3"]), ids("zeta", &["z1", "z2"])]
+    );
+}
+
+#[test]
+fn the_model_on_screen_keeps_its_row_behind_a_split() {
+    // The session's own model is not recommended: it still shows, after
+    // the recommended rows.
+    let mut app = home_with_model(80, 24, Some("acme/m2"));
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3", "m2"]), ids("zeta", &["z1", "z2"])]
+    );
 }

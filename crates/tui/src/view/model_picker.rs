@@ -459,6 +459,14 @@ fn items(view: &PickerView) -> Vec<Item<'_>> {
                 row,
             }));
         }
+        // The "Other…" line closes the section, after its models.
+        if let Some(row) = &section.other {
+            out.push(Item::Count(Count {
+                provider: section.provider.as_str(),
+                state: &section.state,
+                row,
+            }));
+        }
     }
     out.extend(view.logged_out.iter().map(Item::LoggedOut));
     out

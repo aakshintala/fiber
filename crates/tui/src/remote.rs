@@ -536,6 +536,10 @@ fn decode_entry(value: &Value) -> Option<ModelEntry> {
             .get("is_new")
             .map(Value::as_bool)
             .unwrap_or(Some(false))?,
+        recommended: value
+            .get("recommended")
+            .map(Value::as_bool)
+            .unwrap_or(Some(false))?,
         price: match optional!(value, "price")? {
             None => None,
             Some(price) => Some(decode_price(&price)?),
