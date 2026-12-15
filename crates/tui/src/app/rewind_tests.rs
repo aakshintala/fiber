@@ -1651,6 +1651,51 @@ fn space_on_the_end_of_log_checkbox_is_inert() {
 }
 
 #[test]
+fn selecting_the_attached_end_of_log_clears_summary() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], segment_a());
+
+    let latest_turn = rendered_row(&app, "before: second");
+    goto(&mut app, &clock, latest_turn);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    let checkbox = rendered_row(&app, "Summarise the path after the point");
+    goto(&mut app, &clock, checkbox);
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    assert!(app.rewind.send.summarise(), "the checkbox starts enabled");
+    assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+    let end_row = rendered_row(&app, "end of log");
+    let end = app
+        .rewind
+        .turn_bounds(1)
+        .last()
+        .cloned()
+        .expect("the latest turn has an end-of-log boundary");
+    assert_eq!(
+        app.rewind.fold.bound_kind(&SessionId(end.0.clone()), end.1),
+        Some(super::fold::BoundKind::AtEnd)
+    );
+    assert_eq!(app.rewind.enter(end_row), super::EnterAction::Send);
+    assert_eq!(
+        app.rewind
+            .cursor
+            .point()
+            .map(|(session, seq)| (session.0, seq)),
+        Some(end.clone())
+    );
+    assert!(app.rewind.send.summarise());
+
+    // Moving focus follows the normal selection path after the end point
+    // is chosen, which must clear the now-disabled summary option.
+    goto(&mut app, &clock, end_row);
+    assert!(!app.rewind.send.summarise());
+    assert!(rows(&app).contains(&CHECK.to_owned()));
+    assert!(!rows(&app).contains(&CHECKED.to_owned()));
+}
+
+#[test]
 fn each_refusal_replaces_the_rewind_button() {
     for code in [
         "busy",
