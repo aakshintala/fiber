@@ -1124,8 +1124,31 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
                 line["kind"] == "session_deleted"
                     && line["payload"]["session_id"] == parent.as_str()
             });
+            // What a delete sees now: each lock, and the hub's own dry run for
+            // the parent's cascade (a still-held session would be named in it).
+            let locks = format!(
+                "locks held: parent {}, delegate {}",
+                lock_held(&setup, &parent),
+                lock_held(&setup, &delegate)
+            );
+            let dry_run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                feed_watch.send(
+                    &json!({"id": "c_dry_run_timeout", "command": "delete",
+                        "args": {"session": parent, "cascade": true, "dry_run": true}})
+                    .to_string(),
+                );
+                recv_answer(
+                    &feed_watch,
+                    "c_dry_run_timeout",
+                    "the test's delete dry run at the cascade home wait expiry",
+                )
+            }));
+            let dry_run = match dry_run {
+                Ok(answer) => format!("hub dry run: {answer}"),
+                Err(_) => "hub dry run unavailable".to_owned(),
+            };
             format!(
-                "parent exit observed: {}; session_deleted observed: {delete_delivered}; {}; {recent}",
+                "parent exit observed: {}; session_deleted observed: {delete_delivered}; {locks}; {dry_run}; {}; {recent}",
                 exited.is_ok(),
                 delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
             )
