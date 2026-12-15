@@ -2825,7 +2825,7 @@ fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
         let first_texts = texts(stages[stages.len() - 2]);
         let finish_at = first_texts
             .iter()
-            .position(|text| text == r#"Delegate finished: {"branch":"fix/parser-null-bytes"}"#)
+            .position(|text| text == r#"delegate_finished: {"branch":"fix/parser-null-bytes"}"#)
             .unwrap_or_else(|| panic!("the reported branch renders in {name}: {first_texts:?}"));
         let call_at = first_texts
             .iter()

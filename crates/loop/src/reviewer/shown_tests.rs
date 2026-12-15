@@ -2996,7 +2996,7 @@ fn a_finish_shows_only_the_branch_it_reports() {
         vec![Reviewed {
             shown: Shown::Call(ActionId("j_3".into())),
             input: Input::User {
-                text: r#"Delegate finished: {"branch":"fix/6222-x"}"#.into(),
+                text: r#"delegate_finished: {"branch":"fix/6222-x"}"#.into(),
                 images: Vec::new(),
             },
         }],
@@ -3026,7 +3026,7 @@ fn a_finish_with_no_branch_shows_nothing() {
 fn a_reported_branch_is_json_escaped() {
     assert_eq!(
         render_delegate_finished_text("a\"b"),
-        r#"Delegate finished: {"branch":"a\"b"}"#
+        r#"delegate_finished: {"branch":"a\"b"}"#
     );
 }
 

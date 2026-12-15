@@ -163,7 +163,7 @@ pub(super) fn render_delegate_finished_text(branch: &str) -> String {
         "{{\"branch\":{}}}",
         serde_json::to_string(branch).unwrap_or_default(),
     );
-    format!("Delegate finished: {rendered}")
+    format!("delegate_finished: {rendered}")
 }
 
 /// Adds what `event` puts in what the reviewer is shown: each person's

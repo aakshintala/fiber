@@ -529,7 +529,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         ReviewedKind::Reply => {
             item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
         }
-        ReviewedKind::Call => ["Tool call: ", "Delegate finished: "]
+        ReviewedKind::Call => ["Tool call: ", "delegate_finished: "]
             .into_iter()
             .find_map(|prefix| item.text.strip_prefix(prefix))
             .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
@@ -540,7 +540,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         Some(match item.kind {
             ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
-            ReviewedKind::Call => "expected Tool call: or Delegate finished: followed by JSON",
+            ReviewedKind::Call => "expected Tool call: or delegate_finished: followed by JSON",
         })
     }
 }

@@ -1007,9 +1007,9 @@ fn native_reviewed_labels_and_json_are_required() {
         ("call", "Tool call: {} trailing text", false),
         ("call", "shell command: ls", false),
         ("call", "Tool call: ", false),
-        ("call", r#"Delegate finished: {"branch":"fix/x"}"#, true),
-        ("call", "Delegate finished: fix/x", false),
-        ("call", "Delegate finished: ", false),
+        ("call", r#"delegate_finished: {"branch":"fix/x"}"#, true),
+        ("call", "delegate_finished: fix/x", false),
+        ("call", "delegate_finished: ", false),
     ] {
         let mut row: serde_json::Value =
             serde_json::from_str(&entry_json("native", "null")).unwrap();
