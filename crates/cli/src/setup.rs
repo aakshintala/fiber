@@ -230,12 +230,20 @@ pub(crate) enum Answer {
 impl ModelList {
     /// The list over `groups`, one per provider in order, each in the
     /// provider's model order; `recommended` marks a model its provider
-    /// recommends.
-    pub(crate) fn new(groups: Vec<Vec<String>>, recommended: impl Fn(&str) -> bool) -> Self {
+    /// recommends. `pinned` names a model that keeps its row once a
+    /// provider's list splits, as the saved reviewer does.
+    pub(crate) fn new(
+        groups: Vec<Vec<String>>,
+        recommended: impl Fn(&str) -> bool,
+        pinned: Option<&str>,
+    ) -> Self {
         let mut shown = Vec::new();
         let mut hidden = Vec::new();
         for group in groups {
-            match contract::provider::split_recommended(group.clone(), |id| recommended(id)) {
+            let splits = contract::provider::split_recommended(group.clone(), |id| recommended(id))
+                .is_some();
+            let rows = |id: &str| recommended(id) || (splits && pinned == Some(id));
+            match contract::provider::split_recommended(group.clone(), |id| rows(id)) {
                 Some((rows, rest)) => {
                     shown.extend(rows);
                     hidden.extend(rest);
@@ -730,6 +738,7 @@ fn step_model(
                 .iter()
                 .any(|offer| offer.recommended && offer.reference == reference)
         },
+        None,
     );
     write_rows(err, &list)?;
     let picked = pick_model(
