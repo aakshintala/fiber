@@ -333,6 +333,7 @@ fn run() -> i32 {
             cli::ExtensionCommands::Test { path } => ::cli::extension_test(
                 path.as_deref(),
                 process.exe.clone().map_err(|failure| failure.message),
+                env!("CARGO_PKG_VERSION"),
                 Arc::clone(&clock),
             ),
         },
