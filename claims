@@ -138,13 +138,6 @@ crates/main/tests/extension_host/extension_update_all.rs:275-275	fiber-6105	plan
 crates/main/tests/extension_host/extension_update_all.rs:279-279	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:289-289	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
 crates/main/tests/extension_host/extension_update_all.rs:292-293	fiber-6105	plan	2026-12-14T17:44:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6105-extension-update-from-archive	
-crates/main/tests/screens/terminal.rs:2329-2329	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2346-2349	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2352-2352	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2357-2361	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2363-2363	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2374-2374	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
-crates/main/tests/screens/terminal.rs:2385-2393	fiber-6189	plan	2026-12-14T18:08:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6189-resume-credential-flake	
 crates/tui/src/approvals/builder.rs:123-124	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/tui/src/approvals/builder.rs:141-141	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
 crates/tui/src/approvals/builder_tests.rs:296-297	fiber-6137	plan	2026-12-14T18:35:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
