@@ -826,6 +826,19 @@ is stored and before the reviewer, saving each answer globally. When a
 project-layer empty hides a saved answer, the login names that file: the
 answer holds for every other project and session.
 
+The login then checks the host by way of the reviewer's model discovery, with
+no probe of its own. A DNS or connection failure does not refuse the login:
+the credential stays stored, since the failure may be transient, and the login
+prints one line naming the host and the cause, then exits 0:
+
+```text
+Couldn't reach adb-1.example.net: failed to lookup address information: Name or service not known. Check `workspace`; the login is saved.
+```
+
+A timeout or a TLS failure keeps the generic
+model-list notice. A host that answers with an authentication error stays the
+login failure ("Logging in").
+
 #### What the login asks
 
 One question per missing value, in declaration order: the setting, with

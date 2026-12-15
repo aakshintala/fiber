@@ -991,6 +991,8 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  Nonzero costs below one cent use two significant digits, such as `$0.0018`;
+  zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
   subscription · nothing billed", "nothing on subscription" or "nothing
   billed · nothing on subscription". A zero in a kept column reads "–". An
@@ -1054,7 +1056,7 @@ install still running.
     model       codex/gpt-6-luna · thinking medium
     credential  <label>
     context     <bar>  10k of 272k tokens · 4%
-    spend       <$0.01 on subscription · nothing billed
+    spend       $0.0018 on subscription · nothing billed
 
   Fiber
     permissions auto

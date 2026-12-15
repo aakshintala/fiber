@@ -121,6 +121,68 @@ fn redacted(provider: &str, owner: &str) -> String {
     format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
 }
 
+/// The transport cause when `message` is a `models()` failure that never
+/// reached the host: DNS, or a refused or unroutable connection. A timeout, a
+/// TLS failure (ureq wraps a rustls failure in an I/O error too) and a host
+/// that answered are not.
+// debt: reads ureq's and the OS's wording behind `host.http: `, because the
+// failure code does not cross the Lua error; when the host.http error carries
+// a code across the Lua boundary, classify by `connection_failed` instead.
+fn unreachable_cause(message: &str) -> Option<&str> {
+    const UNREACHABLE_IO: [&str; 4] = [
+        "failed to lookup address information",
+        "Connection refused",
+        "Network is unreachable",
+        "No route to host",
+    ];
+    let (_, cause) = message.split_once(": host.http: ")?;
+    match cause.strip_prefix("io: ") {
+        Some(cause) => UNREACHABLE_IO
+            .iter()
+            .any(|wording| cause.starts_with(wording))
+            .then_some(cause),
+        None => matches!(cause, "host not found" | "connection failed").then_some(cause),
+    }
+}
+
+/// The one line for an unreachable host: the configured per-account hosts,
+/// the cause, the setting to check, and that the credential is saved. `None`
+/// when the provider declares no per-account host or none has a value.
+fn unreachable_line(
+    data: &config::ProviderData,
+    config: &Config,
+    owner: &str,
+    cause: &str,
+) -> Option<String> {
+    let mut settings = Vec::new();
+    let mut hosts = Vec::new();
+    for (setting, declared) in &data.placeholders {
+        let value = match config.extensions().get(owner, &[], setting) {
+            Ok(Some(Value::String(value))) if !value.is_empty() => Some(value),
+            _ => declared
+                .env
+                .as_deref()
+                .and_then(|variable| std::env::var(variable).ok()),
+        };
+        if let Some(host) = value
+            .as_deref()
+            .and_then(Providers::validate_host)
+            .map(str::to_owned)
+        {
+            settings.push(format!("`{setting}`"));
+            hosts.push(host);
+        }
+    }
+    if hosts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Couldn't reach {}: {cause}. Check {}; the login is saved.",
+        hosts.join(", "),
+        settings.join(", "),
+    ))
+}
+
 /// Reads the reviewer choice for the installed provider `name`: its models
 /// through its own admitted extension only, preselecting the saved global
 /// value, else the package default. The caller has stored the credential:
@@ -231,11 +293,23 @@ pub fn reviewer_models(
             rejected_by_reason.push((reason.to_owned(), vec![id.to_owned()]));
         }
     }
-    let mut notices: Vec<String> = discovery_notices
-        .into_iter()
-        .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
-        .map(|_| redacted(name, &owner))
-        .collect();
+    // A login whose host never answered keeps its credential and says so in
+    // one line, instead of the generic notice (`docs/model-routing.md`, "A
+    // per-account host").
+    let unreachable = key_login_label.and_then(|_| {
+        let cause = discovery_notices
+            .iter()
+            .find_map(|discovery| unreachable_cause(&discovery.notice.message))?;
+        unreachable_line(&data, &config, &owner, cause)
+    });
+    let mut notices: Vec<String> = match unreachable {
+        Some(line) => vec![line],
+        None => discovery_notices
+            .into_iter()
+            .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
+            .map(|_| redacted(name, &owner))
+            .collect(),
+    };
     let models: Vec<String> = temp
         .get(name)
         .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
