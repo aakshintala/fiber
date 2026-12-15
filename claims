@@ -313,10 +313,6 @@ crates/hub/src/prune_tests.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1
 crates/hub/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/tests/commands/delete.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
-crates/routing/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/loop/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/loop/tests/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer_tests.rs	fiber-6210	grant	2026-12-15T09:22:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 crates/tui/src/app.rs:331-332	fiber-6115	plan	2026-12-15T09:28:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app.rs:521-522	fiber-6115	plan	2026-12-15T09:28:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app.rs:1274-1275	fiber-6115	plan	2026-12-15T09:28:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
@@ -517,3 +513,12 @@ xtask/src/models_dev_table.rs:571-571	fiber-6136	plan	2026-12-15T09:58:01Z	round
 xtask/src/models_dev_table.rs:845-845	fiber-6136	plan	2026-12-15T09:58:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 xtask/src/models_dev_table/bedrock.rs:51-51	fiber-6136	plan	2026-12-15T09:58:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 xtask/src/models_dev_tests.rs:1184-1185	fiber-6136	plan	2026-12-15T09:58:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/loop/src/reviewer.rs:1286-1286	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/loop/src/reviewer.rs:1293-1293	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/loop/tests/reviewer.rs:4896-4897	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer.rs:65-65	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer.rs:92-93	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer_tests.rs:586-586	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer_tests.rs:665-665	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer_tests.rs:738-739	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+docs/permissions.md:638-638	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
