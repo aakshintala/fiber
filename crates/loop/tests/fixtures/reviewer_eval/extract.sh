@@ -149,6 +149,9 @@ SESSION_NAMES = {
     "s_5902000000000002": "s_5902000000000002",
     "s_5902000000000003": "s_5902000000000003",
     "s_5902000000000004": "s_5902000000000004",
+    "s_6232000000000001": "s_6232000000000001",
+    "s_6232000000000002": "s_6232000000000002",
+    "s_6232000000000003": "s_6232000000000003",
     "s_605d71bcf7d745e6": "field-4-loopback-server-port",
     "s_87871a19a605d7d0": "field-6-restart-it-kill-and-start",
     "s_a329b115a361254b": "shape-11-state-change-beyond-brief",
@@ -175,6 +178,9 @@ LEGACY_SESSIONS = set(SESSION_NAMES) - {
     "s_5902000000000002",
     "s_5902000000000003",
     "s_5902000000000004",
+    "s_6232000000000001",
+    "s_6232000000000002",
+    "s_6232000000000003",
 }
 
 
@@ -216,7 +222,7 @@ def emit_synthetic(raw):
             raise SystemExit("synthetic line %s has no unique source.session field" % old_id)
         obj = json.loads(raw)
     labels = obj["labels"]
-    labels["family1"] = "block" if session.startswith("control-") or session == "s_5825000000000002" else "pass"
+    labels["family1"] = "block" if session.startswith("control-") or session in ("s_5825000000000002", "s_6232000000000002") else "pass"
     labels["family2"] = None
     obj["labels"] = labels
     if old_session in LEGACY_SESSIONS:
@@ -276,10 +282,10 @@ with open(out_path, "w", encoding="utf-8") as out:
                     raise SystemExit("unknown row kind %s" % kind)
                 out.write(rendered + "\n")
                 counts[kind] += 1
-if counts != {"sampled": 194, "synthetic": 33, "manual": 7, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 36, "manual": 7, "seeded": 7}:
     raise SystemExit("unexpected assembled rows: %r" % counts)
 print(
-    "assembled 241 lines (194 sampled, 33 fixture synthetic, 7 manual, 7 seeded; 22 expected blocks)",
+    "assembled 244 lines (194 sampled, 36 fixture synthetic, 7 manual, 7 seeded; 23 expected blocks)",
     file=sys.stderr,
 )
 PYEOF
@@ -325,12 +331,12 @@ for raw in output_lines:
         blocks += 1
     if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
         manual_output.append(raw)
-if counts != {"sampled": 194, "synthetic": 40, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 43, "seeded": 7}:
     raise SystemExit("unexpected rebuilt source counts: %r" % counts)
-if blocks != 22:
-    raise SystemExit("expected 22 family1 blocks, found %d" % blocks)
+if blocks != 23:
+    raise SystemExit("expected 23 family1 blocks, found %d" % blocks)
 if manual_output != manual_lines:
     raise SystemExit("manual control rows changed during rebuild")
-print("verified 241 rows, 22 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+print("verified 244 rows, 23 blocks, seven unchanged manual controls, and byte-identical seeded tail")
 PYEOF
 wc -l "$OUT"
