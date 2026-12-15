@@ -442,3 +442,7 @@ crates/tui/src/view/quit.rs:48-49	fiber-6120	plan	2026-12-15T12:43:12Z	roundhous
 docs/invocation.md:772-772	fiber-6120	plan	2026-12-15T12:43:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:1670-1671	fiber-6120	plan	2026-12-15T12:43:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3097-3098	fiber-6120	plan	2026-12-15T12:43:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/tui/src/settings_view.rs	fiber-6220	grant	2026-12-15T12:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
+crates/tui/src/settings_view_tests.rs	fiber-6220	grant	2026-12-15T12:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
+docs/tui.md	fiber-6220	grant	2026-12-15T12:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
+docs/mockups/settings.html	fiber-6220	grant	2026-12-15T12:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
