@@ -319,6 +319,17 @@ fn a_refused_connection_names_the_url_host_and_the_cause() {
 }
 
 #[test]
+fn a_url_without_a_host_leaves_the_message_as_it_was() {
+    for url in ["/v1", "not a url"] {
+        assert_eq!(super::with_host(url, "refused".to_owned()), "refused");
+    }
+    assert_eq!(
+        super::with_host("https://api.example.test/v1", "refused".to_owned()),
+        "api.example.test: refused"
+    );
+}
+
+#[test]
 fn a_connection_error_names_the_host_without_its_credentials_or_path() {
     let (result, _) = posted(
         "http://user:pass@localhost:1/v1/path-secret".to_owned(),
