@@ -1183,6 +1183,75 @@ fn a_reviewer_model_inside_the_list_passes() {
 }
 
 #[test]
+fn a_recommended_model_outside_the_list_is_an_error() {
+    let mut package = fixed_package("s", "p");
+    package.provider = r#"{"name":"t","recommended":["m","ghost"]}"#;
+    let input = catalog(package.source, &[("m", tool_model(json!({})))]);
+    assert_eq!(
+        generate_err(&package, &input),
+        "t: recommended `ghost` is not a generated model"
+    );
+}
+
+#[test]
+fn a_deprecated_recommended_model_is_an_error() {
+    let mut package = fixed_package("s", "p");
+    package.drop_deprecated = true;
+    package.provider = r#"{"name":"t","recommended":["m","old"]}"#;
+    let input = catalog(
+        package.source,
+        &[
+            ("m", tool_model(json!({}))),
+            ("old", tool_model(json!({"status":"deprecated"}))),
+        ],
+    );
+    assert_eq!(
+        generate_err(&package, &input),
+        "t: recommended `old` is not a generated model"
+    );
+}
+
+#[test]
+fn recommended_models_inside_the_list_are_written_in_the_table_order() {
+    let mut package = fixed_package("s", "p");
+    package.provider = r#"{"name":"t","recommended":["b","a"]}"#;
+    let (output, _) = generate_one(
+        &package,
+        &[
+            ("a", tool_model(json!({}))),
+            ("b", tool_model(json!({}))),
+            ("c", tool_model(json!({}))),
+        ],
+    );
+    let file: Value = serde_json::from_str(&output.text).unwrap();
+    assert_eq!(file["recommended"], json!(["b", "a"]));
+}
+
+#[test]
+fn every_package_recommends_two_to_four_distinct_generated_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    assert_eq!(outputs.len(), PACKAGES.len());
+    for output in &outputs {
+        let file: Value = serde_json::from_str(&output.text).unwrap();
+        let recommended: Vec<&str> = file["recommended"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{} lists no `recommended`", output.path))
+            .iter()
+            .map(|id| id.as_str().unwrap())
+            .collect();
+        assert!(
+            (2..=4).contains(&recommended.len()),
+            "{} recommends {} models, not 2-4",
+            output.path,
+            recommended.len()
+        );
+        let distinct: std::collections::BTreeSet<_> = recommended.iter().collect();
+        assert_eq!(distinct.len(), recommended.len(), "{}", output.path);
+    }
+}
+
+#[test]
 fn a_missing_source_key_is_an_error() {
     let package = fixed_package("s", "p");
     let input = json!({});
