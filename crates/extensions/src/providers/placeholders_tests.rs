@@ -273,6 +273,7 @@ fn gap_providers(placeholders: BTreeMap<String, Placeholder>) -> Providers {
     by_name.insert(
         "acme".to_owned(),
         ProviderData {
+            recommended: Vec::new(),
             name: "acme".to_owned(),
             credential_from: config::CredentialFrom::Stored {
                 credential: None,

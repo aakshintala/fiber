@@ -9,6 +9,7 @@ use super::{Labels, no_label, session_credential, switch_credential};
 
 fn provider(name: &str) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: name.into(),
         credential_from: config::CredentialFrom::Stored {
             credential: None,

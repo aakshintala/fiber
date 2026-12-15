@@ -517,3 +517,31 @@ fn media_paths_of_an_input_that_cannot_carry_media_are_empty() {
         assert!(input.media_paths().is_empty(), "{input:?}");
     }
 }
+
+#[test]
+fn split_recommended_keeps_each_sides_order() {
+    let ids = vec!["a", "b", "c", "d", "e"];
+    let (recommended, other) = split_recommended(ids, |id| *id == "d" || *id == "b").unwrap();
+    assert_eq!(recommended, vec!["b", "d"]);
+    assert_eq!(other, vec!["a", "c", "e"]);
+}
+
+#[test]
+fn split_recommended_is_none_unless_both_sides_have_a_row() {
+    // Nothing recommended: one flat list.
+    assert_eq!(split_recommended(vec!["a", "b"], |_| false), None);
+    // Everything recommended: nothing sits behind "Other…".
+    assert_eq!(split_recommended(vec!["a", "b"], |_| true), None);
+    // One of each, the smallest split.
+    assert_eq!(
+        split_recommended(vec!["a", "b"], |id| *id == "b"),
+        Some((vec!["b"], vec!["a"]))
+    );
+    // No models at all.
+    assert_eq!(split_recommended(Vec::<&str>::new(), |_| true), None);
+}
+
+#[test]
+fn the_other_row_reads_as_documented() {
+    assert_eq!(OTHER_ROW, "Other… (type to filter)");
+}
