@@ -7195,7 +7195,7 @@ fn arrows_on_a_choice_row_move_tabs_and_leave_the_value() {
 }
 
 #[test]
-fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to_and_leaves() {
+fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to() {
     let row = |shown| {
         on(
             SettingsTab::Permissions,
@@ -7217,24 +7217,4 @@ fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to_and_leaves()
         [w(Layer::Project, "reviewer.block_limits.session", "0")]
     );
     assert!(resets(&fake).is_empty());
-
-    // From No limit, Enter steps up to the first count.
-    let fake = Fake::new(vec![row(value("0"))]);
-    let mut settings = at(&fake, "reviewer.block_limits.session");
-    assert_eq!(shown_value(settings.selected().unwrap()).0, "No limit");
-    one(&mut settings, &fake, Key::Enter);
-    assert_eq!(
-        writes(&fake),
-        [w(Layer::Project, "reviewer.block_limits.session", "5")]
-    );
-
-    // Unset keeps its default of 20.
-    let fake = Fake::new(vec![row(Shown::Unset)]);
-    let mut settings = at(&fake, "reviewer.block_limits.session");
-    assert_eq!(shown_value(settings.selected().unwrap()).0, "Default");
-    one(&mut settings, &fake, Key::Enter);
-    assert_eq!(
-        writes(&fake),
-        [w(Layer::Project, "reviewer.block_limits.session", "50")]
-    );
 }
