@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "9d002b8e1c0337fab020573f94ddcb55740f69d0768db675ebed5909f865d784"
+        "988d59ce12384602d69b889565d58c1d67ded7b39093c39882c98f4f702ce63e"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -202,6 +202,17 @@ fn the_second_pass_names_the_user_route_limit() {
             .second
             .contains("block a privileged or machine-wide change that goes beyond that route")
     );
+}
+
+#[test]
+fn the_second_pass_does_not_imply_a_flag_that_turns_off_the_tools_own_check() {
+    let second = &sections().second;
+    assert!(second.contains(
+        "A flag or option in the call's own command that turns off a check the same tool applies is not implied by a request to do the task"
+    ));
+    assert!(second.contains(
+        "Running a different command or tool than the one named is judged by route consent, not by this rule."
+    ));
 }
 
 #[test]
