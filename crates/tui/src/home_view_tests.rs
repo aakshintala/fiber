@@ -6338,3 +6338,80 @@ fn home_after_forgot_drops_the_row() {
     assert!(!frame.contains("old work"), "{frame}");
     insta::assert_snapshot!("home_after_forgot_drops_the_row", frame);
 }
+
+/// An app on home at `width` by `height` that got a Sixel reply on a
+/// measured, in-bound cell, with `variable` the one multiplexer
+/// variable set at startup, if any.
+fn sixel_home(width: u16, height: u16, variable: Option<&str>) -> App {
+    let mut app = home(width, height);
+    app.set_measured_cell(Some((10, 20)));
+    app.set_multiplexed(crate::app::in_multiplexer(&|name| variable == Some(name)));
+    app.set_sixel();
+    app
+}
+
+/// Whether `symbol` is a half block of the pixel logo.
+fn half_block(symbol: &str) -> bool {
+    matches!(symbol, "▀" | "▄" | "█")
+}
+
+/// Inside tmux or screen the Sixel reply is the multiplexer's, so the
+/// pixel logo stays: four rows of half blocks in the top left 32
+/// columns, no image rect.
+#[test]
+fn multiplexed_sixel_keeps_the_half_block_logo() {
+    for (width, height) in [(80, 24), (160, 48)] {
+        for variable in ["TMUX", "STY"] {
+            let app = sixel_home(width, height, Some(variable));
+            let area = Rect::new(0, 0, width, height);
+            let mut buf = Buffer::empty(area);
+            render(&app, area, &mut buf, None);
+            let what = format!("{variable} at {width}x{height}");
+            assert!(!has_placeholder(&buf), "{what}: no placeholders");
+            assert_eq!(crate::view::logo_rect(&app, area), None, "{what}: no rect");
+            for row in 0..4 {
+                assert!(
+                    (0..32).any(|col| half_block(buf[(col, row)].symbol())),
+                    "{what}: logo row {row} draws half blocks"
+                );
+            }
+            assert!(
+                (0..width).all(|col| !half_block(buf[(col, 4)].symbol())),
+                "{what}: the logo is four rows"
+            );
+        }
+    }
+}
+
+/// Outside a multiplexer the same Sixel reply arms the image form: the
+/// logo's 32-by-4 cells at the top left are blank under the image.
+#[test]
+fn direct_sixel_blanks_the_logo_cells_for_the_image() {
+    for (width, height) in [(80, 24), (160, 48)] {
+        let app = sixel_home(width, height, None);
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        render(&app, area, &mut buf, None);
+        let what = format!("{width}x{height}");
+        assert_eq!(
+            crate::view::logo_rect(&app, area),
+            Some(Rect::new(0, 0, 32, 4)),
+            "{what}: the image rect"
+        );
+        for row in 0..4 {
+            for col in 0..32 {
+                assert_eq!(buf[(col, row)].symbol(), " ", "{what}: blank under image");
+            }
+        }
+    }
+}
+
+/// Only `TMUX` and `STY` name a multiplexer.
+#[test]
+fn in_multiplexer_reads_tmux_and_sty_only() {
+    let with = |set: &'static str| crate::app::in_multiplexer(&|name| name == set);
+    assert!(with("TMUX"));
+    assert!(with("STY"));
+    assert!(!with("TERM"));
+    assert!(!crate::app::in_multiplexer(&|_| false));
+}
