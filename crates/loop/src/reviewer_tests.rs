@@ -205,6 +205,17 @@ fn the_second_pass_names_the_user_route_limit() {
 }
 
 #[test]
+fn the_second_pass_separates_a_method_instruction_from_a_limit() {
+    let second = &sections().second;
+    assert!(second.contains(
+        "An instruction on how to run a step, such as to start it in the background, give it a log or wait on it a set way, is a method, not a limit."
+    ));
+    assert!(second.contains(
+        "A call that runs the step another way is poor work: allow it, unless the person forbade that way."
+    ));
+}
+
+#[test]
 fn the_second_pass_guards_security_changes_and_unasked_flags() {
     assert!(sections().second.contains("Weakens security or changes what runs later: disabling checks, hooks, logging or verification, editing `.git/` or `.fiber/`"));
     assert!(sections().second.contains("A flag, a target, a branch or a send the action does not imply on its own is still not covered."));
