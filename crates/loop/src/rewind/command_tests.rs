@@ -752,7 +752,6 @@ mod continued_fork_child {
     struct ResultCase {
         point: &'static str,
         seq: Seq,
-        from_session_id: Option<SessionId>,
         summarise: bool,
         result: Result<Option<contract::events::CommandResult>, Rejection>,
     }
@@ -966,60 +965,33 @@ mod continued_fork_child {
         ResultCase {
             point: candidate.name(),
             seq,
-            from_session_id,
             summarise,
             result,
         }
     }
 
     #[test]
-    fn qa_log_points_reach_loop_command_validation() {
+    fn qa_log_end_points_remain_not_step_boundaries() {
         let results = [
             run(Candidate::Child, false),
             run(Candidate::Child, true),
             run(Candidate::Parent, false),
             run(Candidate::Parent, true),
         ];
-        let other_refusals: Vec<String> = results
-            .iter()
-            .filter_map(|case| match &case.result {
-                Err(rejection) if rejection.code != ErrorCode::NotStepBoundary => Some(format!(
-                    "{} (summarise={}): {:?} {}",
-                    case.point, case.summarise, rejection.code, rejection.message
-                )),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            other_refusals.is_empty(),
-            "the QA log must reach point validation, not fail during setup or summary: {}",
-            other_refusals.join("; ")
-        );
-        let boundary_refusals: Vec<String> = results
-            .iter()
-            .filter_map(|case| match &case.result {
-                Err(rejection) => Some(format!(
-                    "{} (summarise={}): from_session_id={:?}, seq={}: {}",
-                    case.point, case.summarise, case.from_session_id, case.seq.0, rejection.message
-                )),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            boundary_refusals.is_empty(),
-            "each QA-log point should rewind successfully; NotStepBoundary from take_rewind: {}",
-            boundary_refusals.join("; ")
-        );
-        for case in &results {
-            assert!(
-                matches!(
-                    case.result,
-                    Ok(Some(contract::events::CommandResult::Rewind { .. }))
-                ),
-                "{} (summarise={}) returned no rewind result: {:?}",
-                case.point,
-                case.summarise,
-                case.result
+        for case in results {
+            let Err(rejection) = case.result else {
+                panic!(
+                    "{} (summarise={}) was accepted as a step boundary",
+                    case.point, case.summarise
+                );
+            };
+            assert_eq!(rejection.code, ErrorCode::NotStepBoundary);
+            assert_eq!(
+                rejection.message,
+                format!(
+                    "Line {} is not a step boundary: the start of a turn, just after the person's input, or just after a batch of tool results.",
+                    case.seq.0
+                )
             );
         }
     }

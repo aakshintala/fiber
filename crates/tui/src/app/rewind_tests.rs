@@ -613,14 +613,11 @@ fn the_point_itself_belongs_to_the_parent() {
             ACTION
         ]
     );
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
+    // Only points before lines that start a turn or step are offered
+    // in an ancestor history (`docs/events.md`, "Rewind").
     assert_eq!(
         app.rewind.turn_bounds(0),
-        vec![
-            (OTHER.to_owned(), 0),
-            (OTHER.to_owned(), 1),
-            (OTHER.to_owned(), 3),
-        ]
+        vec![(OTHER.to_owned(), 0), (OTHER.to_owned(), 1)]
     );
 }
 
@@ -1352,7 +1349,7 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
             "before: second",
             "  start of turn",
             "  after input",
-            "  end of turn",
+            "  end of log",
             CHECK,
             ACTION,
         ]
@@ -1461,7 +1458,7 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
             "  start of turn",
             "  after input",
             "  after step 1 · did things",
-            "  end of turn",
+            "  end of log",
             CHECK,
             ACTION,
         ]
@@ -1492,7 +1489,7 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
 }
 
 #[test]
-fn the_final_steps_summary_shows_at_the_end_of_turn() {
+fn the_final_steps_summary_shows_at_the_end_of_log() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
@@ -1538,7 +1535,7 @@ fn the_final_steps_summary_shows_at_the_end_of_turn() {
             "before: first",
             "  start of turn",
             "  after input",
-            "  end of turn · final words",
+            "  end of log · final words",
             CHECK,
             ACTION,
         ]
@@ -1546,7 +1543,7 @@ fn the_final_steps_summary_shows_at_the_end_of_turn() {
 }
 
 #[test]
-fn space_matches_enter_on_the_selected_row() {
+fn space_on_the_end_of_log_checkbox_is_inert() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
@@ -1563,11 +1560,13 @@ fn space_matches_enter_on_the_selected_row() {
     assert!(rows(&app).contains(&CHECK.to_owned()));
     assert!(!rows(&app).contains(&CHECKED.to_owned()));
 
-    // Space on the checkbox row also performs its Enter action.
+    // The last visible point is the attached log's end, so its disabled
+    // checkbox does not toggle with Space.
     let check = app.rewind.row_count() - 2;
     goto(&mut app, &clock, check);
     app.on_key(crate::keys::Key::Char(' '), clock.now());
-    assert!(rows(&app).contains(&CHECKED.to_owned()));
+    assert!(rows(&app).contains(&CHECK.to_owned()));
+    assert!(!rows(&app).contains(&CHECKED.to_owned()));
 }
 
 #[test]
@@ -1903,7 +1902,7 @@ fn the_opened_view_snapshot() {
         .flat_map(|row| row.iter())
         .find(|(text, _, _)| text == "[ ]")
         .expect("summary checkbox control");
-    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(5, 0)));
     assert_eq!(
         checkbox.2,
         crate::swapped::Ink::Bold(crate::theme::Role::Accent)
@@ -1914,7 +1913,7 @@ fn the_opened_view_snapshot() {
         .flat_map(|row| row.iter())
         .find(|(text, _, _)| text == "Rewind")
         .expect("Rewind button control");
-    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(7, 0)));
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(6, 0)));
     assert_eq!(
         action.2,
         crate::swapped::Ink::Bold(crate::theme::Role::Accent)
@@ -3445,9 +3444,10 @@ fn the_detail_includes_descendant_calls_after_an_ancestor_fork_point() {
         .expect("the ancestor turn is listed");
     goto(&mut app, &clock, ancestor_row);
     app.on_key(crate::keys::Key::Enter, clock.now());
-    // Boundaries: start, after input, after step, end.
-    goto(&mut app, &clock, ancestor_row + 3);
-    assert_eq!(rows(&app)[ancestor_row + 3], "  end of turn");
+    // The final turn's end is not a step boundary when no turn or step
+    // starts next, so choose the preceding after-input boundary instead.
+    goto(&mut app, &clock, ancestor_row + 2);
+    assert_eq!(rows(&app)[ancestor_row + 2], "  after input");
     assert_eq!(
         below(&app),
         [
@@ -4390,10 +4390,9 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
         assert_eq!(end["session"], QA_CHILD);
 
         let check = app.rewind.row_count() - 2;
-        goto(&mut app, &clock, check);
         assert_eq!(
-            sent(app.on_key(crate::keys::Key::Enter, clock.now())).len(),
-            0
+            app.session_view_click(crate::swapped::Spot::Cell(check, 0)),
+            Effect::None
         );
         assert!(rows(&app).contains(&CHECKED.to_owned()));
 
@@ -4429,4 +4428,90 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
         let end_send = send_rewind(&mut app, &clock);
         assert_eq!(end_send[0]["args"], json!({"at_end": true}));
     }
+}
+
+fn assert_attached_eof_has_no_ending_point(history: Vec<Envelope>, kinds: &[&str]) {
+    assert_eq!(
+        history
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>()
+            .as_slice(),
+        kinds
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let request = open(&mut app, &clock);
+    assert_eq!(request.len(), 1);
+    assert!(accept(&mut app, &request[0]["id"], history).is_empty());
+    assert_eq!(
+        app.rewind.turn_bounds(0),
+        vec![(SESSION.to_owned(), 0), (SESSION.to_owned(), 1)]
+    );
+}
+
+#[test]
+fn an_attached_eof_with_a_running_turn_has_no_at_end() {
+    assert_attached_eof_has_no_ending_point(
+        vec![
+            history_line(SESSION, "session_started", 0, None, None, started(None)),
+            history_line(
+                SESSION,
+                "turn_started",
+                1,
+                Some("t_1"),
+                None,
+                message_input("unfinished"),
+            ),
+            history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        ],
+        &["session_started", "turn_started", "step_started"],
+    );
+}
+
+#[test]
+fn an_attached_eof_with_an_unanswered_call_has_no_at_end() {
+    let history = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            message_input("unfinished"),
+        ),
+        history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        history_line(
+            SESSION,
+            "tool_call_requested",
+            3,
+            Some("t_1"),
+            Some("a_unanswered"),
+            json!({}),
+        ),
+        history_line(
+            SESSION,
+            "turn_completed",
+            4,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    assert_eq!(
+        history[3].action_id.as_ref().map(|id| id.0.as_str()),
+        Some("a_unanswered")
+    );
+    assert_attached_eof_has_no_ending_point(
+        history,
+        &[
+            "session_started",
+            "turn_started",
+            "step_started",
+            "tool_call_requested",
+            "turn_completed",
+        ],
+    );
 }

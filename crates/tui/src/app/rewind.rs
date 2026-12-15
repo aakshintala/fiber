@@ -62,6 +62,7 @@ impl Rewind {
         let at = self
             .cursor
             .sync_selection(self.fold.turns(), fresh, show_choices);
+        self.sync_summarise_for_point();
         Ok((at, self.row_count()))
     }
 
@@ -104,6 +105,7 @@ impl Rewind {
             Vis::NoSummary => self.cursor.select_simple(Sel::NoSummary),
             Vis::Cancel => self.cursor.select_simple(Sel::Cancel),
         }
+        self.sync_summarise_for_point();
     }
 
     /// Follows a cursor move onto content rows with the point.
@@ -131,6 +133,7 @@ impl Rewind {
             Vis::NoSummary => self.cursor.select_simple(Sel::NoSummary),
             Vis::Cancel => self.cursor.select_simple(Sel::Cancel),
         }
+        self.sync_summarise_for_point();
     }
 
     /// Enter on the cursor's row: what the app does next.
@@ -151,7 +154,7 @@ impl Rewind {
                 EnterAction::Send
             }
             Vis::Check => {
-                self.send.toggle_summarise();
+                self.toggle_summarise();
                 EnterAction::Reseat
             }
             Vis::Action => EnterAction::Send,
@@ -199,6 +202,27 @@ impl Rewind {
         })
     }
 
+    /// Whether the chosen point is the attached session's end of log.
+    pub(super) fn selected_at_end(&self) -> bool {
+        self.cursor.point().is_some_and(|(session, seq)| {
+            self.fold.bound_kind(&session, seq) == Some(fold::BoundKind::AtEnd)
+        })
+    }
+
+    /// Toggles the summary checkbox when the chosen point supports it.
+    pub(super) fn toggle_summarise(&mut self) {
+        if !self.selected_at_end() {
+            self.send.toggle_summarise();
+        }
+    }
+
+    /// Keeps the disabled end-of-log checkbox off.
+    fn sync_summarise_for_point(&mut self) {
+        if self.selected_at_end() {
+            self.send.set_summarise(false);
+        }
+    }
+
     /// The source values the swapped-view slot reads. The list selection
     /// and scrolling stay terminal-owned.
     pub(in crate::app) fn slot_value(&self, jobs: &[String], flat: bool) -> serde_json::Value {
@@ -220,6 +244,7 @@ impl Rewind {
                                 serde_json::json!({"kind": "after_step", "step": step})
                             }
                             fold::BoundKind::End => serde_json::json!({"kind": "end"}),
+                            fold::BoundKind::AtEnd => serde_json::json!({"kind": "at_end"}),
                         };
                         serde_json::json!({
                             "session": bound.session,
@@ -257,7 +282,7 @@ impl Rewind {
             "turns": turns,
             "jobs": jobs,
             "send": {
-                "summarise": self.send.summarise(),
+                "summarise": self.send.summarise() && !self.selected_at_end(),
                 "choices": self.send.choices_shown(),
                 "action": action,
             },
