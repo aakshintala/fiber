@@ -228,9 +228,6 @@ crates/tui/src/app/rewind_tests.rs:4207-4208	fiber-6182	plan	2026-12-15T05:39:41
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:12-12	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:23-24	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 docs/tui.md:2158-2158	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
-crates/tui/src/app/home/prompt/exit.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
-crates/tui/src/app/commands.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
-crates/tui/src/app/keyboard_tests.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
 providers/*/providers/*.json	fiber-6136	plan	2026-12-15T07:22:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 crates/tui/src/view/home.rs	fiber-6115	grant	2026-12-15T07:24:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/routing/src/scripted_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
@@ -238,7 +235,6 @@ crates/routing/src/connect_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundho
 crates/tui/src/notices_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 crates/tui/src/model_picker/install_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 crates/tui/src/app/home.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
-crates/tui/src/app/home/prompt/exit_tests.rs	fiber-6116	grant	2026-12-15T07:47:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
 crates/tui/src/app.rs:331-332	fiber-6115	plan	2026-12-15T08:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app.rs:521-522	fiber-6115	plan	2026-12-15T08:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app.rs:1274-1275	fiber-6115	plan	2026-12-15T08:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
