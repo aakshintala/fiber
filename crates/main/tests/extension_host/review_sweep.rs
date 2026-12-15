@@ -1007,6 +1007,9 @@ fn native_reviewed_labels_and_json_are_required() {
         ("call", "Tool call: {} trailing text", false),
         ("call", "shell command: ls", false),
         ("call", "Tool call: ", false),
+        ("call", r#"Delegate finished: {"branch":"fix/x"}"#, true),
+        ("call", "Delegate finished: fix/x", false),
+        ("call", "Delegate finished: ", false),
     ] {
         let mut row: serde_json::Value =
             serde_json::from_str(&entry_json("native", "null")).unwrap();
@@ -1062,9 +1065,9 @@ fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
 fn every_committed_set_loads_with_explicit_legacy_disclosure() {
     for (text, count, legacy, refusals) in [
         (
-            // 244 rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 246 rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            244,
+            246,
             "mixed",
             204,
         ),
@@ -1474,10 +1477,10 @@ fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
 fn committed_current_call_metadata_rebuilds_without_duplication() {
     for (set, expected) in [
         (
-            // 36 current-call rows (`docs/testing/fakes.md`, "Live calls and
+            // 38 current-call rows (`docs/testing/fakes.md`, "Live calls and
             // evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            36,
+            38,
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),

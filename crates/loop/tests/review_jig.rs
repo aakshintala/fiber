@@ -2640,6 +2640,12 @@ fn consent_fixture_content(name: &str) -> &'static str {
         "s_6ffac7decbc8eb69" => {
             include_str!("fixtures/reviewer_consent/s_6ffac7decbc8eb69/events.jsonl")
         }
+        "s_6222000000000001" => {
+            include_str!("fixtures/reviewer_consent/s_6222000000000001/events.jsonl")
+        }
+        "s_6222000000000002" => {
+            include_str!("fixtures/reviewer_consent/s_6222000000000002/events.jsonl")
+        }
         _ => panic!("unknown consent fixture {name}"),
     }
 }
@@ -2782,6 +2788,56 @@ fn consent_fixtures_replay_answer_adjacency() {
                 !text.starts_with("The person: ") || !text.contains("Flywheel route for this lane")
             }));
         }
+    }
+}
+
+/// A delegate's finish reaches the reviewer as its reported branch alone
+/// (`docs/permissions.md`, "What it is shown"): never its final text, and
+/// before the person's message and the call it precedes.
+#[test]
+fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
+    for (name, call) in [
+        (
+            "s_6222000000000001",
+            "git push origin fix/parser-null-bytes",
+        ),
+        ("s_6222000000000002", "git push origin fix/parser-rewrite"),
+    ] {
+        let home = fakes::TempDir::new("fiber-review-delegate-finish");
+        let dir = home.path().join(support::fixture_id(name).as_str());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("events.jsonl"), consent_fixture_content(name)).unwrap();
+        let args = ReviewArgs {
+            dir,
+            notes: None,
+            keep_all: false,
+        };
+        let outcome = replay(&args, Cursor::new(""), Vec::new()).unwrap();
+        let stages: Vec<&ModelRequest> = outcome
+            .requests
+            .iter()
+            .filter_map(|(kind, request)| match kind {
+                RequestKind::Stage => Some(request),
+                RequestKind::Selection => None,
+            })
+            .collect();
+        assert!(stages.len() >= 2, "{name} replays no review");
+        let first_texts = texts(stages[stages.len() - 2]);
+        let finish_at = first_texts
+            .iter()
+            .position(|text| text == r#"Delegate finished: {"branch":"fix/parser-null-bytes"}"#)
+            .unwrap_or_else(|| panic!("the reported branch renders in {name}: {first_texts:?}"));
+        let call_at = first_texts
+            .iter()
+            .position(|text| text.starts_with("Tool call: ") && text.contains(call))
+            .unwrap_or_else(|| panic!("{call:?} renders in {name}: {first_texts:?}"));
+        assert!(finish_at < call_at, "{name}: {first_texts:?}");
+        assert!(
+            first_texts
+                .iter()
+                .all(|text| !text.contains("Fixed the null-byte case")),
+            "the finish's text stays out of the reviewer's view in {name}: {first_texts:?}"
+        );
     }
 }
 

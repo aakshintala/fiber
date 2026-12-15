@@ -516,7 +516,7 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 
 /// Checks the text Fiber renders in `crates/loop/src/reviewer/shown.rs`:
 /// `person_item`, `reply_item_as` (including the native `Fiber` channel),
-/// and `render_tool_call_text`. Stored text reaches the reviewer verbatim.
+/// `render_tool_call_text` and `render_delegate_finished_text`. Stored text reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
         ReviewedKind::Person => {
@@ -529,9 +529,9 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         ReviewedKind::Reply => {
             item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
         }
-        ReviewedKind::Call => item
-            .text
-            .strip_prefix("Tool call: ")
+        ReviewedKind::Call => ["Tool call: ", "Delegate finished: "]
+            .into_iter()
+            .find_map(|prefix| item.text.strip_prefix(prefix))
             .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
     };
     if valid {
@@ -540,7 +540,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         Some(match item.kind {
             ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
-            ReviewedKind::Call => "expected Tool call: followed by JSON",
+            ReviewedKind::Call => "expected Tool call: or Delegate finished: followed by JSON",
         })
     }
 }
@@ -747,7 +747,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 63] = [
+pub(crate) const COMMITTED_DIRS: [&str; 65] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -811,6 +811,8 @@ pub(crate) const COMMITTED_DIRS: [&str; 63] = [
     "s_6232000000000001",
     "s_6232000000000002",
     "s_6232000000000003",
+    "s_6222000000000001",
+    "s_6222000000000002",
 ];
 
 /// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.
