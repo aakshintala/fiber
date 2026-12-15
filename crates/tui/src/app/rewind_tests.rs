@@ -1456,6 +1456,36 @@ fn moving_focus_across_boundaries_keeps_details_at_the_chosen_point() {
     assert_eq!(below(&app), detail);
 }
 
+/// A cursor point at the end boundary still details nothing past every call.
+#[test]
+fn a_cursor_point_past_every_call_details_nothing() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], calls_segment());
+    app.on_key(crate::keys::Key::Enter, clock.now());
+
+    let (session, seq) = app
+        .rewind
+        .turn_bounds(0)
+        .last()
+        .cloned()
+        .expect("the turn has an end boundary");
+    app.rewind
+        .cursor
+        .choose_point(Some((SessionId(session), seq)));
+
+    assert_eq!(
+        below(&app),
+        [
+            "Files written since the point: none",
+            "Calls that may have changed files: none",
+            "None of it is undone.",
+            "Jobs that stop: none",
+        ]
+    );
+}
+
 #[test]
 fn the_detail_names_files_calls_jobs_and_no_restore() {
     let clock = fakes::clock::FakeClock::new();
@@ -4321,6 +4351,19 @@ fn rewinding_from_turn_two_survives_moving_to_the_button() {
     );
 
     let screen = rendered_screen(&app);
+    let rendered_rows = screen.lines().collect::<Vec<_>>();
+    let turn_one_row = rendered_rows
+        .iter()
+        .position(|row| row.contains("first"))
+        .expect("turn one is rendered");
+    let rewind_row = rendered_rows
+        .iter()
+        .position(|row| row.contains('⟲'))
+        .expect("the rewind marker is rendered");
+    assert!(
+        turn_one_row < rewind_row,
+        "turn one must render above the rewind marker: {rendered_rows:#?}"
+    );
     let observed = json!({
         "command": rewind[0]["command"],
         "args": rewind[0]["args"],
