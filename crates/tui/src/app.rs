@@ -823,18 +823,16 @@ impl App {
             // its process raised and the questions about it; an exit the
             // opening fold replays from the log changes neither.
             let replayed = envelope.seq.is_some() && self.until_waited(&envelope.session_id);
-            match envelope.kind() {
-                EventKind::FiberExited if !replayed => {
-                    self.queue.retire_session(&envelope.session_id);
-                    if self.session() == Some(&envelope.session_id) {
-                        self.retire_gone_prompt(&envelope.session_id);
-                        self.note_stopped();
-                    }
+            let kind = envelope.kind();
+            let attached = self.session() == Some(&envelope.session_id);
+            if matches!(kind, EventKind::FiberExited) && !replayed {
+                self.queue.retire_session(&envelope.session_id);
+                if attached {
+                    self.retire_gone_prompt(&envelope.session_id);
+                    self.note_stopped();
                 }
-                EventKind::FiberStarted if self.session() == Some(&envelope.session_id) => {
-                    self.note_started();
-                }
-                _ => {}
+            } else if matches!(kind, EventKind::FiberStarted) && attached {
+                self.note_started();
             }
             self.observe_session_status(envelope);
         }
