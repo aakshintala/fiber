@@ -1266,6 +1266,10 @@ pub(crate) fn choose_reviewer(
 
 /// The session's provider, naming the credential `label` on a model call
 /// that could not connect.
+///
+/// debt: wraps the startup route only; the route `switch.rs` builds after a
+/// model or credential switch stays unlabelled, upgrade when a switch needs
+/// the label (wrap its provider and observe with `got.label`).
 struct Labelled {
     inner: Arc<dyn Provider>,
     label: String,

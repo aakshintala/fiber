@@ -191,8 +191,10 @@ A `connection_failed` call that could not reach its host names the host, the
 cause and the session's credential label, so a person with several accounts
 can tell which login points at the bad host:
 `acme could not be reached: 127.0.0.1: Connection refused (label `work`).` The
-session adds the label where it holds the provider; the provider crate stays
-account-agnostic.
+session adds the label where it holds the provider at startup, so every call
+of the session's startup route names it. A route a model or credential switch
+builds does not add the label yet: its calls report the host and the cause
+alone. The provider crate stays account-agnostic.
 
 The status alone cannot classify: OpenRouter sends an upstream's context
 overflow as HTTP 200 with the error in the body or the last stream chunk. The
