@@ -252,15 +252,21 @@ impl Plan<'_> {
             version,
             commit,
             source,
+            record: record_kind,
         } = adopted;
+        let (requested, floor) = match record_kind {
+            AdoptRecord::Preserve => (installed.requested, installed.floor.clone()),
+            AdoptRecord::NamedRoot => (true, None),
+            AdoptRecord::UpdateAll => (installed.requested, Some(format!("v{version}"))),
+        };
         let record = Record {
             name: installed.name.clone(),
             provenance: Provenance::Git {
                 commit: (*commit).into(),
             },
             version: (*version).into(),
-            requested: installed.requested,
-            floor: installed.floor.clone(),
+            requested,
+            floor,
         };
         let (manifest, providers, paths) = stage_under_short(home, source, short, &record)?;
         if manifest.name != installed.name {
@@ -380,6 +386,7 @@ pub(crate) fn plan_depends<'c>(
         installed: &[],
         update_all: false,
         archive: BTreeSet::new(),
+        archive_update: None,
         clock,
     };
     ctx.resolve(&mut plan)?;
@@ -407,6 +414,7 @@ pub fn plan<'c>(
         installed: &listing.installed,
         update_all: matches!(request, Request::UpdateAll(_)),
         archive: BTreeSet::new(),
+        archive_update: None,
         clock,
     };
     plan.root = match request {
@@ -538,6 +546,7 @@ pub(crate) fn plan_updates<'c>(
         installed: &installed,
         update_all: true,
         archive,
+        archive_update: None,
         clock,
     };
     // The installed set is read under the same hold: every remaining
@@ -569,9 +578,142 @@ pub(crate) fn plan_updates<'c>(
     Ok(plan)
 }
 
-/// One archive-covered member `fiber update` stages into the batch plan:
-/// the installed entry plus the release's version and commit and the
-/// member's unpacked archive directory.
+/// A first-party member unpacked from a release's extensions archive.
+pub(crate) struct ArchiveMember {
+    /// Its short archive directory and install directory.
+    pub short: String,
+    /// Its full extension name.
+    pub name: String,
+    /// Its checked, unpacked source directory.
+    pub source: PathBuf,
+}
+
+/// The archive selection and requested scope for an extension update.
+#[derive(Clone, Copy)]
+pub(crate) struct ArchiveUpdate<'a> {
+    /// The checked members unpacked from the release archive.
+    pub(crate) members: &'a [ArchiveMember],
+    /// The release version used for compatibility and records.
+    pub(crate) release_version: &'a str,
+    /// The release tag's commit.
+    pub(crate) release_commit: &'a str,
+    /// The named root to update, or `None` to update all installed members.
+    pub(crate) name: Option<&'a str>,
+}
+
+/// Stages the archive path for `fiber extension update`: a named root and
+/// any dependencies that need an installed archive member, or every
+/// installed member for update-all. Other installed members keep their
+/// existing path or Git source.
+pub(crate) fn plan_extension_update<'c>(
+    home: &Path,
+    fiber_version: &str,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    archive: ArchiveUpdate<'_>,
+) -> Result<Plan<'c>, Error> {
+    let name = archive.name;
+    let archive_members = archive.members;
+    let mut plan = empty(home, clock)?;
+    let listing = read(home)?;
+    plan.damaged = listing.damaged.clone();
+    let installed = listing.installed;
+    let mut ctx = Ctx {
+        home,
+        fiber_version,
+        origin,
+        installed: &installed,
+        update_all: name.is_none(),
+        archive: BTreeSet::new(),
+        archive_update: Some(archive),
+        clock,
+    };
+
+    if let Some(typed) = name {
+        let name = full_name(typed);
+        if let Some(hit) = plan.damaged.iter().find(|hit| is_damaged(hit, &name)) {
+            return Err(Error::Damaged(hit.clone()));
+        }
+        let Some(have) = installed.iter().find(|member| member.name == name) else {
+            return Err(Error::NotInstalled { name });
+        };
+        let Some(archive_member) = archive_members.iter().find(|member| member.name == name) else {
+            return Err(Error::BadArchive {
+                archive: EXTENSIONS.into(),
+                why: format!("holds no installed member `{name}`"),
+            });
+        };
+        plan.root = name;
+        ctx.stage_archive_member(
+            &mut plan,
+            archive,
+            have,
+            archive_member,
+            AdoptRecord::NamedRoot,
+        )?;
+    } else {
+        for have in &installed {
+            if !matches!(&have.provenance, Provenance::Git { .. }) {
+                continue;
+            }
+            let Some(archive_member) = archive_members
+                .iter()
+                .find(|member| member.name == have.name)
+            else {
+                continue;
+            };
+            plan.roots.insert(have.name.clone());
+            ctx.stage_archive_member(
+                &mut plan,
+                archive,
+                have,
+                archive_member,
+                AdoptRecord::UpdateAll,
+            )?;
+        }
+        for have in &installed {
+            if ctx.archive.contains(&have.name) {
+                continue;
+            }
+            match &have.provenance {
+                Provenance::Path(path) => {
+                    ctx.add_path(&mut plan, path, Some(&have.name))?;
+                }
+                Provenance::Git { .. } => {
+                    ctx.stage_git_member(&mut plan, have)?;
+                }
+            }
+            plan.roots.insert(have.name.clone());
+        }
+    }
+
+    ctx.resolve(&mut plan)?;
+    let installed: BTreeSet<&str> = installed
+        .iter()
+        .map(|member| member.name.as_str())
+        .collect();
+    plan.fresh = plan
+        .items
+        .keys()
+        .filter(|name| !installed.contains(name.as_str()))
+        .cloned()
+        .collect();
+    Ok(plan)
+}
+
+/// How an adopted archive member records the request and version floor.
+#[derive(Clone, Copy)]
+pub(crate) enum AdoptRecord {
+    /// Keep the record, as `fiber update` does.
+    Preserve,
+    /// A named request is a root and replaces its former minimum.
+    NamedRoot,
+    /// Update-all records the release as the new minimum.
+    UpdateAll,
+}
+
+/// One archive-covered member stages into a plan: the installed entry plus
+/// the release's version and commit and the member's unpacked archive directory.
 pub(crate) struct Adopted<'a> {
     /// The installed member the archive replaces.
     pub installed: &'a Installed,
@@ -584,6 +726,8 @@ pub(crate) struct Adopted<'a> {
     pub commit: &'a str,
     /// The member's unpacked archive directory.
     pub source: &'a Path,
+    /// The request and floor state the plan should record.
+    pub record: AdoptRecord,
 }
 
 struct Ctx<'a, 'c> {
@@ -597,6 +741,8 @@ struct Ctx<'a, 'c> {
     /// Whether a staged member is fixed to the release archive rather
     /// than eligible for another git fetch during resolution.
     archive: BTreeSet<String>,
+    /// The release archive's installed members and record metadata, if any.
+    archive_update: Option<ArchiveUpdate<'a>>,
     clock: &'c dyn Clock,
 }
 
@@ -608,6 +754,32 @@ fn own_release_tag(tags: &[String], fiber_version: &str) -> Option<String> {
 impl Ctx<'_, '_> {
     fn requested(&self, name: &str, asked: bool) -> bool {
         asked || self.installed.iter().any(|i| i.name == name && i.requested)
+    }
+
+    fn stage_archive_member(
+        &mut self,
+        plan: &mut Plan,
+        archive_update: ArchiveUpdate<'_>,
+        installed: &Installed,
+        member: &ArchiveMember,
+        record: AdoptRecord,
+    ) -> Result<(), Error> {
+        let name = installed.name.clone();
+        plan.adopt(
+            self.home,
+            self.fiber_version,
+            &Adopted {
+                installed,
+                short: &member.short,
+                version: archive_update.release_version,
+                commit: archive_update.release_commit,
+                source: &member.source,
+                record,
+            },
+            self.installed,
+        )?;
+        self.archive.insert(name);
+        Ok(())
     }
 
     /// Refuses a name whose directory another name already has, in Fiber
@@ -940,6 +1112,32 @@ impl Ctx<'_, '_> {
     ) -> Result<(), Error> {
         if let Some(hit) = plan.damaged.iter().find(|hit| is_damaged(hit, dep)) {
             return Err(Error::Damaged(hit.clone()));
+        }
+        if let Some(installed) = self.installed.iter().find(|member| member.name == dep)
+            && let Some(archive_update) = self.archive_update
+        {
+            match &installed.provenance {
+                Provenance::Path(path) => {
+                    self.add_path(plan, path, Some(dep))?;
+                    return Ok(());
+                }
+                Provenance::Git { .. } => {
+                    if let Some(member) = archive_update
+                        .members
+                        .iter()
+                        .find(|member| member.name == dep)
+                    {
+                        self.stage_archive_member(
+                            plan,
+                            archive_update,
+                            installed,
+                            member,
+                            AdoptRecord::Preserve,
+                        )?;
+                        return Ok(());
+                    }
+                }
+            }
         }
         let (repo, _) = split(dep)?;
         let tag = pick(dep, wants, &self.origin.tags(repo, self.clock)?)?;

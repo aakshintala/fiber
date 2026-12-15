@@ -564,6 +564,8 @@ pub(crate) enum ExtensionCommands {
         /// The installed extension's name.
         #[arg(value_name = "name")]
         name: Option<String>,
+        #[command(flatten)]
+        test_base_url: TestBaseUrl,
     },
     /// Remove an extension, the dependencies nothing else uses, and their data
     Remove {

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use contract::clock::Clock;
 use extensions::{Origin, Provenance, Request, approved_extension, approved_extensions};
 
+use crate::update::{Channel, ReleaseBases};
 use crate::{CliError, finish, finish_code, write_line};
 
 pub(crate) mod approve;
@@ -167,36 +168,177 @@ pub fn extension_install(
     finish_code(ran)
 }
 
-/// `fiber extension update [<name>]`: with a name, reinstalls that
-/// extension at its newest version; without one, updates every installed
-/// extension, dependencies included, in listing order: each member moves to
-/// its newest tag within the accepted major and records a floor, without
-/// becoming a person request.
+/// `fiber extension update [<name>]`: a first-party extension is staged from
+/// the selected release archive; a third-party name keeps its Git update
+/// path. With no name, installed archive members and other installed
+/// extensions are planned together when any first-party archive member is
+/// installed.
 pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clock) -> i32 {
+    extension_update_with_bases(name, fiber_version, &ReleaseBases::production(), clock)
+}
+
+struct ExtensionUpdateContext<'a> {
+    fiber_version: &'a str,
+    channel: Channel,
+    bases: &'a ReleaseBases,
+    origin: &'a Origin,
+    clock: &'a dyn Clock,
+}
+
+/// The release-base-aware `fiber extension update` entry used by `main` for
+/// its hidden fixture URL. Production callers use [`extension_update`].
+pub fn extension_update_with_bases(
+    name: Option<&str>,
+    fiber_version: &str,
+    bases: &ReleaseBases,
+    clock: &dyn Clock,
+) -> i32 {
+    let channel = match crate::update::resolve_channel(
+        None,
+        std::env::var("FIBER_CHANNEL").ok().as_deref(),
+    ) {
+        Ok(channel) => channel,
+        Err(error) => {
+            writeln!(io::stderr(), "fiber: {error}").unwrap_or(());
+            return 2;
+        }
+    };
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
     let ran = config::fiber_home_from_env()
         .map_err(CliError::from)
         .and_then(|home| {
-            let io = Io {
-                terminal,
-                input: &mut stdin.lock(),
-                err: &mut io::stderr(),
-            };
-            match name {
-                Some(name) => install(
-                    &home,
-                    Request::Update(name.to_owned()),
-                    None,
+            update_from_channel(
+                &home,
+                name,
+                ExtensionUpdateContext {
                     fiber_version,
-                    &Origin::github(),
+                    channel,
+                    bases,
+                    origin: &Origin::github(),
                     clock,
-                    io,
-                ),
-                None => update_all(&home, fiber_version, &Origin::github(), clock, io),
-            }
+                },
+                Io {
+                    terminal,
+                    input: &mut stdin.lock(),
+                    err: &mut io::stderr(),
+                },
+            )
         });
     finish_code(ran)
+}
+
+/// Resolves the command's source and commits updates only after the shared
+/// approval step. Archive members follow the same selected release as
+/// `fiber update`; third-party names continue to use Git.
+fn update_from_channel(
+    home: &Path,
+    name: Option<&str>,
+    context: ExtensionUpdateContext<'_>,
+    io: Io<'_>,
+) -> Result<i32, CliError> {
+    let ExtensionUpdateContext {
+        fiber_version,
+        channel,
+        bases,
+        origin,
+        clock,
+    } = context;
+    if let Some(name) = name {
+        let archive_member = first_party_archive_extension(name)
+            && extensions::list(home, clock)?.installed.iter().any(|item| {
+                item.name == config::full_name(name)
+                    && matches!(&item.provenance, Provenance::Git { .. })
+            });
+        if !archive_member {
+            return update_named_git(home, name, fiber_version, origin, clock, io);
+        }
+    } else {
+        let listing = extensions::list(home, clock)?;
+        if !listing.installed.iter().any(|item| {
+            first_party_archive_extension(&item.name)
+                && matches!(&item.provenance, Provenance::Git { .. })
+        }) {
+            return update_all(home, fiber_version, origin, clock, io);
+        }
+    }
+
+    let Io {
+        terminal,
+        input,
+        err,
+    } = io;
+    let writer = std::env::current_dir()
+        .ok()
+        .and_then(|workspace| crate::debug_writer::cli_writer(home, &workspace));
+    let observe = extensions::Observe {
+        debug: writer,
+        clock,
+    };
+    let (version, _) = crate::update::release_version(fiber_version, channel, bases, &observe)?;
+    let staged = extensions::stage_extensions_update_observed(
+        home,
+        &extensions::Target {
+            base: format!("{}/releases", bases.web.trim_end_matches('/')),
+            api: bases.api.clone(),
+            version,
+            // The extension-only stage does not select a Fiber binary archive.
+            triple: String::new(),
+        },
+        origin,
+        clock,
+        name,
+        &observe,
+    )?;
+    for hit in staged.plan().damaged() {
+        writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
+    }
+    let summaries = summaries(staged.plan());
+    if !approve::install_approved(&summaries, terminal, input, err)? {
+        writeln!(err, "fiber: nothing was installed.").unwrap_or(());
+        return Ok(1);
+    }
+    for name in staged.commit()? {
+        writeln!(err, "fiber: installed {name}").unwrap_or(());
+    }
+    Ok(0)
+}
+
+fn first_party_archive_extension(typed: &str) -> bool {
+    let name = config::full_name(typed);
+    config::short_name(&name) != name
+        && (name.starts_with("github.com/aakshintala/fiber/extensions/")
+            || name.starts_with("github.com/aakshintala/fiber/providers/"))
+}
+
+fn update_named_git(
+    home: &Path,
+    name: &str,
+    fiber_version: &str,
+    origin: &Origin,
+    clock: &dyn Clock,
+    io: Io<'_>,
+) -> Result<i32, CliError> {
+    let Io {
+        terminal,
+        input,
+        err,
+    } = io;
+    let plan = plan_request(
+        home,
+        Request::Update(name.to_owned()),
+        fiber_version,
+        origin,
+        clock,
+    )?;
+    let writer = std::env::current_dir()
+        .ok()
+        .and_then(|workspace| crate::debug_writer::cli_writer(home, &workspace));
+    let plan = plan.with_diagnostics(writer);
+    for hit in plan.damaged() {
+        writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
+    }
+    report_update(commit_plan(home, None, plan, terminal, input, err), err)
 }
 
 /// `fiber extension remove <name>`: in the launch project, never's a
@@ -334,7 +476,7 @@ fn update_all(
             clock,
         )
         .map(|plan| plan.with_diagnostics(writer.clone()))?;
-        let code = report_install(commit_plan(home, None, plan, terminal, input, err), err)?;
+        let code = report_update(commit_plan(home, None, plan, terminal, input, err), err)?;
         if code != 0 {
             return Ok(code);
         }
@@ -530,6 +672,25 @@ fn report_install(
             Ok(1)
         }
         Err(e) => Err(e),
+    }
+}
+
+fn report_update(
+    result: Result<Option<Vec<String>>, CliError>,
+    err: &mut dyn Write,
+) -> Result<i32, CliError> {
+    match result {
+        Ok(Some(names)) => {
+            for name in names {
+                writeln!(err, "fiber: installed {name}").unwrap_or(());
+            }
+            Ok(0)
+        }
+        Ok(None) => {
+            writeln!(err, "fiber: nothing was installed.").unwrap_or(());
+            Ok(1)
+        }
+        Err(error) => Err(error),
     }
 }
 
