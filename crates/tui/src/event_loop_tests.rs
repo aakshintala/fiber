@@ -2610,10 +2610,16 @@ fn an_exit_sends_its_lines_then_quits() {
     assert_eq!(scoped["command"], "recent");
     // `docs/tui.md`, "The session list" (scoped recent for the project; `docs/invocation.md`, "What the hub speaks").
     assert_eq!(scoped["args"]["project"], "-w");
-    // The close lines reach the far end, and the step quits with 0.
+    // The close lines reach the far end, and the overlay stays with
+    // `closing…` until the close is answered (`docs/tui.md`, "Quit").
     assert_eq!(
         (lp.step(Input::Bytes(b"c".to_vec()), &rx)).expect("event loop result succeeds"),
-        Some(0)
+        None
+    );
+    assert!(
+        drawn(&lp).contains("closing…"),
+        "the quit overlay shows closing…: {}",
+        drawn(&lp)
     );
     // The archived scoped ask rides beside the scoped one; `command_past_reads`
     // steps past both `recent` lines.
@@ -2625,6 +2631,88 @@ fn an_exit_sends_its_lines_then_quits() {
     assert_eq!(close["command"], "close");
     assert_eq!(close["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(close["args"], serde_json::json!({"now": true}));
+    // The subscribe's answer settles no close: the overlay stays.
+    assert_eq!(
+        (lp.step(session_accepted(&subscribe["id"]), &rx)).expect("event loop result succeeds"),
+        None
+    );
+    // The accepted close is the last answer: the step quits with 0.
+    assert_eq!(
+        (lp.step(session_accepted(&close["id"]), &rx)).expect("event loop result succeeds"),
+        Some(0)
+    );
+}
+
+/// The loop's last drawn screen as text.
+fn drawn(lp: &Loop<TestBackend>) -> String {
+    let (width, height) = (60, 12);
+    let area = ratatui::layout::Rect::new(0, 0, width, height);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    crate::view::render(&lp.app, area, &mut buf, None);
+    crate::view::text(&buf)
+}
+
+/// A hub `command_rejected` for command `id`.
+fn hub_rejected(id: &serde_json::Value) -> contract::HubLine {
+    contract::HubLine {
+        kind: contract::HubEventKind::CommandRejected,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: serde_json::json!({"command_id": id, "code": "closing", "message": "closing"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
+#[test]
+fn run_close_all_exits_at_unanswered_deadline() {
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    let clock = fakes::clock::FakeClock::new();
+    lp.clock = clock.clone();
+    lp.app.set_home(launch());
+    let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
+    let mut reader = BufReader::new(theirs);
+    let (_tx, rx) = mpsc::channel();
+    let step = |lp: &mut Loop<TestBackend>, input: Input| {
+        lp.step(input, &rx).expect("event loop result succeeds")
+    };
+    assert_eq!(step(&mut lp, Input::Connected(ours, hello())), None);
+    for session in ["s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb"] {
+        assert_eq!(
+            step(&mut lp, Input::Hub(live_status(session, "streaming"))),
+            None
+        );
+    }
+    assert_eq!(step(&mut lp, Input::Bytes(vec![0x03])), None);
+    assert_eq!(step(&mut lp, Input::Bytes(vec![0x03])), None);
+    let pressed = clock.now();
+    assert_eq!(step(&mut lp, Input::Bytes(b"c".to_vec())), None);
+    // The one deadline arms the tick 2 seconds after `c`.
+    let deadline = pressed.checked_add(Duration::from_secs(2));
+    assert_eq!(lp.tick.armed(), deadline);
+    let mut closes = Vec::new();
+    while closes.len() < 2 {
+        let (next, line) = command(reader, "a close");
+        reader = next;
+        if line["command"] == "close" {
+            closes.push(line);
+        }
+    }
+    // One close is rejected a second in; the other is never answered.
+    clock.advance(Duration::from_secs(1));
+    let first = Input::Hub(Line::Hub(hub_rejected(&closes[0]["id"])));
+    assert_eq!(step(&mut lp, first), None);
+    // An answer does not restart the deadline.
+    assert_eq!(lp.tick.armed(), deadline);
+    assert!(drawn(&lp).contains("closing…"), "{}", drawn(&lp));
+    // Just before the deadline the overlay holds.
+    clock.advance(Duration::from_millis(999));
+    assert_eq!(step(&mut lp, Input::Tick), None);
+    assert_eq!(lp.tick.armed(), deadline);
+    // At the deadline the terminal quits.
+    clock.advance(Duration::from_millis(1));
+    assert_eq!(step(&mut lp, Input::Tick), Some(0));
 }
 
 /// A hub `session_status` line for `session` in `state`.
@@ -2864,6 +2952,11 @@ fn run_close_all_sends_summary_and_close_now_and_prints_no_line_for_it() {
         .unwrap_or_else(|| panic!("the close command: {lines:?}"));
     assert_eq!(close["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(close["args"], serde_json::json!({"now": true}));
+    // The terminal waits for the close's answer: a rejection settles
+    // it as an acceptance would, and the run returns.
+    let rejected = serde_json::to_string(&hub_rejected(&close["id"]))
+        .unwrap_or_else(|err| panic!("rejected: {err}"));
+    crate::link::write_line(&write, &rejected).unwrap_or_else(|err| panic!("write: {err}"));
     assert_eq!(
         Deadline::after(DEADLINE)
             .recv(&finished)

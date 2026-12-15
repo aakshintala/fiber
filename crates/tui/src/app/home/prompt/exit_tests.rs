@@ -360,6 +360,55 @@ fn c_subscribes_where_needed_and_closes_each_now() {
 }
 
 #[test]
+fn close_all_holds_the_question_until_each_close_is_answered() {
+    use crate::home::{QuitChoice, Spot};
+    use crate::mouse::TargetId;
+    let drawn = |app: &App| {
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        crate::view::render(app, area, &mut buf, None);
+        crate::view::text(&buf)
+    };
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    assert_eq!(ctrl_c(&mut app), Effect::None);
+    assert!(
+        !drawn(&app).contains("closing…"),
+        "nothing closes before `c`: {}",
+        drawn(&app)
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let Effect::ExitTracked(sents) = app.on_key(Key::Char('c'), clock.now()) else {
+        panic!("`c` closes all");
+    };
+    let closes: Vec<String> = commands(sents.into_iter().map(|sent| sent.line).collect())
+        .into_iter()
+        .filter(|line| line["command"] == "close")
+        .map(|line| line["id"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(closes.len(), 2);
+    assert!(drawn(&app).contains("closing…"), "{}", drawn(&app));
+    // While closing, a key or a click does nothing and the question stays.
+    for key in [Key::Esc, Key::Enter, Key::Char('c')] {
+        assert_eq!(app.on_key(key, clock.now()), Effect::None);
+    }
+    for choice in [QuitChoice::Stay, QuitChoice::Leave, QuitChoice::CloseAll] {
+        assert_eq!(
+            app.on_click(TargetId::Home(Spot::Quit(choice))),
+            Effect::None
+        );
+    }
+    assert!(app.quit_question().is_some());
+    // One answer leaves the other waiting; the second settles them all.
+    app.on_line(accepted(&closes[0], json!({})));
+    assert!(drawn(&app).contains("closing…"), "{}", drawn(&app));
+    app.on_line(accepted(&closes[1], json!({})));
+    assert!(!drawn(&app).contains("closing…"), "{}", drawn(&app));
+}
+
+#[test]
 fn esc_stays_and_shows_no_hint() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
