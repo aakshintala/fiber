@@ -7121,8 +7121,8 @@ fn settings_search_controls_ctrl_g_and_plain_keys_keep_their_routes() {
 }
 
 /// ←→ only move between tabs: on a focused slider or choice row they
-/// leave the value alone, and only Enter changes it (`docs/tui.md`,
-/// "/settings", Controls).
+/// leave the value alone, and only Enter changes it
+/// (`docs/tui.md`, `/settings`, "Controls").
 #[test]
 fn arrows_on_a_slider_row_move_tabs_and_leave_the_value() {
     let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
