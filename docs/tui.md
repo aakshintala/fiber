@@ -843,6 +843,17 @@ Ctrl+L opens it, as `/model` does. It draws from the cached
 model lists at once and refreshes stale ones in the background; its refresh
 button refreshes every list (`docs/model-routing.md`, "Model discovery").
 
+With an empty query, a provider that names recommended models lists those
+first, then one dim `Other… (type to filter)` line, and the count reads
+"4 of 5 models". The line is a focus stop after the provider's last
+recommended row: ↑↓ walk onto it, and Enter or a click opens that
+provider's full list in place, recommended models first, with the focus on
+the first model it held back; the line goes, and chooses nothing. Typing
+lists every model that matches, recommended ones first in each provider, and
+erasing the query returns to the short list, except for a provider whose line
+was opened. The on-screen model keeps its row (`docs/model-routing.md`,
+"Recommended models").
+
 The mouse wheel over the list scrolls it 3 displayed rows a step, counting headings, count rows and blank rows. A step that scrolls the focused row out of view moves the focus to the nearest focusable row still in view, the upper one on a tie; with no focusable row in view, the focus stays where it is. On a screen too short for two list rows, when there is no model for the list to keep, the list drops a provider's left-out count row together with its heading and separator, so a count never shows without its provider.
 
 Under the view's top row the picker is an overlay ("Look", "Overlays").

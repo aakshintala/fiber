@@ -704,6 +704,7 @@ fn a_woken_waiter_never_waits_on_a_later_fetch() {
 /// serve it, and the test home stores none.
 fn credentialless_data() -> config::ProviderData {
     config::ProviderData {
+        recommended: Vec::new(),
         name: "p".to_owned(),
         credential_from: config::CredentialFrom::Stored {
             credential: None,

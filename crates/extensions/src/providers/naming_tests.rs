@@ -69,6 +69,7 @@ fn registry_from(entries: &[(&str, Vec<ModelData>)], from: CredentialFrom) -> Pr
         providers.by_name.insert(
             (*name).to_owned(),
             ProviderData {
+                recommended: Vec::new(),
                 name: (*name).to_owned(),
                 credential_from: from.clone(),
                 credential_name: None,
@@ -493,6 +494,7 @@ fn naming_returns_the_same_set_before_and_after_the_placeholder_fill() {
     providers.by_name.insert(
         "acme".to_owned(),
         ProviderData {
+            recommended: Vec::new(),
             name: "acme".to_owned(),
             credential_from: CredentialFrom::Stored {
                 credential: None,

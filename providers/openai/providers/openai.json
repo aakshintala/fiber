@@ -887,5 +887,11 @@
     "source": "openai"
   },
   "name": "openai",
+  "recommended": [
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.3-astra"
+  ],
   "reviewer_model": "gpt-6-luna"
 }

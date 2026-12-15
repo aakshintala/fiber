@@ -60,6 +60,7 @@ impl Home {
 /// A provider with no declared source, reading stored label `default`.
 fn stored_provider() -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: "fake".into(),
         credential_from: crate::CredentialFrom::Stored {
             credential: None,

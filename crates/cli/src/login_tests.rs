@@ -1274,6 +1274,7 @@ const STAGE_WAIT: Duration = Duration::from_secs(10);
 fn choices(models: &[&str]) -> ReviewerModels {
     ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
+        recommended: Vec::new(),
         selected: None,
         notices: Vec::new(),
     }

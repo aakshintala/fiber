@@ -2276,6 +2276,7 @@ fn the_missing_label_check_reads_selected_at_read_time() {
 
 fn fake_data() -> config::ProviderData {
     config::ProviderData {
+        recommended: Vec::new(),
         name: "fake".into(),
         credential_from: config::CredentialFrom::Stored {
             credential: None,

@@ -33,7 +33,7 @@ codex is a subscription login. The reviewer prompt below still applies to it.
 
 ## After the key is stored
 
-When the provider serves each account from its own host, the login asks for that host after the key is stored and before the reviewer, and saves it globally. The login asks which model reviews that provider's calls, with the saved pick preselected, else the package default. The pick is saved per provider. Without a terminal the credential is stored and nothing is asked.
+When the provider serves each account from its own host, the login asks for that host after the key is stored and before the reviewer, and saves it globally. The login asks which model reviews that provider's calls, with the saved pick preselected, else the package default. It lists the provider's recommended models, then `Other… (type to filter)`, which lists every model; typing part of a model name narrows the list. The pick is saved per provider. Without a terminal the credential is stored and nothing is asked.
 
 When model discovery runs after key login, Fiber reports an HTTP 401 from the provider's `models()` callback as `Rejected key for <provider> under label <label>`. The credential stays stored, and login exits 1 (`authentication_failed`). Other discovery failures stay generic. A cached model list does not trigger a request.
 
