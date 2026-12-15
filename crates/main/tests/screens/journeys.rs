@@ -2186,10 +2186,15 @@ const REWIND_SUMMARY: &str = "Tried the cache fix and reverted it.";
 /// The row of `screen` whose trimmed text is `text`, last first: the
 /// Rewind view's title row and its Rewind button read the same.
 fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
-    let y = screen.rows.iter().rposition(|row| row.trim() == text)?;
-    let x = screen.rows[y].find(text)?;
+    // settled: the click helper runs this on the frame its report acts on.
+    let (y, row) = screen
+        .rows
+        .iter()
+        .enumerate()
+        .rfind(|(_, row)| row.trim() == text)?;
+    let x = row.find(text)?;
     Some((
-        u16::try_from(screen.rows[y][..x].chars().count()).ok()?,
+        u16::try_from(row[..x].chars().count()).ok()?,
         u16::try_from(y).ok()?,
     ))
 }
@@ -2265,6 +2270,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     assert!(
         !shows(&drawn, REWIND_SUMMARY),
         "closed by default:\n{}",
+        // settled: wait_screen returned the frame it matched.
         drawn.contents
     );
     // A click opens it and a second click closes it.
@@ -2298,6 +2304,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     assert!(
         !shows(&reopened, REWIND_SUMMARY),
         "closed on reopen:\n{}",
+        // settled: wait_screen returned the frame it matched.
         reopened.contents
     );
     let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
@@ -2318,10 +2325,12 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
     let (new, run, _) = rewound_session(&setup, &env, false);
+    // settled: rewound_session waited for the ⟲ line before returning.
     let live = run.screen();
     assert!(
         !shows(&live, "▸ summary"),
         "no summary control:\n{}",
+        // settled: wait_screen returned the frame it matched.
         live.contents
     );
     quit_terminal(run);
@@ -2334,6 +2343,7 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     assert!(
         !shows(&reopened, "▸ summary"),
         "no summary control:\n{}",
+        // settled: wait_screen returned the frame it matched.
         reopened.contents
     );
     quit_terminal(run);
