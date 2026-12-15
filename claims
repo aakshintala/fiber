@@ -619,3 +619,7 @@ xtask/src/models_dev_table.rs:571-571	fiber-6136	plan	2026-12-15T08:53:50Z	round
 xtask/src/models_dev_table.rs:845-845	fiber-6136	plan	2026-12-15T08:53:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 xtask/src/models_dev_table/bedrock.rs:51-51	fiber-6136	plan	2026-12-15T08:53:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 xtask/src/models_dev_tests.rs:1184-1185	fiber-6136	plan	2026-12-15T08:53:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/hub/src/connection_tests.rs	fiber-6136	plan	2026-12-15T09:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/tui/src/app/rewind.rs	fiber-6136	plan	2026-12-15T09:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/tui/src/app/rewind/view.rs	fiber-6136	plan	2026-12-15T09:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/tui/src/app/rewind_tests.rs	fiber-6136	plan	2026-12-15T09:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
