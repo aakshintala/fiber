@@ -1540,19 +1540,6 @@ impl Settings {
             }
             Mode::Choices { .. } => Act::Stay,
             Mode::Rows => match &edit {
-                Edit::Left | Edit::Right
-                    if self.search.is_none()
-                        && self.selected().is_some_and(|row| {
-                            number_slider(&row.key).is_some()
-                                || number_list(&row.key).is_some()
-                                || text_list(&row.key).is_some()
-                        }) =>
-                {
-                    let row = self.selected().cloned();
-                    row.map_or(Act::Stay, |row| {
-                        self.step_number(ctx, &row, edit == Edit::Right, false)
-                    })
-                }
                 // Left and Right never switch tabs with a search open:
                 // they edit the query instead.
                 Edit::Left | Edit::Right if self.search.is_some() => {

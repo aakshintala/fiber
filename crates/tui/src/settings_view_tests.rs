@@ -7167,3 +7167,59 @@ fn settings_search_controls_ctrl_g_and_plain_keys_keep_their_routes() {
     let themed = Settings::open_theme(&ctx(&fake), Vec::new());
     assert!(matches!(themed.mode, super::Mode::Choices { .. }));
 }
+
+/// ←→ only move between tabs: on a focused slider or choice row they
+/// leave the value alone, and only Enter changes it (`docs/tui.md`,
+/// "/settings", Controls).
+#[test]
+fn arrows_on_a_slider_row_move_tabs_and_leave_the_value() {
+    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
+    let mut settings = at(&fake, "tui.rail.width");
+    assert_eq!(settings.tab, SettingsTab::Appearance);
+    let before = row_of(&screen(&settings), "Rail width");
+    edit(&mut settings, &fake, Edit::Right);
+    assert_eq!(settings.tab, SettingsTab::Notifications);
+    edit(&mut settings, &fake, Edit::Left);
+    assert_eq!(settings.tab, SettingsTab::Appearance);
+    edit(&mut settings, &fake, Edit::Left);
+    assert_eq!(settings.tab, SettingsTab::Advanced);
+    assert!(fake.writes().is_empty());
+    edit(&mut settings, &fake, Edit::Right);
+    assert_eq!(settings.tab, SettingsTab::Appearance);
+    settings.focus = settings.focus_of(super::Item::Key(
+        settings
+            .rows
+            .iter()
+            .position(|row| row.key == "tui.rail.width")
+            .expect("rail width row"),
+    ));
+    assert_eq!(row_of(&screen(&settings), "Rail width"), before);
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", "31")]);
+}
+
+#[test]
+fn arrows_on_a_choice_row_move_tabs_and_leave_the_value() {
+    let fake = Fake::new(rows());
+    let mut settings = at(&fake, "diagnostics.level");
+    assert_eq!(settings.tab, SettingsTab::Advanced);
+    let before = row_of(&screen(&settings), "Diagnostics level");
+    edit(&mut settings, &fake, Edit::Right);
+    assert_eq!(settings.tab, SettingsTab::Appearance);
+    edit(&mut settings, &fake, Edit::Left);
+    assert_eq!(settings.tab, SettingsTab::Advanced);
+    assert!(fake.writes().is_empty());
+    settings.focus = settings.focus_of(super::Item::Key(
+        settings
+            .rows
+            .iter()
+            .position(|row| row.key == "diagnostics.level")
+            .expect("diagnostics row"),
+    ));
+    assert_eq!(row_of(&screen(&settings), "Diagnostics level"), before);
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(
+        writes(&fake),
+        [w(Layer::Global, "diagnostics.level", "\"debug\"")]
+    );
+}
