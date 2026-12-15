@@ -4932,12 +4932,13 @@ fn notice_for_reviewer_failure(failure: Failure, attended: bool) -> Envelope {
     if let Some(closer) = closer {
         closer.join().unwrap();
     }
-    let notices: Vec<&Envelope> = lines
+    // `docs/permissions.md`, "How it runs", promises a `no_model` notice, not
+    // how many notices the session writes, so the test asks for that one.
+    lines
         .iter()
-        .filter(|l| l.kind() == EventKind::Notice)
-        .collect();
-    assert_eq!(notices.len(), 1);
-    notices[0].clone()
+        .find(|l| l.kind() == EventKind::Notice && l.payload["code"] == "no_model")
+        .expect("a no_model notice")
+        .clone()
 }
 
 fn no_model_failure(message: &str) -> Failure {
