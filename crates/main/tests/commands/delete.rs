@@ -420,6 +420,37 @@ fn delete_timeout_state_lines_match_payload_session_ids() {
     );
 }
 
+/// Every delete notice the terminal ever drew, from its raw output: the
+/// screen at a deadline no longer shows one that has expired.
+fn notices_shown(output: &[u8]) -> String {
+    let text: String = String::from_utf8_lossy(output)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let found: Vec<&str> = [
+        "Not deleted",
+        "Delete failed",
+        "Delete status unknown",
+        "Stop refused",
+        "is already in progress",
+        "The sessions remain stopped",
+    ]
+    .into_iter()
+    .flat_map(|needle| text.match_indices(needle).map(|(at, _)| &text[at..]))
+    .map(|tail| {
+        &tail[..tail
+            .char_indices()
+            .nth(160)
+            .map_or(tail.len(), |(at, _)| at)]
+    })
+    .collect();
+    if found.is_empty() {
+        "delete notices drawn: none".to_owned()
+    } else {
+        format!("delete notices drawn: {found:?}")
+    }
+}
+
 fn delete_timeout_diagnostics_from_states(ids: &[&str], feed_lines: &[Value]) -> String {
     ids.iter()
         .map(|id| {
@@ -1093,7 +1124,8 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         setup.hub_log(),
         fs::read_to_string(session_dir(&setup, &parent).join("events.jsonl")).unwrap_or_default()
     );
-    run.wait_screen_leading(
+    let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run.wait_screen_leading(
         __pty_mark_19,
         "home after the exact-set delete",
         |grid| grid.contents.contains("No sessions yet."),
@@ -1110,12 +1142,63 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
                 Ok(rows) => format!("hub recent session states: {rows:?}"),
                 Err(_) => "hub recent session states unavailable".to_owned(),
             };
+            // What a delete sees now: each lock, and the hub's own dry run for
+            // the parent's cascade (a still-held session would be named in it).
+            let locks = format!(
+                "locks held: parent {}, delegate {}",
+                lock_held(&setup, &parent),
+                lock_held(&setup, &delegate)
+            );
+            let dry_run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                feed_watch.send(
+                    &json!({"id": "c_dry_run_timeout", "command": "delete",
+                        "args": {"session": parent, "cascade": true, "dry_run": true}})
+                    .to_string(),
+                );
+                recv_answer(
+                    &feed_watch,
+                    "c_dry_run_timeout",
+                    "the test's delete dry run at the cascade home wait expiry",
+                )
+            }));
+            let dry_run = match dry_run {
+                Ok(answer) => format!("hub dry run: {answer}"),
+                Err(_) => "hub dry run unavailable".to_owned(),
+            };
+            // The delete reached the Hub when the feed carries `session_deleted`
+            // for the parent; drain the feed for it, never gating the report.
+            let parent_id = parent.clone();
+            drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                until(&feed_watch, "the cascade's delete feed diagnostics", |line| {
+                    hub_lines.push(line.clone());
+                    line["kind"] == "session_deleted"
+                        && line["payload"]["session_id"] == parent_id.as_str()
+                });
+            })));
+            let delete_delivered = hub_lines.iter().any(|line| {
+                line["kind"] == "session_deleted"
+                    && line["payload"]["session_id"] == parent.as_str()
+            });
             format!(
-                "{}; {recent}",
+                "parent exit observed: {}; session_deleted observed: {delete_delivered}; {locks}; {dry_run}; {}; {recent}",
+                exited.is_ok(),
                 delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
             )
         },
-    );
+        )
+    }));
+    if let Err(payload) = waited {
+        let base = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|held| (*held).to_owned())
+            })
+            .unwrap_or_default();
+        panic!("{base}\n{}", notices_shown(&run.output()));
+    }
     assert!(
         !session_dir(&setup, &parent).exists(),
         "the parent was deleted"
