@@ -390,3 +390,7 @@ crates/main/src/parts_tests.rs:554-555	fiber-6237	plan	2026-12-15T20:43:07Z	roun
 docs/errors.md:189-190	fiber-6237	plan	2026-12-15T20:43:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T20:43:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T20:43:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+xtask/src/models_dev_table.rs	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
+xtask/src/models_dev_tests.rs	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
+xtask/tests/models-dev.json	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
+providers/	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
