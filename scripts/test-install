@@ -1,0 +1,128 @@
+#!/bin/bash
+# The self-test for `scripts/install.sh`'s nightly release-list request
+# (`docs/releasing.md`, "Installing"): the list request carries
+# `Authorization: Bearer $GITHUB_TOKEN` when the variable is nonempty, sent on
+# curl's stdin through `-H @-` so the token never appears in argv, and no
+# `Authorization` header otherwise, and no other request carries it. A shim
+# `curl` first on PATH records each call's arguments and, for `-H @-`, its
+# stdin, and answers the list from a canned body, so nothing reaches GitHub. The shim fails every archive
+# download, which ends each run after the requests this test checks. It uses
+# no bash 4 feature: `scripts_self_test_macos` runs it on bash 3.2.
+#
+# Usage: scripts/test-install
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "scripts/test-install: $1" >&2
+  exit 1
+}
+
+mkdir "$tmp/bin" "$tmp/home"
+cat >"$tmp/list.json" <<'EOF'
+[
+  {
+    "tag_name": "v1.1.0-nightly.20261211",
+    "draft": false,
+    "prerelease": true
+  }
+]
+EOF
+
+# The shim is the checked-in scripts/test-install-curl, symlinked as `curl`
+# (`docs/testing.md`, "Waits and timeouts": a test does not execute a file it
+# wrote in the same run). One line per call, its arguments joined by spaces, in
+# $SHIM_LOG; a call with `-H @-` also appends its stdin to $SHIM_LOG.stdin. The
+# list URL (api.github.com or the fixture's releases.json) is answered from
+# $SHIM_LIST and every other URL fails as a download error.
+ln -s "$PWD/scripts/test-install-curl" "$tmp/bin/curl"
+
+# Runs install.sh with the shim and prints nothing; the calls land in
+# $tmp/calls and $tmp/calls.stdin. $1 is the token value, '-' for the variable unset; the rest are
+# install.sh args.
+run_install() {
+  local token=$1
+  shift
+  : >"$tmp/calls"
+  : >"$tmp/calls.stdin"
+  if [ "$token" = - ]; then
+    unset GITHUB_TOKEN
+  else
+    export GITHUB_TOKEN=$token
+  fi
+  # The install fails at the archive download, by design.
+  PATH="$tmp/bin:$PATH" HOME="$tmp/home" FIBER_CHANNEL='' FIBER_VERSION='' \
+    FIBER_INSTALL_DIR="$tmp/home/dest" SHIM_LOG="$tmp/calls" \
+    SHIM_LIST="${list_file:-$tmp/list.json}" sh scripts/install.sh --no-setup "$@" \
+    >"$tmp/out" 2>&1 </dev/null || true
+}
+
+list_calls() {
+  grep -c -e 'api.github.com' -e 'releases.json' "$tmp/calls" || true
+}
+
+# Calls that took a header from stdin; the shim logs `-H @-` for each.
+header_calls() {
+  grep -c -e '-H @-' "$tmp/calls" || true
+}
+
+# No request carries a header, on stdin or in argv.
+no_header() {
+  [ "$(header_calls)" = 0 ] && [ ! -s "$tmp/calls.stdin" ] &&
+    ! grep -q -e 'Authorization' "$tmp/calls"
+}
+
+# A set token: the one list request takes the header on stdin, never in argv.
+secret=ghp_selftest_token_0123456789
+run_install "$secret" --channel nightly
+[ "$(list_calls)" = 1 ] || fail "expected one list request: $(cat "$tmp/calls")"
+grep -F 'api.github.com' "$tmp/calls" | grep -qF -- ' -H @- ' ||
+  fail "the list request lacks -H @-: $(cat "$tmp/calls")"
+[ "$(cat "$tmp/calls.stdin")" = "Authorization: Bearer $secret" ] ||
+  fail "the list request's stdin is not the Bearer header: $(cat "$tmp/calls.stdin")"
+grep -qF "$secret" "$tmp/calls" && fail "the token reached curl's argv: $(cat "$tmp/calls")"
+# The archive downloads carry no header.
+[ "$(header_calls)" = 1 ] ||
+  fail "a request besides the list takes a header: $(cat "$tmp/calls")"
+grep -qF 'could not be downloaded from https://github.com/aakshintala/fiber/releases/download/v1.1.0-nightly.20261211' "$tmp/out" ||
+  fail "the run did not reach the archive download: $(cat "$tmp/out")"
+grep -qF "$secret" "$tmp/out" && fail "the token reached install.sh's output"
+
+# An unset token: no header anywhere, and the list request is the bare one.
+run_install - --channel nightly
+[ "$(list_calls)" = 1 ] || fail "unset: expected one list request: $(cat "$tmp/calls")"
+no_header || fail "unset: a request carries a header: $(cat "$tmp/calls")"
+grep -qF -- '-fsSL --proto-redir =https https://api.github.com/repos/aakshintala/fiber/releases?per_page=100' "$tmp/calls" ||
+  fail "unset: the list request changed: $(cat "$tmp/calls")"
+
+# An empty token counts as unset.
+run_install '' --channel nightly
+[ "$(list_calls)" = 1 ] || fail "empty: expected one list request: $(cat "$tmp/calls")"
+no_header || fail "empty: a request carries a header: $(cat "$tmp/calls")"
+
+# The test-only list at --base-url is not GitHub, so it never gets the token.
+run_install "$secret" --channel nightly --base-url https://example.invalid/releases
+[ "$(list_calls)" = 1 ] || fail "base-url: expected one list request: $(cat "$tmp/calls")"
+no_header || fail "base-url: a request carries a header: $(cat "$tmp/calls")"
+
+# A failed list fetch, with or without a token, fails naming the list URL and
+# never echoes the token.
+list_file=$tmp/missing.json
+run_install - --channel nightly
+grep -qF 'the nightly release list could not be downloaded from https://api.github.com/repos/aakshintala/fiber/releases?per_page=100.' "$tmp/out" ||
+  fail "unset: the list failure message changed: $(cat "$tmp/out")"
+run_install "$secret" --channel nightly
+grep -qF 'the nightly release list could not be downloaded from https://api.github.com/repos/aakshintala/fiber/releases?per_page=100.' "$tmp/out" ||
+  fail "set: the list failure message changed: $(cat "$tmp/out")"
+grep -qF "$secret" "$tmp/out" && fail "the token reached install.sh's failure output"
+list_file=
+
+# The stable channel reads no list and sends no token.
+run_install "$secret"
+[ "$(list_calls)" = 0 ] || fail "stable: a list request ran: $(cat "$tmp/calls")"
+no_header || fail "stable: a request carries a header: $(cat "$tmp/calls")"
+
+echo "scripts/test-install: ok"

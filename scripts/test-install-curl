@@ -1,0 +1,18 @@
+#!/bin/sh
+echo "$*" >>"$SHIM_LOG"
+prev=
+for arg in "$@"; do
+  if [ "$prev" = -H ] && [ "$arg" = @- ]; then
+    cat >>"$SHIM_LOG.stdin"
+  fi
+  prev=$arg
+done
+for arg in "$@"; do
+  case $arg in
+    https://api.github.com/*/releases\?* | */releases.json)
+      cat "$SHIM_LIST" 2>/dev/null || exit 22
+      exit 0
+      ;;
+  esac
+done
+exit 22

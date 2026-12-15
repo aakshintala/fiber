@@ -1443,6 +1443,7 @@ jobs:
         # model, so the doctor check can find the finding the flag removes.
         env:
           DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ -e "$HOME/.fiber" ]; then
