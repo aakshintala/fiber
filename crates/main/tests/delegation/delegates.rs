@@ -1754,7 +1754,8 @@ fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str
     ]
     .concat();
     if forked {
-        expected.remove(4);
+        expected.insert(1, "session_named");
+        expected.remove(5);
     }
     if resumed {
         expected.remove(4);
@@ -9217,6 +9218,7 @@ fn assert_continues<'a>(
 /// `opening_message`, unlike a spawned delegate.
 const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
+    "session_named",
     "preamble_built",
     "fiber_started",
     "extensions_loaded",
