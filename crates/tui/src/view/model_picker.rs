@@ -412,11 +412,12 @@ struct Count<'view> {
 }
 
 /// One windowed item, in draw order: a section's count rows stand
-/// after its heading and before its models, followed by logged-out rows
-/// and then the not-installed rows.
+/// after its heading and before its models, its "Other…" line after them,
+/// followed by logged-out rows and then the not-installed rows.
 enum Item<'view> {
     Model(Flat<'view>),
     Count(Count<'view>),
+    Other(Count<'view>),
     LoggedOut(&'view LoggedOutRow),
 }
 
@@ -425,17 +426,18 @@ impl<'view> Item<'view> {
     fn provider(&self) -> Option<&'view str> {
         match self {
             Item::Model(flat) => Some(flat.provider),
-            Item::Count(count) => Some(count.provider),
+            Item::Count(count) | Item::Other(count) => Some(count.provider),
             Item::LoggedOut(_) => None,
         }
     }
 
     /// The item's layout index. A count row's is never focused, so the
-    /// focus lookup skips it exactly as the frame does.
+    /// focus lookup skips it exactly as the frame does; an "Other…" line's
+    /// is.
     fn at(&self) -> usize {
         match self {
             Item::Model(flat) => flat.row.at,
-            Item::Count(count) => count.row.at,
+            Item::Count(count) | Item::Other(count) => count.row.at,
             Item::LoggedOut(row) => row.at,
         }
     }
@@ -459,6 +461,14 @@ fn items(view: &PickerView) -> Vec<Item<'_>> {
                 row,
             }));
         }
+        // The "Other…" line closes the section, after its models.
+        if let Some(row) = &section.other {
+            out.push(Item::Other(Count {
+                provider: section.provider.as_str(),
+                state: &section.state,
+                row,
+            }));
+        }
     }
     out.extend(view.logged_out.iter().map(Item::LoggedOut));
     out
@@ -475,6 +485,7 @@ enum Part<'view> {
     ScopeSecond(&'view Flat<'view>),
     SessionNote(&'view Flat<'view>),
     Count(&'view Count<'view>),
+    Other(&'view Count<'view>),
     LoggedOut(&'view LoggedOutRow),
     Install(&'view InstallRow),
     InstallError(&'view InstallRow),
@@ -518,6 +529,7 @@ impl<'view> Slot<'view> {
                     None,
                 ),
                 Item::Count(count) => (Some(Part::Count(count)), None, None),
+                Item::Other(count) => (Some(Part::Other(count)), None, None),
                 Item::LoggedOut(row) => (Some(Part::LoggedOut(row)), None, None),
             },
             Slot::Install(install) if install::error_row(install).is_some() => (
@@ -581,7 +593,7 @@ fn walk<'view>(
                     before = Some(flat.provider);
                     headed.then_some((flat.provider, flat.state))
                 }
-                Item::Count(count) => {
+                Item::Count(count) | Item::Other(count) => {
                     let headed = before.is_none_or(|previous| previous != count.provider);
                     before = Some(count.provider);
                     headed.then_some((count.provider, count.state))
@@ -700,7 +712,7 @@ pub(crate) fn page_step(view: &PickerView, width: u16, height: u16) -> usize {
     let mut step = 0;
     for at in start..end {
         if let Some(item) = shown.get(at) {
-            if matches!(item, Item::Model(_) | Item::LoggedOut(_)) {
+            if matches!(item, Item::Model(_) | Item::Other(_) | Item::LoggedOut(_)) {
                 step += 1;
             }
         } else if view.installs.get(at.saturating_sub(shown.len())).is_some() {
@@ -741,6 +753,21 @@ fn count_row(row: &LeftOutRow) -> Row {
         right: Vec::new(),
         targets: Vec::new(),
         barred: false,
+    }
+}
+
+/// One "Other…" line, hung under the provider's models. The gutter shows
+/// the focus, and the row takes clicks anywhere: they open the full list.
+fn other_row(row: &LeftOutRow, focused: bool) -> Row {
+    Row {
+        spans: vec![
+            gutter(focused),
+            Span::raw("  ".to_owned()),
+            Span::styled(row.text.clone(), Style::new().add_modifier(Modifier::DIM)),
+        ],
+        right: Vec::new(),
+        targets: vec![(0, u16::MAX, TargetId::View(Spot::Cell(row.at, 0)))],
+        barred: focused,
     }
 }
 
@@ -828,6 +855,11 @@ fn display_rows(view: &PickerView, priced: bool) -> DisplayRows {
                     row: count_row(count.row),
                     focus: None,
                     trim_count: true,
+                },
+                Part::Other(count) => DisplayRow {
+                    row: other_row(count.row, Some(count.row.at) == view.focused),
+                    focus: Some(count.row.at),
+                    trim_count: false,
                 },
                 Part::LoggedOut(row) => DisplayRow {
                     row: logged_out_row(row, Some(row.at) == view.focused),

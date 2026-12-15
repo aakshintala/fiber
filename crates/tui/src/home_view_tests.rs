@@ -933,6 +933,7 @@ fn choose_session_model(app: &mut App) {
     app.on_models(Ok(crate::catalogue::Catalogue {
         installable: Vec::new(),
         models: vec![crate::catalogue::ModelEntry {
+            recommended: false,
             reference: "test/model".to_owned(),
             provider: "test".to_owned(),
             id: "model".to_owned(),

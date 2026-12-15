@@ -479,13 +479,14 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 17] = [
+    let cases: [(Kind, SettingControl); 18] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
         (Kind::Bool, SettingControl::Boolean),
         (Kind::Count, SettingControl::Number),
         (Kind::CountBelow(12), SettingControl::Number),
+        (Kind::PositiveCount, SettingControl::Number),
         (Kind::Number, SettingControl::Number),
         (Kind::Fraction, SettingControl::Number),
         (
@@ -646,4 +647,20 @@ fn panel_cards_description_names_unnamed_widgets() {
         "{}",
         key.metadata.description
     );
+}
+
+#[test]
+fn a_positive_count_is_a_whole_number_above_zero() {
+    let kind = Kind::PositiveCount;
+    for (value, accepted) in [
+        (serde_json::json!(0), false),
+        (serde_json::json!(1), true),
+        (serde_json::json!(2), true),
+        (serde_json::json!(-1), false),
+        (serde_json::json!(1.5), false),
+        (serde_json::json!("1"), false),
+    ] {
+        assert_eq!(kind.accepts(&value), accepted, "{value}");
+    }
+    assert_eq!(kind.expected(), "a whole number above 0");
 }

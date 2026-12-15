@@ -103,7 +103,6 @@ pub(super) fn start_vm(
     if let Some(ms) = config
         .get(&format!("extensions.\"{name}\".hook_timeout_ms"), None)
         .and_then(|(value, _)| value.as_u64())
-        .filter(|ms| *ms > 0)
     {
         extension.override_hook_timeout(Duration::from_millis(ms));
     }

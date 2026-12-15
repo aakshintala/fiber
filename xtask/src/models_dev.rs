@@ -839,6 +839,20 @@ fn generate_with_existing(
                 stem(package)
             ));
         }
+        for recommended in provider_layer
+            .get("recommended")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !generated.iter().any(|model| model.0 == recommended) {
+                return Err(format!(
+                    "{}: recommended `{recommended}` is not a generated model",
+                    stem(package)
+                ));
+            }
+        }
         let mut pins = BTreeMap::<String, Vec<String>>::new();
         for (id, model) in &generated {
             let protocol = protocol_of(package, models.get(id).unwrap_or(&Value::Null), id);

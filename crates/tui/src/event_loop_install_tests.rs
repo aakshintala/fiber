@@ -54,6 +54,7 @@ fn loop_on_row(seam: &Arc<Fake>) -> (super::Loop<TestBackend>, Receiver<Input>) 
     lp.files_out = tx;
     lp.app.on_models(Ok(Catalogue {
         models: vec![ModelEntry {
+            recommended: false,
             reference: "acme/m1".to_owned(),
             provider: "acme".to_owned(),
             id: "m1".to_owned(),

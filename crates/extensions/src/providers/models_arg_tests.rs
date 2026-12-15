@@ -145,6 +145,7 @@ fn models_arg_returns_a_credential_read_failure() {
     by_name.insert(
         "p".to_owned(),
         ProviderData {
+            recommended: Vec::new(),
             name: "p".to_owned(),
             credential_from: config::CredentialFrom::Stored {
                 credential: Some(CredentialSource::File(unreadable)),

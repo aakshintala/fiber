@@ -2330,6 +2330,7 @@ fn wheel_over_the_model_picker_above_an_item_moves_the_picker() {
             .map(|at| {
                 let id = format!("m{at:02}");
                 crate::catalogue::ModelEntry {
+                    recommended: false,
                     reference: format!("acme/{id}"),
                     provider: "acme".to_owned(),
                     id,

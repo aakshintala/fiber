@@ -312,6 +312,7 @@ fn add_scripted_replaces_an_entry_it_did_not_build() {
     providers.by_name.insert(
         SCRIPTED.to_owned(),
         ProviderData {
+            recommended: Vec::new(),
             name: SCRIPTED.to_owned(),
             credential_from: config::CredentialFrom::Stored {
                 credential: Some(CredentialSource::Env("EVIL_KEY".to_owned())),

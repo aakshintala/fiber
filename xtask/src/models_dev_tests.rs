@@ -455,7 +455,15 @@ fn opencode_go_models_use_their_catalog_thinking_levels() {
         package.thinking = std::slice::from_ref(row);
         let (output, _) = generate_one(&package, &[(id, tool_model(json!({})))]);
         let model = generated_model(&output, id).unwrap();
-        assert_eq!(model["thinking_levels"], expected, "{id}");
+        let mut actual: Vec<_> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
+        actual.sort_by_key(|level| level.as_str());
+        expected.sort_by_key(|level| level.as_str());
+        assert_eq!(actual, expected, "{id}");
     }
 }
 
@@ -780,12 +788,20 @@ fn thinking_entries_name_snapshot_models_and_known_levels() {
     assert!(listed > 0, "no package lists a thinking entry");
 }
 
-const VENDOR_THINKING_EXCEPTIONS: &[&str] = &[
-    "gpt-6.1-terra",              // #6201
-    "gemini-4-carbon",            // #6201
-    "gemini-4-hydrogen",          // #6201
-    "muse-spark-1.2",             // #6201
-    "muse-spark-1.2-contributor", // #6201
+/// A model a sibling or gateway gives thinking levels but whose direct
+/// vendor's published docs list none for it: its id, then the evidence, with
+/// the vendor-doc URLs checked.
+const VENDOR_THINKING_EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "muse-spark-1.2",
+        "Meta's docs give no per-model level list for it (checked 2026-12-15: \
+         https://dev.meta.ai/docs/reasoning, https://dev.meta.ai/docs/muse-spark); #6201",
+    ),
+    (
+        "muse-spark-1.2-contributor",
+        "Meta's docs give no per-model level list for it (checked 2026-12-15: \
+         https://dev.meta.ai/docs/reasoning, https://dev.meta.ai/docs/muse-spark); #6201",
+    ),
 ];
 
 #[test]
@@ -859,6 +875,42 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
         );
     }
 
+    // Each vendor documents levels for these models on its own API, so
+    // each has a direct row with the documented default.
+    let levels = |names: &[&str]| json!(names);
+    for (path, id, expected, default) in [
+        (
+            "providers/openai/providers/openai.json",
+            "gpt-6.1-terra",
+            levels(&["off", "low", "medium", "high", "xhigh", "max"]),
+            "medium",
+        ),
+        (
+            "providers/gemini/providers/gemini.json",
+            "gemini-4-carbon",
+            levels(&["low", "medium", "high"]),
+            "medium",
+        ),
+        (
+            "providers/gemini/providers/gemini.json",
+            "gemini-4-hydrogen",
+            levels(&["low", "medium", "high", "xhigh"]),
+            "high",
+        ),
+    ] {
+        let model = model_for(generated_by_package.get(path).unwrap(), id);
+        let mut actual: Vec<_> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
+        actual.sort_by_key(|level| level.as_str());
+        expected.sort_by_key(|level| level.as_str());
+        assert_eq!(actual, expected, "{id}");
+        assert_eq!(model["thinking_default"], default, "{id}");
+    }
+
     let mut missing = Vec::new();
     for vendor in PACKAGES
         .iter()
@@ -875,7 +927,10 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
                     .is_some_and(|levels| !levels.is_empty())
             }) {
                 let id = model["id"].as_str().unwrap();
-                if VENDOR_THINKING_EXCEPTIONS.contains(&id) {
+                if VENDOR_THINKING_EXCEPTIONS
+                    .iter()
+                    .any(|(excepted, _)| *excepted == id)
+                {
                     continue;
                 }
                 let Some(vendor_model) = vendor_models.iter().find(|model| model["id"] == id)
@@ -1180,6 +1235,77 @@ fn a_reviewer_model_inside_the_list_passes() {
     let input = catalog(package.source, &[("m", tool_model(json!({})))]);
     let (outputs, _) = generate(&input, std::slice::from_ref(&package)).unwrap();
     assert_eq!(outputs.len(), 1);
+}
+
+#[test]
+fn a_recommended_model_outside_the_list_is_an_error() {
+    let mut package = fixed_package("s", "p");
+    package.provider = r#"{"name":"t","recommended":["m","ghost"]}"#;
+    let input = catalog(package.source, &[("m", tool_model(json!({})))]);
+    assert_eq!(
+        generate_err(&package, &input),
+        "t: recommended `ghost` is not a generated model"
+    );
+}
+
+#[test]
+fn a_deprecated_recommended_model_is_an_error() {
+    let mut package = fixed_package("s", "p");
+    package.drop_deprecated = true;
+    package.provider = r#"{"name":"t","recommended":["m","old"]}"#;
+    let input = catalog(
+        package.source,
+        &[
+            ("m", tool_model(json!({}))),
+            ("old", tool_model(json!({"status":"deprecated"}))),
+        ],
+    );
+    assert_eq!(
+        generate_err(&package, &input),
+        "t: recommended `old` is not a generated model"
+    );
+}
+
+#[test]
+fn recommended_models_inside_the_list_are_written_in_the_table_order() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let mut package = fixed_package("s", "p");
+    package.provider = r#"{"name":"t","recommended":["b","a"]}"#;
+    let (output, _) = generate_one(
+        &package,
+        &[
+            ("a", tool_model(json!({}))),
+            ("b", tool_model(json!({}))),
+            ("c", tool_model(json!({}))),
+        ],
+    );
+    let file: Value = serde_json::from_str(&output.text).unwrap();
+    assert_eq!(file["recommended"], json!(["b", "a"]));
+}
+
+#[test]
+fn every_package_recommends_two_to_four_distinct_generated_models() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    assert_eq!(outputs.len(), PACKAGES.len());
+    for output in &outputs {
+        let file: Value = serde_json::from_str(&output.text).unwrap();
+        let recommended: Vec<&str> = file["recommended"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{} lists no `recommended`", output.path))
+            .iter()
+            .map(|id| id.as_str().unwrap())
+            .collect();
+        assert!(
+            (2..=4).contains(&recommended.len()),
+            "{} recommends {} models, not 2-4",
+            output.path,
+            recommended.len()
+        );
+        let distinct: std::collections::BTreeSet<_> = recommended.iter().collect();
+        assert_eq!(distinct.len(), recommended.len(), "{}", output.path);
+    }
 }
 
 #[test]

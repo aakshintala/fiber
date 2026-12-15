@@ -23,6 +23,7 @@ use fakes::Deadline;
 
 fn fake(credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: "fake".into(),
         credential_name: None,
         headers: Default::default(),
@@ -38,6 +39,7 @@ fn fake(credential: Option<CredentialSource>) -> ProviderData {
 
 fn shared(name: &str, stored: &str, credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: name.into(),
         credential_name: Some(stored.into()),
         headers: Default::default(),

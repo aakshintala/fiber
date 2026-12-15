@@ -1404,6 +1404,7 @@ impl Providers {
                 self.by_name.insert(
                     name.clone(),
                     ProviderData {
+                        recommended: Vec::new(),
                         name,
                         models,
                         credential_from: config::CredentialFrom::Stored {
@@ -1667,6 +1668,7 @@ impl Providers {
     /// the provider, as [`LuaProvider::has_credential`] reads it.
     pub fn data(&self, name: &str) -> ProviderData {
         self.by_name.get(name).cloned().unwrap_or(ProviderData {
+            recommended: Vec::new(),
             name: name.to_owned(),
             models: Vec::new(),
             credential_from: config::CredentialFrom::Stored {

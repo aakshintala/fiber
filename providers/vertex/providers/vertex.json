@@ -213,5 +213,10 @@
       "env": "GOOGLE_CLOUD_PROJECT"
     }
   },
+  "recommended": [
+    "gemini-3.8-flash",
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash"
+  ],
   "reviewer_model": "gemini-3.8-flash"
 }

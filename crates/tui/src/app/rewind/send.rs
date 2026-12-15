@@ -82,7 +82,7 @@ impl Send {
     }
 
     /// Sets the summarise checkbox.
-    fn set_summarise(&mut self, summarise: bool) {
+    pub(super) fn set_summarise(&mut self, summarise: bool) {
         self.summarise = summarise;
     }
 
@@ -586,7 +586,7 @@ impl App {
                 return self.rewind_enter();
             }
             Spot::Cell(at, _) => match self.rewind.visible_row(at) {
-                Some(Vis::Check) => self.rewind.send.toggle_summarise(),
+                Some(Vis::Check) => self.rewind.toggle_summarise(),
                 Some(Vis::Action) => return self.send_rewind(),
                 Some(Vis::Retry) => return self.send_rewind_as(true),
                 Some(Vis::NoSummary) => return self.send_rewind_as(false),
@@ -634,16 +634,24 @@ impl App {
         let Some(serving) = self.session().cloned() else {
             return Effect::None;
         };
-        let from = if session == serving {
-            None
-        } else {
-            Some(session)
-        };
-        let args = RewindArgs::Rewind {
-            from_session_id: from,
-            seq: Some(Seq(seq)),
-            summarise: self.rewind.send.summarise(),
-        };
+        let args =
+            if self.rewind.fold.bound_kind(&session, seq) == Some(super::fold::BoundKind::AtEnd) {
+                if session != serving {
+                    return Effect::None;
+                }
+                RewindArgs::AtEnd
+            } else {
+                let from = if session == serving {
+                    None
+                } else {
+                    Some(session)
+                };
+                RewindArgs::Rewind {
+                    from_session_id: from,
+                    seq: Some(Seq(seq)),
+                    summarise: self.rewind.send.summarise(),
+                }
+            };
         let id = support::mint("c_");
         let line = session_line(
             &contract::CommandId(id.clone()),
