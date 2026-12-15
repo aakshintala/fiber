@@ -12,6 +12,7 @@ use crate::keys::{Mouse, MouseKind};
 use crate::link::Line;
 use crate::local_time::{new_york, turn_started_at};
 use contract::ErrorCode;
+use contract::SessionId;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
@@ -8955,4 +8956,119 @@ fn read_only_archived_row_stays_archived_out_of_the_feed() {
         !text.contains("filed work"),
         "the archived row draws nowhere: {text}"
     );
+}
+
+const OLD: &str = "s_aaaaaaaaaaaaaaaa";
+const REWOUND: &str = "s_bbbbbbbbbbbbbbbb";
+
+/// An app attached to `OLD` through the ordinary open, with this connection
+/// holding `full` there when `full` is set and `summary` otherwise.
+fn attached_at(full: bool) -> App {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    app.on_line(live(
+        OLD,
+        "fix the parser",
+        "/w",
+        "-w",
+        json!({"state": "idle"}),
+    ));
+    let first = open_first(&mut app);
+    let ack = first[0]["id"].as_str().unwrap_or_else(|| panic!("ack id"));
+    accept_summary(&mut app, OLD, ack);
+    if full {
+        let raise: Value =
+            serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+                .unwrap_or_else(|err| panic!("{err}"));
+        app.on_line(session_accepted(
+            OLD,
+            raise["id"].as_str().unwrap_or_default(),
+        ));
+    }
+    app
+}
+
+/// Rewinds `app`'s attachment onto `REWOUND` and runs its open up to the
+/// `full` raise, which it returns with `REWOUND`'s first stage answered.
+fn rewound_raise(app: &mut App) -> Value {
+    let lines = app.open_rewound_session(SessionId(REWOUND.to_owned()));
+    // Held at `summary`, the first stage is skipped: `commands` goes out.
+    let first: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    if first["command"] == "subscribe" {
+        assert_eq!(first["args"]["level"], "summary");
+        accept_summary(app, REWOUND, first["id"].as_str().unwrap_or_default());
+    } else {
+        assert_eq!(first["command"], "commands");
+    }
+    let raise: Value = serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(raise["args"]["level"], "full");
+    raise
+}
+
+fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
+    app.on_line(session_refused(
+        REWOUND,
+        id.as_str().unwrap_or_default(),
+        "invalid_arguments",
+        "This connection is already subscribed at this level.",
+    ))
+}
+
+#[test]
+fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert_eq!(app.notice(), None);
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Full)
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the refusal ended the gate"
+    );
+}
+
+#[test]
+fn a_rewind_held_at_summary_goes_home_on_the_refused_raise() {
+    let mut app = attached_at(false);
+    let raise = rewound_raise(&mut app);
+    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    assert!(app.session().is_none());
+    assert!(app.notice().is_some());
+}
+
+#[test]
+fn a_rewind_held_at_full_goes_home_when_its_first_stage_is_refused() {
+    let mut app = attached_at(true);
+    let lines = app.open_rewound_session(SessionId(REWOUND.to_owned()));
+    let summary: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    app.on_line(session_refused(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+        "invalid_arguments",
+        "refused",
+    ));
+    assert!(app.session().is_none());
+}
+
+#[test]
+fn a_later_open_of_the_rewound_session_goes_home_on_the_refused_raise() {
+    let mut app = attached_at(true);
+    let first = rewound_raise(&mut app);
+    refuse_as_held(&mut app, &first["id"]);
+    let lines = app.open_session(SessionId(REWOUND.to_owned()), None, None, false);
+    let summary: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    accept_summary(
+        &mut app,
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    );
+    let raise: Value = serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+        .unwrap_or_else(|err| panic!("{err}"));
+    refuse_as_held(&mut app, &raise["id"]);
+    assert!(app.session().is_none());
 }

@@ -75,7 +75,10 @@ impl App {
             .and_then(|old| self.accepted_subscribed_level(old));
         let lines = self.open_session(session.clone(), inherited, None, false);
         if let Some(level) = inherited {
-            self.home.subs.accept(session, level);
+            self.home.subs.accept(session.clone(), level);
+        }
+        if inherited == Some(SubscribeLevel::Full) {
+            self.home.subs.note_rewound_full(session);
         }
         lines
     }
