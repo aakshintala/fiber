@@ -29,7 +29,9 @@ use extensions::{Browser, Providers};
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
-use super::{Pick, ReviewerModels, prompt_choice, reviewer_models, set_reviewer};
+use super::{
+    Pick, ReviewerModels, prompt_choice, reviewer_models, set_reviewer, unreachable_cause,
+};
 use crate::test_support::write_record;
 
 /// How long a test waits for one discovery callback.
@@ -2401,4 +2403,205 @@ fn a_blocked_prompt_write_returns_cancelled_within_the_poll_budget() {
         "the pipe stays full"
     );
     worker.join().unwrap();
+}
+
+/// Installs the first-party Databricks provider over plain HTTP with its
+/// `workspace` setting `host`, and a stored key.
+fn databricks_at(host: &str) -> Setup {
+    let setup = databricks_unstored(host);
+    setup.store("databricks");
+    setup
+}
+
+/// As [`databricks_at`], with no stored key.
+fn databricks_unstored(host: &str) -> Setup {
+    let setup = Setup::new();
+    let extension = "github.com/aakshintala/fiber/providers/databricks";
+    let data: Value =
+        serde_json::from_str(&DATABRICKS_DATA.replace("https://{workspace}", "http://{workspace}"))
+            .unwrap();
+    let lua = DATABRICKS_LUA.replace("local SCHEME = \"https://\"", "local SCHEME = \"http://\"");
+    setup.install_at(
+        "databricks",
+        extension,
+        "databricks",
+        data,
+        &["http://{workspace}/ai-gateway/anthropic/v1"],
+        Some(&lua),
+    );
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup
+            .home()
+            .join("config")
+            .join(format!("{}.json", config::dir_name(extension))),
+        json!({"workspace": host}).to_string(),
+    )
+    .unwrap();
+    setup
+}
+
+/// Key-login discovery for `databricks` under the label `work`.
+fn login_discovery(setup: &Setup) -> Result<ReviewerModels, CliError> {
+    let providers = setup.providers();
+    reviewer_models(
+        &setup.home(),
+        &providers,
+        "databricks",
+        Some("work"),
+        setup.clock(),
+    )
+}
+
+#[test]
+fn login_discovery_of_an_unreachable_host_names_the_host_and_cause_in_one_line() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    let choices = login_discovery(&setup).unwrap();
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    let line = &choices.notices[0];
+    assert!(
+        line.starts_with(&format!("Couldn't reach {host}: ")),
+        "names the host: {line}"
+    );
+    assert!(
+        line.contains("Connection refused"),
+        "names the cause: {line}"
+    );
+    assert!(
+        line.ends_with(". Check `workspace`; the login is saved."),
+        "{line}"
+    );
+    assert!(!line.contains(SECRET), "{line}");
+}
+
+#[test]
+fn login_discovery_of_a_host_that_answers_401_stays_a_rejected_key() {
+    let server = ProviderServer::start([Response::status(401, "{}")]).unwrap();
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    let setup = databricks_at(&host);
+    let error = login_discovery(&setup).unwrap_err();
+    let CliError::Rejected { code, message } = error else {
+        panic!("a 401 is a rejected key: {error:?}");
+    };
+    assert_eq!(code, contract::ErrorCode::AuthenticationFailed);
+    assert_eq!(message, "Rejected key for `databricks` under label `work`.");
+}
+
+#[test]
+fn login_discovery_of_a_host_that_answers_500_keeps_the_generic_notice() {
+    let server = ProviderServer::start([Response::status(500, "{}")]).unwrap();
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    let setup = databricks_at(&host);
+    let choices = login_discovery(&setup).unwrap();
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        !choices.notices[0].contains("Couldn't reach"),
+        "a host that answered is reachable: {}",
+        choices.notices[0]
+    );
+}
+
+#[test]
+fn discovery_outside_a_login_never_claims_a_saved_login() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    let choices = setup.choices("databricks");
+    assert!(
+        choices
+            .notices
+            .iter()
+            .all(|line| !line.contains("login is saved")),
+        "{:?}",
+        choices.notices
+    );
+}
+
+/// Reads `SECRET` for every key prompt.
+struct SecretKeys;
+
+impl crate::login::KeyReader for SecretKeys {
+    fn read_key(
+        &mut self,
+        _prompt: &str,
+        _input: &mut dyn std::io::BufRead,
+        _err: &mut dyn Write,
+    ) -> std::io::Result<Secret> {
+        Ok(Secret::new(SECRET.to_owned()))
+    }
+
+    fn read_key_exact(
+        &mut self,
+        prompt: &str,
+        input: &mut dyn std::io::BufRead,
+        err: &mut dyn Write,
+    ) -> std::io::Result<Secret> {
+        self.read_key(prompt, input, err)
+    }
+}
+
+#[test]
+fn login_to_an_unreachable_host_saves_the_key_and_exits_clean_with_one_line() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_unstored(&host);
+    let providers = setup.providers();
+    let mut err = Vec::new();
+    let result = crate::login::login(
+        Some("databricks"),
+        Some("work"),
+        &mut crate::login::LoginIo {
+            home: &setup.home(),
+            providers: &providers,
+            terminal: false,
+            stdin: &mut std::io::Cursor::new(String::new()),
+            err: &mut err,
+            keys: &mut SecretKeys,
+            device: false,
+            clock: setup.clock(),
+        },
+    );
+    result.unwrap();
+    let err = String::from_utf8(err).unwrap();
+    let reached: Vec<&str> = err
+        .lines()
+        .filter(|line| line.contains("Couldn't reach"))
+        .collect();
+    assert_eq!(reached.len(), 1, "{err}");
+    assert!(
+        reached[0].starts_with(&format!("Couldn't reach {host}: ")),
+        "{err}"
+    );
+    assert!(err.contains("fiber: stored"), "{err}");
+    assert!(!err.contains(SECRET), "{err}");
+    let stored = config::read_credential(&setup.home(), "databricks", "work")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.expose(), SECRET);
+}
+
+#[test]
+fn only_a_failure_before_any_answer_is_unreachable() {
+    let ext = "`ext`: host.http: ";
+    let cause = |rest: &str| unreachable_cause(&format!("{ext}{rest}")).map(str::to_owned);
+    assert_eq!(
+        cause("io: failed to lookup address information: Name or service not known").as_deref(),
+        Some("failed to lookup address information: Name or service not known")
+    );
+    assert_eq!(
+        cause("io: Connection refused (os error 111)").as_deref(),
+        Some("Connection refused (os error 111)")
+    );
+    assert_eq!(cause("host not found").as_deref(), Some("host not found"));
+    assert_eq!(
+        cause("connection failed").as_deref(),
+        Some("connection failed")
+    );
+    assert_eq!(cause("timeout: global"), None);
+    assert_eq!(cause("rustls: invalid certificate"), None);
+    assert_eq!(cause("connection failed again"), None);
+    assert_eq!(cause("host not found."), None);
+    assert_eq!(
+        unreachable_cause("`ext`: databricks models: /api: unexpected status 500"),
+        None
+    );
 }
