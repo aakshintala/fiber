@@ -320,3 +320,9 @@ crates/cli/src/login/reviewer_tests.rs	fiber-6127	grant	2026-12-15T16:23:54Z	rou
 crates/provider/	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 docs/model-routing.md	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 providers/databricks/	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/main/tests/screens/journeys.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/window.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/window/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/turn.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/turn/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/paging_tests.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
