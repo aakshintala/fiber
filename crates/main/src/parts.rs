@@ -603,6 +603,9 @@ fn parts_inner(
     let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
     // Lua discovery and catalog admission precede the one shared
     // placeholder fill, so templated manifest URLs survive composition.
+    // Grouped: a model whose host setting has no value is left out without a
+    // notice, and the model picker counts it instead; only a value that is
+    // not a host raises `model_unconfigured` (`docs/errors.md`, "Registry").
     let ((naming, notices), composition) = settle(
         lua_providers::add_lua_with(
             &extensions,
@@ -613,7 +616,7 @@ fn parts_inner(
                 max_age: Some(config::refresh_after(&config)),
                 now: clock.wall(),
                 lookup: &lookup,
-                fill: extensions::models_dev::PlaceholderFill::Individual,
+                fill: extensions::models_dev::PlaceholderFill::Grouped,
             },
             &run,
             &mut |stage, providers, stage_notices| {
