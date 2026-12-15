@@ -3705,6 +3705,30 @@ impl Ended {
     /// `last` is the kind of the log's last line. `entry` says whether the
     /// relay's entry is in the map. `sent` and `unsent` are command ids.
     fn start(last: &str, entry: bool, sent: &[&str], unsent: &[&str]) -> Self {
+        Self::start_with_handshake(last, entry, sent, unsent, None)
+    }
+
+    fn start_prompt_ready(last: &str, entry: bool, sent: &[&str], unsent: &[&str]) -> Self {
+        Self::start_with_handshake(
+            last,
+            entry,
+            sent,
+            unsent,
+            Some(crate::fake::Handshake {
+                accept: true,
+                code: String::new(),
+                message: String::new(),
+            }),
+        )
+    }
+
+    fn start_with_handshake(
+        last: &str,
+        entry: bool,
+        sent: &[&str],
+        unsent: &[&str],
+        handshake: Option<crate::fake::Handshake>,
+    ) -> Self {
         use std::sync::{Arc, Mutex};
         let held = fakes::TempDir::new("re");
         let dir = held.path().join("h");
@@ -3727,7 +3751,10 @@ impl Ended {
         .unwrap();
         let clock = fakes::clock::FakeClock::new();
         let timed: Arc<dyn contract::clock::Clock> = clock;
-        let starter = crate::fake::FakeStarter::bind_and_hold(&dir);
+        let starter = handshake.map_or_else(
+            || crate::fake::FakeStarter::bind_and_hold(&dir),
+            |handshake| crate::fake::FakeStarter::with_handshake(&dir, handshake),
+        );
         let hub = Arc::new(crate::testkit::hub(&dir, Arc::new(starter.clone()), timed));
         let relays: Arc<Mutex<Relays>> = Arc::new(Mutex::new(Relays::default()));
         let order = crate::connection::lock(&relays).order.clone();
@@ -7286,6 +7313,40 @@ fn exited_unmarked() -> Ended {
     ended
 }
 
+/// Marks the session closed and ends its first resumed process after
+/// `route` connects but before the attach writes its subscription.
+fn close_during_first_attach(ended: &Ended) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let hub = std::sync::Arc::clone(&ended.hub);
+    let relays = std::sync::Arc::clone(&ended.relays);
+    let starter = ended.starter.clone();
+    let session = SessionId(END_SID.to_owned());
+    let log = ended
+        .dir
+        .join("projects")
+        .join("-p")
+        .join("sessions")
+        .join(END_SID)
+        .join("events.jsonl");
+    let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook_ran = std::sync::Arc::clone(&connected);
+    *crate::connection::lock(&ended.hub.after_connect) = Some(Box::new(move || {
+        use std::io::Write;
+        hub.mark_closed(session.clone());
+        let mut log = std::fs::OpenOptions::new().append(true).open(log).unwrap();
+        writeln!(
+            log,
+            "{{\"kind\":\"fiber_exited\",\"seq\":2,\"session_id\":\"{END_SID}\",\"payload\":{{}}}}"
+        )
+        .unwrap();
+        assert!(starter.stop(&session, MUST_SUCCEED_WITHIN));
+        crate::connection::lock(&relays).before_command_write = Some(Box::new(|cap, _| {
+            *cap = Some(0);
+        }));
+        hook_ran.store(true, std::sync::atomic::Ordering::SeqCst);
+    }));
+    connected
+}
+
 impl Ended {
     /// The session's log gains its final `fiber_exited`.
     fn log_exit(&self) {
@@ -7324,6 +7385,86 @@ impl Ended {
             None,
         );
     }
+}
+
+#[test]
+fn a_closed_mark_stale_attach_refuses_a_passive_quota_command() {
+    let mut ended = Ended::start("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert_eq!(
+        ended.starter.resumed().len(),
+        1,
+        "quota does not retry after the new attach goes stale"
+    );
+    assert!(ended.hub.closed(&SessionId(END_SID.to_owned())));
+}
+
+#[test]
+fn a_closed_mark_stale_attach_allows_prompt_to_resume() {
+    let mut ended = Ended::start_prompt_ready("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new(
+        "c_p",
+        "prompt",
+        json!({"content": [{"type": "text", "text": "hi"}]}),
+    );
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_p", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 2);
+    assert!(
+        ended
+            .received_ids()
+            .iter()
+            .any(|received| received == "c_p")
+    );
+    assert!(!ended.hub.closed(&SessionId(END_SID.to_owned())));
+    assert!(
+        ended
+            .starter
+            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN)
+    );
+}
+
+#[test]
+fn a_closed_mark_stale_attach_allows_full_subscribe_to_resume() {
+    let mut ended = Ended::start("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new("c_full", "subscribe", json!({"level": "full"}));
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_full", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 2);
+    assert!(
+        ended
+            .received_ids()
+            .iter()
+            .any(|received| received == "c_full"),
+        "the full subscription reaches the resumed session"
+    );
+    assert!(!ended.hub.closed(&SessionId(END_SID.to_owned())));
+    assert!(
+        ended
+            .starter
+            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN)
+    );
 }
 
 #[test]

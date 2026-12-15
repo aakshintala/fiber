@@ -619,6 +619,49 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
 }
 
 #[test]
+fn a_resumed_fiber_started_clears_explicit_stop_before_a_later_drop() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    assert!(app.reconnect.stopped);
+
+    let prompt = parsed(&sent(&mut app, |app| enter(app, "hi")));
+    assert_eq!(
+        names(&prompt),
+        ["prompt"],
+        "the prompt resumes the stopped session"
+    );
+    fold(
+        &mut app,
+        from(
+            S_A,
+            "fiber_started",
+            Some(3),
+            json!({"version": "0.0.1", "resumed": true}),
+        ),
+    );
+    assert!(
+        !app.reconnect.stopped,
+        "a resumed process clears explicit-stop state"
+    );
+
+    app.disconnected();
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "again".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        !app.take_stopped_resume_request(),
+        "a later prompt after an accidental drop does not request stop recovery"
+    );
+    assert_eq!(app.draft(), "again");
+}
+
+#[test]
 fn explicit_stop_requires_a_nonempty_prompt_not_a_shell_command() {
     let mut empty = home();
     linked(&mut empty);

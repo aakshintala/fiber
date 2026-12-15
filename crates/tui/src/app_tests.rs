@@ -2374,6 +2374,45 @@ fn until_waited_needs_the_sessions_own_until_pass() {
     assert!(app.until_waited(&session), "its own boundary waits");
 }
 
+#[test]
+fn a_replayed_fiber_exit_does_not_stop_the_attached_session() {
+    use super::Pass;
+
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    attach(&mut app, now, S_A);
+    let session = contract::SessionId(S_A.to_owned());
+    app.passes
+        .push((session.clone(), Pass::Until(contract::Seq(2))));
+    let exit = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::FiberExited,
+        session,
+        0,
+        None,
+        None,
+        Some(contract::Seq(2)),
+        serde_json::json!({
+            "exit_code": 0,
+            "usage": contract::shapes::Usage::default(),
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(exit));
+    app.disconnected();
+
+    assert_eq!(
+        app.next_retry(),
+        Some(Duration::from_millis(500)),
+        "a replayed exit is not the attached process's final live event"
+    );
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Connection lost · reconnecting (attempt 1)…")
+    );
+}
+
 /// The borrowed `read_ref` seam reads `payload` exactly as the cloning
 /// `read!` body does: the setup asserts the payload decodes through the
 /// old body, then the parity assert compares the two.

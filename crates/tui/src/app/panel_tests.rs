@@ -2658,3 +2658,50 @@ fn closing_on_a_turn_end_branch_query_is_no_answer() {
     );
     assert_eq!(app.notice(), None);
 }
+
+#[test]
+fn a_mismatched_closing_refusal_keeps_the_branch_query_pending() {
+    use crate::app::Waiting;
+
+    let mut app = home();
+    let out = opened(&mut app);
+    let first = branch_query(&ack(&mut app, &out));
+    assert!(answer(&mut app, &first, "main\n").is_empty());
+    app.on_line(live(SESSION, json!({"state": "streaming"})));
+    let id = branch_query(&app.on_line(live(SESSION, json!({"state": "idle"}))));
+    app.on_line(live(SESSION, json!({"state": "streaming"})));
+    assert_eq!(
+        shells(&app.on_line(live(SESSION, json!({"state": "idle"})))),
+        0
+    );
+
+    let other = "c_other";
+    assert_eq!(app.outbox.wait(other, Waiting::Branch), None);
+    let refusal = Line::Hub(contract::HubLine {
+        kind: HubEventKind::CommandRejected,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: json!({
+            "command_id": other,
+            "code": "closing",
+            "message": "The session is closing."
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    });
+    let after = app.on_line(refusal);
+
+    assert_eq!(
+        shells(&after),
+        0,
+        "a mismatched refusal emits no retry: {after:?}"
+    );
+    assert_eq!(
+        app.outbox.waiting(other),
+        None,
+        "the refusal settles its own tag"
+    );
+    assert_eq!(app.outbox.waiting(&id), Some(Waiting::Branch));
+    assert_eq!(app.panel_state.asked.as_deref(), Some(id.as_str()));
+}

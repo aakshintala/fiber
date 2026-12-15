@@ -2888,3 +2888,98 @@ fn session_exit_by_session_left_retires_only_that_sessions_requests() {
     app.on_line(session_left(S_A, "exited"));
     assert_eq!(app_header(&app), None, "the panel closes with the last one");
 }
+
+#[test]
+fn an_ordinary_attached_session_line_keeps_requests_and_reconnects_normally() {
+    let mut app = two_session_approvals();
+    let before = app_header(&app).expect("the panel is open");
+    app.on_line(Line::Session(envelope(
+        S_A,
+        "turn_started",
+        json!({"input": []}),
+        "a_turn",
+    )));
+
+    let after = app_header(&app).expect("an ordinary line does not retire approvals");
+    assert_eq!(after, before);
+    app.disconnected();
+    assert_eq!(
+        app.next_retry(),
+        Some(std::time::Duration::from_millis(500)),
+        "an ordinary session event does not mark the session stopped"
+    );
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Connection lost · reconnecting (attempt 1)…")
+    );
+}
+
+#[test]
+fn retiring_the_shown_session_advances_past_unrelated_requests_before_it() {
+    let mut queue = folded(&[
+        call(S_B, "a_before", "shell", json!({"command": "npm test"})),
+        request(S_B, "a_before", "r_before", json!({"step": "review"})),
+        request(S_A, "a_shown", "r_shown", json!({"step": "review"})),
+        call(S_B, "a_after", "shell", json!({"command": "cargo test"})),
+        request(S_B, "a_after", "r_after", json!({"step": "review"})),
+    ]);
+    queue.open_request(&contract::SessionId(S_A.to_owned()), "r_shown");
+    assert_eq!(header(&queue), header_text(2, 3, S_A));
+
+    queue.retire_session(&contract::SessionId(S_A.to_owned()));
+
+    assert_eq!(
+        header(&queue),
+        header_text(2, 2, S_B),
+        "the request that followed the shown one remains selected"
+    );
+    let displayed = panel(&queue).join("\n");
+    assert!(displayed.contains("cargo test"), "{displayed}");
+    assert!(!displayed.contains("npm test"), "{displayed}");
+}
+
+#[test]
+fn retiring_a_session_preserves_other_sessions_call_associations() {
+    let mut queue = folded(&[
+        request(S_A, "a_a", "r_a", json!({"step": "review"})),
+        call(S_B, "a_b", "shell", json!({"command": "npm test"})),
+    ]);
+    queue.retire_session(&contract::SessionId(S_A.to_owned()));
+    queue.fold(&request(S_B, "a_b", "r_b", json!({"step": "review"})));
+    queue.open_request(&contract::SessionId(S_B.to_owned()), "r_b");
+
+    let displayed = panel(&queue).join("\n");
+    assert!(displayed.contains("shell npm test"), "{displayed}");
+}
+
+#[test]
+fn retiring_a_session_preserves_other_sessions_decline_ownership() {
+    let mut queue = folded(&[
+        form_asked(S_A, "r_a"),
+        envelope(
+            S_B,
+            "interaction_requested",
+            json!({
+                "request_id": "r_b",
+                "kind": "confirm",
+                "prompt": "Continue?",
+                "action_ids": ["a_b"]
+            }),
+            "a_b",
+        ),
+    ]);
+    queue.open_request(&contract::SessionId(S_B.to_owned()), "r_b");
+    assert!(queue.decline("c_decline").is_some());
+
+    queue.retire_session(&contract::SessionId(S_A.to_owned()));
+
+    assert_eq!(
+        queue.declined("c_decline"),
+        Some(contract::SessionId(S_B.to_owned()))
+    );
+    assert_eq!(
+        queue.declined("c_decline"),
+        None,
+        "ownership is consumed once"
+    );
+}
