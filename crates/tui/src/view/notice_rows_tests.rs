@@ -1138,3 +1138,52 @@ fn an_empty_replacement_hides_the_notice_without_a_key() {
     assert!(keys.is_empty());
     assert!(!crate::view::text(&buf).contains("io_failed"));
 }
+
+#[test]
+fn plain_message_notices_match_documentation() {
+    use crate::view;
+
+    let cases = [
+        (ErrorCode::IoFailed, crate::editor::NO_EDITOR),
+        (ErrorCode::Workspace, "/workspace/fiber"),
+        (ErrorCode::StaleRequest, "No requests waiting."),
+        (ErrorCode::IoFailed, crate::paste_image::NO_CLIPBOARD),
+    ];
+    let area = Rect::new(0, 0, 100, 30);
+    let mut mismatches = Vec::new();
+    for (code, message) in cases {
+        let mut app = App::new(PathBuf::from("/w"));
+        app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+        app.settle();
+        app.set_size(area.width, area.height);
+        app.push_notice(code.clone(), message.to_owned());
+        assert_eq!(app.notice(), Some(message));
+        let mut buffer = Buffer::empty(area);
+        view::render(&app, area, &mut buffer, None);
+        let shown = view::text(&buffer);
+        let prefix = format!("⚠ {} ·", code.name());
+        if !shown.contains(message) || shown.contains('⚠') || shown.contains(&prefix) {
+            mismatches.push((code.name().to_owned(), message, shown));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "plain notice rows keep their prefix: {mismatches:#?}"
+    );
+
+    let mut app = App::new(PathBuf::from("/w"));
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    app.settle();
+    app.set_size(area.width, area.height);
+    app.push_notice(
+        ErrorCode::IoFailed,
+        "Could not read config.json.".to_owned(),
+    );
+    let mut buffer = Buffer::empty(area);
+    view::render(&app, area, &mut buffer, None);
+    let shown = view::text(&buffer);
+    assert!(
+        shown.contains("⚠ io_failed · Could not read config.json."),
+        "generic io_failed notices keep their code prefix: {shown}"
+    );
+}

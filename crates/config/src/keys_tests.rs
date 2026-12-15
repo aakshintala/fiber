@@ -647,3 +647,35 @@ fn panel_cards_description_names_unnamed_widgets() {
         key.metadata.description
     );
 }
+
+#[test]
+fn negative_budget_is_rejected_on_config_load() {
+    let root = fakes::TempDir::new("fiber-negative-budget-config");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).expect("create Fiber home");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let load = |value: &str| {
+        std::fs::write(
+            home.join("config.json"),
+            format!(r#"{{"budget":{{"usd":{value}}}}}"#),
+        )
+        .expect("write global config");
+        Config::load(Sources {
+            home: home.clone(),
+            workspace: workspace.clone(),
+            project: ProjectKey::new("-budget").expect("valid project key"),
+            overrides: Vec::new(),
+        })
+    };
+
+    for value in ["0", "0.25"] {
+        assert!(load(value).is_ok(), "budget.usd={value} is accepted");
+    }
+    let error = load("-0.001").expect_err("a negative budget must be refused");
+    assert!(
+        matches!(&error, crate::ConfigError::WrongType { key, .. } if key == "budget.usd"),
+        "the error names budget.usd: {error:?}"
+    );
+    assert!(error.to_string().contains("budget.usd"), "{error}");
+}

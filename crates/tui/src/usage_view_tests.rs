@@ -956,3 +956,23 @@ fn a_one_row_table_has_no_total_and_delegates_need_a_started_delegate() {
     assert!(!lines[by_model..next].iter().any(|line| line == "total"));
     assert!(by_delegate.is_none());
 }
+
+#[test]
+fn subcent_costs_and_budgets_match_documentation() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.recorded(
+        Some(turn("t1")),
+        recorded("g1", "anthropic/claude-x", 1_234, Some(0.0018), None),
+    );
+
+    let shown = rendered_usage_screen(&fold, Some(0.0045));
+    assert!(
+        shown.contains("$0.0018"),
+        "sub-cent usage cost is visible: {shown}"
+    );
+    assert!(
+        shown.contains("budget left $0.0027 of $0.0045"),
+        "sub-cent budget and remaining amount are visible: {shown}"
+    );
+}
