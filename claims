@@ -567,5 +567,3 @@ crates/tui/src/event_loop.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/
 crates/tui/src/app/home.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 docs/tui.md	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app/home/prompt/exit_tests.rs	fiber-6116	grant	2026-12-15T07:47:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
-crates/hub/src/connection_tests.rs:2194-2198	fiber-6058	plan	2026-12-15T08:04:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
-crates/hub/src/connection_tests.rs:2203-2207	fiber-6058	plan	2026-12-15T08:04:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
