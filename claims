@@ -248,15 +248,6 @@ crates/tui/src/app/home/prompt/delete.rs	fiber-6213	plan	2026-12-15T09:48:16Z	ro
 crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 .github/workflows/ci.yml	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 providers/databricks/thinking-overlay.json	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
-crates/loop/src/reviewer.rs:1286-1286	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/loop/src/reviewer.rs:1293-1293	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/loop/tests/reviewer.rs:4896-4897	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer.rs:65-65	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer.rs:92-93	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer_tests.rs:586-586	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer_tests.rs:665-665	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/routing/src/reviewer_tests.rs:738-739	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-docs/permissions.md:638-638	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 providers/databricks/thinking.lua:87-88	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
 providers/muse/providers/muse.json:116-117	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
 providers/muse/providers/muse.json:140-141	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
