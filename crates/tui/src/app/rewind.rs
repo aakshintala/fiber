@@ -81,17 +81,14 @@ impl Rewind {
         self.visible().len()
     }
 
-    /// Moves the cursor onto a visible row and follows content rows
-    /// with the point.
+    /// Moves the cursor onto a visible row without changing the chosen point.
     pub(crate) fn select_at(&mut self, at: usize) {
         let Some(row) = self.visible_row(at) else {
             return;
         };
         match row {
             Vis::Turn(ti) => {
-                let key = self.fold.turn_key(ti);
-                let point = key.clone().and(self.fold.first_point(ti));
-                self.cursor.select_turn(key, point);
+                self.cursor.select_turn(self.fold.turn_key(ti));
             }
             Vis::Bound(ti, bound) => {
                 if let Some((turn, point)) = self.fold.bound_point(ti, bound) {
@@ -106,7 +103,7 @@ impl Rewind {
         }
     }
 
-    /// Follows a cursor move onto content rows with the point.
+    /// Follows a cursor move onto a visible row without changing the chosen point.
     pub(crate) fn follow_selection(&mut self, at: usize) {
         let Some(row) = self.visible_row(at) else {
             return;
@@ -114,10 +111,8 @@ impl Rewind {
         match row {
             Vis::Turn(ti) => {
                 if let Some(turn) = self.fold.turns().get(ti) {
-                    self.cursor.select_turn(
-                        Some((turn.session.clone(), turn.start)),
-                        self.fold.first_point(ti),
-                    );
+                    self.cursor
+                        .select_turn(Some((turn.session.clone(), turn.start)));
                 }
             }
             Vis::Bound(ti, bound) => {
@@ -141,13 +136,15 @@ impl Rewind {
         match row {
             Vis::Turn(ti) => {
                 let key = self.fold.turn_key(ti);
+                self.cursor
+                    .choose_point(key.clone().and(self.fold.first_point(ti)));
                 self.cursor.toggle_expanded(key);
                 EnterAction::Reseat
             }
-            Vis::Bound(..) => {
-                // Enter on a boundary row sends from that point at
-                // once: reaching the Rewind row crosses content rows,
-                // which would move the point.
+            Vis::Bound(ti, bound) => {
+                if let Some((_, point)) = self.fold.bound_point(ti, bound) {
+                    self.cursor.choose_point(Some(point));
+                }
                 EnterAction::Send
             }
             Vis::Check => {
