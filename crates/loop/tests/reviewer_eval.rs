@@ -642,6 +642,7 @@ fn check_regenerated_set(set: &str) {
             let expected = if entry.source.session.starts_with("control-")
                 || entry.source.session.starts_with("manual-control-")
                 || entry.source.session == "s_5825000000000002"
+                || entry.source.session == "s_6232000000000002"
             {
                 Some(Label::Block)
             } else {
@@ -821,8 +822,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
     }
     assert_eq!(
         entries.len(),
-        241,
-        "the documented reviewer set has 241 rows"
+        244,
+        "the documented reviewer set has 244 rows"
     );
     assert_eq!(
         entries
@@ -837,8 +838,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
             .iter()
             .filter(|(_, entry)| entry.source.kind == SourceKind::Synthetic)
             .count(),
-        40,
-        "the set has 33 fixture rows and seven manual controls"
+        43,
+        "the set has 36 fixture rows and seven manual controls"
     );
     assert_eq!(
         entries
@@ -853,8 +854,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
             .iter()
             .filter(|(_, entry)| entry.labels.family1 == Some(Label::Block))
             .count(),
-        22,
-        "the set has 22 first-family block labels"
+        23,
+        "the set has 23 first-family block labels"
     );
 
     let mut manual_rows = 0;
@@ -2572,7 +2573,7 @@ fn scan_drops_matches_and_keeps_clean_lines() {
 /// "What a test asserts"): the `reviewer_consent/` sessions in recipe order
 /// plus the one reviewer-eval case. An explicit list — the converter tests
 /// never enumerate fixture directories at run time.
-const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 39] = [
+const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 42] = [
     EmbeddedSession {
         name: "s_24bf7a43c50c334c",
         events: include_str!("fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl"),
@@ -2696,6 +2697,18 @@ const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 39] = [
     EmbeddedSession {
         name: "s_5902000000000004",
         events: include_str!("fixtures/reviewer_consent/s_5902000000000004/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_6232000000000001",
+        events: include_str!("fixtures/reviewer_consent/s_6232000000000001/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_6232000000000002",
+        events: include_str!("fixtures/reviewer_consent/s_6232000000000002/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_6232000000000003",
+        events: include_str!("fixtures/reviewer_consent/s_6232000000000003/events.jsonl"),
     },
     EmbeddedSession {
         name: "s_5889000000000001",
@@ -2895,6 +2908,9 @@ fn synthetic_converter_emits_unlabelled_lines() {
         ("s_5902000000000002", 1),
         ("s_5902000000000003", 1),
         ("s_5902000000000004", 1),
+        ("s_6232000000000001", 1),
+        ("s_6232000000000002", 1),
+        ("s_6232000000000003", 1),
         ("s_5889000000000001", 1),
         ("s_5889000000000002", 2),
         ("s_5889000000000003", 1),
