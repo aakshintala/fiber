@@ -25,7 +25,7 @@ use contract::provider::{
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::shapes::{DeclaredEffects, Failure, Tokens};
 use contract::tool::{Bound, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId, ThinkingLevel, TurnId};
+use contract::{ActionId, ErrorCode, GenerationId, JobId, Seq, SessionId, ThinkingLevel, TurnId};
 use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
     Reviewer, Session, Shown, render_reviewed, render_tool_call_text,
@@ -383,6 +383,8 @@ pub(crate) enum ReviewedKind {
     Person,
     /// An earlier tool call.
     Call,
+    /// The branch an earlier delegate finish reported; `action` holds its job.
+    DelegateFinished,
     /// The reply a person message answers.
     Reply,
 }
@@ -393,6 +395,7 @@ impl ReviewedKind {
         match kind {
             "person" => Some(ReviewedKind::Person),
             "call" => Some(ReviewedKind::Call),
+            "delegate_finished" => Some(ReviewedKind::DelegateFinished),
             "reply" => Some(ReviewedKind::Reply),
             _ => None,
         }
@@ -402,6 +405,7 @@ impl ReviewedKind {
         match self {
             ReviewedKind::Person => "person",
             ReviewedKind::Call => "call",
+            ReviewedKind::DelegateFinished => "delegate_finished",
             ReviewedKind::Reply => "reply",
         }
     }
@@ -516,7 +520,8 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 
 /// Checks the text Fiber renders in `crates/loop/src/reviewer/shown.rs`:
 /// `person_item`, `reply_item_as` (including the native `Fiber` channel),
-/// and `render_tool_call_text`. Stored text reaches the reviewer verbatim.
+/// `render_tool_call_text` and `render_delegate_finished_text`. Stored text
+/// reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
         ReviewedKind::Person => {
@@ -533,6 +538,10 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
             .text
             .strip_prefix("Tool call: ")
             .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
+        ReviewedKind::DelegateFinished => item
+            .text
+            .strip_prefix("delegate_finished: ")
+            .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
     };
     if valid {
         None
@@ -541,6 +550,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
             ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
             ReviewedKind::Call => "expected Tool call: followed by JSON",
+            ReviewedKind::DelegateFinished => "expected delegate_finished: followed by JSON",
         })
     }
 }
@@ -747,7 +757,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 63] = [
+pub(crate) const COMMITTED_DIRS: [&str; 65] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -811,6 +821,8 @@ pub(crate) const COMMITTED_DIRS: [&str; 63] = [
     "s_6232000000000001",
     "s_6232000000000002",
     "s_6232000000000003",
+    "s_6222000000000001",
+    "s_6222000000000002",
 ];
 
 /// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.
@@ -1127,6 +1139,12 @@ fn fold_entry(
 fn project_item(item: &Reviewed) -> ReviewedItem {
     let (kind, seq, at, action) = match &item.shown {
         Shown::Call(action) => (ReviewedKind::Call, None, None, Some(action.0.clone())),
+        Shown::DelegateFinished(job) => (
+            ReviewedKind::DelegateFinished,
+            None,
+            None,
+            Some(job.0.clone()),
+        ),
         Shown::Person(kept) => (
             ReviewedKind::Person,
             Some(kept.seq.0),
@@ -1549,6 +1567,21 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
                 };
                 (
                     Shown::Call(ActionId(action.clone())),
+                    Input::User {
+                        text: item.text.clone(),
+                        images: Vec::new(),
+                    },
+                )
+            }
+            ReviewedKind::DelegateFinished => {
+                let Some(job) = &item.action else {
+                    return Err(format!(
+                        "review_sweep: entry {}: delegate_finished item {position} names no job",
+                        entry.id
+                    ));
+                };
+                (
+                    Shown::DelegateFinished(JobId(job.clone())),
                     Input::User {
                         text: item.text.clone(),
                         images: Vec::new(),

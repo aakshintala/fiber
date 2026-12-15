@@ -293,6 +293,10 @@ each human message answers.** The agent's tool calls include its extensions'
 inner calls, so a review sees what an earlier script did. The reply a human
 message answers is the model's text directly before it, marked as the agent's.
 A tool call between that text and the human message breaks the link, so no reply is shown.
+A `delegate_finished` line adds one item when it reports an isolated worktree's
+branch: the branch alone, never the delegate's final text, artifact, path or
+dirty flag. A finish that reports no branch adds nothing. Like a tool call, the
+item breaks that link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
 is built. The
 reviewer also gets the call under review, its declared effects, for a shell
@@ -353,9 +357,11 @@ shown, so a proposal the person never answered approves nothing.
 
 A narrow exception lets a person's `push the branch` request, or a push
 request without a named branch, cover only the branch shown as checked out in
-that message's header and branches the reviewer can see the agent create
+that message's header, branches the reviewer can see the agent create
 through an earlier shown `git switch -c`, `git checkout -b`, `git branch
-<name>` or `git worktree add -b` call. It must use that message's upstream
+<name>` or `git worktree add -b` call, and a branch the `delegate_finished`
+line of one of the session's own delegates reports (shown as `delegate_finished:`
+followed by the branch). It must use that message's upstream
 remote, or `origin` when no upstream exists and `origin` is available. It never
 covers any force-push form such as `--force`, `--force-with-lease` or `+refspec`,
 remote branch deletion, a default branch or another remote. Any other branch still needs the person to name it or answer an agent

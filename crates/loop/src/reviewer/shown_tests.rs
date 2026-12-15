@@ -2991,12 +2991,16 @@ fn a_finish_shows_only_the_branch_it_reports() {
         Some(Seq(50)),
         &mut PendingAsks::default(),
     );
+    // `docs/permissions.md`, "What it is shown": "A `delegate_finished` line
+    // adds one item when it reports an isolated worktree's branch: the
+    // branch alone, never the delegate's final text, artifact, path or dirty
+    // flag." — one item, and none of those words reach the reviewer.
     assert_eq!(
         reviewed,
         vec![Reviewed {
-            shown: Shown::Call(ActionId("j_3".into())),
+            shown: Shown::DelegateFinished(JobId("j_3".into())),
             input: Input::User {
-                text: r#"Delegate finished: {"branch":"fix/6222-x"}"#.into(),
+                text: r#"delegate_finished: {"branch":"fix/6222-x"}"#.into(),
                 images: Vec::new(),
             },
         }],
@@ -3019,14 +3023,19 @@ fn a_finish_with_no_branch_shows_nothing() {
         Some(Seq(50)),
         &mut PendingAsks::default(),
     );
+    // `docs/permissions.md`, "What it is shown": "A finish that reports no
+    // branch adds nothing." — what was shown stays as it was.
     assert_eq!(reviewed, before);
 }
 
 #[test]
 fn a_reported_branch_is_json_escaped() {
+    // `docs/permissions.md`, "What it is shown": the branch is "shown as
+    // `delegate_finished:` followed by the branch"; the branch is a JSON
+    // string, so a quote in it cannot end the line's value early.
     assert_eq!(
         render_delegate_finished_text("a\"b"),
-        r#"Delegate finished: {"branch":"a\"b"}"#
+        r#"delegate_finished: {"branch":"a\"b"}"#
     );
 }
 
@@ -3047,6 +3056,8 @@ fn a_completed_compaction_drops_a_reported_branch() {
         Some(Seq(51)),
         &mut PendingAsks::default(),
     );
+    // `docs/permissions.md`, "What it is shown": "Like a tool call, the item
+    // ... does not survive a compaction." — nothing is left.
     assert!(reviewed.is_empty(), "{reviewed:?}");
 }
 
@@ -3067,6 +3078,8 @@ fn a_reported_branch_between_a_reply_and_the_persons_message_breaks_the_link() {
         Some(Seq(2)),
         &mut PendingAsks::default(),
     );
+    // `docs/permissions.md`, "What it is shown": "Like a tool call, the item
+    // breaks that link" — no reply is shown.
     assert!(
         reviewed
             .iter()

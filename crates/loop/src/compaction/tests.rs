@@ -1964,3 +1964,46 @@ fn no_loads_send_nothing() {
     assert!(sent.is_empty());
     assert!(left_out.is_empty());
 }
+
+/// `docs/permissions.md`, "What it is shown": a reported branch, "like a
+/// tool call", is shown to break the reply link and is not carried on, so
+/// the carry holds none after it observes the finish.
+#[test]
+fn the_carry_does_not_hold_a_reported_branch() {
+    use contract::events::{DelegateFinished, Event, FinishedWorktree};
+    use contract::shapes::{Usage, Worktree};
+
+    let mut carry = Carry::default();
+    carry.observe_reviewed(
+        &Event::DelegateFinished(DelegateFinished {
+            job_id: contract::JobId("j_1".into()),
+            text: String::new(),
+            artifact: None,
+            artifact_absolute: None,
+            questions: None,
+            usage: Usage {
+                tokens: Tokens {
+                    input: 0,
+                    cache_read: 0,
+                    cache_write: BTreeMap::new(),
+                    output: 0,
+                },
+                cost: Some(0.0),
+                subscription_cost: 0.0,
+            },
+            changed_by: None,
+            worktree: Some(FinishedWorktree {
+                worktree: Worktree {
+                    path: "/w/j_1".into(),
+                    branch: "fix/x".into(),
+                    repository: None,
+                },
+                dirty: false,
+            }),
+        }),
+        None,
+        Some(contract::Seq(7)),
+        false,
+    );
+    assert!(carry.reviewed.is_empty(), "{:?}", carry.reviewed);
+}
