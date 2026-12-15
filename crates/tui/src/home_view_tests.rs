@@ -6357,10 +6357,13 @@ fn half_block(symbol: &str) -> bool {
 
 /// Inside tmux or screen the Sixel reply is the multiplexer's, so the
 /// pixel logo stays: four rows of half blocks in the top left 32
-/// columns, no image rect.
+/// columns, no image rect (`docs/tui.md`, "The logo": four rows tall and
+/// 32 columns wide; inside tmux or screen the pixel logo stays). The whole
+/// frame is the snapshot, and `STY` draws the same frame as `TMUX`.
 #[test]
 fn multiplexed_sixel_keeps_the_half_block_logo() {
     for (width, height) in [(80, 24), (160, 48)] {
+        let mut frames = Vec::new();
         for variable in ["TMUX", "STY"] {
             let app = sixel_home(width, height, Some(variable));
             let area = Rect::new(0, 0, width, height);
@@ -6379,12 +6382,21 @@ fn multiplexed_sixel_keeps_the_half_block_logo() {
                 (0..width).all(|col| !half_block(buf[(col, 4)].symbol())),
                 "{what}: the logo is four rows"
             );
+            frames.push(text(&buf));
+        }
+        assert_eq!(frames[0], frames[1], "{width}x{height}: TMUX and STY agree");
+        match (width, height) {
+            (80, 24) => insta::assert_snapshot!("home_multiplexed_sixel_80x24", frames[0]),
+            _ => insta::assert_snapshot!("home_multiplexed_sixel_160x48", frames[0]),
         }
     }
 }
 
 /// Outside a multiplexer the same Sixel reply arms the image form: the
-/// logo's 32-by-4 cells at the top left are blank under the image.
+/// logo's 32-by-4 cells at the top left are blank under the image
+/// (`docs/tui.md`, "The logo": four rows tall and 32 columns wide, an image
+/// replacing the pixel letters in exactly the same cells). The whole frame
+/// is the snapshot.
 #[test]
 fn direct_sixel_blanks_the_logo_cells_for_the_image() {
     for (width, height) in [(80, 24), (160, 48)] {
@@ -6402,6 +6414,10 @@ fn direct_sixel_blanks_the_logo_cells_for_the_image() {
             for col in 0..32 {
                 assert_eq!(buf[(col, row)].symbol(), " ", "{what}: blank under image");
             }
+        }
+        match (width, height) {
+            (80, 24) => insta::assert_snapshot!("home_direct_sixel_80x24", text(&buf)),
+            _ => insta::assert_snapshot!("home_direct_sixel_160x48", text(&buf)),
         }
     }
 }
