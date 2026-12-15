@@ -532,3 +532,4 @@ crates/main/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/f
 crates/routing/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 crates/loop/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 crates/loop/tests/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/routing/src/reviewer_tests.rs	fiber-6210	grant	2026-12-15T09:22:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
