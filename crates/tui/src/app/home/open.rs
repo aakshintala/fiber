@@ -33,7 +33,7 @@ pub(super) struct Subscriptions {
     /// The session a rewind opened from an attachment this connection held
     /// at `full`: the hub subscribed the connection to it at that level, so
     /// the open's own `full` raise is refused for holding it already
-    /// (`docs/invocation.md`, "`rewind` starts a new session process").
+    /// (`docs/invocation.md`, "What each command does").
     /// Replaced by the next open, cleared by reset.
     rewound_full: Option<SessionId>,
     /// Lowering lines reconciliation queued, sent from `on_line`'s tail.
