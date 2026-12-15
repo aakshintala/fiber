@@ -32,8 +32,8 @@ use contract::provider::{
 use contract::shapes::Tokens;
 use contract::{ActionId, ErrorCode, GenerationId, ProviderCallId};
 use fakes::{ProviderServer, Response, fingerprint};
+use provider::Endpoint;
 use provider::anthropic_messages::{Messages, decode};
-use provider::{Compat, Endpoint};
 use serde_json::{Value, json};
 
 use probes::Recorded;
@@ -3366,15 +3366,7 @@ fn support(
     declared: Option<ToolChoiceSupport>,
     thinking: Option<contract::ThinkingLevel>,
 ) -> ToolChoiceSupport {
-    let server = ProviderServer::start([]).unwrap();
-    let endpoint = Endpoint {
-        compat: Compat {
-            tool_choice: declared,
-            ..Compat::default()
-        },
-        ..endpoint(&server)
-    };
-    Messages::new(endpoint).tool_choice_support(thinking)
+    harness::reported_support(Messages::new, endpoint, declared, thinking)
 }
 
 #[test]

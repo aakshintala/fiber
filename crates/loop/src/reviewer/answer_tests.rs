@@ -16,18 +16,12 @@ use fakes::{Scripted, reply};
 use serde_json::{Value, json};
 
 use super::{
-    Ask, Channel, First, Second, VERDICT_TOOL, channel, definition, read_first_reply,
+    Ask, Channel, Choice, First, Second, VERDICT_TOOL, channel, definition, read_first_reply,
     read_second_reply, reask_note, shown, tools,
 };
 
-const TOOL: Channel = Channel {
-    tool: true,
-    choice: "auto",
-};
-const PROSE: Channel = Channel {
-    tool: false,
-    choice: "auto",
-};
+const TOOL: Channel = Channel::Tool(Choice::Auto);
+const PROSE: Channel = Channel::Prose;
 
 fn call(arguments: Value) -> Reply {
     Scripted::tool_call(VERDICT_TOOL, arguments).end.unwrap()
@@ -73,23 +67,22 @@ fn unreadable(reply: &Reply) -> String {
 #[test]
 fn the_channel_table_has_eight_cells() {
     use Ask::{First, Second};
+    use Channel::{Prose, Tool};
     use ToolChoiceSupport::{AutoOnly, AutoOrNone, Forced, Ignored};
     let table = [
-        (First, Ignored, false, "auto"),
-        (First, AutoOnly, true, "auto"),
-        (First, AutoOrNone, true, "none"),
-        (First, Forced, true, "none"),
-        (Second, Ignored, false, "auto"),
-        (Second, AutoOnly, true, "auto"),
-        (Second, AutoOrNone, true, "auto"),
-        (Second, Forced, true, VERDICT_TOOL),
+        (First, Ignored, Prose, "auto"),
+        (First, AutoOnly, Tool(Choice::Auto), "auto"),
+        (First, AutoOrNone, Tool(Choice::None), "none"),
+        (First, Forced, Tool(Choice::None), "none"),
+        (Second, Ignored, Prose, "auto"),
+        (Second, AutoOnly, Tool(Choice::Auto), "auto"),
+        (Second, AutoOrNone, Tool(Choice::Auto), "auto"),
+        (Second, Forced, Tool(Choice::Verdict), VERDICT_TOOL),
     ];
-    for (ask, support, tool, choice) in table {
-        assert_eq!(
-            channel(ask, support),
-            Channel { tool, choice },
-            "{ask:?} on {support:?}"
-        );
+    for (ask, support, expected, choice) in table {
+        let got = channel(ask, support);
+        assert_eq!(got, expected, "{ask:?} on {support:?}");
+        assert_eq!(got.choice(), choice, "{ask:?} on {support:?}");
     }
 }
 

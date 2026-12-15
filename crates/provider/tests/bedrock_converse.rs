@@ -1178,15 +1178,7 @@ fn support(
     declared: Option<ToolChoiceSupport>,
     thinking: Option<contract::ThinkingLevel>,
 ) -> ToolChoiceSupport {
-    let server = ProviderServer::start([]).unwrap();
-    let endpoint = Endpoint {
-        compat: Compat {
-            tool_choice: declared,
-            ..Compat::default()
-        },
-        ..endpoint(&server)
-    };
-    Converse::new(endpoint).tool_choice_support(thinking)
+    harness::reported_support(Converse::new, endpoint, declared, thinking)
 }
 
 #[test]

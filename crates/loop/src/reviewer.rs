@@ -956,7 +956,7 @@ impl Loop {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
             tools: answer::tools(channel),
             thinking,
-            tool_choice: channel.choice.to_owned(),
+            tool_choice: channel.choice().to_owned(),
             cache_lifetime: endpoint.cache_lifetime,
             cache_key: self.reviewer_key.clone(),
             conversation: conversation.into(),

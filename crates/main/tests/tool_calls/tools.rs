@@ -102,8 +102,10 @@ impl Setup {
             &source.join("extension.json"),
             &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
         );
+        // The reviewer asks in prose: the fake server scripts its replies as text.
         let mut model = json!({"id": "m", "protocol": protocol,
-            "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+            "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+            "compat": {"tool_choice": "ignored"}});
         if let Some(input) = input {
             model["input"] = json!(input);
         }
@@ -152,6 +154,7 @@ impl Setup {
                         "base_url": format!("{}/v1", server.url()), "context_window": 100000},
                     {"id": "r", "protocol": "openai-responses",
                         "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+                        "compat": {"tool_choice": "ignored"},
                         "thinking_levels": ["high", "minimal"]},
                 ]
             }),

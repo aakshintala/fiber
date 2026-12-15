@@ -26,15 +26,44 @@ pub(crate) enum Ask {
     Second,
 }
 
-/// What one request declares and how its reply reads: whether the
-/// `verdict` tool is declared, and the request's `tool_choice`.
+/// What one request declares and how its reply reads: prose with no tool,
+/// or the `verdict` tool declared with one `tool_choice`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Channel {
+pub(crate) enum Channel {
+    /// The reply is read as text, and the request declares no tool.
+    Prose,
+    /// The request declares the `verdict` tool and its reply is read as a
+    /// call.
+    Tool(Choice),
+}
+
+/// The `tool_choice` of a request that declares the `verdict` tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Choice {
+    /// The model may call the tool or answer in text.
+    Auto,
+    /// The model may not call the tool.
+    None,
+    /// The model must call the `verdict` tool.
+    Verdict,
+}
+
+impl Channel {
+    /// The request's `tool_choice`: `auto`, `none` or [`VERDICT_TOOL`]. A
+    /// prose request leaves it `auto`.
+    pub(crate) fn choice(self) -> &'static str {
+        match self {
+            Self::Prose | Self::Tool(Choice::Auto) => "auto",
+            Self::Tool(Choice::None) => "none",
+            Self::Tool(Choice::Verdict) => VERDICT_TOOL,
+        }
+    }
+
     /// Whether the request declares the `verdict` tool, and so its reply is
     /// read as a call.
-    pub(crate) tool: bool,
-    /// The request's `tool_choice`: `auto`, `none` or [`VERDICT_TOOL`].
-    pub(crate) choice: &'static str,
+    fn declares_tool(self) -> bool {
+        matches!(self, Self::Tool(_))
+    }
 }
 
 /// The channel one ask uses on a route that reports `support`. The first
@@ -43,24 +72,18 @@ pub(crate) struct Channel {
 /// second stage forces the tool where the route takes that, and offers it
 /// otherwise. A route that ignores tools gets neither the tool nor a choice.
 pub(crate) fn channel(ask: Ask, support: ToolChoiceSupport) -> Channel {
-    let choice = match (ask, support) {
-        (_, ToolChoiceSupport::Ignored) => {
-            return Channel {
-                tool: false,
-                choice: "auto",
-            };
-        }
-        (Ask::First, ToolChoiceSupport::AutoOrNone | ToolChoiceSupport::Forced) => "none",
+    Channel::Tool(match (ask, support) {
+        (_, ToolChoiceSupport::Ignored) => return Channel::Prose,
+        (Ask::First, ToolChoiceSupport::AutoOrNone | ToolChoiceSupport::Forced) => Choice::None,
         (Ask::First | Ask::Second, ToolChoiceSupport::AutoOnly)
-        | (Ask::Second, ToolChoiceSupport::AutoOrNone) => "auto",
-        (Ask::Second, ToolChoiceSupport::Forced) => VERDICT_TOOL,
-    };
-    Channel { tool: true, choice }
+        | (Ask::Second, ToolChoiceSupport::AutoOrNone) => Choice::Auto,
+        (Ask::Second, ToolChoiceSupport::Forced) => Choice::Verdict,
+    })
 }
 
 /// The tools a request on `channel` declares: the `verdict` tool, or none.
 pub(crate) fn tools(channel: Channel) -> Vec<ToolDefinition> {
-    if channel.tool {
+    if channel.declares_tool() {
         vec![definition()]
     } else {
         Vec::new()
@@ -112,12 +135,12 @@ fn calls(reply: &Reply) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-/// Reads a first-stage reply. The stage asks for one word, so text reads as
-/// it always did. A reply that calls the verdict tool instead answered more
+/// Reads a first-stage reply. The stage asks for one word, so its text reads
+/// as prose. A reply that calls the verdict tool instead answered more
 /// than one word, whatever its arguments or text say: it reads as `check`,
 /// the side that goes on to the second stage.
 pub(crate) fn read_first_reply(reply: &Reply, channel: Channel) -> Result<First, String> {
-    if channel.tool && calls(reply).iter().any(|(name, _)| *name == VERDICT_TOOL) {
+    if channel.declares_tool() && calls(reply).iter().any(|(name, _)| *name == VERDICT_TOOL) {
         return Ok(First::Check);
     }
     read_first(&reply.text())
@@ -131,7 +154,7 @@ pub(crate) fn read_first_reply(reply: &Reply, channel: Channel) -> Result<First,
 /// reason, and keys the schema does not name are ignored. The verdict is one
 /// field, so no reason's last word can contradict it.
 pub(crate) fn read_second_reply(reply: &Reply, channel: Channel) -> Result<Second, String> {
-    if !channel.tool {
+    if !channel.declares_tool() {
         return read_second(&reply.text());
     }
     read_verdict_call(&calls(reply)).map_err(|why| format!("invalid tool call: {why}"))
@@ -186,7 +209,7 @@ fn read_verdict_call(calls: &[(&str, &Value)]) -> Result<Second, String> {
 /// arguments as compact JSON, else the reply's text.
 pub(crate) fn shown(reply: &Reply, channel: Channel) -> String {
     let called = calls(reply);
-    if !channel.tool || called.is_empty() {
+    if !channel.declares_tool() || called.is_empty() {
         return reply.text();
     }
     called
@@ -200,7 +223,7 @@ pub(crate) fn shown(reply: &Reply, channel: Channel) -> String {
 /// reply. Only the second stage on a tool channel is asked to call the
 /// tool: the first stage asks for one word on every route.
 pub(crate) fn reask_note(why: &str, ask: Ask, channel: Channel) -> String {
-    if channel.tool && ask == Ask::Second {
+    if channel.declares_tool() && ask == Ask::Second {
         format!("Your reply could not be read: {why}. Reply by calling the `{VERDICT_TOOL}` tool.")
     } else {
         format!("Your reply could not be read: {why}. Reply in the form the instructions give.")
