@@ -187,7 +187,6 @@ protocol. `pause_turn` is not unknown: the loop continues it
 paused after the continuation bound fails the turn, with `paused_too_long`. A reason a vendor documents that Fiber has not mapped is a Fiber
 bug, and a release fixes it.
 
-
 The status alone cannot classify: OpenRouter sends an upstream's context
 overflow as HTTP 200 with the error in the body or the last stream chunk. The
 provider crate reads the body, per protocol and per upstream.
