@@ -39,6 +39,7 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   credentials/<name>/<label>       one file per stored provider credential, mode 0600
   credentials/<name>              one file per extension secret, mode 0600
   credentials/hubs/<name>         one device token per hub this client paired with, mode 0600
+  locks/hub-list/<name>.lock      persistent lock for a client-side hub entry
   credentials/mcp/<url-hash>      one OAuth token per remote MCP server URL, mode 0600
   hub/devices/<device>            one record per device paired with this hub: name, when, token hash
   run/<session_id>                one local socket per running session
@@ -732,7 +733,10 @@ Every whole-file write is a temporary file renamed over the old one, so a
 reader sees the old file or the new one, never half. A write that fails before
 its rename leaves the old file and removes its temporary file. A file that is
 read, changed and written back — the config default, standing rules — takes a lock
-file first. Appends (`history.jsonl`, `events.jsonl`) are one line per single
+file first. The client hub list uses `locks/hub-list/<name>.lock` for add,
+remove and default changes. The lock sits outside `credentials/hubs/`, and
+Fiber never unlinks it because another process may still hold that inode.
+Appends (`history.jsonl`, `events.jsonl`) are one line per single
 write. Readers never lock.
 
 A write that fails before its rename leaves the old file; one that fails after

@@ -47,7 +47,7 @@ fn hub_list_commands_and_client_flags_parse() {
     }
     assert!(matches!(
         parse_from(vec!["fiber", "hub", "status", "--hub", "box"]),
-        Invocation::Usage { .. }
+        Invocation::Run(Some(Commands::Hub(HubCommands::Status { .. })), _)
     ));
 }
 
@@ -1304,14 +1304,20 @@ fn parses_argv_into_its_invocation() {
         (
             &["fiber", "hub", "status"],
             Invocation::Run(
-                Some(Commands::Hub(HubCommands::Status { json: false })),
+                Some(Commands::Hub(HubCommands::Status {
+                    hub: None,
+                    json: false,
+                })),
                 TopLevel::default(),
             ),
         ),
         (
             &["fiber", "hub", "status", "--json"],
             Invocation::Run(
-                Some(Commands::Hub(HubCommands::Status { json: true })),
+                Some(Commands::Hub(HubCommands::Status {
+                    hub: None,
+                    json: true,
+                })),
                 TopLevel::default(),
             ),
         ),

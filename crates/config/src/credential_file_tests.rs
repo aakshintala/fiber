@@ -270,3 +270,27 @@ fn a_credential_removed_under_the_guard_reads_as_nothing() {
     fs::remove_file(home.path().join("credentials/acme/default")).unwrap();
     assert_eq!(lock.read().unwrap(), None);
 }
+
+#[test]
+fn a_hub_list_lock_is_persistent_and_separate_from_device_credentials() {
+    let home = TempDir::new("hub-list-credential-lock");
+    let file = CredentialFile::new(home.path(), "hubs", "box").unwrap();
+    let guard = file.try_lock().unwrap().unwrap();
+    let lock = home.path().join("locks/hub-list/box.lock");
+
+    assert_eq!(mode(&lock), 0o600);
+    assert!(!home.path().join("credentials/hubs/box.lock").exists());
+    drop(guard);
+    assert!(lock.is_file(), "the lock inode stays at its stable path");
+}
+
+#[test]
+fn a_hub_list_lock_refuses_a_symbolic_link_directory() {
+    let home = TempDir::new("hub-list-lock-link");
+    let elsewhere = TempDir::new("hub-list-lock-elsewhere");
+    std::os::unix::fs::symlink(elsewhere.path(), home.path().join("locks")).unwrap();
+    let file = CredentialFile::new(home.path(), "hubs", "box").unwrap();
+
+    assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}
