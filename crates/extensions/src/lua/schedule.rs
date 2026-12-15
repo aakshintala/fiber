@@ -309,6 +309,7 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
             } else if let Target::Timer { id: timer_id } = p.target {
                 // A firing past its timeout ends; an `every` keeps firing.
                 shared.calls.remove(&p.id);
+                shared.http_status.remove(&p.id);
                 shared.timers.end_firing(timer_id, now);
             } else if let Target::Watcher { index } = p.target {
                 // A watcher delivery has no waiter: its timeout is a

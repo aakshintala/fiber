@@ -1012,13 +1012,14 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
             EventKind::TextCompleted,
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
+            EventKind::ModelChanged,
             EventKind::TurnCompleted,
         ]),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    // The next turn applies the pending switch and takes the queued prompt
+    // The next turn uses the pending switch and takes the queued prompt
     // immediately, without parking idle before its first request.
     session.inbox.send(delivery("again")).unwrap();
     assert_eq!(
@@ -1032,7 +1033,6 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
             .map(|line| line.kind())
             .collect::<Vec<_>>()),
         &([
-            EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
             EventKind::StepStarted,

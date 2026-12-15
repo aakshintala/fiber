@@ -10,10 +10,14 @@
 )]
 
 use fakes::MUST_SUCCEED_WITHIN;
+#[cfg(target_os = "linux")]
+use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsFd;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +28,8 @@ use std::time::Duration;
 use contract::ErrorCode;
 use contract::clock::Clock;
 use fakes::Deadline;
+#[cfg(target_os = "linux")]
+use fakes::WHOLE_SUBSYSTEM_WITHIN;
 use fakes::clock::FakeClock;
 use serde_json::{Value, json};
 
@@ -114,6 +120,7 @@ fn no_socket_is_not_running_and_starts_no_hub() {
             clients: 0,
             devices: Vec::new(),
             installed: false,
+            linger: None,
         }
     );
     assert!(!home.join("run/hub").exists());
@@ -714,6 +721,7 @@ fn running() -> Status {
         clients: 1,
         devices: vec!["laptop".to_owned(), "phone".to_owned()],
         installed: true,
+        linger: Some(false),
     }
 }
 
@@ -725,6 +733,7 @@ fn stopped() -> Status {
         clients: 0,
         devices: Vec::new(),
         installed: false,
+        linger: None,
     }
 }
 
@@ -732,7 +741,7 @@ fn stopped() -> Status {
 fn the_text_names_each_field() {
     assert_eq!(
         render_text(&running()),
-        "running: yes\nversion: 0.0.1\nport: 4040\nclients: 1\ndevices: laptop, phone\ninstalled: yes"
+        "running: yes\nversion: 0.0.1\nport: 4040\nclients: 1\ndevices: laptop, phone\ninstalled: yes\nlinger: no"
     );
     assert_eq!(
         render_text(&stopped()),
@@ -744,7 +753,7 @@ fn the_text_names_each_field() {
 fn the_json_is_one_line_in_field_order() {
     assert_eq!(
         render_json(&running()).unwrap(),
-        r#"{"running":true,"version":"0.0.1","port":4040,"clients":1,"devices":["laptop","phone"],"installed":true}"#
+        r#"{"running":true,"version":"0.0.1","port":4040,"clients":1,"devices":["laptop","phone"],"installed":true,"linger":false}"#
     );
     assert_eq!(
         render_json(&stopped()).unwrap(),
@@ -769,8 +778,8 @@ fn devices_is_empty_when_absent_and_an_error_when_not_a_dir() {
 }
 
 /// The child's marker: set, the test runs `hub_status` and exits with its
-/// code, without touching the service manager: no hub runs, so nothing is
-/// started and no manager is called.
+/// code. No hub runs, so the probe starts none; Linux may still query
+/// `loginctl` for linger.
 const CHILD: &str = "FIBER_CLI_HUB_STATUS_CHILD";
 
 /// Which rendering the child asks for.
@@ -795,6 +804,45 @@ fn child_exit(test: &str, case: &str, vars: &[(&str, &Path)]) -> i32 {
         },
     );
     output.status.code().expect("the child exits with a code")
+}
+
+#[cfg(target_os = "linux")]
+fn child_output(test: &str, case: &str, vars: &[(&str, &OsStr)]) -> std::process::Output {
+    fakes::rerun_prepared(
+        &format!("{test}::hub_status_exits_without_the_manager"),
+        &[(CHILD, "1"), (CASE, case)],
+        Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
+        |command| {
+            command.env_remove("XDG_CONFIG_HOME");
+            for (key, value) in vars {
+                command.env(key, value);
+            }
+        },
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn child_status_text(output: std::process::Output) -> String {
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let start = stdout
+        .find("running: no\n")
+        .expect("hub status text starts with the running field");
+    stdout.get(start..).unwrap().to_owned()
+}
+
+#[cfg(target_os = "linux")]
+fn child_status_json(output: std::process::Output) -> String {
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let start = stdout
+        .find("{\"running\":")
+        .expect("hub status JSON starts with the running field");
+    let line = stdout
+        .get(start..)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap_or_default();
+    format!("{line}\n")
 }
 
 #[test]
@@ -835,6 +883,74 @@ fn hub_status_exits_without_the_manager() {
             &[("FIBER_HOME", home.as_path()), ("HOME", user.as_path())]
         ),
         0
+    );
+}
+
+// debt: ceiling six Linux child processes per test; upgrade trigger: one isolated child can check both formats for all three answers.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_hub_status_reports_the_linger_answer_in_text_and_json() {
+    let dir = fakes::TempDir::new("cli-hub-status-linger");
+    let home = dir.path().join("home");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let user_home = dir.path().join("user");
+    fs::create_dir_all(&user_home).unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let loginctl = bin.join("loginctl");
+    fs::write(
+        &loginctl,
+        "#!/bin/sh\nprintf 'Linger=%s\\n' \"$FIBER_TEST_LINGER\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&loginctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let name = module_path!().split_once("::").unwrap().1;
+
+    for (answer, json_answer) in [("no", "false"), ("yes", "true")] {
+        let vars = [
+            ("FIBER_HOME", home.as_os_str()),
+            ("HOME", user_home.as_os_str()),
+            ("USER", OsStr::new("fiber-test-user")),
+            ("PATH", bin.as_os_str()),
+            ("FIBER_TEST_LINGER", OsStr::new(answer)),
+        ];
+        let text = child_output(name, "text", &vars);
+        assert_eq!(text.status.code(), Some(0));
+        let text = child_status_text(text);
+        assert!(
+            text.lines().any(|line| line == format!("linger: {answer}")),
+            "{text}"
+        );
+
+        let json = child_output(name, "json", &vars);
+        assert_eq!(json.status.code(), Some(0));
+        let json = child_status_json(json);
+        let json: Value = serde_json::from_str(json.trim()).unwrap();
+        assert_eq!(
+            json.get("linger").and_then(Value::as_bool),
+            Some(json_answer == "true")
+        );
+    }
+
+    let empty_bin = dir.path().join("empty-bin");
+    fs::create_dir_all(&empty_bin).unwrap();
+    let vars = [
+        ("FIBER_HOME", home.as_os_str()),
+        ("HOME", user_home.as_os_str()),
+        ("USER", OsStr::new("fiber-test-user")),
+        ("PATH", empty_bin.as_os_str()),
+    ];
+    let text = child_output(name, "text", &vars);
+    assert_eq!(text.status.code(), Some(0));
+    assert_eq!(
+        child_status_text(text),
+        "running: no\nversion: none\nport: none\nclients: 0\ndevices: none\ninstalled: no\n"
+    );
+    let json = child_output(name, "json", &vars);
+    assert_eq!(json.status.code(), Some(0));
+    assert_eq!(
+        child_status_json(json),
+        "{\"running\":false,\"version\":null,\"port\":null,\"clients\":0,\"devices\":[],\"installed\":false}\n"
     );
 }
 

@@ -75,7 +75,11 @@ impl Setup {
             .env("FIBER_HOME", self.home())
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
             .envs(env.iter().copied())
-            .stdin(Stdio::piped())
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let (mut child, watchdog) = support::spawn_watched(&mut command);
@@ -310,6 +314,82 @@ fn a_model_flag_with_nobody_signed_in_still_writes_the_model() {
         "{}",
         run.stderr
     );
+}
+
+#[test]
+fn unknown_model_matches_config_set() {
+    let setup = Setup::new();
+    let config = setup.run_setup(&["config", "set", "model", "fake/typo"], None, &[]);
+    assert_eq!(config.code, Some(1), "stderr: {}", config.stderr);
+    assert!(
+        config
+            .stderr
+            .contains("No installed model matches `fake/typo`.")
+            && config.stderr.contains("Closest: `fake/m`."),
+        "{}",
+        config.stderr
+    );
+    let before = fs::read(setup.home().join("config.json")).unwrap();
+
+    let run = setup.run_setup(&["setup", "--model", "fake/typo"], None, &[]);
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert_eq!(run.stderr, config.stderr);
+    assert_eq!(fs::read(setup.home().join("config.json")).unwrap(), before);
+}
+
+#[test]
+fn bad_thinking_writes_nothing() {
+    let setup = Setup::new();
+    let config_file = setup.home().join("config.json");
+    fs::write(
+        &config_file,
+        r#"{"model":"fake/m","reviewer":{"model":"existing/reviewer"},"model_lists":{"models_dev":false}}"#,
+    )
+    .unwrap();
+    let before = fs::read(&config_file).unwrap();
+
+    let run = setup.run_setup(
+        &[
+            "setup",
+            "--model",
+            "fake/m",
+            "--thinking",
+            "not-a-level",
+            "--reviewer-model",
+            "candidate/reviewer",
+        ],
+        None,
+        &[],
+    );
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+}
+
+#[test]
+fn existing_model_suppresses_skipped_model() {
+    let setup = Setup::new();
+
+    let run = setup.run_setup(&["setup"], None, &[]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(!run.stderr.contains("skipped model:"), "{}", run.stderr);
+    assert!(run.stderr.contains("skipped providers:"), "{}", run.stderr);
+    assert!(run.stderr.contains("skipped import:"), "{}", run.stderr);
 }
 
 #[test]
@@ -691,6 +771,43 @@ fn without_providers_the_first_and_third_steps_skip_and_nothing_is_asked() {
 /// The run's exit under the deadline stands for the login after the pick
 /// returning: a second lock of standard input never returns.
 const AFTER_THE_PICK: &str = "`fiber setup` login after the provider pick";
+
+#[test]
+fn setup_does_not_store_function_credential_provider() {
+    for name in ["bedrock", "vertex"] {
+        let setup = Setup::new();
+        let package = setup.root.path().join(format!("pkg-{name}"));
+        support::package::copy_package(name, &package, "", "");
+        let installed = setup.run_setup(
+            &["extension", "install", package.to_str().unwrap()],
+            None,
+            &[],
+        );
+        assert_eq!(installed.code, Some(0), "stderr: {}", installed.stderr);
+
+        let run = setup.run_setup(
+            &["setup", "--provider", name, "--no-hub", "--no-completions"],
+            Some("must-not-be-read\n"),
+            &[],
+        );
+        assert_eq!(run.code, Some(2), "stderr: {}", run.stderr);
+        assert!(run.stderr.contains(name), "{}", run.stderr);
+        assert!(!run.stderr.contains("must-not-be-read"), "{}", run.stderr);
+        assert!(
+            !setup.home().join("credentials").exists(),
+            "{} wrote a credential",
+            name
+        );
+        if setup.home().join("config.json").exists() {
+            let config = read_json(&setup.home().join("config.json"));
+            assert!(
+                config["providers"][name]["credential"].is_null(),
+                "{} wrote a global credential label: {config}",
+                name
+            );
+        }
+    }
+}
 
 #[test]
 fn picking_a_fresh_provider_in_the_first_question_logs_in_on_setups_reader() {

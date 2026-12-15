@@ -8,10 +8,10 @@
 //! turn resumes. A child of `turn`, so it closes and places in a card.
 
 use contract::events::EventKind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use contract::events::{
-    FiberExited, FiberStarted, JobCompleted, JobStarted, McpServerFailed, Rewound,
+    FiberExited, FiberStarted, JobCompleted, JobKind, JobStarted, McpServerFailed, Rewound,
 };
 use contract::{Envelope, ErrorCode};
 use ratatui::text::Line;
@@ -30,6 +30,9 @@ pub(crate) struct Crash {
     jobs: HashMap<String, String>,
     /// Descriptions of jobs started on earlier pages and still open.
     earlier: HashMap<String, String>,
+    /// Detached job IDs without a matching completion event, including
+    /// those carried from earlier pages.
+    detached: HashSet<String>,
     /// Descriptions of jobs that ended stopped or orphaned on this
     /// page: all its seed keeps of job text.
     carried: HashMap<String, String>,
@@ -52,6 +55,11 @@ impl Fold {
         )
     }
 
+    /// The detached job IDs without a completion carried into this fold.
+    pub(crate) fn detached_jobs(&self) -> HashSet<String> {
+        self.crash.detached.clone()
+    }
+
     /// A page's starting fold from its seed's continuation state, with no
     /// rendered text: the reload folds the page's own lines into it.
     /// `carried` names the page's stopped or orphaned completions, so
@@ -62,6 +70,7 @@ impl Fold {
         trigger_at: Option<u64>,
         suspended: bool,
         carried: HashMap<String, String>,
+        detached: HashSet<String>,
     ) -> Self {
         Self {
             next,
@@ -70,6 +79,7 @@ impl Fold {
             crash: Crash {
                 suspended,
                 earlier: carried,
+                detached,
                 ..Crash::default()
             },
             ..Self::default()
@@ -85,6 +95,9 @@ impl Fold {
         self.crash
             .earlier
             .extend(std::mem::take(&mut old.crash.earlier));
+        self.crash
+            .detached
+            .extend(std::mem::take(&mut old.crash.detached));
     }
 
     /// Copies `open`'s open jobs as this candidate page's earlier ones,
@@ -97,6 +110,9 @@ impl Fold {
                 .chain(&open.crash.earlier)
                 .map(|(id, name)| (id.clone(), name.clone())),
         );
+        self.crash
+            .detached
+            .extend(open.crash.detached.iter().cloned());
     }
 
     /// Takes the descriptions of jobs that ended stopped or orphaned on
@@ -280,29 +296,30 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         EventKind::Rewound => read!(envelope, Rewound).is_some_and(|rewound| {
             // The line names the new session and says what was not
             // restored and which jobs stopped (`docs/tui.md`, "Rewind"):
-            // a rewind never restores files, and every job still running
-            // stops with the old session.
+            // a rewind never restores files, stops non-detached jobs, and
+            // does not stop detached jobs.
             let rewind_stopped = std::mem::take(&mut fold.crash.rewind_stopped);
             let mut stopped: Vec<String> = fold
                 .crash
                 .jobs
-                .values()
-                .chain(fold.crash.earlier.values())
-                .chain(rewind_stopped.values())
-                .cloned()
+                .iter()
+                .chain(&fold.crash.earlier)
+                .filter(|(id, _)| !fold.crash.detached.contains(*id))
+                .map(|(_, description)| description.clone())
+                .chain(rewind_stopped.values().cloned())
                 .collect();
             stopped.sort();
             stopped.dedup();
             let jobs = if stopped.is_empty() {
-                "none".to_owned()
+                String::new()
             } else {
-                stopped.join(", ")
+                format!(" · jobs stopped: {}", stopped.join(", "))
             };
             place(
                 turns,
                 fold,
                 Aside::Line(Line::raw(format!(
-                    "⟲ {} · nothing restored · jobs stopped: {jobs}",
+                    "⟲ {} · nothing restored{jobs}",
                     rewound.new_session_id.0
                 ))),
             );
@@ -323,6 +340,11 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         }),
         EventKind::JobStarted => {
             if let Some(job) = read!(envelope, JobStarted) {
+                if job.kind == Some(JobKind::Detached) {
+                    fold.crash.detached.insert(job.job_id.0.clone());
+                } else {
+                    fold.crash.detached.remove(&job.job_id.0);
+                }
                 fold.crash.jobs.insert(job.job_id.0, job.description);
             }
             false
@@ -332,6 +354,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                 return false;
             };
             let id = done.job_id.0;
+            let was_detached = fold.crash.detached.remove(&id);
             let here = fold.crash.jobs.remove(&id);
             let earlier = fold.crash.earlier.remove(&id);
             let name = here
@@ -343,7 +366,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                         .error
                         .as_ref()
                         .is_some_and(|error| error.code == ErrorCode::Indeterminate);
-            if stopped {
+            if stopped && !was_detached {
                 fold.crash.rewind_stopped.insert(id.clone(), name.clone());
             }
             let orphaned = done

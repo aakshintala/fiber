@@ -578,6 +578,17 @@ fn two_distinct_places_with_one_name_raise_exactly_one_notice() {
 }
 
 #[test]
+fn skill_header_validity_uses_the_loader_parser() {
+    assert!(crate::valid_skill_header(
+        "---\nname: review\ndescription: Reviews code.\n---\nBody.\n"
+    ));
+    assert!(!crate::valid_skill_header(
+        "Instructions without a front matter header.\n"
+    ));
+    assert!(!crate::valid_skill_header("---\nname: review\n"));
+}
+
+#[test]
 fn a_header_that_does_not_parse_or_lacks_a_field_is_left_out_naming_its_path() {
     let tree = Tree::new();
     let place = tree.top().join(".agents/skills");

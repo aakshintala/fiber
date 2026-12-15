@@ -541,6 +541,11 @@ impl App {
                     },
                 });
             }
+            crashed += section
+                .exited
+                .iter()
+                .filter(|row| row.left == Some(Left::Crashed))
+                .count();
             // The header draws the hub's total when one is held,
             // counting loaded rows only before the first scoped answer.
             if count > 0 {

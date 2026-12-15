@@ -148,7 +148,17 @@ pub(crate) fn run_with_pre_session_exit(
             }
             stream
         }
-        Bind::Exited => return exited_or_io(hub, &id, started.as_ref()),
+        Bind::Exited => {
+            if let Some((_, mut line)) = crate::resume::last_fiber_exited_line(&hub.home, &id)
+                && let Some(callback) = pre_session_exit
+            {
+                line.push(b'\n');
+                if let Ok(line) = String::from_utf8(line) {
+                    callback(line);
+                }
+            }
+            return exited_or_io(hub, &id, started.as_ref());
+        }
         Bind::Stopping => {
             started.kill();
             return Outcome::Rejected(crate::connection::stopping());

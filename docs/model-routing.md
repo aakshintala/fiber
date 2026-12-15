@@ -686,7 +686,7 @@ changes it (`docs/configuration.md`, "When Fiber reads configuration"). The key,
 its layers and its handling of an invalid value are in `docs/configuration.md`,
 "A provider's data".
 
-A first-party package's `models` list is generated, except `openrouter`'s and `databricks`'s, which their `models()` functions read from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential` and `reviewer_model`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model names its own `thinking` row, with levels and a default, or an explicit empty row for a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is the ChatGPT backend's 272000, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs. `cargo xtask models-dev` takes each generated field from its package table or models.dev first, then falls back to the checked-in provider file when that field is missing; it skips a gateway model only when neither source has a thinking row.
+A first-party package's `models` list is generated, except `openrouter`'s and `databricks`'s, which their `models()` functions read from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. OpenRouter's `models()` also sets `web_search` to `openrouter:web_search` when a row has a non-empty string `pricing.web_search`. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential` and `reviewer_model`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model names its own `thinking` row, with levels and a default, or an explicit empty row for a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is the ChatGPT backend's 272000, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs. `cargo xtask models-dev` takes each generated field from its package table or models.dev first, then falls back to the checked-in provider file when that field is missing; it skips a gateway model only when neither source has a thinking row.
 
 This generated list is each package's fallback. A package whose vendor has a listing endpoint also lists its models live ("Model discovery").
 
@@ -729,7 +729,9 @@ vendor spells it. Each protocol accepts only the types its code reads back
 `openrouter:web_search`. A model whose `web_search` names
 any other type is left out of the model list, with the notice
 `model_invalid` naming the model and the type, as for a forbidden
-`extra_body` field.
+`extra_body` field. OpenRouter's live `models()` discovery assigns
+`openrouter:web_search` when a listed model's `pricing.web_search` is a
+non-empty string.
 
 ### A per-account host
 
@@ -971,10 +973,21 @@ package whose vendor has a listing endpoint declares a `models()` that calls it
 with the person's credential, except OpenRouter, whose models endpoint needs no
 key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
-exposure. It keeps the models that output text and call tools, judged by the
-vendor's fields where it has them and by models.dev otherwise. For Muse, the
-`models()` list leaves out these three known non-chat model ids:
-`muse-voice-transcribe-1.0`, `muse-image-1.0` and `sam-3.1`.
+exposure. Fiber keeps only models that output text and can call tools. A
+vendor's capability fields take priority when its model endpoint supplies
+them. OpenAI's `/v1/models` endpoint returns IDs only, so Fiber checks
+models.dev's `modalities.output` and `tool_call` fields. A row whose output
+modalities omit `text`, or whose `tool_call` is `false`, excludes the model.
+Explicit `text` output with `tool_call` set to `true` keeps it. In other cases,
+Fiber uses the name fallback when the capability pair is missing or incomplete.
+
+The fallback lowercases each model ID and excludes IDs containing `tts`,
+`whisper`, `transcribe`, `realtime`, `audio`, `image`, `moderation`, `lyria`,
+`deep-research`, `nano-banana`, `embedding`, `embed` or `rerank`. It also
+excludes the exact Muse ID `sam-3.1`. Complete positive or negative models.dev
+capability data wins over these name markers. A generated model with no live
+catalog row stays under the generated list's rules.
+
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
@@ -994,7 +1007,8 @@ Each field of a listed model takes the first of these that names it:
 3. The generated list.
 
 Fields only Fiber keeps, such as `thinking_levels`, `compat`, `base_url` and
-`web_search`, come from the package's table alone.
+`web_search`, come from the package's table alone, except `web_search` on
+`openrouter`'s discovered rows ("Model discovery").
 
 A model the vendor lists that none of the three knows is shown and usable,
 marked new (`docs/tui.md`, "The model picker"). It keeps the thinking levels
@@ -1004,8 +1018,10 @@ guessed: text input only, a context window of 128000 tokens, an output limit
 of 8192, and no price, so its cost reads as unknown. The mark and the cautious
 values go once any of the three names the model.
 
-A model models.dev marks `status = "deprecated"` is left out of every list. A
-session or setting that names it by id still runs it, and Fiber shows a
+When the catalog is fresh, a model models.dev marks `status = "deprecated"`
+is left out of every list. Fiber also checks the undated base row for IDs ending
+in `-YYYY-MM-DD`, so a deprecated base hides its dated snapshots. A session or
+setting that names a deprecated model by ID still runs it, and Fiber shows a
 `model_deprecated` notice naming it once per session.
 
 A provider runs Lua in five functions at most: `models()`, `quota()`,
@@ -1322,6 +1338,17 @@ already stored is refused, and the message names `--as`. The first label a
 provider stores is written to `providers."<name>".credential` in the global
 file, unless that key is already set. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead.
+
+The `fiber login`, `fiber setup` and `/login` lists include providers whose
+credentials Fiber can store or whose data declares a browser login. They omit
+providers whose data declares `credential_label`: those providers'
+`credential()` functions read credentials Fiber does not store. Direct login
+to one returns a usage error with the authentication guidance from
+`credential_label.default`. Direct login asks for no key and writes no
+credential file or new `providers."<name>".credential` value. Bedrock declares
+`AWS_BEARER_TOKEN_BEDROCK`, AWS keys in the environment, or the AWS CLI's
+default chain. Vertex declares the active gcloud configuration or Application
+Default Credentials.
 
 At a terminal the login asks, once the credential is stored, which model
 reviews that provider's calls: the provider's models with the saved

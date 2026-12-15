@@ -2781,6 +2781,88 @@ fn a_provider_overflow_with_automatic_compaction_off_fails_the_turn() {
     assert_eq!(session.requests().len(), 2);
 }
 
+fn first_request_estimate(prompt: &str) -> u64 {
+    let mut session = Session::windowed(
+        vec![Scripted::text("Done.")],
+        Vec::new(),
+        fakes::CONTEXT_WINDOW,
+    )
+    .compaction(CompactionSettings {
+        enabled: false,
+        ..settings()
+    })
+    .retry(no_wait());
+    let (outcome, _) = run(&mut session, prompt);
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let request = session.requests().pop().unwrap();
+    request
+        .conversation
+        .iter()
+        .map(|input| match input {
+            Input::User { text, .. } => u64::try_from(text.len()).unwrap().div_ceil(4),
+            other @ (Input::Assistant { .. }
+            | Input::Reasoning { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. }) => {
+                panic!("unexpected input in the first request: {other:?}")
+            }
+        })
+        .sum()
+}
+
+#[test]
+fn a_context_at_window_minus_one_sends_with_automatic_compaction_off() {
+    let prompt = "x";
+    let window = first_request_estimate(prompt) + 1;
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, _) = run(&mut session, prompt);
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 1);
+}
+
+#[test]
+fn a_context_at_the_window_sends_with_automatic_compaction_off() {
+    let prompt = "x";
+    let window = first_request_estimate(prompt);
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, _) = run(&mut session, prompt);
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 1);
+}
+
+#[test]
+fn a_context_at_window_plus_one_fails_before_a_model_call_with_automatic_compaction_off() {
+    let prompt = "x";
+    let window = first_request_estimate(prompt) - 1;
+    let mut session = Session::windowed(vec![Scripted::text("Done.")], Vec::new(), window)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, prompt);
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
+    assert!(
+        session.requests().is_empty(),
+        "an oversized request was sent"
+    );
+}
+
 #[test]
 fn an_overflow_in_the_step_of_a_failed_automatic_compaction_fails_the_turn() {
     // The automatic compaction at the step's start fails, then the step's
@@ -3274,20 +3356,20 @@ fn an_estimate_exactly_at_the_window_compacts_automatically() {
 }
 
 #[test]
-fn automatic_compaction_off_skips_the_size_check() {
-    let mut session = windowed(
-        vec![called(WINDOW), said("Done.", 50)],
-        CompactionSettings {
+fn automatic_compaction_off_refuses_an_over_window_request_before_a_model_call() {
+    let prompt = "x";
+    let window = first_request_estimate(prompt).saturating_sub(1);
+    let mut session = Session::windowed(vec![said("Done.", 50)], Vec::new(), window)
+        .compaction(CompactionSettings {
             enabled: false,
-            ..beyond_the_window()
-        },
-        WINDOW,
-    );
+            ..settings()
+        })
+        .retry(no_wait());
 
-    let (_, lines) = run(&mut session, "hi");
+    let (outcome, lines) = run(&mut session, prompt);
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[OPENING, STEP, CALL_BODY, STEP, REPLY, ENDED].concat(),
+        &[OPENING, STEP, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -3298,7 +3380,12 @@ fn automatic_compaction_off_skips_the_size_check() {
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    assert_eq!(session.requests().len(), 2);
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
+    assert!(
+        session.requests().is_empty(),
+        "an oversized request was sent"
+    );
 }
 
 #[test]

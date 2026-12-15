@@ -1110,10 +1110,12 @@ install still running.
   sizes are approximate.
 
   The breakdown is indented two columns: "268k tokens" bold, then
-  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
-  one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction point, with "compaction 400k" in
-  `attention` right-aligned under the marker. Each category row shows "■ "
+  " · 26% of the 1M window · automatic compaction at 400k" dim. When the
+  context total is over the window, " · over the window" follows the percentage in
+  `attention`, as in "135k tokens · 105% of the 128k window · over the window".
+  The bar, one █ run per category in its colour, ▁ in `rule` for the room
+  left, and │ in `attention` at the compaction point, with "compaction 400k"
+  in `attention` right-aligned under the marker. Each category row shows "■ "
   in its colour, the name padded to 20 columns, its size and share dim; tool
   results use `error`. The view then shows "Largest tool results" bold and
   one dim row per result, with its tool, call summary and size.
@@ -2147,15 +2149,18 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   with the step's summary. The default is the start of the latest turn that is
   not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
-  that may have changed files, and that none of it is undone. It lists every
-  job that still runs, all of which stop.
+  that may have changed files, and that none of it is undone. It lists every job
+  that still runs, all of which stop, and under "Not stopped by rewind (detached)"
+  every detached job the session started, which rewind leaves alone; Fiber does
+  not know whether those still run.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
   controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
-  ⟲ line names the new session and says what was not restored and which jobs
-  stopped. A rewound session keeps the point session's latest name at or before
-  the fork point, or the rewound session's latest name when the point has none.
+  ⟲ line names the new session, says what was not restored and lists only the
+  jobs that actually stopped. When none stopped, it omits the `jobs stopped:` segment. A
+  rewound session keeps the point session's latest name at or before the fork
+  point, or the rewound session's latest name when the point has none.
   The new session waits for a prompt.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without
@@ -2860,7 +2865,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/home` | Goes home, focused on the session on screen's row. |
 | `/new` | Goes home with the cursor in the input box, to pick the workspace, worktree, model and thinking level for a new session. The session left keeps running. |
 | `/resume` | Goes home, focused on the first exited row. |
-| `/model` | Opens the model picker. |
+| `/model` | Opens the model picker. Sent while a turn runs, the choice applies when the turn ends. |
 | `/thinking [<level>]`, `/effort [<level>]` | Sets the thinking level for the session's model, saving `models."<model>".thinking`; the default model is unchanged. Sent while a turn runs, the choice applies when the turn ends. The notice appears when the choice is sent; if the session rejects the choice, the rejection's notice replaces it. With no level, opens the model picker on the model's chips: Enter saves the level, Ctrl+S applies it to this session only. |
 | `/credential [<label>]` | With no label, opens the credential picker ("Swapped views"): Enter switches to the chosen label and saves it as the provider's `credential`, Ctrl+S switches for this session only and saves nothing. With a label, switches to it and saves it. The label is saved under the provider the session accepted the switch on. The terminal first says the switch rebuilds the cache, with its size (`docs/model-routing.md`, "Which credential a session uses"). |
 | `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not, bold on the focused row and dim when unmarked. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. The footer is "↑↓ move · Enter toggle · Ctrl+S save · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
@@ -2981,7 +2986,9 @@ the extension credentials under "Secrets", the first row focused. Providers
 with a usable credential come first, each marked "✓ <label>" in `success`
 with its default label, or the variable's name for a key read from the
 environment. The rest follow in the text color. Every row can be picked,
-so a signed-in provider can be signed in again or under another label.
+so a signed-in provider can be signed in again or under another label. The
+/login list leaves out providers whose credential is credential(), such as
+Bedrock and Vertex.
 Footer on the list: "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close". From 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc close". Enter and Space act on the selected row.
 Within the body and footer, only the drawn provider name, tag, saved mark and
 Esc label take clicks; other footer entries remain keyboard hints. Esc or the ✕

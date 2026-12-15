@@ -17,17 +17,21 @@ pub trait Skills: Send + Sync {
     fn body(&self, name: &str, file: &Path) -> Result<String, SkillRead>;
 }
 
-/// Tells the import which source skill directories discovery would already
-/// load from another personal source (`docs/configuration.md`,
-/// "Importing"): the check maps each given source directory to the
-/// `SKILL.md` path discovery logged, and leaves the rest absent. `loop`
-/// implements it over discovery's own code; `main` injects it; `config`
-/// consumes it for the import check, and the import never parses a header
-/// itself.
+/// Checks source skills before import (`docs/configuration.md`,
+/// "Importing"): it maps each directory discovery already read to the
+/// `SKILL.md` path it logged, and validates each read skill's header with the
+/// shared loader rule. `loop` implements both checks; `main` injects them;
+/// `config` consumes them and never parses a header itself.
 pub trait PersonalSourceCheck: Send + Sync {
     /// Maps each directory in `dirs` discovery would already read to the
     /// `SKILL.md` path it logged; absent entries are not already read.
     fn check(&self, dirs: &[PathBuf]) -> BTreeMap<PathBuf, PathBuf>;
+
+    /// Whether `text` has a valid skill header under the shared loader rule.
+    /// Defaults to true for callers that only check already-read sources.
+    fn has_valid_skill_header(&self, _text: &str) -> bool {
+        true
+    }
 }
 
 impl<F> PersonalSourceCheck for F

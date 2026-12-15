@@ -4196,6 +4196,88 @@ fn reloading_a_rewind_page_keeps_stopped_jobs_from_earlier_pages() {
     );
 }
 
+/// A page cut through a running detached job retains its classification when
+/// the rewind page is reloaded (`docs/tui.md`, "Rewind").
+#[test]
+fn reloading_a_rewind_page_keeps_detached_jobs_out_of_the_stopped_list() {
+    let mut stream = Stream::new(false);
+    stream.turn(0, 30);
+    stream.durable(
+        "job_started",
+        None,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
+    let detached_start = stream
+        .lines
+        .last()
+        .expect("the detached start")
+        .seq
+        .expect("durable");
+    stream.durable(
+        "job_started",
+        None,
+        json!({"job_id": "j_regular", "description": "build docs", "output_path": "/tmp/out",
+            "kind": "job"}),
+    );
+    stream.turn(1, 30);
+    stream.durable(
+        "job_completed",
+        None,
+        json!({"job_id": "j_regular", "status": "cancelled"}),
+    );
+    stream.durable(
+        "rewound",
+        None,
+        json!({"new_session_id": "s_ccc", "seq": 12}),
+    );
+    let rewound_seq = stream
+        .lines
+        .last()
+        .expect("the rewind line")
+        .seq
+        .expect("durable");
+    stream.turn(2, 30);
+    let lines = stream.lines;
+    let mut pages = pages_at(&lines, 80);
+    let session = SessionId(SESSION.to_owned());
+    let at = pages
+        .index()
+        .page_of(&session, rewound_seq)
+        .expect("the rewind line is in the page index");
+    let detached_at = pages
+        .index()
+        .page_of(&session, detached_start)
+        .expect("the detached start is in the page index");
+    assert!(detached_at < at, "the detached start is on an earlier page");
+    let before = pages
+        .page_text_open(at)
+        .expect("the rewind page is resident");
+    let rewind_line = texts(&before.0)
+        .into_iter()
+        .find(|line| line.trim_start().starts_with("⟲"))
+        .expect("the rewind line is visible");
+    assert_eq!(
+        rewind_line.trim_start(),
+        "⟲ s_ccc · nothing restored · jobs stopped: build docs"
+    );
+    assert!(!rewind_line.contains("sleep 300"), "{rewind_line}");
+
+    pages.trim(0, 0);
+    assert!(pages.part(at).is_none(), "the rewind page was dropped");
+    reload(&mut pages, &lines);
+    let after = pages.page_text_open(at).expect("the rewind page reloads");
+    let rewind_line = texts(&after.0)
+        .into_iter()
+        .find(|line| line.trim_start().starts_with("⟲"))
+        .expect("the reloaded rewind line is visible");
+    assert_eq!(
+        rewind_line.trim_start(),
+        "⟲ s_ccc · nothing restored · jobs stopped: build docs"
+    );
+    assert!(!rewind_line.contains("sleep 300"), "{rewind_line}");
+}
+
 /// An orphaned job whose start is on an earlier page keeps its
 /// description when its page reloads.
 #[test]
@@ -4323,7 +4405,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
             pages.page_text_open(at).is_some_and(|(rows, _)| {
                 texts(&rows)
                     .iter()
-                    .any(|line| line.contains("jobs stopped:"))
+                    .any(|line| line.contains("⟲ s_ccc · nothing restored"))
             })
         })
         .expect("a page contains the rewind line");
@@ -4337,7 +4419,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&before.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the live stop line drops the broken run: {before:?}"
     );
 
@@ -4348,7 +4430,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&after.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the reloaded stop line drops the broken run: {after:?}"
     );
     assert!(

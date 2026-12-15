@@ -323,6 +323,52 @@ fn install_fake_provider_extension(setup: &Setup, server: &ProviderServer) {
     );
 }
 
+fn install_login_rejected_key_provider_extension(setup: &Setup, server: &ProviderServer) {
+    let source = setup.root.path().join("login-rejected-key-provider");
+    let provider_url = format!("{}/v1", server.url());
+    support::write_json(
+        &source.join("extension.json"),
+        &json!({
+            "name": "login-rejected-key",
+            "version": "v0.0.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "providers": {"fake": [provider_url]}
+        }),
+    );
+    support::write_json(
+        &source.join("providers/fake.json"),
+        &json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+            "models": [{
+                "id": "m",
+                "protocol": "openai-responses",
+                "base_url": provider_url,
+                "context_window": 100000
+            }]
+        }),
+    );
+    let models_url = format!("{provider_url}/models");
+    std::fs::write(
+        source.join("providers/fake.lua"),
+        format!(
+            "fiber.provider(\"fake\", {{ models = {{ timeout = 5000, run = function()\n\
+             local response = host.http({{ url = \"{models_url}\", method = \"GET\" }})\n\
+             error(\"models callback failed with \" .. tostring(response.status))\n\
+             end }} }})"
+        ),
+    )
+    .unwrap();
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(source),
+        "0.0.0",
+        None,
+    );
+}
+
 /// Setup from an installed home with a provider picked, then a first
 /// turn: the person-visible grids of `fiber setup` answering the provider
 /// pick, the key and the model, then one `fiber ask` turn answered by the
@@ -412,6 +458,55 @@ fn setup_from_installed_home_with_provider_pick_then_first_turn() {
             ask.wait_screen_any("the first answer", |grid| shows(grid, "Hello."));
             let exited = ask.wait();
             assert!(exited.status.success(), "the first turn exits 0");
+        }),
+    );
+}
+
+/// A terminal key login reports an HTTP 401 as a rejected key and exits 1:
+/// the credential remains stored under the selected label, and no reviewer
+/// prompt follows the rejection. The provider's response is local and fake.
+#[test]
+fn login_rejected_key_terminal() {
+    run_journey(
+        "login_rejected_key_terminal",
+        std::panic::AssertUnwindSafe(|| {
+            let setup = Setup::without_provider();
+            let server = ProviderServer::start([Response::status(401, "{}")]).unwrap();
+            install_login_rejected_key_provider_extension(&setup, &server);
+            let bin = journey_bin();
+            let mut run = Run::spawn_journey(
+                &setup,
+                120,
+                32,
+                &bin,
+                &["login", "fake", "--as", "work"],
+                &[],
+            );
+            run.wait_bytes_any(b"Key for fake: ", "the fake key prompt");
+            run.wait_screen_any("the fake key prompt", |grid| shows(grid, "Key for fake:"));
+            let mark = run.write(b"sk-journey\n");
+            run.wait_bytes(mark, b"Rejected key", "the rejected-key line");
+            let exited = run.wait();
+            assert_eq!(exited.status.code(), Some(1), "login exits 1");
+            let output = String::from_utf8_lossy(&exited.terminal);
+            assert!(output.contains("`fake`"), "names the provider: {output}");
+            assert!(output.contains("`work`"), "names the label: {output}");
+            assert!(
+                !output.contains("Reviewer, by number"),
+                "no reviewer prompt: {output}"
+            );
+            assert!(!output.contains("sk-journey"), "no key leakage: {output}");
+            assert_eq!(
+                fs::read_to_string(setup.home().join("credentials/fake/work")).unwrap(),
+                "sk-journey"
+            );
+            let requests = server.requests();
+            assert_eq!(
+                requests.len(),
+                1,
+                "the models callback calls the fake server"
+            );
+            assert_eq!(requests[0].path, "/v1/models");
         }),
     );
 }
@@ -2089,12 +2184,12 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
             });
             let group_mark =
                 run.click_where("the reads group row", |grid| grid.text_at("Read 255 files"));
-            let opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
+            let _opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
             // The opened group settles the same way: the past-range caption
             // together with the completed paint proves every call row drew and
             // the caption row's position is final. The helper finds the
             // caption in the frame it clicks, never on a grid read earlier.
-            let grid = run.wait_screen(opened_mark, "the settled past-range caption", |grid| {
+            let grid = run.wait_screen(group_mark, "the settled past-range caption", |grid| {
                 grid.contents.contains("completed")
                     && grid.rows.iter().any(|row| row.contains(&caption))
             });

@@ -612,7 +612,12 @@ impl Loop {
             self.tools.insert(name, (by, tool, definition));
         }
         self.warming.stop(self.log.clock().now());
-        self.preamble = None;
+        // Keep a live build for the new construction's shared comparison.
+        // Before the first post-resume build, there is no live preamble, so
+        // leave the folded baseline in place.
+        if let Some(previous) = self.preamble.take() {
+            self.preamble_baseline = Some(previous);
+        }
         self.preamble_reason = reason;
         self.build_preamble()?;
         Ok(())

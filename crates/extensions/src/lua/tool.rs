@@ -549,6 +549,7 @@ impl LuaExtension {
             // Completion, cancel and timeout all converge here, so the
             // runner goes exactly when the call ends, whichever way.
             shared.runners.remove(&id);
+            shared.http_status.remove(&id);
             self.hub.notify();
             drop(shared);
             drop(unsent);

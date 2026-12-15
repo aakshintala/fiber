@@ -5,6 +5,7 @@
 //! totals, which its ▣ line draws, are kept for the whole session.
 
 use contract::events::EventKind;
+use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
@@ -60,6 +61,8 @@ pub(crate) struct Seed {
     /// Descriptions of jobs that ended stopped or orphaned on this
     /// page, set once the page closes.
     carried: HashMap<String, String>,
+    /// Detached job IDs carried into this page from the preceding fold.
+    detached: HashSet<String>,
     /// The live durations of the page's groups, in order: a reload folds
     /// the page's durable lines only, without the ephemeral lines that
     /// timed them.
@@ -82,6 +85,7 @@ impl Seed {
             trigger_at,
             suspended,
             carried: HashMap::new(),
+            detached: open.fold.detached_jobs(),
             spans: Vec::new(),
         }
     }
@@ -114,6 +118,7 @@ impl Part {
                 seed.trigger_at,
                 seed.suspended,
                 seed.carried,
+                seed.detached,
             ),
             aside_start: 0,
             joins_next: false,

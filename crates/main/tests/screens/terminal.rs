@@ -4170,6 +4170,66 @@ fn first_run_completed_setup_skips_login_and_model_picker() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+fn install_function_provider(setup: &support::Setup, name: &str) {
+    let dir = setup.home().join("extensions").join(name);
+    support::package::copy_package(name, &dir, "", "");
+    support::write_record(&dir);
+}
+
+#[test]
+fn remote_login_list_omits_function_credential_providers() {
+    let hub = support::Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    provider(&hub, &server);
+    install_function_provider(&hub, "bedrock");
+    install_function_provider(&hub, "vertex");
+    let served = installed_hub(&hub);
+    let client = paired_client(&hub, &served, false);
+    let mut run = terminal(
+        &client,
+        120,
+        32,
+        &["--hub", "box"],
+        &[("FIBER_TEST_FAKE_KEY", "")],
+    );
+
+    run.wait_screen_any("the first-run import offer", |grid| {
+        grid.contents.contains("Import settings")
+    });
+    let __pty_mark_227 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_227, "the workspace picker", |grid| {
+        grid.contents.contains("Workspaces")
+    });
+    let __pty_mark_228 = run.write(b"w");
+    run.wait_screen(__pty_mark_228, "the focused hub workspace", |grid| {
+        grid.contents.contains("› w")
+    });
+    let __pty_mark_229 = run.write(b"\r");
+    run.wait_screen(__pty_mark_229, "the chosen hub workspace", |grid| {
+        grid.contents.contains("›") && !grid.contents.contains("[no workspace]")
+    });
+    let __pty_mark_230 = run.write(b"/login\r");
+    let grid = run.wait_screen(__pty_mark_230, "the remote login list", |grid| {
+        grid.contents.contains("Log in") && grid.contents.contains("fake")
+    });
+    // settled: `grid` is the grid the remote login wait above returned.
+    assert!(!grid.contents.contains("bedrock"), "{grid:?}");
+    // settled: `grid` is the grid the remote login wait above returned.
+    assert!(!grid.contents.contains("vertex"), "{grid:?}");
+    assert!(
+        server.requests().is_empty(),
+        "login listing made a provider request"
+    );
+
+    let __pty_mark_231 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_231, "the login list closed", |grid| {
+        grid.contents.contains("›") && !grid.contents.contains("Log in")
+    });
+    let __pty_mark_232 = run.write(b"/quit\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+    reap_served(served);
+}
+
 #[test]
 fn first_run_local_without_credential_opens_login_on_home() {
     // `docs/tui.md`, "First run": with no usable credential a home launch
