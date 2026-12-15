@@ -2395,6 +2395,7 @@ fn ask_model(setup: &Setup, input: &str) -> (String, Option<Value>) {
 
 #[test]
 fn the_model_question_lists_recommended_models_then_other() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let setup = Setup::new();
     install_recommending(&setup, "fake", &["m3", "m2"]);
     // A provider with no credential stays out, recommended or not.
@@ -2414,6 +2415,7 @@ fn the_model_question_lists_recommended_models_then_other() {
 
 #[test]
 fn a_recommended_row_is_picked_by_number_before_other_opens() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let setup = Setup::new();
     install_recommending(&setup, "fake", &["m2", "m3"]);
     let (err, saved) = ask_model(&setup, "2\n");
@@ -2423,6 +2425,7 @@ fn a_recommended_row_is_picked_by_number_before_other_opens() {
 
 #[test]
 fn other_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let setup = Setup::new();
     install_recommending(&setup, "fake", &["m3"]);
     let (err, saved) = ask_model(&setup, "2\n4\n");
@@ -2438,6 +2441,7 @@ fn other_opens_the_full_list_with_recommended_rows_first() {
 
 #[test]
 fn typing_filters_the_full_list_from_the_first_prompt() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let setup = Setup::new();
     install_recommending(&setup, "fake", &["m3"]);
     // `m4` is no recommended row and no number: it filters the full list.
@@ -2460,6 +2464,7 @@ fn typing_filters_the_full_list_from_the_first_prompt() {
 
 #[test]
 fn a_provider_without_a_split_lists_flat_beside_one_that_has_one() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let setup = Setup::new();
     install_recommending(&setup, "alpha", &["m1"]);
     // `beta` recommends nothing: all four models list, and `alpha`'s other

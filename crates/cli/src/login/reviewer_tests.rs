@@ -1031,6 +1031,7 @@ fn recommending() -> ReviewerModels {
 
 #[test]
 fn the_prompt_lists_recommended_models_then_other() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let (pick, out) = ask("acme", &recommending(), "2\n");
     assert_eq!(pick, Pick::Chosen("m3".to_owned()), "{out}");
     assert!(
@@ -1042,6 +1043,7 @@ fn the_prompt_lists_recommended_models_then_other() {
 
 #[test]
 fn other_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let (pick, out) = ask("acme", &recommending(), "3\n4\n");
     assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
     assert!(
@@ -1055,6 +1057,7 @@ fn other_opens_the_full_list_with_recommended_rows_first() {
 
 #[test]
 fn typing_filters_the_full_list() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let (pick, out) = ask("acme", &recommending(), "M4\n1\n");
     assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
     assert!(out.contains("  1) m4\nReviewer, by number"), "{out}");
@@ -1067,6 +1070,7 @@ fn typing_filters_the_full_list() {
 
 #[test]
 fn a_saved_reviewer_stays_a_row_and_enter_keeps_it() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let mut choices = recommending();
     choices.selected = Some("m4".to_owned());
     let (pick, out) = ask("acme", &choices, "\n");
@@ -1079,6 +1083,7 @@ fn a_saved_reviewer_stays_a_row_and_enter_keeps_it() {
 
 #[test]
 fn a_saved_reviewer_that_leaves_nothing_behind_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let mut choices = recommending();
     choices.recommended = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
     choices.selected = Some("m4".to_owned());
@@ -1093,6 +1098,7 @@ fn a_saved_reviewer_that_leaves_nothing_behind_shows_no_other_row() {
 
 #[test]
 fn a_list_with_nothing_to_split_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let (_, out) = ask("acme", &listed(), "1\n");
     assert!(!out.contains("Other"), "{out}");
     let mut all = recommending();
@@ -1103,6 +1109,7 @@ fn a_list_with_nothing_to_split_shows_no_other_row() {
 
 #[test]
 fn the_terminal_prompt_prints_the_narrowed_rows_again() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let (pick, out) = ask_term(
         &recommending(),
         vec![Step::Line("other\n"), Step::Line("4\n")],

@@ -716,8 +716,8 @@ the rest. In the terminal prompts, `Other…` by number or name prints every
 model, recommended ones first; any other text that is no number or model id
 narrows the list to the models whose id holds it, ignoring case; and a whole
 model id picks that model whether or not a row shows it. The picker shows the `Other…` line
-after the recommended rows, and typing in its filter searches every model of
-every provider. A provider that recommends nothing, or recommends every one
+after the recommended rows; Enter or a click on it lists every model of that
+provider, and typing in its filter searches every model of every provider. A provider that recommends nothing, or recommends every one
 of its models, lists flat with no `Other…` row, and so does a third-party
 provider whose file has no `recommended` key. The model a login's reviewer
 question preselects, and the model on screen in the picker, keep their rows

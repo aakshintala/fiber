@@ -520,6 +520,7 @@ fn media_paths_of_an_input_that_cannot_carry_media_are_empty() {
 
 #[test]
 fn split_recommended_keeps_each_sides_order() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let ids = vec!["a", "b", "c", "d", "e"];
     let (recommended, other) = split_recommended(ids, |id| *id == "d" || *id == "b").unwrap();
     assert_eq!(recommended, vec!["b", "d"]);
@@ -528,6 +529,7 @@ fn split_recommended_keeps_each_sides_order() {
 
 #[test]
 fn split_recommended_is_none_unless_both_sides_have_a_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     // Nothing recommended: one flat list.
     assert_eq!(split_recommended(vec!["a", "b"], |_| false), None);
     // Everything recommended: nothing sits behind "Other…".
@@ -543,5 +545,6 @@ fn split_recommended_is_none_unless_both_sides_have_a_row() {
 
 #[test]
 fn the_other_row_reads_as_documented() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     assert_eq!(OTHER_ROW, "Other… (type to filter)");
 }

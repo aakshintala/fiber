@@ -1213,6 +1213,7 @@ fn a_deprecated_recommended_model_is_an_error() {
 
 #[test]
 fn recommended_models_inside_the_list_are_written_in_the_table_order() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let mut package = fixed_package("s", "p");
     package.provider = r#"{"name":"t","recommended":["b","a"]}"#;
     let (output, _) = generate_one(
@@ -1229,6 +1230,7 @@ fn recommended_models_inside_the_list_are_written_in_the_table_order() {
 
 #[test]
 fn every_package_recommends_two_to_four_distinct_generated_models() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
     let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
     let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
     assert_eq!(outputs.len(), PACKAGES.len());

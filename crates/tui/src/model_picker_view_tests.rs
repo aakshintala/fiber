@@ -873,6 +873,8 @@ fn ids(provider: &str, ids: &[&str]) -> (String, Vec<String>) {
 
 #[test]
 fn the_picker_lists_recommended_models_then_other_per_provider() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
     let mut app = attached(80, 24);
     app.on_models(Ok(recommending_catalogue()));
     open(&mut app);
@@ -901,6 +903,8 @@ fn the_picker_lists_recommended_models_then_other_per_provider() {
 
 #[test]
 fn typing_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
     let mut app = attached(80, 24);
     app.on_models(Ok(recommending_catalogue()));
     open(&mut app);
@@ -929,6 +933,8 @@ fn typing_opens_the_full_list_with_recommended_rows_first() {
 
 #[test]
 fn the_model_on_screen_keeps_its_row_behind_a_split() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
     // The session's own model is not recommended: it still shows, after
     // the recommended rows.
     let mut app = home_with_model(80, 24, Some("acme/m2"));
@@ -938,4 +944,116 @@ fn the_model_on_screen_keeps_its_row_behind_a_split() {
         section_ids(&app),
         [ids("acme", &["m1", "m3", "m2"]), ids("zeta", &["z1", "z2"])]
     );
+}
+
+/// The layout index of `acme`'s "Other…" line.
+fn other_at(app: &App) -> usize {
+    app.model_picker_view()
+        .expect("open")
+        .sections
+        .first()
+        .and_then(|section| section.other.as_ref())
+        .expect("acme shows its Other line")
+        .at
+}
+
+/// What `docs/tui.md`, "The model picker", promises of "Other…": a stop
+/// that focus walks onto after its provider's recommended rows, whose Enter
+/// lists every model of that provider, recommended ones first, and chooses
+/// nothing.
+#[test]
+fn enter_on_other_opens_the_full_list_and_chooses_nothing() {
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    // `docs/tui.md`, "The model picker": focus walks m1, m3, then Other.
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    let at = other_at(&app);
+    assert_eq!(app.model_picker_view().expect("open").focused, Some(at));
+    let text = screen(&app, 80, 30);
+    assert!(text.contains("›   Other… (type to filter)"), "{text}");
+    // Enter opens the list in place: Other goes, the held model shows
+    // after the recommended rows and takes the focus, and the picker
+    // stays open with nothing chosen.
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(app.model_picker_open());
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3", "m2"]), ids("zeta", &["z1", "z2"])]
+    );
+    let view = app.model_picker_view().expect("open");
+    assert!(view.sections.iter().all(|section| section.other.is_none()));
+    assert_eq!(view.count, "5 models");
+    let held = view.sections[0].models[2].at;
+    assert_eq!(view.focused, Some(held));
+    // The full list stays after the walk reaches the next provider.
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(
+        section_ids(&app)[0],
+        ids("acme", &["m1", "m3", "m2"]),
+        "the list does not close again"
+    );
+}
+
+#[test]
+fn a_click_on_other_opens_the_full_list_and_a_row_click_only_focuses_it() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    let at = other_at(&app);
+    // The frame offers the whole line as a click.
+    let targets = drawn(&app, 80, 30);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Cell(at, 0)))
+    );
+    // A row select focuses the line and lists nothing more.
+    assert_eq!(app.model_picker_click(Spot::Row(at)), Effect::None);
+    assert_eq!(app.model_picker_view().expect("open").focused, Some(at));
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3"]), ids("zeta", &["z1", "z2"])]
+    );
+    // The click opens the list, and Other is gone.
+    assert_eq!(app.model_picker_click(Spot::Cell(at, 0)), Effect::None);
+    assert!(app.model_picker_open());
+    assert_eq!(
+        section_ids(&app),
+        [ids("acme", &["m1", "m3", "m2"]), ids("zeta", &["z1", "z2"])]
+    );
+    assert!(!screen(&app, 80, 30).contains("Other…"));
+}
+
+#[test]
+fn up_from_the_first_row_walks_back_onto_the_other_line() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    let at = other_at(&app);
+    // ↑ from the first row wraps to the last stop, z2; two more reach
+    // z1, then the line between acme's recommended rows and zeta.
+    for _ in 0..3 {
+        assert_eq!(app.on_key(Key::Up, now()), Effect::None);
+    }
+    assert_eq!(app.model_picker_view().expect("open").focused, Some(at));
+}
+
+#[test]
+fn a_refresh_keeps_the_focus_on_the_other_line() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models", and
+    // `docs/tui.md`, "The model picker".
+    let mut app = attached(80, 24);
+    app.on_models(Ok(recommending_catalogue()));
+    open(&mut app);
+    let at = other_at(&app);
+    assert_eq!(app.model_picker_click(Spot::Row(at)), Effect::None);
+    // A list answering while the line is focused leaves the focus on it.
+    app.on_models(Ok(recommending_catalogue()));
+    assert_eq!(app.model_picker_view().expect("open").focused, Some(at));
 }
