@@ -488,6 +488,10 @@ fn a_real_delete_refuses_an_exited_session_held_past_the_shutdown_bound() {
     let _lock = hold(&root);
     let hub = temp.hub();
     let finished = deleting(&hub);
+    // The poll order and count come from `docs/invocation.md`, "Deleting a
+    // session": the real delete tries the lock again every 100 ms for up to
+    // the 5-second shutdown bound, and refuses `session_held` only once the
+    // bound has passed.
     let polls = u32::try_from(SHUTDOWN_BOUND.as_millis() / HELD_POLL.as_millis()).unwrap();
     for poll in 1..=polls {
         // One poll short of the bound the delete is still waiting.
