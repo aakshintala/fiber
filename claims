@@ -500,7 +500,6 @@ crates/tui/src/view/quit.rs:48-49	fiber-6120	plan	2026-12-15T04:31:30Z	roundhous
 docs/invocation.md:772-772	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:1670-1671	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3097-3098	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
-crates/hub/src/connection_tests.rs	fiber-6058	grant	2026-12-15T05:16:43Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
 crates/tui/src/view/notice_rows.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 crates/tui/src/view/notice_rows_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 crates/tui/src/format.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
@@ -623,3 +622,5 @@ crates/tui/src/event_loop.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/
 crates/tui/src/app/home.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 docs/tui.md	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
 crates/tui/src/app/home/prompt/exit_tests.rs	fiber-6116	grant	2026-12-15T07:47:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
+crates/hub/src/connection_tests.rs:2194-2198	fiber-6058	plan	2026-12-15T08:04:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
+crates/hub/src/connection_tests.rs:2203-2207	fiber-6058	plan	2026-12-15T08:04:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
