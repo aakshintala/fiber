@@ -1898,12 +1898,26 @@ impl RequestBudget {
     }
 }
 
-/// Concatenates the text parts of one reply: what the reviewer stage said.
-fn reply_text(reply: &Reply) -> String {
+/// What the reviewer stage said: the text parts of one reply concatenated,
+/// and a `verdict` tool call as its prose form, `reason` then the verdict
+/// word on its own line, so a tape reads the same on every route.
+pub(crate) fn reply_text(reply: &Reply) -> String {
     let mut text = String::new();
     for action in &reply.actions {
-        if let ReplyAction::Text(completed) = action {
-            text.push_str(&completed.text);
+        match action {
+            ReplyAction::Text(completed) => text.push_str(&completed.text),
+            ReplyAction::ToolCall(call) if call.name == "verdict" => {
+                let field = |key: &str| call.arguments.get(key).and_then(Value::as_str);
+                if let Some(reason) = field("reason") {
+                    text.push_str(reason);
+                    text.push('\n');
+                }
+                text.push_str(field("verdict").unwrap_or_default());
+            }
+            ReplyAction::Reasoning(_)
+            | ReplyAction::ToolCall(_)
+            | ReplyAction::Hosted(_)
+            | ReplyAction::HostedResult { .. } => {}
         }
     }
     text
@@ -1915,8 +1929,8 @@ fn reply_text(reply: &Reply) -> String {
 /// handle, so the tape holds reviewer stages exactly. The calls lock is
 /// held only for a push on call end and a drain or count before return,
 /// never across a provider call; the budget counter is a separate atomic.
-/// It delegates `wire_tools`, `cost_lookup`, `defers` and `warms` to the
-/// inner provider untouched.
+/// It delegates `wire_tools`, `cost_lookup`, `defers`, `warms` and
+/// `tool_choice_support` to the inner provider untouched.
 struct Tape {
     /// The provider the reviewer would have used unwrapped.
     inner: Arc<dyn Provider>,
@@ -2001,6 +2015,13 @@ impl Provider for Tape {
 
     fn warms(&self, request: &ModelRequest) -> bool {
         self.inner.warms(request)
+    }
+
+    fn tool_choice_support(
+        &self,
+        thinking: Option<contract::ThinkingLevel>,
+    ) -> contract::provider::ToolChoiceSupport {
+        self.inner.tool_choice_support(thinking)
     }
 }
 
