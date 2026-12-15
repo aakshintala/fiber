@@ -282,11 +282,6 @@ crates/cli/src/login/reviewer.rs:234-238	fiber-6127	plan	2026-12-15T16:47:25Z	ro
 crates/cli/src/login/reviewer_tests.rs:32-32	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 crates/cli/src/login/reviewer_tests.rs:2404-2405	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 docs/model-routing.md:828-829	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
-scripts/install.sh	fiber-6084	grant	2026-12-15T17:09:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-install.sh	fiber-6084	grant	2026-12-15T17:09:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-script-selftests	fiber-6084	grant	2026-12-15T17:09:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/releasing.md	fiber-6084	grant	2026-12-15T17:09:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/user/install.md	fiber-6084	grant	2026-12-15T17:09:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 research/reviewer-verdict-tool/README.md	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/glm-5.3-flash.json	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
@@ -310,3 +305,8 @@ crates/extensions/src/lua_cost_tests.rs	fiber-6209	plan	2026-12-15T17:16:04Z	rou
 crates/extensions/src/lua_provider/quota_tests.rs	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 crates/extensions/src/test_support.rs	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 docs/configuration.md	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
+docs/releasing.md:281-281	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+docs/user/install.md:33-34	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/install.sh:187-188	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/test-install.sh	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
