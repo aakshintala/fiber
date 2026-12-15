@@ -251,3 +251,8 @@ crates/tui/src/settings_view_tests.rs	fiber-6221	plan	2026-12-15T14:30:36Z	round
 docs/configuration.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
 docs/tui.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
 docs/permissions.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+crates/jobs/src/delegate.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/fork.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/delegate_tests.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/fork_tests.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+docs/delegates.md	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
