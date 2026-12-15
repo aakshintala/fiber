@@ -452,3 +452,4 @@ crates/tui/src/app/home/open.rs	fiber-6200	plan	2026-12-15T12:23:53Z	roundhouse-
 crates/tui/src/app/home_tests.rs	fiber-6200	plan	2026-12-15T12:23:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 docs/invocation.md	fiber-6200	plan	2026-12-15T12:23:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 docs/events.md	fiber-6200	plan	2026-12-15T12:23:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
+crates/main/tests/screens/wheel_garble.rs	fiber-6214	grant	2026-12-15T12:24:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6214-wheel-garble-flake	
