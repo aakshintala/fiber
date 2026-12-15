@@ -591,7 +591,16 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.1 Terra",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "medium",
+      "thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",

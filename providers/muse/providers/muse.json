@@ -114,6 +114,14 @@
       "max_output_tokens": 131072,
       "name": "Muse Spark 1.2",
       "protocol": "openai-responses",
+      "thinking_default": "high",
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
       "web_search": "web_search"
     },
     {
@@ -138,6 +146,14 @@
       "max_output_tokens": 131072,
       "name": "Muse Spark 1.2 Contributor",
       "protocol": "openai-responses",
+      "thinking_default": "high",
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
       "web_search": "web_search"
     },
     {

@@ -780,13 +780,10 @@ fn thinking_entries_name_snapshot_models_and_known_levels() {
     assert!(listed > 0, "no package lists a thinking entry");
 }
 
-const VENDOR_THINKING_EXCEPTIONS: &[&str] = &[
-    "gpt-6.1-terra",              // #6201
-    "gemini-4-carbon",            // #6201
-    "gemini-4-hydrogen",          // #6201
-    "muse-spark-1.2",             // #6201
-    "muse-spark-1.2-contributor", // #6201
-];
+/// A model a sibling or gateway gives thinking levels but whose direct
+/// vendor takes none: its id, then the evidence, each with the vendor-doc
+/// URLs checked. Empty today: every such model has a direct-vendor row.
+const VENDOR_THINKING_EXCEPTIONS: &[(&str, &str)] = &[];
 
 #[test]
 fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
@@ -859,6 +856,46 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
         );
     }
 
+    // Each vendor documents levels for these models on its own API, so
+    // each has a direct row with the documented default.
+    let levels = |names: &[&str]| json!(names);
+    for (path, id, expected, default) in [
+        (
+            "providers/openai/providers/openai.json",
+            "gpt-6.1-terra",
+            levels(&["off", "low", "medium", "high", "xhigh", "max"]),
+            "medium",
+        ),
+        (
+            "providers/gemini/providers/gemini.json",
+            "gemini-4-carbon",
+            levels(&["low", "medium", "high"]),
+            "medium",
+        ),
+        (
+            "providers/gemini/providers/gemini.json",
+            "gemini-4-hydrogen",
+            levels(&["low", "medium", "high", "xhigh"]),
+            "high",
+        ),
+        (
+            "providers/muse/providers/muse.json",
+            "muse-spark-1.2",
+            levels(&["minimal", "low", "medium", "high", "xhigh"]),
+            "high",
+        ),
+        (
+            "providers/muse/providers/muse.json",
+            "muse-spark-1.2-contributor",
+            levels(&["minimal", "low", "medium", "high", "xhigh"]),
+            "high",
+        ),
+    ] {
+        let model = model_for(generated_by_package.get(path).unwrap(), id);
+        assert_eq!(model["thinking_levels"], expected, "{id}");
+        assert_eq!(model["thinking_default"], default, "{id}");
+    }
+
     let mut missing = Vec::new();
     for vendor in PACKAGES
         .iter()
@@ -875,7 +912,10 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
                     .is_some_and(|levels| !levels.is_empty())
             }) {
                 let id = model["id"].as_str().unwrap();
-                if VENDOR_THINKING_EXCEPTIONS.contains(&id) {
+                if VENDOR_THINKING_EXCEPTIONS
+                    .iter()
+                    .any(|(excepted, _)| *excepted == id)
+                {
                     continue;
                 }
                 let Some(vendor_model) = vendor_models.iter().find(|model| model["id"] == id)

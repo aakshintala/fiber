@@ -85,6 +85,8 @@ return {
   ["kimi-k3"] = { levels = { "off", "low", "high", "max" }, default = "max" },
   ["kimi-k3-1-pro"] = { levels = { "off", "low", "high", "max" }, default = "max" },
   ["muse-ember-1-0"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
+  ["muse-spark-1-2"] = { levels = { "minimal", "low", "medium", "high", "xhigh" }, default = "high" },
+  ["muse-spark-1-2-contributor"] = { levels = { "minimal", "low", "medium", "high", "xhigh" }, default = "high" },
   ["muse-spark-1-3"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
   ["muse-spark-1-3-contributor"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
   ["muse-wonder-1-0"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },

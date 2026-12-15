@@ -205,6 +205,12 @@ const GEMINI: Package = Package {
         ("gemini-3.6-flash", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemini-3.7-flash", LOW_MEDIUM_HIGH, None),
         ("gemini-3.8-flash", LOW_MEDIUM_HIGH, None),
+        // https://ai.google.dev/gemini-api/docs/thinking (Gemini API
+        // thinking-level table, fetched 2026-12-15): `low`, `medium`
+        // and `high` for carbon, which defaults to `medium`;
+        // `low` through `xhigh` for hydrogen, which defaults to `high`.
+        ("gemini-4-carbon", LOW_MEDIUM_HIGH, Some("medium")),
+        ("gemini-4-hydrogen", LOW_MEDIUM_HIGH_XHIGH, Some("high")),
         ("gemini-flash-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemini-flash-lite-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemma-4-26b-a4b-it", MINIMAL_HIGH, None),
@@ -284,6 +290,14 @@ const OPENAI: Package = Package {
         ("gpt-6-luna", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6-sol", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6.1-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://developers.openai.com/api/docs/models/gpt-6.1-terra
+        // (fetched 2026-12-15): `reasoning.effort` supports `none`,
+        // `low`, `medium` (default), `high`, `xhigh` and `max`.
+        (
+            "gpt-6.1-terra",
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("medium"),
+        ),
         ("gpt-6.2-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         (
             "gpt-6.2-astra-healthcare",
@@ -369,6 +383,21 @@ const MUSE: Package = Package {
     )],
     by_model: &[],
     thinking: &[
+        // https://dev.meta.ai/docs/reasoning (fetched 2026-12-15): `none`
+        // is not supported by Muse Spark, `max` is named only for
+        // `muse-spark-1.3`, and `high` is the default on every Muse Spark
+        // version. https://dev.meta.ai/docs/muse-spark lists the 1.2
+        // Contributor variant as the same version in Contributor mode.
+        (
+            "muse-spark-1.2",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
+            Some("high"),
+        ),
+        (
+            "muse-spark-1.2-contributor",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
+            Some("high"),
+        ),
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         (
             "muse-spark-1.3-contributor",

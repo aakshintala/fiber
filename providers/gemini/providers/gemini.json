@@ -271,7 +271,13 @@
       ],
       "max_output_tokens": 32768,
       "name": "Gemini 4 Carbon",
-      "protocol": "google-generative-ai"
+      "protocol": "google-generative-ai",
+      "thinking_default": "medium",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high"
+      ]
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
@@ -288,7 +294,14 @@
       ],
       "max_output_tokens": 65536,
       "name": "Gemini 4 Hydrogen",
-      "protocol": "google-generative-ai"
+      "protocol": "google-generative-ai",
+      "thinking_default": "high",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",

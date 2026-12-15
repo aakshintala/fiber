@@ -192,6 +192,12 @@ fn the_codex_entries_declare_the_thinking_levels_their_routes_accept() {
         .iter()
         .find(|m| m.id == "gpt-6.1-terra")
         .unwrap();
-    assert!(plain.thinking_levels.is_empty());
-    assert_eq!(plain.thinking_default, None);
+    // OpenAI documents `reasoning.effort` for gpt-6.1-terra as none through
+    // max with medium the default
+    // (https://developers.openai.com/api/docs/models/gpt-6.1-terra).
+    assert_eq!(
+        plain.thinking_levels,
+        vec![contract::ThinkingLevel::Off, Low, Medium, High, Xhigh, Max]
+    );
+    assert_eq!(plain.thinking_default, Some(Medium));
 }
