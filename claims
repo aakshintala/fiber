@@ -587,3 +587,13 @@ docs/invocation.md:772-772	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/sr
 docs/tui.md:1670-1671	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3097-3098	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 crates/hub/src/connection_tests.rs	fiber-6058	grant	2026-12-15T05:16:43Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
+crates/tui/src/view/notice_rows.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/view/notice_rows_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/format.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/format_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/usage_view_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/home_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/turn_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/config/src/keys.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/config/src/keys_tests.rs	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+docs/tui.md	fiber-6138	plan	2026-12-15T05:38:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
