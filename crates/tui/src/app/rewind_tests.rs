@@ -1464,7 +1464,7 @@ fn moving_focus_across_boundaries_keeps_details_at_the_chosen_point() {
         ]
     );
     goto(&mut app, &clock, 4);
-    assert_eq!(rows(&app)[4], "  end of turn");
+    assert_eq!(rows(&app)[4], "  end of log");
     assert_eq!(below(&app), detail);
     goto(&mut app, &clock, 1);
     assert_eq!(rows(&app)[1], "  start of turn");
