@@ -1480,6 +1480,9 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
     assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
+    let relisted = setup.run_with_stdin(&["extension", "list"], None);
+    assert_eq!(relisted.code, Some(0), "stderr: {}", relisted.stderr);
+    assert_eq!(relisted.raw, [format!("{name} 0.0.0 local")]);
     let removed = setup.run_with_stdin(&["extension", "remove", "muse", "--yes"], None);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert_eq!(removed.stderr, format!("fiber: removed {name}\n"));
@@ -1529,14 +1532,36 @@ fn extension_update_all_updates_every_requested_extension() {
     let run = setup.run_with_stdin(&["extension", "update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(run.raw.is_empty());
-    assert!(
-        run.stderr
-            .contains("fiber: installed github.com/aakshintala/fiber/providers/muse")
-    );
-    assert!(
-        run.stderr
-            .contains("fiber: installed github.com/aakshintala/fiber/providers/opencode")
-    );
+    for name in [
+        "github.com/aakshintala/fiber/providers/muse",
+        "github.com/aakshintala/fiber/providers/opencode",
+    ] {
+        assert_eq!(
+            run.stderr
+                .lines()
+                .filter(|line| *line == format!("fiber: installed {name}"))
+                .count(),
+            1,
+            "{name}: {}",
+            run.stderr
+        );
+    }
+    assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
+    let listed = setup.run_with_stdin(&["extension", "list"], None);
+    assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
+    let expected = [
+        "github.com/aakshintala/fiber/providers/muse 0.0.0 local",
+        "github.com/aakshintala/fiber/providers/opencode 0.0.0 local",
+    ];
+    assert_eq!(listed.raw.len(), expected.len(), "{:?}", listed.raw);
+    for line in expected {
+        assert_eq!(
+            listed.raw.iter().filter(|actual| **actual == line).count(),
+            1,
+            "{line}: {:?}",
+            listed.raw
+        );
+    }
 }
 
 #[test]
@@ -1551,9 +1576,9 @@ fn extension_update_all_on_an_empty_home_exits_zero() {
 #[test]
 fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
     let setup = Setup::new_with_started_deadline();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release_with_needs_muse("v0.1.0", "v1.0.0", "v0.1.0");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     gh.release_with_needs_muse("v0.2.0", "v1.0.1", "v0.1.0");
     let v2 = git(setup.deadline, &gh.repo, &["rev-parse", "v0.2.0^{commit}"]);
@@ -1564,7 +1589,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains(&format!("{MUSE} v0.2.0 {v2}"))),
+            .any(|line| line.contains(&format!("{} v0.2.0 {v2}", gh.muse_name))),
         "muse moves to v0.2.0 when update-all moves unrequested extensions: {:?}",
         listed.raw
     );
@@ -1572,23 +1597,35 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains("needs-muse") && line.contains("v1.0.1")),
+            .any(|line| line.contains(&gh.needs_muse_name) && line.contains("v1.0.1")),
         "{:?}",
         listed.raw
     );
     // The move recorded a floor without making muse a person request.
+    let muse_dir = config::dir_name(&gh.muse_name);
     let record: Value = serde_json::from_str(
-        &fs::read_to_string(setup.home().join("extensions/muse/.fiber.json")).unwrap(),
+        &fs::read_to_string(
+            setup
+                .home()
+                .join("extensions")
+                .join(muse_dir)
+                .join(".fiber.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(record["floor"], json!("v0.2.0"), "{record}");
     assert_eq!(record["requested"], json!(false), "{record}");
     // muse is still a dependency only: removing what needed it removes it.
-    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE, "--yes"], None);
+    let removed =
+        setup.run_with_stdin(&["extension", "remove", &gh.needs_muse_name, "--yes"], None);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,
-        format!("fiber: removed {NEEDS_MUSE}\nfiber: removed {MUSE}\n")
+        format!(
+            "fiber: removed {}\nfiber: removed {}\n",
+            gh.needs_muse_name, gh.muse_name
+        )
     );
     assert!(
         setup
@@ -1651,13 +1688,25 @@ struct Github {
     deadline: Deadline,
     key: String,
     value: String,
+    muse_name: String,
+    needs_muse_name: String,
 }
 
 impl Github {
     #[track_caller]
     fn new(setup: &Setup) -> Self {
+        Self::with_owner(setup, "aakshintala")
+    }
+
+    #[track_caller]
+    fn third_party(setup: &Setup) -> Self {
+        Self::with_owner(setup, "example")
+    }
+
+    #[track_caller]
+    fn with_owner(setup: &Setup, owner: &str) -> Self {
         let base = setup.root.path().join("gh");
-        let repo = base.join("aakshintala/fiber");
+        let repo = base.join(owner).join("fiber");
         fs::create_dir_all(&repo).unwrap();
         git(setup.deadline, &repo, &["init", "--quiet"]);
         Self {
@@ -1665,6 +1714,8 @@ impl Github {
             deadline: setup.deadline,
             key: format!("url.file://{}/.insteadOf", base.display()),
             value: "https://github.com/".into(),
+            muse_name: format!("github.com/{owner}/fiber/providers/muse"),
+            needs_muse_name: format!("github.com/{owner}/fiber/providers/needs-muse"),
         }
     }
 
@@ -1681,9 +1732,16 @@ impl Github {
     fn release(&self, tag: &str) {
         let dir = self.repo.join("providers/muse");
         fs::create_dir_all(dir.join("providers")).unwrap();
-        for file in ["extension.json", "providers/muse.json"] {
-            fs::copy(package("muse").join(file), dir.join(file)).unwrap();
-        }
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(package("muse").join("extension.json")).unwrap())
+                .unwrap();
+        manifest["name"] = json!(self.muse_name);
+        fs::write(dir.join("extension.json"), manifest.to_string()).unwrap();
+        fs::copy(
+            package("muse").join("providers/muse.json"),
+            dir.join("providers/muse.json"),
+        )
+        .unwrap();
         fs::write(dir.join("NOTES.md"), format!("notes for {tag}\n")).unwrap();
         git(self.deadline, &self.repo, &["add", "."]);
         git(self.deadline, &self.repo, &["commit", "--quiet", "-m", tag]);
@@ -1697,14 +1755,22 @@ impl Github {
     fn release_with_needs_muse(&self, muse_tag: &str, needs_tag: &str, muse_min: &str) {
         let muse = self.repo.join("providers/muse");
         fs::create_dir_all(muse.join("providers")).unwrap();
-        for file in ["extension.json", "providers/muse.json"] {
-            fs::copy(package("muse").join(file), muse.join(file)).unwrap();
-        }
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(package("muse").join("extension.json")).unwrap())
+                .unwrap();
+        manifest["name"] = json!(self.muse_name);
+        fs::write(muse.join("extension.json"), manifest.to_string()).unwrap();
+        fs::copy(
+            package("muse").join("providers/muse.json"),
+            muse.join("providers/muse.json"),
+        )
+        .unwrap();
         fs::write(muse.join("NOTES.md"), format!("notes for {muse_tag}\n")).unwrap();
         let dir = self.repo.join("providers/needs-muse");
         fs::create_dir_all(dir.join("providers")).unwrap();
         let manifest = format!(
-            r#"{{"name":"{NEEDS_MUSE}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{MUSE}":"{muse_min}"}}}}"#
+            r#"{{"name":"{}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{}":"{muse_min}"}}}}"#,
+            self.needs_muse_name, self.muse_name,
         );
         fs::write(dir.join("extension.json"), manifest).unwrap();
         fs::write(dir.join("providers/.gitkeep"), "").unwrap();
@@ -1721,7 +1787,6 @@ impl Github {
 }
 
 const MUSE: &str = "github.com/aakshintala/fiber/providers/muse";
-const NEEDS_MUSE: &str = "github.com/aakshintala/fiber/providers/needs-muse";
 
 #[test]
 fn install_by_short_name_fetches_from_git_headless_and_list_shows_the_commit() {
@@ -1804,17 +1869,18 @@ fn install_by_name_in_a_terminal_shows_the_version_asks_and_can_show_the_source(
 #[test]
 fn update_moves_to_the_newest_tag_and_a_terminal_shows_what_changed() {
     let setup = Setup::new_with_started_deadline();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v0.1.0");
-    let run = setup.fiber_with_env(&["extension", "install", "muse"], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     gh.release("v0.2.0");
-    let declined = setup.fiber_typing_env(&["extension", "update", "muse"], "n\n", &gh.env());
+    let declined =
+        setup.fiber_typing_env(&["extension", "update", &gh.muse_name], "n\n", &gh.env());
     assert_eq!(declined.code, Some(1), "stderr: {}", declined.stderr);
     assert!(declined.stderr.contains("Update "), "{}", declined.stderr);
     assert!(declined.stderr.contains("NOTES.md"), "{}", declined.stderr);
     assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains("v0.1.0"));
-    let run = setup.fiber_with_env(&["extension", "update", "muse"], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "update", &gh.muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains(" v0.2.0 "));
 }
