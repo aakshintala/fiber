@@ -260,6 +260,9 @@ pub fn serve(
     let lock = match mode {
         Mode::OnDemand => match listen::lock(home)? {
             Some(lock) => lock,
+            // A client-started hub is a singleton per home. A losing client
+            // will connect to the owner's listener; reporting success here
+            // cannot replace that listener or disturb its sessions.
             None => return Ok(0),
         },
         Mode::Installed => listen::lock_wait(home)?,

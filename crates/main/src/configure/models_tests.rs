@@ -363,6 +363,7 @@ fn hub_models_encodes_price_name_and_absent_fields() {
     assert_eq!(priced["reference"], json!("acme/m1"));
     assert_eq!(priced["name"], json!("Acme One"));
     assert_eq!(priced["is_new"], json!(false));
+    assert_eq!(priced["recommended"], json!(false));
     // No `cache_write`: the input price stands in; the tier's own
     // `cache_write` names its rebuild price.
     assert_eq!(

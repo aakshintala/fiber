@@ -1168,16 +1168,25 @@ fn memory_mib_raises_the_cap_a_hook_runs_under() {
     );
 }
 
+/// A timeout is a whole number above 0 (`docs/extensions.md`, "How an
+/// extension runs"), so a zero override is a wrong value:
+/// config load refuses it as `config_invalid`, naming the key.
 #[test]
-fn a_hook_timeout_ms_of_zero_overrides_nothing() {
+fn a_hook_timeout_ms_of_zero_is_config_invalid_and_one_overrides() {
     let home = Home::new();
     home.install("a", Some(&tagging("a", "transform")), &[]);
+    let key = "extensions.\"fiber.test/a\".hook_timeout_ms";
+    let error = Config::load(Sources {
+        home: home.home(),
+        workspace: home.root.path().join("workspace"),
+        project: ProjectKey::new("p").unwrap(),
+        overrides: vec![format!("{key}=0")],
+    })
+    .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::ConfigInvalid, "{error:?}");
+    assert!(error.to_string().contains(key), "{error}");
     assert_eq!(
-        declared_timeout(&home.load(&["extensions.\"fiber.test/a\".hook_timeout_ms=0"])),
-        Duration::from_millis(1000)
-    );
-    assert_eq!(
-        declared_timeout(&home.load(&["extensions.\"fiber.test/a\".hook_timeout_ms=1"])),
+        declared_timeout(&home.load(&[&format!("{key}=1")])),
         Duration::from_millis(1)
     );
 }

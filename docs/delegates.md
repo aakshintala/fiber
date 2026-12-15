@@ -18,6 +18,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   completion, and is listed, waited for and stopped with `jobs`. A delegate
   always runs in the background; no call blocks until a delegate finishes. A
   parent that needs the answer at once calls `jobs wait`.
+- A parent omits `timeout_ms` unless the person asked for a deadline: delegate
+  work often runs past an hour, and `jobs` checks or stops it.
 - A delegate is its own session, with its own `session_id` and its own log. Its
   `session_started` records the parent's `session_id` and its delegate id. That
   is how any code tells a delegate from a top-level session.

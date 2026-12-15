@@ -165,7 +165,7 @@ credential a session uses"). A new session takes its label from
 | `logout <provider> [--as <label> \| --all]` | Deletes a provider's stored key. Removing its last label switches it off unless another source still supplies credential presence; the extension and model cache remain installed. With several labels it needs `--as` or `--all`. A key from an environment variable, a file outside Fiber home or a command is named, not removed, and the exit is non-zero. |
 | `import <claude-code \| codex>` | Copies another harness's configuration into Fiber home, once (`docs/configuration.md`, "Importing"). |
 | `doctor` | Says whether a session can start, and how to fix it when it cannot. |
-| `stop [--hub <name>]` | Shuts down every running session and keeper on this machine, then the hub. It needs no hub: it finds sessions and keepers by their sockets under `run/` (`docs/state.md`, "What each part holds"). Each session gets `close` with `now`; each keeper gets a stop that ends every job and delegate as a shutdown does, then exits (`docs/tools.md`, "The keeper"). The opening exchange on a session's or keeper's socket and the stop message are frozen across versions, so any newer Fiber stops any older session or keeper, straight after a breaking update. It never signals a recorded process id. It waits for the sockets to close, then prints what it stopped. With nothing running it prints `Nothing running.`. With `--hub`, it stops the sessions and the hub process: a login service on that machine may start the hub again, and the output does not say so. |
+| `stop [--hub <name>]` | Shuts down every running session and keeper on this machine, then the hub. It needs no hub: it finds sessions and keepers by their sockets under `run/` (`docs/state.md`, "What each part holds"). Each session gets `close` with `now`; each keeper gets a stop that ends every job and delegate as a shutdown does, then exits (`docs/tools.md`, "The keeper"). The opening exchange on a session's or keeper's socket and the stop message are frozen across versions, so any newer Fiber stops any older session or keeper, straight after a breaking update. It never signals a recorded process id. It waits for the sockets to close, then prints what it stopped. With nothing running it prints `Nothing running.`. With `--hub`, it stops the sessions and the hub process. It prints `The hub starts again at the next login or on fiber hub install.` |
 | `feedback [<prompt>] [-] [--session <id>]` | Writes a feedback report with the description, version, platform, `fiber doctor` output and diagnostics, and prints the issue link. |
 | `completion <shell>` | Prints a completion script for `bash`, `zsh` or `fish`, such as `source <(fiber completion zsh)`. The script completes visible commands and flags, installed names after `extension remove`, and unique cached model ids from switched-on providers after visible `--model` flags. Dynamic registration is the default; each Tab runs Fiber again. If Fiber cannot embed its executable path, it prints the static script, which completes commands and flags but not values. The dynamic script embeds the current executable path, so source it again after moving or upgrading Fiber. |
 | `help [<command>]` | Prints the menu, or a command's help. |
@@ -225,6 +225,9 @@ command that already does that job:
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.
+   Each provider lists its recommended models, then one
+   `Other… (type to filter)` row that opens the full list
+   (`docs/model-routing.md`, "Recommended models").
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
@@ -303,14 +306,14 @@ pairing code, list devices and revoke one, through the hub commands
 | Command | What it does |
 |---|---|
 | `hub install [--port <port>]` | Registers the hub as a login service. Without `--port` it listens on its local socket only. With `--port` it also listens on `127.0.0.1:<port>`, where every connection presents a device token, and writes `hub.port`. On Linux it checks linger with `loginctl show-user $USER -p Linger`; when linger is off, it still installs and warns that the hub and its sessions stop when the user's last login session ends. Run `loginctl enable-linger` to keep them running. Fiber does not enable linger. |
-| `hub uninstall` | Removes the login service. Running sessions carry on. |
-| `hub status [--json]` | Prints whether the hub is running, its version, its port, the connected clients, the paired devices and whether the login service is installed. On Linux it also reports `linger: yes` or `linger: no` when the answer is known. |
+| `hub uninstall` | Removes the login service and unsets `hub.port`. Running sessions carry on. A later local client starts an on-demand hub if none is running. |
+| `hub status [--hub <name>] [--json]` | Without `--hub`, reports the local hub's running state, version, commit and connected clients. It reports the local port only while the hub listens, plus paired devices, login service and (on Linux) linger when known. With `--hub`, it reports the selected hub's running state, version, commit and clients. The status request and response share one deadline. If the hub cannot connect or answer in time, Fiber reports the reason and exits successfully. Text and JSON include the `local_only` explanation. JSON includes `reason` when the selected hub is unavailable. Port, paired devices, login service and linger are available only from `fiber hub status` on the hub's own machine. |
 | `hub pair <device> [--address <url>]` | Prints a pairing code for a device of that name, and in a terminal draws a QR code that carries the pairing code, plus the address given with `--address`. The optional address must be a `ws://` or `wss://` URL; without it, the QR code carries the code alone. Pairing needs no `hub.port` setting. The code works once, within 10 minutes. |
 | `hub token list` | Lists paired devices: name, when paired, last connection. |
 | `hub token revoke <device>` | Revokes a device's token and closes its live connections. |
-| `hub refresh` | Rebuilds the hub's environment for the sessions it starts from now on ("A session's environment"), then prints whether the login-shell capture succeeded. |
-| `hub add [--default] <name> <address>` | Adds a hub to this client's list, asks for its pairing code, and stores the device token it gets. The address is `ws://`, `wss://` or `unix:` followed by a socket path. `--default` makes it the hub this client uses without `--hub`. |
-| `hub remove <name>` | Removes a hub from this client's list, deletes its device token, and clears `hub.default` when it names that hub. |
+| `hub refresh` | Rebuilds the selected hub's environment for future sessions and reports whether the login-shell capture succeeded. When it targets the local hub, it starts one if none is running. |
+| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
+| `hub remove <name>` | Removes a hub from this client's list, deletes its local device token, and clears `hub.default` when it names that hub. It does not revoke the paired device on the hub. |
 
 Every command that talks to the hub takes `--hub <name>` to use a hub from
 the client's list instead of the default.
@@ -1158,15 +1161,18 @@ Every client reaches sessions through the hub, the local terminal included.
   on that command's line, so the starter knows the id before the process
   runs and nothing is read back.
 - **A client starts it** when none is running. That hub listens on its local
-  socket only, and exits once no client has been connected for
-  `hub.idle_exit_ms` (`docs/configuration.md`).
+  socket only and exits once no client has been connected for
+  `hub.idle_exit_ms` (`docs/configuration.md`). A second on-demand
+  `fiber hub serve` for the same home exits successfully while the first
+  holds the run lock; it leaves the owner's socket and sessions alone.
 - **At start it raises its open-file soft limit to the hard limit** (capped at
   `kern.maxfilesperproc` on macOS), so sessions and tool commands inherit more
   than a login service's 256.
 - **`fiber hub install` registers it as a login service** (launchd on macOS,
-  systemd on Linux) that never exits for being idle. With `--port`, it also
-  listens on that port of `127.0.0.1`, and on no other address. `fiber update`
-  restarts it through the service manager (`docs/releasing.md`).
+  systemd on Linux) that never exits for being idle. If a client-started hub
+  holds the run lock, the installed hub waits for it to exit before binding.
+  With `--port`, it also listens on that port of `127.0.0.1`, and on no other
+  address. `fiber update` restarts it through the service manager (`docs/releasing.md`).
   Each `launchctl` or `systemctl` command that install, uninstall and
   restart run is given 10 s; past that its process group is killed and the
   command fails, naming the manager program.
@@ -1471,7 +1477,7 @@ to session artifacts.
   after the device. The code then stops working. A wrong, used or old code is
   rejected `pairing_failed`.
   A device name is 1 to 64 ASCII letters, digits, dots, hyphens or underscores,
-  does not start with a dot, and is not `local`.
+  does not start with a dot, and is not `local` in any capitalization.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
   A listener allows 60 failed `pair` attempts in any sliding 60-second window.
@@ -1530,6 +1536,24 @@ to session artifacts.
   stolen token revokes a person's devices. On Linux, systemd linger must be on
   or the hub and its sessions stop when the user's last login session ends.
   Run `loginctl enable-linger` on the hub's machine; Fiber does not enable it.
+
+After reconnecting, a client must subscribe again to each session. A `full`
+subscription replays the session's durable log before live events. Ephemeral
+text deltas are not stored, so a client that reconnects mid-response misses
+earlier deltas and receives the completed reply when `text_completed` lines
+are written.
+
+A client that stops reading blocks its own output relay. The hub disconnects
+it when backpressure fills instead of queueing output without bound. The
+4,096-command limit is separate: it counts requests still waiting for answers,
+not replies a client has not read. A slow reader fills the bounded output
+queue and is disconnected, not refused as `busy`.
+
+Unauthenticated clients count toward the port's 32-connection limit. The
+33rd receives `hub_hello`, a `command_rejected` with code `busy`, then
+websocket close code 1008 (`busy`). The first unauthenticated WebSocket text
+message is limited to 65,536 payload bytes across fragments; a larger message
+closes the connection with code 1009.
 
 ### Several hubs
 

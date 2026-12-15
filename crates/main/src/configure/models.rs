@@ -74,6 +74,7 @@ fn entry(entry: &tui::ModelEntry) -> Value {
         ("levels".to_owned(), json!(entry.levels)),
         ("roles".to_owned(), json!(entry.roles)),
         ("is_new".to_owned(), json!(entry.is_new)),
+        ("recommended".to_owned(), json!(entry.recommended)),
     ]);
     if let Some(name) = &entry.name {
         drop(value.insert("name".to_owned(), json!(name)));

@@ -427,6 +427,26 @@ fn without_a_saved_value_the_package_default_is_preselected() {
 }
 
 #[test]
+fn the_packages_recommended_models_ride_with_the_choices() {
+    let setup = Setup::new();
+    setup.install(
+        "acme",
+        "acme",
+        json!({
+            "name": "acme",
+            "recommended": ["m2"],
+            "models": model_list(&["m1", "m2"]),
+        }),
+        &["http://x/v1"],
+        None,
+    );
+    assert_eq!(setup.choices("acme").recommended, ["m2"]);
+    // A provider that names none recommends none.
+    setup.install_data("plain", &["m1"]);
+    assert!(setup.choices("plain").recommended.is_empty());
+}
+
+#[test]
 fn with_neither_saved_nor_default_nothing_is_preselected() {
     let setup = Setup::new();
     setup.install_data("acme", &["m1", "m2"]);
@@ -993,9 +1013,112 @@ fn ask(name: &str, choices: &ReviewerModels, input: &str) -> (Pick, String) {
 fn listed() -> ReviewerModels {
     ReviewerModels {
         models: ["m1".to_owned(), "org/fast".to_owned(), "v:2".to_owned()].to_vec(),
+        recommended: Vec::new(),
         selected: None,
         notices: Vec::new(),
     }
+}
+
+/// `m1`..`m4`, with `m3` and `m2` recommended.
+fn recommending() -> ReviewerModels {
+    ReviewerModels {
+        models: ["m1", "m2", "m3", "m4"].map(str::to_owned).to_vec(),
+        recommended: ["m3", "m2"].map(str::to_owned).to_vec(),
+        selected: None,
+        notices: Vec::new(),
+    }
+}
+
+#[test]
+fn the_prompt_lists_recommended_models_then_other() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "2\n");
+    assert_eq!(pick, Pick::Chosen("m3".to_owned()), "{out}");
+    assert!(
+        out.starts_with("Reviewer for acme:\n  1) m2\n  2) m3\n  3) Other… (type to filter)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("m1") && !out.contains("m4"), "{out}");
+}
+
+#[test]
+fn other_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "3\n4\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m1\n  4) m4\nReviewer, by number or name: "),
+        "{out}"
+    );
+    // A model nobody recommended is reachable by its whole name at once.
+    let (pick, _) = ask("acme", &recommending(), "m1\n");
+    assert_eq!(pick, Pick::Chosen("m1".to_owned()));
+}
+
+#[test]
+fn typing_filters_the_full_list() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "M4\n1\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(out.contains("  1) m4\nReviewer, by number"), "{out}");
+    assert!(!out.contains("m2\nReviewer, by number"), "{out}");
+    // Text matching nothing is no answer.
+    let (pick, out) = ask("acme", &recommending(), "zzz\n");
+    assert_eq!(pick, Pick::Cancelled);
+    assert!(out.contains("`zzz` is not a listed reviewer"), "{out}");
+}
+
+#[test]
+fn a_saved_reviewer_stays_a_row_and_enter_keeps_it() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let mut choices = recommending();
+    choices.selected = Some("m4".to_owned());
+    let (pick, out) = ask("acme", &choices, "\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()));
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m4 (saved)\n  4) Other… (type to filter)\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_saved_reviewer_that_leaves_nothing_behind_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let mut choices = recommending();
+    choices.recommended = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
+    choices.selected = Some("m4".to_owned());
+    let (pick, out) = ask("acme", &choices, "\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()));
+    assert!(
+        out.contains("  4) m4 (saved)\nReviewer, by number"),
+        "{out}"
+    );
+    assert!(!out.contains("Other"), "{out}");
+}
+
+#[test]
+fn a_list_with_nothing_to_split_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (_, out) = ask("acme", &listed(), "1\n");
+    assert!(!out.contains("Other"), "{out}");
+    let mut all = recommending();
+    all.recommended = all.models.clone();
+    let (_, out) = ask("acme", &all, "1\n");
+    assert!(!out.contains("Other"), "{out}");
+}
+
+#[test]
+fn the_terminal_prompt_prints_the_narrowed_rows_again() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask_term(
+        &recommending(),
+        vec![Step::Line("other\n"), Step::Line("4\n")],
+    );
+    assert_eq!(pick.unwrap(), Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m1\n  4) m4\n"),
+        "{out}"
+    );
 }
 
 #[test]

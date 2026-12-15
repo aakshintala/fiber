@@ -3111,5 +3111,11 @@
       "env": "AWS_REGION"
     }
   },
+  "recommended": [
+    "global.anthropic.claude-sonnet-5-5",
+    "global.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-fable-5-1"
+  ],
   "reviewer_model": "global.anthropic.claude-sonnet-5-5"
 }

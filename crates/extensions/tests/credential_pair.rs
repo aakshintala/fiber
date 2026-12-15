@@ -106,6 +106,7 @@ fn token(provider: &Arc<LuaProvider>, credential: &str, label: &str) -> String {
 
 fn data(name: &str, credential_name: Option<&str>) -> config::ProviderData {
     config::ProviderData {
+        recommended: Vec::new(),
         name: name.to_owned(),
         credential_from: config::CredentialFrom::Stored {
             credential: None,

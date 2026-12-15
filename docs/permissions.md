@@ -635,7 +635,13 @@ extension declares"), else no reviewer. The provider setting and the package
 default are local IDs, prefixed once with the session provider. When no
 source names one, every reviewed call escalates as `reviewer_failed` with the
 error `no_model`, and a `notice` with code `no_model` says to set
-`reviewer.model`. There is no automatic fallback to the session's own model. A provider or
+`reviewer.model`. When a source names a model that cannot be used, such as a
+provider that lacks it or a model that declares no context window, the call
+still escalates as `reviewer_failed` with the error `no_model`, and the
+`notice` carries the same code. Its message names the model and the reason:
+"The reviewer model <ref> could not be used: <reason>". Fiber does not fall
+back to a lower source: a named model that is wrong is for the person to fix.
+There is no automatic fallback to the session's own model. A provider or
 package default that resolves to the session's own model selects no reviewer.
 Only an explicit `reviewer.model` may name the session's own model.
 
@@ -674,6 +680,11 @@ reason. The person's answer ends the run of consecutive blocks. For the
 order. Escalating every block would
 send a person every call under load, and a person answering a stream of
 questions stops reading them.
+
+A session limit of 0 turns the session limit off: `reviewer.block_limits.session`
+set to 0 means no count of a session's blocks sends a call to a person, and
+only the consecutive-blocks limit does. Every block under the limit is returned
+to the model. Settings offers it as "No limit".
 
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),

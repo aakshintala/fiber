@@ -53,6 +53,11 @@ pub fn set(
     value: Value,
 ) -> Result<PathBuf, ConfigError> {
     refuse_overlapping_repository(home, workspace, layer)?;
+    if layer == Layer::Global && key == "hub.port" && value.is_null() {
+        let file = global_config_file(home);
+        let _replaced = replace_global(home, key, None)?;
+        return Ok(file);
+    }
     // An extension's own setting never lives in `config.json`: route
     // every `extensions.<name>.settings` shape, the empty rest included,
     // to the settings write, which holds every gate in one order.

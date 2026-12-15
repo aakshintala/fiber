@@ -32,6 +32,7 @@ use super::{
 };
 
 const TEST_WAIT: Duration = Duration::from_secs(15);
+const WAIT: Duration = TEST_WAIT;
 const PID_EXIT_POLL: Duration = Duration::from_millis(50);
 const WAIT_SIGNAL_BOUND: Duration = Duration::from_millis(50);
 
@@ -118,6 +119,7 @@ fn a_missing_manifest_is_a_usage_error_naming_the_path() {
     let code = extension_test_with(
         Some(&setup.package),
         Path::new("/bin/false"),
+        env!("CARGO_PKG_VERSION"),
         &options,
         &mut out,
         &mut err,
@@ -159,6 +161,7 @@ fn a_package_without_a_tests_directory_has_no_cases() {
     let code = extension_test_with(
         Some(&setup.package),
         Path::new("/bin/false"),
+        env!("CARGO_PKG_VERSION"),
         &options,
         &mut out,
         &mut err,
@@ -187,6 +190,7 @@ fn a_package_with_no_case_files_prints_the_no_cases_line_and_fails() {
     let code = extension_test_with(
         Some(&setup.package),
         Path::new("/bin/false"),
+        env!("CARGO_PKG_VERSION"),
         &options,
         &mut out,
         &mut err,
@@ -224,6 +228,7 @@ fn a_temp_root_without_room_for_sockets_is_a_usage_error() {
     let code = extension_test_with(
         Some(&setup.package),
         Path::new("/bin/false"),
+        env!("CARGO_PKG_VERSION"),
         &options,
         &mut out,
         &mut err,
@@ -303,11 +308,27 @@ fn run_in_thread(
     fiber: PathBuf,
     options: RunOptions,
 ) -> mpsc::Receiver<(i32, String, String)> {
+    run_in_thread_with_version(package, fiber, env!("CARGO_PKG_VERSION"), options)
+}
+
+fn run_in_thread_with_version(
+    package: PathBuf,
+    fiber: PathBuf,
+    fiber_version: &'static str,
+    options: RunOptions,
+) -> mpsc::Receiver<(i32, String, String)> {
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let code = extension_test_with(Some(&package), &fiber, &options, &mut out, &mut err);
+        let code = extension_test_with(
+            Some(&package),
+            &fiber,
+            fiber_version,
+            &options,
+            &mut out,
+            &mut err,
+        );
         let _sent = send.send((
             code,
             String::from_utf8(out).unwrap(),
@@ -358,6 +379,37 @@ fn all_passing_cases_exit_zero() {
         .unwrap();
 
     assert_eq!(code, 0);
+    assert_eq!(out, "ok pass\n1 passed, 0 failed\n");
+    assert!(err.is_empty());
+}
+
+#[test]
+fn extension_test_accepts_a_nonzero_requirement_at_the_running_version() {
+    let setup = Setup::new();
+    fs::write(
+        setup.package.join("extension.json"),
+        json!({
+            "name": "github.com/acme/runner-fixture",
+            "version": "v1.0.0",
+            "fiber": "1.0.0",
+            "api": 1
+        })
+        .to_string(),
+    )
+    .unwrap();
+    setup.case("pass.json");
+    let script = setup.root.path().join("pass.sh");
+    fs::write(&script, "printf 'ok pass\\n'; exit 0\n").unwrap();
+    let options = setup.options(fakes::clock::FakeClock::new(), script_prefix(&script));
+    let receive = run_in_thread_with_version(
+        setup.package.clone(),
+        PathBuf::from("/bin/sh"),
+        "1.0.0",
+        options,
+    );
+
+    let (code, out, err) = Deadline::after(WAIT).recv(&receive).unwrap();
+    assert_eq!(code, 0, "{out}\n{err}");
     assert_eq!(out, "ok pass\n1 passed, 0 failed\n");
     assert!(err.is_empty());
 }
@@ -452,6 +504,7 @@ fn public_entry(path: PathBuf, fiber: Result<PathBuf, String>) -> i32 {
         let _sent = send.send(extension_test(
             Some(&path),
             fiber,
+            env!("CARGO_PKG_VERSION"),
             fakes::clock::FakeClock::new(),
         ));
     });

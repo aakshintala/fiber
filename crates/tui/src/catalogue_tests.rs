@@ -86,6 +86,7 @@ fn a_stale_read_republishes_the_fetched_model_field_after_cached_publish() {
         };
         Ok(Catalogue {
             models: vec![crate::catalogue::ModelEntry {
+                recommended: false,
                 reference: "acme/m".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m".to_owned(),

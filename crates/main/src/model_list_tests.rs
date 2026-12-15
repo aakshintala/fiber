@@ -257,6 +257,36 @@ fn picker_catalogue_carries_the_vendor_only_marker() {
 }
 
 #[test]
+fn a_recommended_model_reaches_its_picker_entry() {
+    let setup = Setup::new("fiber-model-list-recommended");
+    setup.install_data("acme-ext", "acme", &["m1", "m2", "m3"], &json!({}));
+    setup.write_config(&json!({}));
+    let path = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    data["recommended"] = json!(["m3", "m1", "not-listed"]);
+    std::fs::write(&path, data.to_string()).unwrap();
+    let called = Cell::new(false);
+
+    let catalogue = read(
+        &setup.home(),
+        &setup.workspace(),
+        tui::Refresh::Cached,
+        now(),
+        &unloaded(&called),
+        &fakes::children::grouped_output,
+        &*fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+
+    let marks: Vec<(&str, bool)> = catalogue
+        .models
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.recommended))
+        .collect();
+    assert_eq!(marks, [("m1", true), ("m2", false), ("m3", true)]);
+}
+
+#[test]
 fn a_model_name_reaches_its_picker_entry() {
     let setup = Setup::new("fiber-model-list-name");
     install_extension(

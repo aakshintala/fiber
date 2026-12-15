@@ -1378,7 +1378,7 @@ fn catalogue_answers_decode_field_for_field() {
                     {"reference": "acme/m1", "provider": "acme", "id": "m1",
                      "name": "Acme One", "levels": ["low", "high"],
                      "default_level": "low", "configured": "high", "roles": ["main"],
-                     "is_new": true,
+                     "is_new": true, "recommended": true,
                      "price": {"micros_per_mtok": 3000000, "input": 3000000,
                                "output": 15000000, "tiers": [
                                 {"input_tokens_above": 500000, "micros_per_mtok": 9000000,
@@ -1410,6 +1410,7 @@ fn catalogue_answers_decode_field_for_field() {
             installable: Vec::new(),
             models: vec![
                 ModelEntry {
+                    recommended: true,
                     reference: "acme/m1".to_owned(),
                     provider: "acme".to_owned(),
                     id: "m1".to_owned(),
@@ -1440,6 +1441,7 @@ fn catalogue_answers_decode_field_for_field() {
                     }),
                 },
                 ModelEntry {
+                    recommended: false,
                     reference: "acme/m2".to_owned(),
                     provider: "acme".to_owned(),
                     id: "m2".to_owned(),
@@ -1568,6 +1570,10 @@ fn catalogue_answers_decode_their_edges_and_reject_the_rest() {
     assert_eq!(catalogue.models.len(), 1);
     assert_eq!(catalogue.models[0].levels, vec!["low".to_owned()]);
     assert!(!catalogue.models[0].is_new, "an older hub omits the marker");
+    assert!(
+        !catalogue.models[0].recommended,
+        "an older hub recommends nothing"
+    );
     // Each malformed answer is an io_failed naming models, with no partial catalogue.
     for (what, answer) in [
         (
@@ -1601,6 +1607,12 @@ fn catalogue_answers_decode_their_edges_and_reject_the_rest() {
             "is_new not boolean",
             json!({"models": [{"reference": "a/m", "provider": "a", "id": "m",
                                "levels": [], "roles": [], "is_new": "yes"}],
+                   "notices": [], "lists": []}),
+        ),
+        (
+            "recommended not boolean",
+            json!({"models": [{"reference": "a/m", "provider": "a", "id": "m",
+                               "levels": [], "roles": [], "recommended": "yes"}],
                    "notices": [], "lists": []}),
         ),
         (

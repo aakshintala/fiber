@@ -7,6 +7,7 @@ use crate::catalogue::ModelEntry;
 
 fn entry(provider: &str, id: &str, name: Option<&str>) -> ModelEntry {
     ModelEntry {
+        recommended: false,
         reference: format!("{provider}/{id}"),
         provider: provider.to_owned(),
         id: id.to_owned(),

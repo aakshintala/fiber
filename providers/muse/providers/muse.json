@@ -275,5 +275,10 @@
     "source": "meta"
   },
   "name": "muse",
+  "recommended": [
+    "muse-spark-1.3",
+    "muse-ember-1.1",
+    "muse-wonder-1.0"
+  ],
   "reviewer_model": "muse-spark-1.3"
 }

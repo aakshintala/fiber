@@ -62,7 +62,7 @@ pub fn model<'a>(
     };
     let reviewer = providers
         .resolve(&typed)
-        .map_err(|e| failure(e.code(), e))?;
+        .map_err(|e| named_failure(&typed, e.code(), e))?;
     let explicit = config
         .get("reviewer.model", None)
         .is_some_and(|(value, _)| value.as_str().is_some());
@@ -89,8 +89,24 @@ pub struct Chosen<'a> {
 /// zero window, is `no_model` before any credential is read or any
 /// connection made.
 fn context_window(model: &extensions::Model<'_>) -> Result<u64, Failure> {
-    extensions::context_window(model.model, &model.reference())
-        .map_err(|error| failure(error.code(), error))
+    let reference = model.reference();
+    extensions::context_window(model.model, &reference)
+        .map_err(|error| named_failure(&reference, error.code(), error))
+}
+
+/// A failure of the reviewer model `reference` names, with the registry's
+/// own message kept whole after the reference. Its code is `no_model` for
+/// an unresolvable model, the same as when nothing names a reviewer, so the
+/// message is what tells the two apart.
+fn named_failure(
+    reference: &str,
+    code: contract::ErrorCode,
+    error: impl std::fmt::Display,
+) -> Failure {
+    failure(
+        code,
+        format!("The reviewer model {reference} could not be used: {error}"),
+    )
 }
 
 /// Chooses the reviewer: `None` when nothing names one. The steps run in
