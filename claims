@@ -529,3 +529,6 @@ crates/hub/src/prune_tests.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1
 crates/hub/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/tests/commands/delete.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/routing/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/loop/src/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
+crates/loop/tests/reviewer.rs	fiber-6210	grant	2026-12-15T09:10:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
