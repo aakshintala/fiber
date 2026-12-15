@@ -229,11 +229,6 @@ crates/tui/src/settings_view_tests.rs	fiber-6221	plan	2026-12-15T14:30:36Z	round
 docs/configuration.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
 docs/tui.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
 docs/permissions.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
-crates/jobs/src/delegate.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/fork.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/delegate_tests.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/fork_tests.rs	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-docs/delegates.md	fiber-6223	grant	2026-12-15T14:53:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
 crates/loop/prompt/reviewer.md:117-117	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 crates/loop/src/prompt_tests.rs:243-244	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 crates/loop/src/reviewer_tests.rs:37-37	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
@@ -259,3 +254,10 @@ docs/testing/fakes.md:264-264	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:
 docs/testing/fakes.md:283-283	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:285-285	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:304-305	fiber-6232	plan	2026-12-15T14:57:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/jobs/src/delegate.rs:290-290	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate.rs:306-306	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/delegate_tests.rs:823-824	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/fork.rs:26-26	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/fork.rs:43-43	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+crates/jobs/src/delegate/fork_tests.rs:491-492	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
+docs/delegates.md:20-21	fiber-6223	plan	2026-12-15T14:58:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
