@@ -33,10 +33,9 @@ pub(crate) fn copy_package(name: &str, to: &Path, origin: &str, url: &str) -> Pa
     to.to_path_buf()
 }
 
-/// Adds Ministral 3 8B to the copied bedrock package at `to`, as the catalog
-/// listed it before models.dev dropped it (see #6083): the Converse replays
-/// were recorded from it, and their cost and `maxTokens` assertions follow its
-/// declared prices and output limit.
+/// Adds Ministral 3 8B to the copied bedrock package at `to`: the Converse
+/// replays were recorded from it, and their cost and `maxTokens` assertions
+/// follow its declared prices and output limit.
 pub(crate) fn add_bedrock_ministral(to: &Path, url: &str) {
     let file = to.join("providers/bedrock.json");
     let mut data: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
