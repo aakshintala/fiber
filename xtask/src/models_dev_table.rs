@@ -383,21 +383,6 @@ const MUSE: Package = Package {
     )],
     by_model: &[],
     thinking: &[
-        // https://dev.meta.ai/docs/reasoning (fetched 2026-12-15): `none`
-        // is not supported by Muse Spark, `max` is named only for
-        // `muse-spark-1.3`, and `high` is the default on every Muse Spark
-        // version. https://dev.meta.ai/docs/muse-spark lists the 1.2
-        // Contributor variant as the same version in Contributor mode.
-        (
-            "muse-spark-1.2",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
-            Some("high"),
-        ),
-        (
-            "muse-spark-1.2-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
-            Some("high"),
-        ),
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         (
             "muse-spark-1.3-contributor",

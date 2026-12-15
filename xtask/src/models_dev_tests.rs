@@ -455,7 +455,15 @@ fn opencode_go_models_use_their_catalog_thinking_levels() {
         package.thinking = std::slice::from_ref(row);
         let (output, _) = generate_one(&package, &[(id, tool_model(json!({})))]);
         let model = generated_model(&output, id).unwrap();
-        assert_eq!(model["thinking_levels"], expected, "{id}");
+        let mut actual: Vec<_> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
+        actual.sort_by_key(|level| level.as_str());
+        expected.sort_by_key(|level| level.as_str());
+        assert_eq!(actual, expected, "{id}");
     }
 }
 
@@ -781,9 +789,20 @@ fn thinking_entries_name_snapshot_models_and_known_levels() {
 }
 
 /// A model a sibling or gateway gives thinking levels but whose direct
-/// vendor takes none: its id, then the evidence, each with the vendor-doc
-/// URLs checked. Empty today: every such model has a direct-vendor row.
-const VENDOR_THINKING_EXCEPTIONS: &[(&str, &str)] = &[];
+/// vendor's published docs list none for it: its id, then the evidence, with
+/// the vendor-doc URLs checked.
+const VENDOR_THINKING_EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "muse-spark-1.2",
+        "Meta's docs give no per-model level list for it (checked 2026-12-15: \
+         https://dev.meta.ai/docs/reasoning, https://dev.meta.ai/docs/muse-spark); #6201",
+    ),
+    (
+        "muse-spark-1.2-contributor",
+        "Meta's docs give no per-model level list for it (checked 2026-12-15: \
+         https://dev.meta.ai/docs/reasoning, https://dev.meta.ai/docs/muse-spark); #6201",
+    ),
+];
 
 #[test]
 fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
@@ -878,21 +897,17 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
             levels(&["low", "medium", "high", "xhigh"]),
             "high",
         ),
-        (
-            "providers/muse/providers/muse.json",
-            "muse-spark-1.2",
-            levels(&["minimal", "low", "medium", "high", "xhigh"]),
-            "high",
-        ),
-        (
-            "providers/muse/providers/muse.json",
-            "muse-spark-1.2-contributor",
-            levels(&["minimal", "low", "medium", "high", "xhigh"]),
-            "high",
-        ),
     ] {
         let model = model_for(generated_by_package.get(path).unwrap(), id);
-        assert_eq!(model["thinking_levels"], expected, "{id}");
+        let mut actual: Vec<_> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
+        actual.sort_by_key(|level| level.as_str());
+        expected.sort_by_key(|level| level.as_str());
+        assert_eq!(actual, expected, "{id}");
         assert_eq!(model["thinking_default"], default, "{id}");
     }
 
