@@ -7006,3 +7006,23 @@ fn a_failed_calls_streamed_reply_survives_page_reload() {
     assert!(shown.contains(&" The rest".to_owned()), "{shown:?}");
     assert_eq!(differs(&got, &live), None);
 }
+
+/// A short session never cuts a page: the interrupted reply and its marker
+/// stay in the live rows when the next prompt starts.
+#[test]
+fn short_interrupted_reply_remains_visible_without_paging() {
+    let mut stream = Stream::new(true);
+    stream.durable("turn_started", None, prompt("write about rivers"));
+    streaming(&mut stream, "a_m1", "Its source\n\nrises in the hills\n\n");
+    stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    stream.durable("turn_started", None, prompt("again"));
+    let mut pages = Pages::new(60);
+    for line in &stream.lines {
+        pages.apply(line);
+    }
+    assert_eq!(pages.index().pages().len(), 1, "no page closed");
+    let shown = texts(&pages.rows());
+    for want in [" Its source", " rises in the hills", " ▣ interrupted · 2s"] {
+        assert!(shown.contains(&want.to_owned()), "{want:?} in {shown:?}");
+    }
+}
