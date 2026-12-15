@@ -251,6 +251,8 @@ pub(crate) enum Target {
     Image(u32),
     /// The jobs a resumed process marked orphaned.
     Orphans(usize),
+    /// A rewound session's summary, opened from its ⟲ line.
+    Summary(usize),
     /// A reply's `block`th code block's `copy` cells: they copy its code.
     Copy { reply: usize, block: usize },
 }
